@@ -409,6 +409,73 @@ th:last-child {
   color: #8a6cba;
   background: #f8f5fc;
 }
+.badge.success {
+  color: #23754c;
+  background: #eef8f2;
+  border-color: #d7eadf;
+}
+.badge.warning {
+  color: #956423;
+  background: #fff8ed;
+  border-color: #f0e2c9;
+}
+.badge.error {
+  color: #b64949;
+  background: #fff2f2;
+  border-color: #f0d8d8;
+}
+.security-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.security-tabs button {
+  border: 0;
+  background: transparent;
+  padding: 10px 18px;
+  color: var(--muted);
+}
+.security-tabs button[aria-selected='true'] {
+  color: var(--blue);
+  box-shadow: inset 0 -2px var(--blue);
+}
+.policy-target {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+.policy-target .field {
+  margin-bottom: 0;
+}
+.check-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.condition-list {
+  margin-top: 16px;
+}
+.condition-row {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.condition-row > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.condition-row p {
+  margin: 8px 0;
+}
+.condition-row .muted {
+  font-size: 12px;
+}
 .timestamp {
   color: #78859a;
   font-size: 12px;

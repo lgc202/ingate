@@ -283,3 +283,36 @@ API 追加工具仍因 .dev/tmux.sock 无法扫描项目，手写接线依据完
 Admin API、API Server、Controller 的跨进程联调仍待部署验收。
 
 控制台凭据管理与模型服务绑定交互属于下一阶段，真实 Envoy/提供商调用及完整委托授权部署仍待验收。
+
+## 控制台凭据与策略管理实现与审查
+
+控制台新增凭据入口，API Key 与认证策略分别使用既有管理接口。
+凭据支持创建、名称修改、显式替换密钥、元数据详情和删除。
+认证策略支持选择同 Namespace 的一个凭据与多个模型服务，并保留完整 Spec 编辑。
+模型服务详情提供认证策略管理入口。列表、抽屉、行操作、确认和提示复用现有组件与样式。
+
+两类资源共用原生游标查询 Hook，写入、删除、刷新及切换页签获取新快照。
+编辑打开时读取当前版本，冲突保留草稿。密钥只在创建或明确替换时作为参数提交，
+重命名省略 apiKey。关闭抽屉、保存成功、Namespace 切换和会话失效释放编辑状态。
+策略状态按 generation 与 observedGeneration 的字符串值判断，保留 int64 精度，
+当前 Accepted 和 ResolvedRefs 都为 True 时显示“引用已解析”。
+
+本轮再次核对 GoCanon 构建 1bb46c0，规则源为 /Users/lgc202/workspace/source/lgc202/gocanon，
+checkout revision 为 1bb46c058fb0febb4354a9324431b1bad2a4f2fe，工作区 clean。
+完整读取开发入口及规范索引，重读 GO-FUNC-012..015，
+后端提交前复核沿用同源已读取的 Web、Repository、错误与测试规范。
+前端沿用仓库 React/TypeScript 结构，并使用 frontend-design 和 webapp-testing 技能。
+手写前端逐文件核对类型与组件顺序、数据与协议边界、取消及失败路径，随后独立复查换行和空行。
+
+浏览器验证采用隔离内存响应，使用已有 Node Playwright 与 Chrome。
+用例核对增删改后的列表刷新、原生游标和选择器分页、重命名保留密钥、显式轮转、
+元数据详情、版本冲突草稿、多模型绑定、重复目标反馈及旧代数状态。
+另验证键盘页签焦点、选择器失败恢复、模型服务管理入口、Namespace 取消查询和 Session 失效交互，
+并检查桌面与移动端截图、运行时错误及浏览器持久化存储。
+
+Node.js 24.21.0 下 npm run format:check、24 个 npm test 用例与 npm run build 通过。
+13 组隔离浏览器场景通过，桌面与移动端截图已检查，浏览器无运行时错误。
+git diff --check、新增文件尾部空白及文档本地链接检查通过。
+后端策略接口提交前已复核全仓 Go lint、vet、test、build 及 gofmt，本阶段继续新增前端与文档代码。
+
+Admin API、API Server、Controller、代理及提供商的真实跨组件联调仍待验收。

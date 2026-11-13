@@ -1,0 +1,48 @@
+import { useEffect, useState } from 'react';
+import { listSecurityResources, type CursorPage } from './security';
+import type { SecurityKind, SecurityResources } from '../domain/security';
+
+export function useSecurityPage<K extends SecurityKind>(
+  namespace: string,
+  kind: K,
+  pageSize: number,
+  pageToken: string,
+  revision: number,
+) {
+  const key = JSON.stringify([namespace, kind, pageSize, pageToken]);
+  const [state, setState] = useState<{
+    key?: string;
+    page?: CursorPage<SecurityResources[K]>;
+    loading: boolean;
+    error?: unknown;
+  }>({ loading: true });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setState((previous) => ({
+      key,
+      page: previous.key === key ? previous.page : undefined,
+      loading: true,
+    }));
+
+    listSecurityResources(namespace, kind, pageSize, pageToken, controller.signal).then(
+      (page) => {
+        if (!controller.signal.aborted) setState({ key, page, loading: false });
+      },
+      (error) => {
+        if (!controller.signal.aborted) {
+          setState((previous) => ({
+            key,
+            page: previous.key === key ? previous.page : undefined,
+            loading: false,
+            error,
+          }));
+        }
+      },
+    );
+
+    return () => controller.abort();
+  }, [namespace, kind, pageSize, pageToken, revision, key]);
+
+  return state.key === key ? state : { loading: true };
+}

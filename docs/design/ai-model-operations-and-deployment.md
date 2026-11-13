@@ -184,7 +184,7 @@ Origin/信封反例、配置更新与在途视图、原生 ADS 订阅/删除/重
 
 原生 Secret 与 BackendSecurityPolicy 存储已按 [0018](../decisions/0018-upstream-api-key.md) 接入。
 提供商 Bearer 密钥已接通原生 Secret、Policy、独立认证资源、注入、轮转及凭据管理 API；
-策略绑定管理接口已接入，凭据管理界面待实现。
+策略绑定管理接口、凭据管理与策略绑定界面已接入。
 尚未实现跨提供商转换、模型重试/计费/配额、完整 Responses API、
 完整 MCP 会话与聚合、配置分块、ADS 自动证书管理及控制面高可用。
 真实数据库、API Server/etcd、Envoy 与跨进程部署的统一验收按用户要求暂缓。

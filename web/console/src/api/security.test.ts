@@ -1,0 +1,123 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { APIError } from './client.ts';
+import {
+  listSecurityResources,
+  getSecurityResource,
+  saveCredential,
+  saveBackendSecurityPolicy,
+  deleteSecurityResource,
+} from './security.ts';
+
+const credential = {
+  namespace: 'team-a',
+  name: 'key',
+  displayName: '模型密钥',
+  version: '9007199254740993',
+};
+const spec = {
+  type: 'APIKey' as const,
+  targetRefs: ['model-a', 'model-b'].map((name) => ({
+    group: 'gateway.ingate.io' as const,
+    kind: 'AIBackend' as const,
+    name,
+  })),
+  apiKey: { secretRef: { name: 'key' } },
+};
+
+test('凭据与策略使用原生游标并限定 Namespace，不伪造总数', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    const parsed = new URL(url, 'https://ingate.example');
+    assert.equal(parsed.pathname, '/api/admin/v1/namespaces/team-a/credentials');
+    assert.equal(parsed.searchParams.get('pageSize'), '20');
+    assert.equal(parsed.searchParams.get('pageToken'), 'snapshot+/=');
+    assert.equal(parsed.searchParams.has('pageNum'), false);
+    assert.equal(options.credentials, 'same-origin');
+    assert.equal(new Headers(options.headers).get('Authorization'), null);
+    return Response.json({ credentials: [credential], nextPageToken: 'next' });
+  });
+
+  const page = await listSecurityResources('team-a', 'credentials', 20, 'snapshot+/=');
+  assert.deepEqual(page, { items: [credential], nextPageToken: 'next' });
+  assert.equal('total' in page, false);
+});
+
+test('重命名省略密钥字段，显式替换原样提交密钥并保留字符串版本', async (t) => {
+  const bodies: Record<string, unknown>[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    assert.equal(url, '/api/admin/v1/namespaces/team-a/credentials/key');
+    assert.equal(options.method, 'PUT');
+    assert.equal(new Headers(options.headers).get('X-Ingate-Browser'), '1');
+    bodies.push(JSON.parse(options.body as string));
+    return Response.json({ credential });
+  });
+
+  await saveCredential('team-a', '改名', undefined, credential);
+  await saveCredential('team-a', '轮转', 'ui-only-key', credential);
+
+  assert.deepEqual(bodies[0], { displayName: '改名', version: '9007199254740993' });
+  assert.deepEqual(bodies[1], {
+    displayName: '轮转',
+    version: '9007199254740993',
+    apiKey: 'ui-only-key',
+  });
+});
+
+test('创建凭据只提交写入参数，稳定名称由后台生成', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    assert.equal(url, '/api/admin/v1/namespaces/team-a/credentials');
+    assert.equal(options.method, 'POST');
+    assert.deepEqual(JSON.parse(options.body as string), {
+      displayName: '新凭据',
+      apiKey: 'ui-only-key',
+    });
+    return Response.json({ credential });
+  });
+
+  assert.deepEqual(await saveCredential('team-a', '新凭据', 'ui-only-key'), credential);
+});
+
+test('策略更新提交完整多目标 Spec 和版本，保持只读状态边界', async (t) => {
+  const policy = {
+    namespace: 'team-a',
+    name: 'policy',
+    version: '9007199254740995',
+    generation: '2',
+    spec,
+    conditions: [],
+  };
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    assert.equal(url, '/api/admin/v1/namespaces/team-a/backend-security-policies/policy');
+    assert.equal(options.method, 'PUT');
+    assert.deepEqual(JSON.parse(options.body as string), { version: policy.version, spec });
+    return Response.json({ policy });
+  });
+
+  assert.deepEqual(await saveBackendSecurityPolicy('team-a', spec, policy), policy);
+});
+
+test('详情和删除使用资源稳定标识，版本冲突保留一次失败结果', async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    assert.equal(url, '/api/admin/v1/namespaces/team-a/credentials/key');
+    calls++;
+    if (options.method === 'DELETE') {
+      assert.equal(options.body, undefined);
+      return Response.json({});
+    }
+    if (options.method === 'PUT')
+      return Response.json(
+        { reason: 'CREDENTIAL_CONFLICT', message: '资源已变化' },
+        { status: 409 },
+      );
+    return Response.json({ credential });
+  });
+
+  assert.deepEqual(await getSecurityResource('team-a', 'credentials', 'key'), credential);
+  await deleteSecurityResource('team-a', 'credentials', 'key');
+  await assert.rejects(
+    saveCredential('team-a', '改名', undefined, credential),
+    (cause) => cause instanceof APIError && cause.status === 409,
+  );
+  assert.equal(calls, 3);
+});

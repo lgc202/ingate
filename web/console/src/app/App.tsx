@@ -1,7 +1,8 @@
 import { Component, useEffect, useState, type ReactNode, type FormEvent } from 'react';
 import { NavLink, Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
-import { Layers3, GitBranch, Server, Folder, CircleUserRound } from 'lucide-react';
+import { Layers3, GitBranch, Server, Folder, CircleUserRound, KeyRound } from 'lucide-react';
 import { ResourcePage } from '../features/ResourcePage';
+import { CredentialsPage } from '../features/CredentialsPage';
 import { APIError, errorMessage, request } from '../api/client';
 import { Login } from '../features/Login';
 import { StatePanel } from '../components/ui';
@@ -85,6 +86,7 @@ export function App() {
     { path: '/gateways', label: '网关', icon: Layers3 },
     { path: '/routes', label: '路由', icon: GitBranch },
     { path: '/services', label: '服务', icon: Server },
+    { path: '/credentials', label: '凭据', icon: KeyRound },
   ];
   const search = params.toString() ? '?' + params.toString() : '';
 
@@ -152,11 +154,15 @@ export function App() {
                   path={item.path}
                   element={
                     namespace ? (
-                      <ResourcePage
-                        key={namespace + item.path}
-                        namespace={namespace}
-                        page={item.path.slice(1) as 'gateways' | 'routes' | 'services'}
-                      />
+                      item.path === '/credentials' ? (
+                        <CredentialsPage namespace={namespace} key={namespace} />
+                      ) : (
+                        <ResourcePage
+                          key={namespace + item.path}
+                          namespace={namespace}
+                          page={item.path.slice(1) as 'gateways' | 'routes' | 'services'}
+                        />
+                      )
                     ) : (
                       <StatePanel
                         title="请选择 Namespace"

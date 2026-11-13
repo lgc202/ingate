@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { Drawer, Section } from '../components/ui';
 import { ResourceName } from '../components/ResourceName';
 import {
@@ -93,15 +94,26 @@ export function ResourceDetail({
   } else if (kind === 'ai-backends') {
     const backend = resource as AIBackend;
     content = (
-      <Section title="模型接入">
-        <Values
-          entries={[
-            ['接口协议', backend.schema?.name ?? '—'],
-            ['API 路径前缀', backend.schema?.prefix || '/v1'],
-            ['网络服务', ref('backends', backend.backendRef?.name ?? '')],
-          ]}
-        />
-      </Section>
+      <>
+        <Section title="模型接入">
+          <Values
+            entries={[
+              ['接口协议', backend.schema?.name ?? '—'],
+              ['API 路径前缀', backend.schema?.prefix || '/v1'],
+              ['网络服务', ref('backends', backend.backendRef?.name ?? '')],
+            ]}
+          />
+        </Section>
+        <Section title="上游认证">
+          <Link
+            className="button"
+            to={'/credentials?' + new URLSearchParams({ namespace, view: 'policies' })}
+            onClick={onClose}
+          >
+            管理认证策略
+          </Link>
+        </Section>
+      </>
     );
   } else {
     const route = resource as HTTPRoute | ModelRoute | MCPRoute;
