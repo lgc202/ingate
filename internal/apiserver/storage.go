@@ -30,6 +30,7 @@ func newStorageFactory(
 	resources.EnableResources(
 		corev1.SchemeGroupVersion.WithResource("namespaces"),
 		corev1.SchemeGroupVersion.WithResource("configmaps"),
+		corev1.SchemeGroupVersion.WithResource("secrets"),
 	)
 
 	factory := serverstorage.NewDefaultStorageFactory(

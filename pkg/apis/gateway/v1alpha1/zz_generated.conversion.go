@@ -110,6 +110,56 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}); err != nil {
 		return err
 	}
+	if err := s.AddGeneratedConversionFunc((*BackendSecurityPolicy)(nil), (*gateway.BackendSecurityPolicy)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha1_BackendSecurityPolicy_To_gateway_BackendSecurityPolicy(a.(*BackendSecurityPolicy), b.(*gateway.BackendSecurityPolicy), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddGeneratedConversionFunc((*gateway.BackendSecurityPolicy)(nil), (*BackendSecurityPolicy)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_gateway_BackendSecurityPolicy_To_v1alpha1_BackendSecurityPolicy(a.(*gateway.BackendSecurityPolicy), b.(*BackendSecurityPolicy), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddGeneratedConversionFunc((*BackendSecurityPolicyAPIKey)(nil), (*gateway.BackendSecurityPolicyAPIKey)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha1_BackendSecurityPolicyAPIKey_To_gateway_BackendSecurityPolicyAPIKey(a.(*BackendSecurityPolicyAPIKey), b.(*gateway.BackendSecurityPolicyAPIKey), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddGeneratedConversionFunc((*gateway.BackendSecurityPolicyAPIKey)(nil), (*BackendSecurityPolicyAPIKey)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_gateway_BackendSecurityPolicyAPIKey_To_v1alpha1_BackendSecurityPolicyAPIKey(a.(*gateway.BackendSecurityPolicyAPIKey), b.(*BackendSecurityPolicyAPIKey), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddGeneratedConversionFunc((*BackendSecurityPolicyList)(nil), (*gateway.BackendSecurityPolicyList)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha1_BackendSecurityPolicyList_To_gateway_BackendSecurityPolicyList(a.(*BackendSecurityPolicyList), b.(*gateway.BackendSecurityPolicyList), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddGeneratedConversionFunc((*gateway.BackendSecurityPolicyList)(nil), (*BackendSecurityPolicyList)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_gateway_BackendSecurityPolicyList_To_v1alpha1_BackendSecurityPolicyList(a.(*gateway.BackendSecurityPolicyList), b.(*BackendSecurityPolicyList), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddGeneratedConversionFunc((*BackendSecurityPolicySpec)(nil), (*gateway.BackendSecurityPolicySpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha1_BackendSecurityPolicySpec_To_gateway_BackendSecurityPolicySpec(a.(*BackendSecurityPolicySpec), b.(*gateway.BackendSecurityPolicySpec), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddGeneratedConversionFunc((*gateway.BackendSecurityPolicySpec)(nil), (*BackendSecurityPolicySpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_gateway_BackendSecurityPolicySpec_To_v1alpha1_BackendSecurityPolicySpec(a.(*gateway.BackendSecurityPolicySpec), b.(*BackendSecurityPolicySpec), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddGeneratedConversionFunc((*BackendSecurityPolicyStatus)(nil), (*gateway.BackendSecurityPolicyStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha1_BackendSecurityPolicyStatus_To_gateway_BackendSecurityPolicyStatus(a.(*BackendSecurityPolicyStatus), b.(*gateway.BackendSecurityPolicyStatus), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddGeneratedConversionFunc((*gateway.BackendSecurityPolicyStatus)(nil), (*BackendSecurityPolicyStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_gateway_BackendSecurityPolicyStatus_To_v1alpha1_BackendSecurityPolicyStatus(a.(*gateway.BackendSecurityPolicyStatus), b.(*BackendSecurityPolicyStatus), scope)
+	}); err != nil {
+		return err
+	}
 	if err := s.AddGeneratedConversionFunc((*BackendSpec)(nil), (*gateway.BackendSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
 		return Convert_v1alpha1_BackendSpec_To_gateway_BackendSpec(a.(*BackendSpec), b.(*gateway.BackendSpec), scope)
 	}); err != nil {
@@ -267,6 +317,26 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}
 	if err := s.AddGeneratedConversionFunc((*gateway.Listener)(nil), (*Listener)(nil), func(a, b interface{}, scope conversion.Scope) error {
 		return Convert_gateway_Listener_To_v1alpha1_Listener(a.(*gateway.Listener), b.(*Listener), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddGeneratedConversionFunc((*LocalPolicyTargetReference)(nil), (*gateway.LocalPolicyTargetReference)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha1_LocalPolicyTargetReference_To_gateway_LocalPolicyTargetReference(a.(*LocalPolicyTargetReference), b.(*gateway.LocalPolicyTargetReference), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddGeneratedConversionFunc((*gateway.LocalPolicyTargetReference)(nil), (*LocalPolicyTargetReference)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_gateway_LocalPolicyTargetReference_To_v1alpha1_LocalPolicyTargetReference(a.(*gateway.LocalPolicyTargetReference), b.(*LocalPolicyTargetReference), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddGeneratedConversionFunc((*LocalSecretReference)(nil), (*gateway.LocalSecretReference)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha1_LocalSecretReference_To_gateway_LocalSecretReference(a.(*LocalSecretReference), b.(*gateway.LocalSecretReference), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddGeneratedConversionFunc((*gateway.LocalSecretReference)(nil), (*LocalSecretReference)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_gateway_LocalSecretReference_To_v1alpha1_LocalSecretReference(a.(*gateway.LocalSecretReference), b.(*LocalSecretReference), scope)
 	}); err != nil {
 		return err
 	}
@@ -621,6 +691,120 @@ func Convert_gateway_BackendReference_To_v1alpha1_BackendReference(in *gateway.B
 	return autoConvert_gateway_BackendReference_To_v1alpha1_BackendReference(in, out, s)
 }
 
+func autoConvert_v1alpha1_BackendSecurityPolicy_To_gateway_BackendSecurityPolicy(in *BackendSecurityPolicy, out *gateway.BackendSecurityPolicy, s conversion.Scope) error {
+	out.ObjectMeta = in.ObjectMeta
+	if err := Convert_v1alpha1_BackendSecurityPolicySpec_To_gateway_BackendSecurityPolicySpec(&in.Spec, &out.Spec, s); err != nil {
+		return err
+	}
+	if err := Convert_v1alpha1_BackendSecurityPolicyStatus_To_gateway_BackendSecurityPolicyStatus(&in.Status, &out.Status, s); err != nil {
+		return err
+	}
+	return nil
+}
+
+// Convert_v1alpha1_BackendSecurityPolicy_To_gateway_BackendSecurityPolicy is an autogenerated conversion function.
+func Convert_v1alpha1_BackendSecurityPolicy_To_gateway_BackendSecurityPolicy(in *BackendSecurityPolicy, out *gateway.BackendSecurityPolicy, s conversion.Scope) error {
+	return autoConvert_v1alpha1_BackendSecurityPolicy_To_gateway_BackendSecurityPolicy(in, out, s)
+}
+
+func autoConvert_gateway_BackendSecurityPolicy_To_v1alpha1_BackendSecurityPolicy(in *gateway.BackendSecurityPolicy, out *BackendSecurityPolicy, s conversion.Scope) error {
+	out.ObjectMeta = in.ObjectMeta
+	if err := Convert_gateway_BackendSecurityPolicySpec_To_v1alpha1_BackendSecurityPolicySpec(&in.Spec, &out.Spec, s); err != nil {
+		return err
+	}
+	if err := Convert_gateway_BackendSecurityPolicyStatus_To_v1alpha1_BackendSecurityPolicyStatus(&in.Status, &out.Status, s); err != nil {
+		return err
+	}
+	return nil
+}
+
+// Convert_gateway_BackendSecurityPolicy_To_v1alpha1_BackendSecurityPolicy is an autogenerated conversion function.
+func Convert_gateway_BackendSecurityPolicy_To_v1alpha1_BackendSecurityPolicy(in *gateway.BackendSecurityPolicy, out *BackendSecurityPolicy, s conversion.Scope) error {
+	return autoConvert_gateway_BackendSecurityPolicy_To_v1alpha1_BackendSecurityPolicy(in, out, s)
+}
+
+func autoConvert_v1alpha1_BackendSecurityPolicyAPIKey_To_gateway_BackendSecurityPolicyAPIKey(in *BackendSecurityPolicyAPIKey, out *gateway.BackendSecurityPolicyAPIKey, s conversion.Scope) error {
+	*out = *(*gateway.BackendSecurityPolicyAPIKey)(unsafe.Pointer(in))
+	return nil
+}
+
+// Convert_v1alpha1_BackendSecurityPolicyAPIKey_To_gateway_BackendSecurityPolicyAPIKey is an autogenerated conversion function.
+func Convert_v1alpha1_BackendSecurityPolicyAPIKey_To_gateway_BackendSecurityPolicyAPIKey(in *BackendSecurityPolicyAPIKey, out *gateway.BackendSecurityPolicyAPIKey, s conversion.Scope) error {
+	return autoConvert_v1alpha1_BackendSecurityPolicyAPIKey_To_gateway_BackendSecurityPolicyAPIKey(in, out, s)
+}
+
+func autoConvert_gateway_BackendSecurityPolicyAPIKey_To_v1alpha1_BackendSecurityPolicyAPIKey(in *gateway.BackendSecurityPolicyAPIKey, out *BackendSecurityPolicyAPIKey, s conversion.Scope) error {
+	*out = *(*BackendSecurityPolicyAPIKey)(unsafe.Pointer(in))
+	return nil
+}
+
+// Convert_gateway_BackendSecurityPolicyAPIKey_To_v1alpha1_BackendSecurityPolicyAPIKey is an autogenerated conversion function.
+func Convert_gateway_BackendSecurityPolicyAPIKey_To_v1alpha1_BackendSecurityPolicyAPIKey(in *gateway.BackendSecurityPolicyAPIKey, out *BackendSecurityPolicyAPIKey, s conversion.Scope) error {
+	return autoConvert_gateway_BackendSecurityPolicyAPIKey_To_v1alpha1_BackendSecurityPolicyAPIKey(in, out, s)
+}
+
+func autoConvert_v1alpha1_BackendSecurityPolicyList_To_gateway_BackendSecurityPolicyList(in *BackendSecurityPolicyList, out *gateway.BackendSecurityPolicyList, s conversion.Scope) error {
+	out.ListMeta = in.ListMeta
+	out.Items = *(*[]gateway.BackendSecurityPolicy)(unsafe.Pointer(&in.Items))
+	return nil
+}
+
+// Convert_v1alpha1_BackendSecurityPolicyList_To_gateway_BackendSecurityPolicyList is an autogenerated conversion function.
+func Convert_v1alpha1_BackendSecurityPolicyList_To_gateway_BackendSecurityPolicyList(in *BackendSecurityPolicyList, out *gateway.BackendSecurityPolicyList, s conversion.Scope) error {
+	return autoConvert_v1alpha1_BackendSecurityPolicyList_To_gateway_BackendSecurityPolicyList(in, out, s)
+}
+
+func autoConvert_gateway_BackendSecurityPolicyList_To_v1alpha1_BackendSecurityPolicyList(in *gateway.BackendSecurityPolicyList, out *BackendSecurityPolicyList, s conversion.Scope) error {
+	out.ListMeta = in.ListMeta
+	out.Items = *(*[]BackendSecurityPolicy)(unsafe.Pointer(&in.Items))
+	return nil
+}
+
+// Convert_gateway_BackendSecurityPolicyList_To_v1alpha1_BackendSecurityPolicyList is an autogenerated conversion function.
+func Convert_gateway_BackendSecurityPolicyList_To_v1alpha1_BackendSecurityPolicyList(in *gateway.BackendSecurityPolicyList, out *BackendSecurityPolicyList, s conversion.Scope) error {
+	return autoConvert_gateway_BackendSecurityPolicyList_To_v1alpha1_BackendSecurityPolicyList(in, out, s)
+}
+
+func autoConvert_v1alpha1_BackendSecurityPolicySpec_To_gateway_BackendSecurityPolicySpec(in *BackendSecurityPolicySpec, out *gateway.BackendSecurityPolicySpec, s conversion.Scope) error {
+	*out = *(*gateway.BackendSecurityPolicySpec)(unsafe.Pointer(in))
+	return nil
+}
+
+// Convert_v1alpha1_BackendSecurityPolicySpec_To_gateway_BackendSecurityPolicySpec is an autogenerated conversion function.
+func Convert_v1alpha1_BackendSecurityPolicySpec_To_gateway_BackendSecurityPolicySpec(in *BackendSecurityPolicySpec, out *gateway.BackendSecurityPolicySpec, s conversion.Scope) error {
+	return autoConvert_v1alpha1_BackendSecurityPolicySpec_To_gateway_BackendSecurityPolicySpec(in, out, s)
+}
+
+func autoConvert_gateway_BackendSecurityPolicySpec_To_v1alpha1_BackendSecurityPolicySpec(in *gateway.BackendSecurityPolicySpec, out *BackendSecurityPolicySpec, s conversion.Scope) error {
+	*out = *(*BackendSecurityPolicySpec)(unsafe.Pointer(in))
+	return nil
+}
+
+// Convert_gateway_BackendSecurityPolicySpec_To_v1alpha1_BackendSecurityPolicySpec is an autogenerated conversion function.
+func Convert_gateway_BackendSecurityPolicySpec_To_v1alpha1_BackendSecurityPolicySpec(in *gateway.BackendSecurityPolicySpec, out *BackendSecurityPolicySpec, s conversion.Scope) error {
+	return autoConvert_gateway_BackendSecurityPolicySpec_To_v1alpha1_BackendSecurityPolicySpec(in, out, s)
+}
+
+func autoConvert_v1alpha1_BackendSecurityPolicyStatus_To_gateway_BackendSecurityPolicyStatus(in *BackendSecurityPolicyStatus, out *gateway.BackendSecurityPolicyStatus, s conversion.Scope) error {
+	*out = *(*gateway.BackendSecurityPolicyStatus)(unsafe.Pointer(in))
+	return nil
+}
+
+// Convert_v1alpha1_BackendSecurityPolicyStatus_To_gateway_BackendSecurityPolicyStatus is an autogenerated conversion function.
+func Convert_v1alpha1_BackendSecurityPolicyStatus_To_gateway_BackendSecurityPolicyStatus(in *BackendSecurityPolicyStatus, out *gateway.BackendSecurityPolicyStatus, s conversion.Scope) error {
+	return autoConvert_v1alpha1_BackendSecurityPolicyStatus_To_gateway_BackendSecurityPolicyStatus(in, out, s)
+}
+
+func autoConvert_gateway_BackendSecurityPolicyStatus_To_v1alpha1_BackendSecurityPolicyStatus(in *gateway.BackendSecurityPolicyStatus, out *BackendSecurityPolicyStatus, s conversion.Scope) error {
+	*out = *(*BackendSecurityPolicyStatus)(unsafe.Pointer(in))
+	return nil
+}
+
+// Convert_gateway_BackendSecurityPolicyStatus_To_v1alpha1_BackendSecurityPolicyStatus is an autogenerated conversion function.
+func Convert_gateway_BackendSecurityPolicyStatus_To_v1alpha1_BackendSecurityPolicyStatus(in *gateway.BackendSecurityPolicyStatus, out *BackendSecurityPolicyStatus, s conversion.Scope) error {
+	return autoConvert_gateway_BackendSecurityPolicyStatus_To_v1alpha1_BackendSecurityPolicyStatus(in, out, s)
+}
+
 func autoConvert_v1alpha1_BackendSpec_To_gateway_BackendSpec(in *BackendSpec, out *gateway.BackendSpec, s conversion.Scope) error {
 	*out = *(*gateway.BackendSpec)(unsafe.Pointer(in))
 	return nil
@@ -967,6 +1151,46 @@ func autoConvert_gateway_Listener_To_v1alpha1_Listener(in *gateway.Listener, out
 // Convert_gateway_Listener_To_v1alpha1_Listener is an autogenerated conversion function.
 func Convert_gateway_Listener_To_v1alpha1_Listener(in *gateway.Listener, out *Listener, s conversion.Scope) error {
 	return autoConvert_gateway_Listener_To_v1alpha1_Listener(in, out, s)
+}
+
+func autoConvert_v1alpha1_LocalPolicyTargetReference_To_gateway_LocalPolicyTargetReference(in *LocalPolicyTargetReference, out *gateway.LocalPolicyTargetReference, s conversion.Scope) error {
+	*out = *(*gateway.LocalPolicyTargetReference)(unsafe.Pointer(in))
+	return nil
+}
+
+// Convert_v1alpha1_LocalPolicyTargetReference_To_gateway_LocalPolicyTargetReference is an autogenerated conversion function.
+func Convert_v1alpha1_LocalPolicyTargetReference_To_gateway_LocalPolicyTargetReference(in *LocalPolicyTargetReference, out *gateway.LocalPolicyTargetReference, s conversion.Scope) error {
+	return autoConvert_v1alpha1_LocalPolicyTargetReference_To_gateway_LocalPolicyTargetReference(in, out, s)
+}
+
+func autoConvert_gateway_LocalPolicyTargetReference_To_v1alpha1_LocalPolicyTargetReference(in *gateway.LocalPolicyTargetReference, out *LocalPolicyTargetReference, s conversion.Scope) error {
+	*out = *(*LocalPolicyTargetReference)(unsafe.Pointer(in))
+	return nil
+}
+
+// Convert_gateway_LocalPolicyTargetReference_To_v1alpha1_LocalPolicyTargetReference is an autogenerated conversion function.
+func Convert_gateway_LocalPolicyTargetReference_To_v1alpha1_LocalPolicyTargetReference(in *gateway.LocalPolicyTargetReference, out *LocalPolicyTargetReference, s conversion.Scope) error {
+	return autoConvert_gateway_LocalPolicyTargetReference_To_v1alpha1_LocalPolicyTargetReference(in, out, s)
+}
+
+func autoConvert_v1alpha1_LocalSecretReference_To_gateway_LocalSecretReference(in *LocalSecretReference, out *gateway.LocalSecretReference, s conversion.Scope) error {
+	*out = *(*gateway.LocalSecretReference)(unsafe.Pointer(in))
+	return nil
+}
+
+// Convert_v1alpha1_LocalSecretReference_To_gateway_LocalSecretReference is an autogenerated conversion function.
+func Convert_v1alpha1_LocalSecretReference_To_gateway_LocalSecretReference(in *LocalSecretReference, out *gateway.LocalSecretReference, s conversion.Scope) error {
+	return autoConvert_v1alpha1_LocalSecretReference_To_gateway_LocalSecretReference(in, out, s)
+}
+
+func autoConvert_gateway_LocalSecretReference_To_v1alpha1_LocalSecretReference(in *gateway.LocalSecretReference, out *LocalSecretReference, s conversion.Scope) error {
+	*out = *(*LocalSecretReference)(unsafe.Pointer(in))
+	return nil
+}
+
+// Convert_gateway_LocalSecretReference_To_v1alpha1_LocalSecretReference is an autogenerated conversion function.
+func Convert_gateway_LocalSecretReference_To_v1alpha1_LocalSecretReference(in *gateway.LocalSecretReference, out *LocalSecretReference, s conversion.Scope) error {
+	return autoConvert_gateway_LocalSecretReference_To_v1alpha1_LocalSecretReference(in, out, s)
 }
 
 func autoConvert_v1alpha1_MCPBackendReference_To_gateway_MCPBackendReference(in *MCPBackendReference, out *gateway.MCPBackendReference, s conversion.Scope) error {

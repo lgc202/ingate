@@ -43,6 +43,7 @@ func TestGatewayDiscoveryNamespaceScope(t *testing.T) {
 		"aibackends": true, "aibackends/status": true,
 		"modelroutes": true, "modelroutes/status": true,
 		"mcproutes": true, "mcproutes/status": true,
+		"backendsecuritypolicies": true, "backendsecuritypolicies/status": true,
 	}
 	if diff := cmp.Diff(want, scopes); diff != "" {
 		t.Errorf("Discovery(gateway) namespace scope mismatch (-want +got):\n%s", diff)
@@ -64,13 +65,20 @@ func TestCoreAPIHTTPContract(t *testing.T) {
 	verbs := make(map[string]metav1.Verbs)
 	for _, resource := range resources.APIResources {
 		verbs[resource.Name] = resource.Verbs
-		if resource.Name == "configmaps" {
+		switch resource.Name {
+		case "configmaps":
 			if !resource.Namespaced || resource.Kind != "ConfigMap" || !cmp.Equal(resource.ShortNames, []string{"cm"}) {
 				t.Errorf("Discovery(configmaps) = %+v, want namespaced ConfigMap with short name cm", resource)
 			}
-		} else if resource.Namespaced || resource.Kind != "Namespace" {
-			t.Errorf("Discovery(%q) scope/kind = %t/%q, want false/Namespace",
-				resource.Name, resource.Namespaced, resource.Kind)
+		case "secrets":
+			if !resource.Namespaced || resource.Kind != "Secret" {
+				t.Errorf("Discovery(secrets) scope/kind = %t/%q, want true/Secret", resource.Namespaced, resource.Kind)
+			}
+		default:
+			if resource.Namespaced || resource.Kind != "Namespace" {
+				t.Errorf("Discovery(%q) scope/kind = %t/%q, want false/Namespace",
+					resource.Name, resource.Namespaced, resource.Kind)
+			}
 		}
 	}
 
@@ -79,6 +87,7 @@ func TestCoreAPIHTTPContract(t *testing.T) {
 		"namespaces/status":   {"get", "patch", "update"},
 		"namespaces/finalize": {"update"},
 		"configmaps":          {"create", "delete", "deletecollection", "get", "list", "patch", "update", "watch"},
+		"secrets":             {"create", "delete", "deletecollection", "get", "list", "patch", "update", "watch"},
 	}
 	if diff := cmp.Diff(wantVerbs, verbs); diff != "" {
 		t.Errorf("Discovery(v1) verbs mismatch (-want +got):\n%s", diff)
@@ -105,6 +114,8 @@ func TestCoreAPIHTTPContract(t *testing.T) {
 		"/api/v1/namespaces/{name}/finalize",
 		"/api/v1/namespaces/{namespace}/configmaps",
 		"/api/v1/namespaces/{namespace}/configmaps/{name}",
+		"/api/v1/namespaces/{namespace}/secrets",
+		"/api/v1/namespaces/{namespace}/secrets/{name}",
 	} {
 		if _, ok := swagger.Paths.Paths[path]; !ok {
 			t.Errorf("OpenAPI v2 path %q missing, want installed", path)

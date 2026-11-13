@@ -30,6 +30,7 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&AIBackend{}, &AIBackendList{},
 		&ModelRoute{}, &ModelRouteList{},
 		&MCPRoute{}, &MCPRouteList{},
+		&BackendSecurityPolicy{}, &BackendSecurityPolicyList{},
 	)
 
 	return nil

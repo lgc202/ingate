@@ -27,6 +27,7 @@ func TestNewStorageFailureCleanup(t *testing.T) {
 	}{
 		{resource: "namespaces"},
 		{resource: "configmaps", wantDestroys: 1},
+		{resource: "secrets", wantDestroys: 2},
 	} {
 		t.Run(tt.resource, func(t *testing.T) {
 			destroys := 0

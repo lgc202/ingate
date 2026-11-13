@@ -19,7 +19,13 @@ func TestNewCommand(t *testing.T) {
 		t.Errorf("NewCommand() Use = %q, want %q", cmd.Use, componentName)
 	}
 
-	for _, name := range []string{"etcd-servers", "secure-port", "authentication-kubeconfig"} {
+	for _, name := range []string{
+		"etcd-servers",
+		"secure-port",
+		"authentication-kubeconfig",
+		"authorization-kubeconfig",
+		"encryption-provider-config",
+	} {
 		if cmd.Flags().Lookup(name) == nil {
 			t.Errorf("NewCommand() flag %q = nil, want registered", name)
 		}

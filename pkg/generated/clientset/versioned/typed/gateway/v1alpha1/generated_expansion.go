@@ -6,6 +6,8 @@ type AIBackendExpansion interface{}
 
 type BackendExpansion interface{}
 
+type BackendSecurityPolicyExpansion interface{}
+
 type GatewayExpansion interface{}
 
 type HTTPRouteExpansion interface{}

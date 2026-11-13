@@ -221,7 +221,7 @@ func TestStorageFactoryConfig(t *testing.T) {
 		t.Error("Factory enables Pod storage, want only supported core resources")
 	}
 
-	for _, resource := range []string{"namespaces", "configmaps"} {
+	for _, resource := range []string{"namespaces", "configmaps", "secrets"} {
 		if !factory.APIResourceConfigSource.ResourceEnabled(corev1.SchemeGroupVersion.WithResource(resource)) {
 			t.Errorf("Factory enables %q = false, want true", resource)
 		}

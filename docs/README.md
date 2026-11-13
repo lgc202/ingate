@@ -27,9 +27,9 @@ Envoy 与 AI Proxy 分别确认资源，不提供跨进程原子切换。
 本轮真实组件验证范围及修复见 [2026-10-29 本地功能验证](functional-testing-2026-10-29.md)，
 其中已通过项不替代尚未覆盖的部署和容量验收。
 
-## 尚未实施与验证计划
+## 后续实现与验证计划
 
-- [AI 凭据与运行配置草案](design/ai-credentials-and-runtime-config.md)：Secret、权限、轮转与撤销尚未实施；不作为当前启动前提。
+- [上游模型凭据与运行配置](design/ai-credentials-and-runtime-config.md)：原生 Secret、BackendSecurityPolicy 及标准加密与鉴权接线已接入；认证编译、受保护 ADS、注入和控制台待后续阶段实现。
 - [HTTP 主链路隔离验证方案](design/http-gateway-validation-plan.md)：验证计划；本轮已执行范围见上述功能记录，未覆盖项继续保留。
 - [重构审查记录](refactoring-review.md)：各轮范围、修复和实际检查；带日期的历史结果不推定为当前结果。
 - [API 网关完成度快照](api-gateway-readiness.md)：2026-10-10 的历史评估，不描述当前 AI/MCP 完成度。
@@ -56,5 +56,6 @@ Envoy 与 AI Proxy 分别确认资源，不提供跨进程原子切换。
 | [0015](decisions/0015-ai-proxy-package-layout.md) | AI Proxy 应用分层与能力包 |
 | [0016](decisions/0016-gocanon-template-alignment.md) | GoCanon 对齐与既有验证记录 |
 | [0017](decisions/0017-client-startup-probes.md) | 客户端启动探测 |
+| [0018](decisions/0018-upstream-api-key.md) | 上游 Secret、认证策略与分阶段接入 |
 
 开发和代码评审以 [AGENTS.md](../AGENTS.md) 为入口。

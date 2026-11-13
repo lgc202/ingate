@@ -8,6 +8,7 @@ import (
 	"k8s.io/apiserver/pkg/registry/rest"
 	configmapstorage "k8s.io/kubernetes/pkg/registry/core/configmap/storage"
 	namespacestorage "k8s.io/kubernetes/pkg/registry/core/namespace/storage"
+	secretstorage "k8s.io/kubernetes/pkg/registry/core/secret/storage"
 )
 
 func TestCoreAPIGroupInfo(t *testing.T) {
@@ -21,6 +22,7 @@ func TestCoreAPIGroupInfo(t *testing.T) {
 		"namespaces/status":   &namespacestorage.StatusREST{},
 		"namespaces/finalize": &namespacestorage.FinalizeREST{},
 		"configmaps":          &configmapstorage.REST{},
+		"secrets":             &secretstorage.REST{},
 	}
 	info := coreAPIGroupInfo(scheme, storage)
 	if info.Scheme != scheme {
@@ -42,9 +44,9 @@ func TestCoreAPIGroupInfo(t *testing.T) {
 		}
 	}
 
-	for _, resource := range []string{"pods", "secrets", "services"} {
+	for _, resource := range []string{"pods", "services"} {
 		if _, installed := versionedStorage[resource]; installed {
-			t.Errorf("coreAPIGroupInfo() installs %q, want only Namespace/ConfigMap storage", resource)
+			t.Errorf("coreAPIGroupInfo() installs unsupported resource %q", resource)
 		}
 	}
 

@@ -14,6 +14,7 @@ type GatewayV1alpha1Interface interface {
 	RESTClient() rest.Interface
 	AIBackendsGetter
 	BackendsGetter
+	BackendSecurityPoliciesGetter
 	GatewaysGetter
 	HTTPRoutesGetter
 	MCPRoutesGetter
@@ -31,6 +32,10 @@ func (c *GatewayV1alpha1Client) AIBackends(namespace string) AIBackendInterface 
 
 func (c *GatewayV1alpha1Client) Backends(namespace string) BackendInterface {
 	return newBackends(c, namespace)
+}
+
+func (c *GatewayV1alpha1Client) BackendSecurityPolicies(namespace string) BackendSecurityPolicyInterface {
+	return newBackendSecurityPolicies(c, namespace)
 }
 
 func (c *GatewayV1alpha1Client) Gateways(namespace string) GatewayInterface {

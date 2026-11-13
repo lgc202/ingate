@@ -30,6 +30,19 @@ func TestResourceHTTPContract(t *testing.T) {
 		spec, updatedSpec    map[string]any
 	}{
 		{
+			name: "provider-auth", kind: "BackendSecurityPolicy", resource: "backendsecuritypolicies",
+			spec: map[string]any{
+				"targetRefs": []any{map[string]any{"group": gatewayv1alpha1.GroupName, "kind": "AIBackend", "name": "missing-model"}},
+				"type":       "APIKey",
+				"apiKey":     map[string]any{"secretRef": map[string]any{"name": "missing-key"}},
+			},
+			updatedSpec: map[string]any{
+				"targetRefs": []any{map[string]any{"group": gatewayv1alpha1.GroupName, "kind": "AIBackend", "name": "another-model"}},
+				"type":       "APIKey",
+				"apiKey":     map[string]any{"secretRef": map[string]any{"name": "another-key"}},
+			},
+		},
+		{
 			name: "tools", kind: "MCPRoute", resource: "mcproutes",
 			spec: map[string]any{
 				"displayName": "重复展示名称",
@@ -608,6 +621,12 @@ func startGatewayAPI(t *testing.T) dynamic.Interface {
 func startAPIServer(t *testing.T) *rest.Config {
 	t.Helper()
 
+	return startAPIServerWithOptions(t, integrationTestOptions(t))
+}
+
+func integrationTestOptions(t *testing.T) *Options {
+	t.Helper()
+
 	options, err := NewOptions()
 	if err != nil {
 		t.Fatalf("NewOptions() error = %v", err)
@@ -619,7 +638,7 @@ func startAPIServer(t *testing.T) *rest.Config {
 	options.RecommendedOptions.Admission = nil
 	options.RecommendedOptions.Features.EnablePriorityAndFairness = false
 
-	return startAPIServerWithOptions(t, options)
+	return options
 }
 
 // startAPIServerWithOptions 使用用例指定的框架选项，存储、证书和监听端口仍全部隔离。

@@ -181,6 +181,7 @@ Envoy 读取固定系统 bundle `/etc/ssl/certs/ca-certificates.crt`，不是读
 Origin/信封反例、配置更新与在途视图、原生 ADS 订阅/删除/重连和编译发布恢复。
 这些测试可以验证受控输入下的本地契约，不等于运行了真实 Envoy 或模型提供商。
 
-尚未实现提供商密钥存储/注入/轮转、跨提供商转换、模型重试/计费/配额、完整 Responses API、
+原生 Secret 与 BackendSecurityPolicy 存储已按 [0018](../decisions/0018-upstream-api-key.md) 接入。
+尚未实现提供商密钥的运行时解析、注入与轮转、跨提供商转换、模型重试/计费/配额、完整 Responses API、
 完整 MCP 会话与聚合、配置分块、ADS 工作负载身份及控制面高可用。
 真实数据库、API Server/etcd、Envoy 与跨进程部署的统一验收按用户要求暂缓。

@@ -1,4 +1,4 @@
-// Package apiserver 通过 Kubernetes Generic API Server 提供 Namespace、ConfigMap 和声明式网关资源 API。
+// Package apiserver 通过 Kubernetes Generic API Server 提供原生核心资源和声明式网关资源 API。
 package apiserver
 
 import (

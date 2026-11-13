@@ -10,6 +10,7 @@ import (
 
 	aibackendstorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/aibackend"
 	backendstorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/backend"
+	backendsecuritypolicystorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/backendsecuritypolicy"
 	gatewaystorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/gateway"
 	routestorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/httproute"
 	mcproutestorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/mcproute"
@@ -70,18 +71,32 @@ func NewStorage(
 		return nil, fmt.Errorf("create MCPRoute REST storage: %w", err)
 	}
 
+	policyREST, policyStatusREST, err := backendsecuritypolicystorage.NewREST(scheme, optionsGetter)
+	if err != nil {
+		mcpRouteREST.Destroy()
+		modelRouteREST.Destroy()
+		aiBackendREST.Destroy()
+		backendREST.Destroy()
+		routeREST.Destroy()
+		gatewayREST.Destroy()
+
+		return nil, fmt.Errorf("create BackendSecurityPolicy REST storage: %w", err)
+	}
+
 	return map[string]rest.Storage{
-		"gateways":           gatewayREST,
-		"gateways/status":    statusREST,
-		"httproutes":         routeREST,
-		"httproutes/status":  routeStatusREST,
-		"backends":           backendREST,
-		"backends/status":    backendStatusREST,
-		"aibackends":         aiBackendREST,
-		"aibackends/status":  aiBackendStatusREST,
-		"modelroutes":        modelRouteREST,
-		"modelroutes/status": modelRouteStatusREST,
-		"mcproutes":          mcpRouteREST,
-		"mcproutes/status":   mcpRouteStatusREST,
+		"gateways":                       gatewayREST,
+		"gateways/status":                statusREST,
+		"httproutes":                     routeREST,
+		"httproutes/status":              routeStatusREST,
+		"backends":                       backendREST,
+		"backends/status":                backendStatusREST,
+		"aibackends":                     aiBackendREST,
+		"aibackends/status":              aiBackendStatusREST,
+		"modelroutes":                    modelRouteREST,
+		"modelroutes/status":             modelRouteStatusREST,
+		"mcproutes":                      mcpRouteREST,
+		"mcproutes/status":               mcpRouteStatusREST,
+		"backendsecuritypolicies":        policyREST,
+		"backendsecuritypolicies/status": policyStatusREST,
 	}, nil
 }

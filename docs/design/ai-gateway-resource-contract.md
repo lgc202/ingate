@@ -22,7 +22,7 @@
 
 基线裁决按 Gateway/Listener 和规范化路径判断冲突；阶段 B 的 [HTTPRoute 裁决](../../internal/controllermanager/controller/gateway/httproute.go)已保留同路径候选，按父引用独立附着。[Envoy 适配层](../../internal/controllermanager/dataplane/envoy/resources.go)按 Exact 优先、长 PathPrefix 优先稳定排序，IP/DNS 后端采用 EDS/STRICT_DNS。后端连接超时仍为 5 秒；上游 TLS 的当前实现边界见文末，不能由资源改名推断其部署已验收。
 
-当前 Admin 接口保留 [0005](../decisions/0005-admin-resource-management.md)的 API Server 写入、MySQL 异步查询分工；[资源存储映射](../../internal/apiserver/registry/gateway/storage.go)已有六种资源及其 status。D2 已接入 AIBackend、ModelRoute、MCPRoute 管理与查询投影，均已按用户指示提交，未推送。Namespace 原生 API 与生命周期已接入；六种业务资源的 Namespace 全链路切换已提交。派生 AI 配置通过 Delta ADS 下发，不再写入 ConfigMap；原生 ConfigMap API 保留，没有 Secret 或租约资源。本文不假设完整 Kubernetes 已存在。
+当前 Admin 接口保留 [0005](../decisions/0005-admin-resource-management.md)的 API Server 写入、MySQL 异步查询分工；[资源存储映射](../../internal/apiserver/registry/gateway/storage.go)已有六种业务资源及 BackendSecurityPolicy 的主资源和 status。D2 已接入 AIBackend、ModelRoute、MCPRoute 管理与查询投影，均已按用户指示提交，未推送。Namespace 原生 API 与生命周期已接入；六种业务资源的 Namespace 全链路切换已提交。派生 AI 配置通过 Delta ADS 下发，不再写入 ConfigMap；原生 ConfigMap API 保留，Secret 与 BackendSecurityPolicy 存储按 [0018](../decisions/0018-upstream-api-key.md) 接入，没有租约资源。本文不假设完整 Kubernetes 已存在。
 
 本稿输入是已确认讨论和现有代码，没有另建 PRD，也没有新增计费、配额、Agent、工具聚合、插件市场或多租户业务需求。
 
@@ -134,9 +134,9 @@ rules:
 
 schema 定义上游 API 格式，客户端操作由运行实现的标准路径决定。资源能被保存不表示请求已经能转发；模型创建与 MCP 单后端代理已接入数据面，具体操作范围见运行设计；真实服务的操作能力、认证与 TLS 部署仍须单独核对。
 
-拟参考官方 BackendSecurityPolicy，通过 targetRefs 附着 AIBackend，分别管理 API 契约和访问身份。它不是第四类路由，也不改变已确认引用关系。凭据权限、轮转和撤销本就具有独立生命周期，因此不再以「暂时减少资源」为理由把认证写死进 AIBackend。
+已按 [0018](../decisions/0018-upstream-api-key.md) 确认 BackendSecurityPolicy，通过 targetRefs 附着 AIBackend，分别管理 API 契约和访问身份。它不是第四类路由，也不改变已确认引用关系。凭据权限、轮转和撤销本就具有独立生命周期，因此不再以「暂时减少资源」为理由把认证写死进 AIBackend。
 
-这是新增待评审的策略建议，不是已批准的第七种 API：目标类型、冲突规则、凭据存储和首个认证形式通过独立 review 后才实现。字段沿用实际选定上游认证类型，不提前做通用注入 DSL、空凭据 resolver 或 providerOptions 字典；不允许明文密钥进入公开配置。
+BackendSecurityPolicy 已按 0018 接入声明式存储，首版支持 APIKey 和同 Namespace Secret 引用。策略冲突与凭据解析属于后续 Controller 阶段，存储成功只表示期望状态已保存。
 
 AIBackend 可被多条 ModelRoute 使用，也可访问该服务提供的多个模型。共享账号轮转不要求重写所有模型路由；路由切换模型不要求重建 Backend。认证或 TLS 的必需引用不可用时关闭该访问路径，不回退到无认证、客户端 Authorization 或其他账号。
 
@@ -365,11 +365,11 @@ backendRefs:
 
 我们需要区分三类身份：Admin API 管理员、AI/MCP 客户端、模型/MCP 上游账号。管理员 Session 不在数据面复用；后端 TLS 身份也不等同于提供商 APIKey。
 
-本文拟采用附着 AIBackend 的 BackendSecurityPolicy，以及 MCPRoute 后端引用上的 securityPolicy，分别对应官方模型与 MCP 的现有方式。前者需要独立策略生命周期；后者与该路由的单后端服务绑定一起变化，不为形式对称强行统一。无策略只表示未配置服务账号，不能表示继承客户端身份；有认证要求的服务必须在凭据方案完成后接入。
+模型认证采用附着 AIBackend 的 BackendSecurityPolicy，MCPRoute 后端引用上的 securityPolicy 保留为待独立确认的候选。无策略表示匿名访问配置，客户端身份透传仍需独立契约；有认证要求的服务须在运行时凭据注入完成后接入。
 
-当前 API Server 没有 Secret，不能只写 `secretRef` 就宣称可用。凭据存储仍需选择：安装具备独立权限与存储保护的凭据资源，或接入已有外部凭据系统。只做该选择的设计，不新建空 resolver 接口、文件监听替代设施或 Secret 业务 API。引用结构、版本关联、读权限、加密、轮转和撤销需独立定稿；真实 APIKey 接入在它之前停止。
+当前已接入原生 Secret 与 BackendSecurityPolicy 的资源存储，以及标准存储加密、认证和委托鉴权配置链。引用解析、策略冲突、认证资源编译、受保护 ADS 与运行时注入在后续阶段实现，见 [上游凭据设计](ai-credentials-and-runtime-config.md)。
 
-非敏感网络和领域配置可以进入查询投影；凭据内容不进入 MySQL、运行时公开快照、状态、日志或示例。Proxy 只获得处理所分配配置所需权限，不能借 Watch 权限读取全部管理员数据或所有凭据。API Server 的存储 integration 测试未覆盖这套权限。
+非敏感网络和领域配置可以进入查询投影；凭据内容不进入 MySQL、运行时公开快照、状态、日志或示例。Proxy 只获得处理所分配配置所需权限，不能借 Watch 权限读取全部管理员数据或所有凭据。本轮隔离 HTTPS 的 TokenReview/SAR 测试覆盖 Secret 的身份、Namespace 和操作拒绝；真实部署的组件身份与授权规则仍需验证。
 
 ## 管理接口和查询模型随资源一起替换
 
@@ -388,7 +388,7 @@ PUT 带 `version`，不允许改资源名；Repository 获取当前对象、核�
 | ModelRoute 直接指向网络 Backend | 已确认不采用；模型服务契约独立复用。多了引用校验和删除影响，Controller 在编译时解析，不增加数据面 API 查询跳数 |
 | 给 MCP 再增加一层 MCPBackend | 当前不采用；单后端服务参数放在 MCPRoute 的后端引用上。未来出现独立复用需求时再评审，不能为名称对称增加资源 |
 | 直接采用 Kubernetes Gateway API 全量类型与行为 | 当前采用自有 Group 和明确子集；Namespace 作用域已确认，不额外引入 GatewayClass/Service 管理；必须公开差异，不能宣称兼容认证 |
-| 所有策略都内联或都独立附着 | 不作统一规定；TLS 沿用 Envoy Gateway 内联子集，模型认证拟沿用独立 BackendSecurityPolicy，MCP 认证沿用引用内 securityPolicy。按独立权限/生命周期选择，不建立泛型 Policy 系统 |
+| 所有策略都内联或都独立附着 | 不作统一规定；TLS 沿用 Envoy Gateway 内联子集，模型认证采用独立 BackendSecurityPolicy，MCP 认证的引用内 securityPolicy 待独立确认。按独立权限/生命周期选择，不建立泛型 Policy 系统 |
 | 仍让每条路由只含一个父入口、一个匹配 | 本稿用 parent/rule/match 结构，按 parent 的标准 Conditions 表达附着、接纳和引用结果，不发明逐规则 status 协议 |
 | 用一个泛型协议对象处理 HTTP、模型和 MCP | 不采用；运行基础共用，协议资源和错误语义独立，不定义任意配置字典或插件接口 |
 
@@ -426,7 +426,7 @@ Gateway 和 HTTPRoute 当前由协调器写回已观测的接纳与引用结果�
 MySQL 事务、Namespace 自动清理、真实 Envoy 转发与 TLS、跨进程恢复需要各自环境验收，
 不能用 sqlmock 或 protobuf 检查替代。
 
-未实施的资源能力包括 BackendSecurityPolicy、Secret 凭据、安全策略附着、跨 Namespace 授权、
+未实施的资源能力包括上游凭据运行时解析与注入、安全策略附着裁决、跨 Namespace 授权、
 入口 HTTPS 和多目标协议路由；这些仍是独立设计范围。当前 MCP 版本已固定，但外部客户端兼容性
 尚未验收。不采用历史全局实例确认、每请求整份 revision 相等或双版本发布候选。
 不提供未测量的 QPS、容量或撤销时限承诺。
