@@ -9,6 +9,7 @@ import (
 	"time"
 
 	kratoserrors "github.com/go-kratos/kratos/v3/errors"
+	kratosgrpc "github.com/go-kratos/kratos/v3/transport/grpc"
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
 	"google.golang.org/grpc"
@@ -151,6 +152,12 @@ func newTestGRPCConnection(t *testing.T) (*grpc.ClientConn, *clientfake.Clientse
 	t.Helper()
 
 	_, grpcServer, backend := newTestServers()
+
+	return connectTestGRPCServer(t, grpcServer), backend
+}
+
+func connectTestGRPCServer(t *testing.T, grpcServer *kratosgrpc.Server) *grpc.ClientConn {
+	t.Helper()
 	listener := bufconn.Listen(1024 * 1024)
 	done := make(chan error, 1)
 	go func() {
@@ -191,5 +198,5 @@ func newTestGRPCConnection(t *testing.T) (*grpc.ClientConn, *clientfake.Clientse
 		}
 	})
 
-	return connection, backend
+	return connection
 }

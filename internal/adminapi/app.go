@@ -20,6 +20,7 @@ import (
 	accountservice "github.com/lgc202/ingate/internal/adminapi/service/account"
 	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
 	backendservice "github.com/lgc202/ingate/internal/adminapi/service/backend"
+	credentialservice "github.com/lgc202/ingate/internal/adminapi/service/credential"
 	gatewayservice "github.com/lgc202/ingate/internal/adminapi/service/gateway"
 	httprouteservice "github.com/lgc202/ingate/internal/adminapi/service/httproute"
 	mcprouteservice "github.com/lgc202/ingate/internal/adminapi/service/mcproute"
@@ -134,6 +135,7 @@ func newApp(
 	aiBackends := repository.NewAIBackend(apiServerStore, mysqlStore)
 	modelRoutes := repository.NewModelRoute(apiServerStore, mysqlStore)
 	mcpRoutes := repository.NewMCPRoute(apiServerStore, mysqlStore)
+	credentials := repository.NewCredential(apiServerStore, apiServerStore.Metadata())
 
 	gatewayService := gatewayservice.New(gateways)
 	httpRouteService := httprouteservice.New(httpRoutes)
@@ -141,6 +143,7 @@ func newApp(
 	aiBackendService := aibackendservice.New(aiBackends)
 	modelRouteService := modelrouteservice.New(modelRoutes)
 	mcpRouteService := mcprouteservice.New(mcpRoutes)
+	credentialService := credentialservice.New(credentials)
 
 	gatewayHandler := handler.NewGateway(gatewayService)
 	httpRouteHandler := handler.NewHTTPRoute(httpRouteService)
@@ -148,6 +151,7 @@ func newApp(
 	aiBackendHandler := handler.NewAIBackend(aiBackendService)
 	modelRouteHandler := handler.NewModelRoute(modelRouteService)
 	mcpRouteHandler := handler.NewMCPRoute(mcpRouteService)
+	credentialHandler := handler.NewCredential(credentialService)
 	accountHandler := handler.NewAccount(accountService)
 
 	handlers := server.Handlers{
@@ -157,6 +161,7 @@ func newApp(
 		AIBackend:  aiBackendHandler,
 		ModelRoute: modelRouteHandler,
 		MCPRoute:   mcpRouteHandler,
+		Credential: credentialHandler,
 		Account:    accountHandler,
 	}
 	middlewareChain := server.NewMiddlewareChain(logger, middleware.RequireSession(accountService))

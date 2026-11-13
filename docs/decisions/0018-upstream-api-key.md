@@ -215,3 +215,39 @@ Controller、生命周期和测试规范。手写代码按声明、调用与状�
 计算图、ADS、Proxy 视图及模型 Service 的竞态检查通过，固定协议生成命令重跑后
 55 个生成 Go 文件的内容哈希一致。新增文件尾部空白与文档本地链接检查通过。
 真实 Envoy/提供商调用、完整委托授权部署及控制台凭据管理仍待后续验收或实现。
+
+## 凭据管理 API 实现与审查
+
+Admin API 新增 CredentialService 的创建、详情、列表、更新和删除，HTTP 与 gRPC
+共用既有管理员 Session、协议校验与错误响应。Service 生成 credential- 前缀的稳定名称，
+展示名称存入注解，允许重复。Repository 写入原生 Opaque Secret，只管理带
+gateway.ingate.io/credential-type=api-key 标签的对象。
+
+详情和列表使用 Kubernetes 官方 metadata 客户端，响应只保留管理元数据。
+列表直接使用原生 Limit/Continue，协议暴露 page_size、page_token 和 next_page_token，
+默认每页 50 项，上限 200 项。凭据元数据直接读取 API Server。
+更新通过带 resourceVersion 的 Merge Patch 原子检查版本，省略 api_key 时保留密钥，
+显式提交时校验并替换。删除核对管理标签并携带 UID、resourceVersion 前置条件。
+外部存储错误的文本由固定消息替代，Unwrap 保留分类与原因链。
+
+本轮重新核对 GoCanon 构建 1bb46c0，规则来源为
+/Users/lgc202/workspace/source/lgc202/gocanon，checkout revision 为
+1bb46c058fb0febb4354a9324431b1bad2a4f2fe，工作区 clean。
+完整读取开发入口、规范索引、Web 布局、Repository 边界与请求校验，
+对照 Book 的完整 Handler、Service、Repository 参考及函数、错误、测试规范审查。
+API 追加工具因 .dev/tmux.sock 无法扫描项目，手写接线按上述完整参考及现有结构适配，
+协议代码由仓库固定版本 Buf 生成。
+
+- 声明顺序以 CredentialHandler 的类型、构造入口、协议方法、转换与错误适配为依据。Service 和 Repository 的同一接收者方法集中排列。
+- 协议负责结构校验，Service 构造原生 Secret，Repository 保留 API Server 错误分类并屏蔽外部敏感文本，Handler 只转换 Service 错误。
+- Repository 按元数据读取、管理范围或版本核对、补丁构造、调用和结果裁剪分隔阶段。测试按准备、操作和断言复查空行，赋值与对应错误检查保持相邻。
+
+已通过 gofmt、git diff --check、全仓 golangci-lint、go vet、go test、go build 和 proto-lint。
+API Server 全部 integration 测试及该标签下 lint 通过，凭据 Repository 与 Server 竞态检查通过。
+原生 API Server/etcd 用例验证元数据 HTTP 响应不含 Secret.data、筛选与游标分页、
+只改展示名称保留密钥、显式轮转和陈旧版本冲突。HTTP/gRPC 用例覆盖认证与协议校验先于存储，
+并检查查询范围、可选密钥存在性、响应脱敏及存储错误保留原因。
+手写文件完成独立空行复查，新增文件尾部空白与文档本地链接检查通过。
+固定协议生成命令重跑后，包含本次新增文件的 58 个生成 Go 文件内容哈希一致。
+
+管理 API 的策略绑定与控制台操作留在后续步骤，真实 Envoy/提供商调用及完整委托授权部署仍待验收。

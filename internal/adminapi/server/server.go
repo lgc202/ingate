@@ -17,6 +17,7 @@ type Handlers struct {
 	ModelRoute *handler.ModelRouteHandler
 	MCPRoute   *handler.MCPRouteHandler
 	Account    *handler.AccountHandler
+	Credential *handler.CredentialHandler
 }
 
 // New 构造并注册 Admin API 的入站服务，但不开始监听端口。
@@ -48,6 +49,9 @@ func New(
 
 	adminv1.RegisterMCPRouteServiceHTTPServer(httpServer, handlers.MCPRoute)
 	adminv1.RegisterMCPRouteServiceServer(grpcServer, handlers.MCPRoute)
+
+	adminv1.RegisterCredentialServiceHTTPServer(httpServer, handlers.Credential)
+	adminv1.RegisterCredentialServiceServer(grpcServer, handlers.Credential)
 
 	return httpServer, grpcServer
 }

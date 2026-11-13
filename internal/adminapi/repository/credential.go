@@ -1,0 +1,185 @@
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	coreclient "k8s.io/client-go/kubernetes/typed/core/v1"
+	"k8s.io/client-go/metadata"
+)
+
+const (
+	// CredentialTypeLabel 标识本管理接口拥有的 Secret 类型。
+	CredentialTypeLabel = "gateway.ingate.io/credential-type"
+	// CredentialTypeAPIKey 标识上游 Bearer API Key 凭据。
+	CredentialTypeAPIKey = "api-key"
+	// CredentialDisplayNameAnnotation 保存可修改、可重复的展示名称。
+	CredentialDisplayNameAnnotation = "gateway.ingate.io/display-name"
+)
+
+// Credential 使用原生 Secret 写入和元数据查询，向上层只交付管理所需字段。
+type Credential struct {
+	client   coreclient.SecretsGetter
+	metadata metadata.Interface
+}
+
+// CredentialInfo 是凭据元数据，响应类型中没有密钥字段。
+type CredentialInfo struct {
+	Namespace   string
+	Name        string
+	DisplayName string
+	CreateTime  time.Time
+	Version     string
+}
+
+// CredentialPage 保留原生 continue 游标。
+type CredentialPage struct {
+	Items         []CredentialInfo
+	NextPageToken string
+}
+
+// CredentialListParams 保存元数据查询所需的 Namespace 和原生分页参数。
+type CredentialListParams struct {
+	Namespace string
+	PageSize  int32
+	PageToken string
+}
+
+// credentialStorageError 屏蔽可能含密钥的外部错误文本，同时保留错误分类和原因链。
+type credentialStorageError struct {
+	cause error
+}
+
+var secretResource = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
+
+// NewCredential 注入同一 API Server 的原生写入与元数据客户端。
+func NewCredential(client coreclient.SecretsGetter, meta metadata.Interface) *Credential {
+	return &Credential{client: client, metadata: meta}
+}
+
+// Create 保存 Service 构造的 Secret，并裁剪为管理元数据。
+func (r *Credential) Create(ctx context.Context, secret *corev1.Secret) (CredentialInfo, error) {
+	created, err := r.client.Secrets(secret.Namespace).Create(ctx, secret.DeepCopy(), metav1.CreateOptions{})
+	if err != nil {
+		return CredentialInfo{}, translateCredentialError(err)
+	}
+
+	return credentialFromMetadata(created.ObjectMeta), nil
+}
+
+// Get 通过 PartialObjectMetadata 读取已纳入凭据管理的 Secret。
+func (r *Credential) Get(ctx context.Context, namespace, name string) (CredentialInfo, error) {
+	current, err := r.metadata.Resource(secretResource).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return CredentialInfo{}, translateCredentialError(err)
+	}
+
+	if current.Labels[CredentialTypeLabel] != CredentialTypeAPIKey {
+		return CredentialInfo{}, ErrNotFound
+	}
+
+	return credentialFromMetadata(current.ObjectMeta), nil
+}
+
+// List 使用原生标签筛选、Limit 和 Continue，不读取 Secret.data。
+func (r *Credential) List(ctx context.Context, params CredentialListParams) (CredentialPage, error) {
+	list, err := r.metadata.Resource(secretResource).Namespace(params.Namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: CredentialTypeLabel + "=" + CredentialTypeAPIKey,
+		Limit:         int64(params.PageSize),
+		Continue:      params.PageToken,
+	})
+	if err != nil {
+		return CredentialPage{}, translateCredentialError(err)
+	}
+
+	items := make([]CredentialInfo, len(list.Items))
+	for i, item := range list.Items {
+		items[i] = credentialFromMetadata(item.ObjectMeta)
+	}
+
+	return CredentialPage{Items: items, NextPageToken: list.Continue}, nil
+}
+
+// Update 用 Merge Patch 修改展示名并可选替换密钥；resourceVersion 由 API Server 原子比较。
+// Data 为 nil 时保留原密钥。Patch 的响应协商为元数据，避免读取保留的原密钥。
+func (r *Credential) Update(ctx context.Context, secret *corev1.Secret) (CredentialInfo, error) {
+	current, err := r.Get(ctx, secret.Namespace, secret.Name)
+	if err != nil {
+		return CredentialInfo{}, err
+	}
+
+	if current.Version != secret.ResourceVersion {
+		return CredentialInfo{}, ErrConflict
+	}
+
+	patch := map[string]any{
+		"metadata": map[string]any{
+			"resourceVersion": secret.ResourceVersion,
+			"annotations":     map[string]string{CredentialDisplayNameAnnotation: secret.Annotations[CredentialDisplayNameAnnotation]},
+		},
+	}
+	if secret.Data != nil {
+		patch["data"] = secret.Data
+	}
+
+	data, err := json.Marshal(patch)
+	if err != nil {
+		return CredentialInfo{}, fmt.Errorf("encode credential patch: %w", err)
+	}
+
+	updated, err := r.metadata.Resource(secretResource).Namespace(secret.Namespace).Patch(ctx, secret.Name, types.MergePatchType, data, metav1.PatchOptions{})
+	if err != nil {
+		return CredentialInfo{}, translateCredentialError(err)
+	}
+
+	return credentialFromMetadata(updated.ObjectMeta), nil
+}
+
+// Delete 在核对管理标签后，使用 UID 与版本前置条件删除同一个对象实例。
+func (r *Credential) Delete(ctx context.Context, namespace, name string) error {
+	resources := r.metadata.Resource(secretResource).Namespace(namespace)
+	current, err := resources.Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return translateCredentialError(err)
+	}
+
+	if current.Labels[CredentialTypeLabel] != CredentialTypeAPIKey {
+		return ErrNotFound
+	}
+
+	if err := resources.Delete(ctx, name, metav1.DeleteOptions{
+		Preconditions: &metav1.Preconditions{UID: new(current.UID), ResourceVersion: new(current.ResourceVersion)},
+	}); err != nil {
+		return translateCredentialError(err)
+	}
+
+	return nil
+}
+
+func (e *credentialStorageError) Error() string {
+	return "credential API server operation failed"
+}
+
+func (e *credentialStorageError) Unwrap() error {
+	return e.cause
+}
+
+func credentialFromMetadata(meta metav1.ObjectMeta) CredentialInfo {
+	return CredentialInfo{
+		Namespace:   meta.Namespace,
+		Name:        meta.Name,
+		DisplayName: meta.Annotations[CredentialDisplayNameAnnotation],
+		CreateTime:  meta.CreationTimestamp.Time,
+		Version:     meta.ResourceVersion,
+	}
+}
+
+func translateCredentialError(err error) error {
+	return translateResourceError(&credentialStorageError{cause: err})
+}

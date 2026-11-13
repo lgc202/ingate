@@ -113,8 +113,8 @@ AI Proxy 只在受保护 UDS 上使用这些值。标识用于定位入口，不
 
 [envoyclient.New](../../internal/aiproxy/pkg/envoyclient/client.go) 返回原生 HTTP Client：
 只拨指定 UDS，不读取环境代理，不跟随重定向，不自动解压，不做 TCP 或提供商直连回退。
-Service 从已选目标构造请求，不采用客户端 URL、查询参数或 Host；模型只保留 Accept，
-不透传客户端密钥或 Cookie，也不自动注入提供商凭据。
+Service 从已选目标构造请求，不采用客户端 URL、查询参数或 Host；模型只保留 Accept。
+选中目标后，按已捕获视图中的认证绑定注入提供商 Bearer 凭据，客户端密钥或 Cookie 不参与上游认证。
 
 Go 写入内容寻址的 target Header，Envoy 用精确 Header 与 POST 匹配静态 Cluster，
 不使用客户端可任意选择 Cluster 的 cluster_header。转发上游前移除目标 Header，
@@ -183,7 +183,8 @@ Origin/信封反例、配置更新与在途视图、原生 ADS 订阅/删除/重
 这些测试可以验证受控输入下的本地契约，不等于运行了真实 Envoy 或模型提供商。
 
 原生 Secret 与 BackendSecurityPolicy 存储已按 [0018](../decisions/0018-upstream-api-key.md) 接入。
-提供商 Bearer 密钥已接通原生 Secret、Policy、独立认证资源、注入与轮转；凭据管理界面待实现。
+提供商 Bearer 密钥已接通原生 Secret、Policy、独立认证资源、注入、轮转及凭据管理 API；
+策略绑定管理接口与凭据管理界面待实现。
 尚未实现跨提供商转换、模型重试/计费/配额、完整 Responses API、
 完整 MCP 会话与聚合、配置分块、ADS 自动证书管理及控制面高可用。
 真实数据库、API Server/etcd、Envoy 与跨进程部署的统一验收按用户要求暂缓。

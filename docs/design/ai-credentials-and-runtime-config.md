@@ -136,7 +136,42 @@ AI Proxy 捕获不可变视图并注入 Authorization Bearer，网络出口仍�
 
 控制台提供凭据创建、替换和删除，模型服务选择凭据。查询返回元数据与配置状态，
 Secret 原文不进入 MySQL、普通查询响应、日志或公开配置转储。
-凭据管理 API 和控制台操作在后续阶段接入，当前通过原生 Secret 和 Policy API 配置。
+凭据管理 API 已接入，策略绑定通过原生 Policy API 配置。绑定管理接口与控制台操作待实现。
+
+## 管理 API 接入
+
+Admin API 在现有管理员 Session 链下提供 Namespace 级 credentials 资源。
+创建时生成 credential- 前缀的稳定名称，展示名称允许重复，保存在
+gateway.ingate.io/display-name 注解中。原生 Opaque Secret 使用
+gateway.ingate.io/credential-type=api-key 标签标明凭据管理范围。
+接口只管理带该标签的 Secret，Secret 的稳定名称供 Policy 引用。
+
+创建提交 display_name 与 api_key。详情及列表只返回 Namespace、稳定名称、展示名称、
+创建时间与 version，使用 Kubernetes 官方元数据客户端读取 PartialObjectMetadata。
+列表使用 page_size、page_token 与 next_page_token，直接使用原生 Limit/Continue，
+默认每页 50 项，上限 200 项。元数据与密钥保存在同一个权威 Secret 中。
+原生响应协商保证详情、列表和更新响应只包含元数据。[Kubernetes 元数据查询](https://kubernetes.io/docs/reference/using-api/api-concepts/#metadata-only-fetches)
+
+HTTP 入口为 `/api/admin/v1/namespaces/{namespace}/credentials`，共用现有 Session、
+请求校验和错误响应。gRPC 入口为 `admin.v1.CredentialService`，使用同一条认证与校验链。
+
+| 操作 | HTTP 方法与路径 | 主要字段 |
+| --- | --- | --- |
+| 创建 | `POST /credentials` | `display_name`、`api_key` |
+| 详情 | `GET /credentials/{name}` | 返回元数据 |
+| 列表 | `GET /credentials` | `page_size`、`page_token`，返回 `next_page_token` |
+| 更新 | `PUT /credentials/{name}` | `version`、`display_name`、可选 `api_key` |
+| 删除 | `DELETE /credentials/{name}` | 删除指定凭据 |
+
+表中路径均相对于同一 Namespace 前缀。HTTP JSON 同时接受 protobuf 的 snake_case 与 camelCase 字段名。
+
+更新提交 version 和 display_name，可选提交 api_key。
+省略密钥保留原值，显式提交时按 RFC 6750 Bearer 语法校验并执行替换。原生 Merge Patch 携带 resourceVersion，
+由 API Server 原子裁决并发版本，响应按元数据协商。
+删除先读取元数据核对管理标签，再携带 UID 与资源版本前置条件，避免删除期间的并发替换。
+存储错误对上层提供固定的错误文本并保留进程内原因链，防止外部错误回显密钥。
+
+管理 API 的 Secret CRUD 与模型服务的 Policy 绑定分别接入，绑定及控制台属于后续步骤。
 
 更新、删除、在途流和失联行为以 0018 为准。配置传播期间可能仍使用旧密钥，
 需要立即作废时应同时在提供商侧撤销。

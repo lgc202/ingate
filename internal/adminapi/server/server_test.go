@@ -229,6 +229,14 @@ func newTestServersWithStore(
 	authentication kratosmiddleware.Middleware,
 	store *mysqlstore.Store,
 ) (*kratoshttp.Server, *kratosgrpc.Server, *clientfake.Clientset) {
+	return newTestServersWithCredential(authentication, store, handler.NewCredential(nil))
+}
+
+func newTestServersWithCredential(
+	authentication kratosmiddleware.Middleware,
+	store *mysqlstore.Store,
+	credential *handler.CredentialHandler,
+) (*kratoshttp.Server, *kratosgrpc.Server, *clientfake.Clientset) {
 	client := clientfake.NewSimpleClientset()
 	gateways := repository.NewGateway(client.GatewayV1alpha1(), store)
 	routes := repository.NewHTTPRoute(client.GatewayV1alpha1(), store)
@@ -263,6 +271,7 @@ func newTestServersWithStore(
 		ModelRoute: modelRouteHandler,
 		MCPRoute:   mcpRouteHandler,
 		Account:    handler.NewAccount(nil),
+		Credential: credential,
 	}
 	chain := server.NewMiddlewareChain(slog.New(slog.NewTextHandler(io.Discard, nil)), authentication)
 	httpServer, grpcServer := server.New(config, handlers, chain)
