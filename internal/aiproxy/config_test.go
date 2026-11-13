@@ -75,6 +75,8 @@ func TestLoadConfigRejectsInvalidInputs(t *testing.T) {
 		{name: "empty address", data: strings.Replace(validStartupYAML, "127.0.0.1:18000", "''", 1)},
 		{name: "missing node", data: strings.Replace(validStartupYAML, "ingate-ai-proxy-1", "''", 1)},
 		{name: "zero response limit", data: strings.Replace(validStartupYAML, "16777216", "0", 1)},
+		{name: "partial discovery TLS", data: strings.Replace(validStartupYAML, "  max_response_bytes:", "  tls: {server_name: controller.ingate.internal}\n  max_response_bytes:", 1)},
+		{name: "unsupported TLS bypass", data: strings.Replace(validStartupYAML, "  max_response_bytes:", "  tls: {insecure_skip_verify: true}\n  max_response_bytes:", 1)},
 		{name: "invalid address", data: strings.Replace(validStartupYAML, "127.0.0.1:18000", "no-port", 1)},
 		{name: "empty discovery host", data: strings.Replace(validStartupYAML, "127.0.0.1:18000", "':18000'", 1)},
 		{name: "named discovery port", data: strings.Replace(validStartupYAML, "127.0.0.1:18000", "127.0.0.1:http", 1)},

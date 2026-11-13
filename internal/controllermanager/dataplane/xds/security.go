@@ -1,0 +1,120 @@
+package xds
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"strings"
+
+	discoveryv3 "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/peer"
+	"google.golang.org/grpc/status"
+
+	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
+)
+
+// SecurityConfig 保存已通过启动契约校验的 ADS 证书路径与客户端授权名单。
+// Clients 的 key 是明确的小写 DNS SAN，value 为 envoy 或 ai-proxy。
+type SecurityConfig struct {
+	CertificateFile string
+	PrivateKeyFile  string
+	ClientCAFile    string
+	Clients         map[string]string
+}
+
+// Security 保存启动时冻结的 TLS 身份与订阅授权名单。
+type Security struct {
+	credentials credentials.TransportCredentials
+	clients     map[string]string
+}
+
+// LoadSecurity 读取证书并准备原生 mTLS 与订阅授权，不启动监听或后台任务。
+// 授权名单复制后冻结；文件更新需要重新构造并重启 Server。
+func LoadSecurity(config SecurityConfig) (*Security, error) {
+	certificate, err := tls.LoadX509KeyPair(config.CertificateFile, config.PrivateKeyFile)
+	if err != nil {
+		return nil, fmt.Errorf("load ADS server certificate: %w", err)
+	}
+
+	ca, err := os.ReadFile(config.ClientCAFile)
+	if err != nil {
+		return nil, fmt.Errorf("read ADS client CA file: %w", err)
+	}
+
+	clientCAs := x509.NewCertPool()
+	if !clientCAs.AppendCertsFromPEM(ca) {
+		return nil, errors.New("ADS client CA file contains no certificates")
+	}
+
+	tlsConfig := &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		Certificates: []tls.Certificate{certificate},
+		ClientCAs:    clientCAs,
+		ClientAuth:   tls.RequireAndVerifyClientCert,
+	}
+
+	return &Security{
+		credentials: credentials.NewTLS(tlsConfig),
+		clients:     maps.Clone(config.Clients),
+	}, nil
+}
+
+// authenticate 只在原生 OnDeltaStreamOpen 中执行一次，返回该流的只读角色集合。
+func (s *Security) authenticate(ctx context.Context) (map[string]bool, error) {
+	remote, ok := peer.FromContext(ctx)
+	if !ok {
+		return nil, status.Error(codes.Unauthenticated, "verified client certificate is required")
+	}
+
+	transport, ok := remote.AuthInfo.(credentials.TLSInfo)
+	if !ok || len(transport.State.VerifiedChains) == 0 {
+		return nil, status.Error(codes.Unauthenticated, "verified client certificate is required")
+	}
+
+	// TLS 已完成证书链、有效期和客户端用途验证。此处只从明确 DNS SAN 匹配授权名单。
+	roles := make(map[string]bool)
+	for _, dnsName := range transport.State.VerifiedChains[0][0].DNSNames {
+		if role, exists := s.clients[strings.ToLower(dnsName)]; exists {
+			roles[role] = true
+		}
+	}
+
+	if len(roles) == 0 {
+		return nil, status.Error(codes.PermissionDenied, "client certificate identity is not permitted")
+	}
+
+	return roles, nil
+}
+
+func (c *callbacks) authorizeRequest(streamID int64, request *discoveryv3.DeltaDiscoveryRequest) error {
+	if c.security == nil {
+		return nil
+	}
+
+	// 原生 Delta ADS 在开流成功后才处理请求，关闭回调在请求循环退出后执行。
+	c.mu.Lock()
+	roles := c.streams[streamID].roles
+	c.mu.Unlock()
+
+	// 角色集合在开流时冻结，关闭只删除状态映射，不修改已取得的只读集合。
+	if request.Node != nil && request.Node.Cluster != sharedDataPlaneCluster {
+		return status.Error(codes.PermissionDenied, "discovery data plane group is not permitted")
+	}
+
+	allowed := roles["envoy"] && supportedResourceType(request.TypeUrl) && request.TypeUrl != aidataplanev1.ResourceType
+	if request.TypeUrl == aidataplanev1.ResourceType {
+		allowed = roles["ai-proxy"]
+	}
+
+	if !allowed {
+		return status.Error(codes.PermissionDenied, "discovery resource type is not permitted")
+	}
+
+	return nil
+}

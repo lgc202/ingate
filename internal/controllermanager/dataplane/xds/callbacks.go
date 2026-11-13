@@ -12,9 +12,10 @@ import (
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 )
 
-// callbacks 关联 Delta ADS 的 ACK/NACK；不参与配置发布或就绪判定。
+// callbacks 持有 Delta ADS 的流身份与 ACK/NACK 关联状态。
 type callbacks struct {
-	logger logr.Logger
+	logger   logr.Logger
+	security *Security
 
 	// mu 保护 streams 及其中的状态；日志在解锁后写入。
 	mu      sync.Mutex
@@ -24,6 +25,8 @@ type callbacks struct {
 type streamState struct {
 	nodeID    string
 	responses map[string]responseState
+	// roles 从已验证的 mTLS 身份取得，创建后只读；nil 表示开发通道。
+	roles map[string]bool
 }
 
 type responseState struct {
@@ -38,10 +41,19 @@ func newCallbacks(logger logr.Logger) *callbacks {
 	}
 }
 
-// OnDeltaStreamOpen 为新流分配独立的响应关联状态。
-func (c *callbacks) OnDeltaStreamOpen(_ context.Context, streamID int64, _ string) error {
+// OnDeltaStreamOpen 校验已启用的 mTLS 身份，再初始化角色与响应关联状态。
+func (c *callbacks) OnDeltaStreamOpen(ctx context.Context, streamID int64, _ string) error {
+	var roles map[string]bool
+	if c.security != nil {
+		var err error
+		roles, err = c.security.authenticate(ctx)
+		if err != nil {
+			return err
+		}
+	}
+
 	c.mu.Lock()
-	c.streams[streamID] = &streamState{responses: make(map[string]responseState)}
+	c.streams[streamID] = &streamState{responses: make(map[string]responseState), roles: roles}
 	c.mu.Unlock()
 
 	return nil
@@ -54,9 +66,13 @@ func (c *callbacks) OnDeltaStreamClosed(streamID int64, _ *corev3.Node) {
 	c.mu.Unlock()
 }
 
-// OnStreamDeltaRequest 只关联同流、同类型、同 nonce 的响应；不拒绝订阅或终止 NACK 流。
+// OnStreamDeltaRequest 先校验已认证流的订阅权限，再关联同流、同类型、同 nonce 的响应。
 // Delta 无客户端整体版本，SystemVersionInfo 仅供诊断，不代表逐资源接受状态。
 func (c *callbacks) OnStreamDeltaRequest(streamID int64, request *discoveryv3.DeltaDiscoveryRequest) error {
+	if err := c.authorizeRequest(streamID, request); err != nil {
+		return err
+	}
+
 	nodeID, response := c.responseForRequest(streamID, request)
 	if request.GetResponseNonce() == "" || !supportedResourceType(request.GetTypeUrl()) {
 		return nil

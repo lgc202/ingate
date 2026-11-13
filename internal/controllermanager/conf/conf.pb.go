@@ -27,9 +27,11 @@ const (
 type Bootstrap struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// mysql 配置资源查询模型使用的 MySQL。
-	Mysql         *MySQL `protobuf:"bytes,1,opt,name=mysql,proto3" json:"mysql,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Mysql *MySQL `protobuf:"bytes,1,opt,name=mysql,proto3" json:"mysql,omitempty"`
+	// discovery_security 配置 ADS 的 mTLS 与证书身份授权；省略时为无敏感资源的开发通道。
+	DiscoverySecurity *DiscoverySecurity `protobuf:"bytes,2,opt,name=discovery_security,json=discoverySecurity,proto3" json:"discovery_security,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Bootstrap) Reset() {
@@ -69,6 +71,83 @@ func (x *Bootstrap) GetMysql() *MySQL {
 	return nil
 }
 
+func (x *Bootstrap) GetDiscoverySecurity() *DiscoverySecurity {
+	if x != nil {
+		return x.DiscoverySecurity
+	}
+	return nil
+}
+
+// DiscoverySecurity 的证书与授权名单在启动时加载，更新需要重启组件。
+type DiscoverySecurity struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	CertificateFile string                 `protobuf:"bytes,1,opt,name=certificate_file,json=certificateFile,proto3" json:"certificate_file,omitempty"`
+	PrivateKeyFile  string                 `protobuf:"bytes,2,opt,name=private_key_file,json=privateKeyFile,proto3" json:"private_key_file,omitempty"`
+	ClientCaFile    string                 `protobuf:"bytes,3,opt,name=client_ca_file,json=clientCaFile,proto3" json:"client_ca_file,omitempty"`
+	// clients 将已验证证书中的明确 DNS SAN 关联到可订阅的组件角色。
+	Clients       map[string]string `protobuf:"bytes,4,rep,name=clients,proto3" json:"clients,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscoverySecurity) Reset() {
+	*x = DiscoverySecurity{}
+	mi := &file_controllermanager_conf_conf_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscoverySecurity) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscoverySecurity) ProtoMessage() {}
+
+func (x *DiscoverySecurity) ProtoReflect() protoreflect.Message {
+	mi := &file_controllermanager_conf_conf_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscoverySecurity.ProtoReflect.Descriptor instead.
+func (*DiscoverySecurity) Descriptor() ([]byte, []int) {
+	return file_controllermanager_conf_conf_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *DiscoverySecurity) GetCertificateFile() string {
+	if x != nil {
+		return x.CertificateFile
+	}
+	return ""
+}
+
+func (x *DiscoverySecurity) GetPrivateKeyFile() string {
+	if x != nil {
+		return x.PrivateKeyFile
+	}
+	return ""
+}
+
+func (x *DiscoverySecurity) GetClientCaFile() string {
+	if x != nil {
+		return x.ClientCaFile
+	}
+	return ""
+}
+
+func (x *DiscoverySecurity) GetClients() map[string]string {
+	if x != nil {
+		return x.Clients
+	}
+	return nil
+}
+
 // MySQL 配置资源查询模型使用的数据库连接。
 type MySQL struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -90,7 +169,7 @@ type MySQL struct {
 
 func (x *MySQL) Reset() {
 	*x = MySQL{}
-	mi := &file_controllermanager_conf_conf_proto_msgTypes[1]
+	mi := &file_controllermanager_conf_conf_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -102,7 +181,7 @@ func (x *MySQL) String() string {
 func (*MySQL) ProtoMessage() {}
 
 func (x *MySQL) ProtoReflect() protoreflect.Message {
-	mi := &file_controllermanager_conf_conf_proto_msgTypes[1]
+	mi := &file_controllermanager_conf_conf_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -115,7 +194,7 @@ func (x *MySQL) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MySQL.ProtoReflect.Descriptor instead.
 func (*MySQL) Descriptor() ([]byte, []int) {
-	return file_controllermanager_conf_conf_proto_rawDescGZIP(), []int{1}
+	return file_controllermanager_conf_conf_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *MySQL) GetDsn() string {
@@ -164,9 +243,19 @@ var File_controllermanager_conf_conf_proto protoreflect.FileDescriptor
 
 const file_controllermanager_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"!controllermanager/conf/conf.proto\x12\x16controllermanager.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"H\n" +
+	"!controllermanager/conf/conf.proto\x12\x16controllermanager.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\xa2\x01\n" +
 	"\tBootstrap\x12;\n" +
-	"\x05mysql\x18\x01 \x01(\v2\x1d.controllermanager.conf.MySQLB\x06\xbaH\x03\xc8\x01\x01R\x05mysql\"\xb2\x04\n" +
+	"\x05mysql\x18\x01 \x01(\v2\x1d.controllermanager.conf.MySQLB\x06\xbaH\x03\xc8\x01\x01R\x05mysql\x12X\n" +
+	"\x12discovery_security\x18\x02 \x01(\v2).controllermanager.conf.DiscoverySecurityR\x11discoverySecurity\"\xed\x03\n" +
+	"\x11DiscoverySecurity\x122\n" +
+	"\x10certificate_file\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x0fcertificateFile\x121\n" +
+	"\x10private_key_file\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x0eprivateKeyFile\x12-\n" +
+	"\x0eclient_ca_file\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\fclientCaFile\x12u\n" +
+	"\aclients\x18\x04 \x03(\v26.controllermanager.conf.DiscoverySecurity.ClientsEntryB#\xbaH \x9a\x01\x1d\b\x01\"\x04r\x02h\x01*\x13r\x11R\x05envoyR\bai-proxyR\aclients\x1a:\n" +
+	"\fClientsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:\x8e\x01\xbaH\x8a\x01\x1a\x87\x01\n" +
+	"\"discovery_security.canonical_names\x12.client DNS identities must use lowercase names\x1a1this.clients.all(name, name == name.lowerAscii())\"\xb2\x04\n" +
 	"\x05MySQL\x12\x19\n" +
 	"\x03dsn\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x03dsn\x129\n" +
 	"\x14max_open_connections\x18\x02 \x01(\x05B\a\xbaH\x04\x1a\x02 \x00R\x12maxOpenConnections\x129\n" +
@@ -188,22 +277,26 @@ func file_controllermanager_conf_conf_proto_rawDescGZIP() []byte {
 	return file_controllermanager_conf_conf_proto_rawDescData
 }
 
-var file_controllermanager_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_controllermanager_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_controllermanager_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),           // 0: controllermanager.conf.Bootstrap
-	(*MySQL)(nil),               // 1: controllermanager.conf.MySQL
-	(*durationpb.Duration)(nil), // 2: google.protobuf.Duration
+	(*DiscoverySecurity)(nil),   // 1: controllermanager.conf.DiscoverySecurity
+	(*MySQL)(nil),               // 2: controllermanager.conf.MySQL
+	nil,                         // 3: controllermanager.conf.DiscoverySecurity.ClientsEntry
+	(*durationpb.Duration)(nil), // 4: google.protobuf.Duration
 }
 var file_controllermanager_conf_conf_proto_depIdxs = []int32{
-	1, // 0: controllermanager.conf.Bootstrap.mysql:type_name -> controllermanager.conf.MySQL
-	2, // 1: controllermanager.conf.MySQL.connection_max_lifetime:type_name -> google.protobuf.Duration
-	2, // 2: controllermanager.conf.MySQL.connection_max_idle_time:type_name -> google.protobuf.Duration
-	2, // 3: controllermanager.conf.MySQL.ping_timeout:type_name -> google.protobuf.Duration
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	2, // 0: controllermanager.conf.Bootstrap.mysql:type_name -> controllermanager.conf.MySQL
+	1, // 1: controllermanager.conf.Bootstrap.discovery_security:type_name -> controllermanager.conf.DiscoverySecurity
+	3, // 2: controllermanager.conf.DiscoverySecurity.clients:type_name -> controllermanager.conf.DiscoverySecurity.ClientsEntry
+	4, // 3: controllermanager.conf.MySQL.connection_max_lifetime:type_name -> google.protobuf.Duration
+	4, // 4: controllermanager.conf.MySQL.connection_max_idle_time:type_name -> google.protobuf.Duration
+	4, // 5: controllermanager.conf.MySQL.ping_timeout:type_name -> google.protobuf.Duration
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_controllermanager_conf_conf_proto_init() }
@@ -217,7 +310,7 @@ func file_controllermanager_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_controllermanager_conf_conf_proto_rawDesc), len(file_controllermanager_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

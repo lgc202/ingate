@@ -160,7 +160,8 @@ HTTP 停止接收并按显式 shutdown_timeout 有界排空后，取消并等待
 出口同样为 owner-only socket，Go 与 Envoy 的运行身份必须能访问它，祖先目录也须保护。
 
 启动示例和依赖顺序见[初始化说明](../control-plane-initialization.md)。
-当前 ADS 没有 TLS/服务身份鉴权，Manager 仅支持单副本；同组可以有多个数据面副本。
+ADS 可显式配置 mTLS 与证书 SAN 订阅授权，配置示例见[初始化说明](../control-plane-initialization.md#ads-mtls)。
+省略配置时为无敏感资源的开发通道。Manager 仅支持单副本，同组可以有多个数据面副本。
 
 ## 上游 TLS 的运行前提
 
@@ -183,5 +184,5 @@ Origin/信封反例、配置更新与在途视图、原生 ADS 订阅/删除/重
 
 原生 Secret 与 BackendSecurityPolicy 存储已按 [0018](../decisions/0018-upstream-api-key.md) 接入。
 尚未实现提供商密钥的运行时解析、注入与轮转、跨提供商转换、模型重试/计费/配额、完整 Responses API、
-完整 MCP 会话与聚合、配置分块、ADS 工作负载身份及控制面高可用。
+完整 MCP 会话与聚合、配置分块、ADS 自动证书管理及控制面高可用。
 真实数据库、API Server/etcd、Envoy 与跨进程部署的统一验收按用户要求暂缓。

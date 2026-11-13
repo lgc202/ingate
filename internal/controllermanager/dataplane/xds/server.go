@@ -37,11 +37,24 @@ var (
 )
 
 // NewServer 注册 ADS 服务，但不监听端口或启动 goroutine。
-func NewServer(address string, publisher *Publisher, logger logr.Logger) *Server {
-	grpcServer := grpc.NewServer()
+// security 在启动阶段加载；nil 选择无敏感资源的开发通道。
+func NewServer(
+	address string,
+	publisher *Publisher,
+	logger logr.Logger,
+	security *Security,
+) *Server {
+	var options []grpc.ServerOption
+	if security != nil {
+		options = append(options, grpc.Creds(security.credentials))
+	}
+
+	callbacks := newCallbacks(logger)
+	callbacks.security = security
+	grpcServer := grpc.NewServer(options...)
 	// gRPC Server 持有 ADS 流；Manager 取消时 Stop 会结束流及其内部 goroutine。
 	discoveryv3.RegisterAggregatedDiscoveryServiceServer(grpcServer, &adsServer{
-		server: deltav3.NewServer(context.Background(), publisher.cache, newCallbacks(logger)),
+		server: deltav3.NewServer(context.Background(), publisher.cache, callbacks),
 	})
 
 	return &Server{

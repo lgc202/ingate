@@ -243,7 +243,6 @@ func (x *Server) GetShutdownTimeout() *durationpb.Duration {
 }
 
 // Discovery 只订阅共享数据面组的 AI 配置资源，不订阅 Envoy 或领域资源。
-// 当前连接与 Envoy 的 ADS 一样依赖受保护的部署网络，不提供 TLS 或服务间认证。
 type Discovery struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// address 是 Controller ADS 的 host:port，不接受由业务请求指定的地址。
@@ -252,8 +251,10 @@ type Discovery struct {
 	NodeId string `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
 	// max_response_bytes 限制单个完整初始响应及增量批次，须按部署规模显式选择。
 	MaxResponseBytes int32 `protobuf:"varint,3,opt,name=max_response_bytes,json=maxResponseBytes,proto3" json:"max_response_bytes,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// tls 启用服务端身份验证与客户端证书认证；省略时仅用于无敏感配置的开发通道。
+	Tls           *DiscoveryTLS `protobuf:"bytes,4,opt,name=tls,proto3" json:"tls,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Discovery) Reset() {
@@ -307,6 +308,82 @@ func (x *Discovery) GetMaxResponseBytes() int32 {
 	return 0
 }
 
+func (x *Discovery) GetTls() *DiscoveryTLS {
+	if x != nil {
+		return x.Tls
+	}
+	return nil
+}
+
+// DiscoveryTLS 使用显式信任根和客户端证书，配置在启动时加载。
+type DiscoveryTLS struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	CaFile          string                 `protobuf:"bytes,1,opt,name=ca_file,json=caFile,proto3" json:"ca_file,omitempty"`
+	ServerName      string                 `protobuf:"bytes,2,opt,name=server_name,json=serverName,proto3" json:"server_name,omitempty"`
+	CertificateFile string                 `protobuf:"bytes,3,opt,name=certificate_file,json=certificateFile,proto3" json:"certificate_file,omitempty"`
+	PrivateKeyFile  string                 `protobuf:"bytes,4,opt,name=private_key_file,json=privateKeyFile,proto3" json:"private_key_file,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *DiscoveryTLS) Reset() {
+	*x = DiscoveryTLS{}
+	mi := &file_aiproxy_conf_conf_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscoveryTLS) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscoveryTLS) ProtoMessage() {}
+
+func (x *DiscoveryTLS) ProtoReflect() protoreflect.Message {
+	mi := &file_aiproxy_conf_conf_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscoveryTLS.ProtoReflect.Descriptor instead.
+func (*DiscoveryTLS) Descriptor() ([]byte, []int) {
+	return file_aiproxy_conf_conf_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *DiscoveryTLS) GetCaFile() string {
+	if x != nil {
+		return x.CaFile
+	}
+	return ""
+}
+
+func (x *DiscoveryTLS) GetServerName() string {
+	if x != nil {
+		return x.ServerName
+	}
+	return ""
+}
+
+func (x *DiscoveryTLS) GetCertificateFile() string {
+	if x != nil {
+		return x.CertificateFile
+	}
+	return ""
+}
+
+func (x *DiscoveryTLS) GetPrivateKeyFile() string {
+	if x != nil {
+		return x.PrivateKeyFile
+	}
+	return ""
+}
+
 // Envoy 只指定固定的本地出口，不允许请求选择网络地址。
 type Envoy struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -318,7 +395,7 @@ type Envoy struct {
 
 func (x *Envoy) Reset() {
 	*x = Envoy{}
-	mi := &file_aiproxy_conf_conf_proto_msgTypes[4]
+	mi := &file_aiproxy_conf_conf_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -330,7 +407,7 @@ func (x *Envoy) String() string {
 func (*Envoy) ProtoMessage() {}
 
 func (x *Envoy) ProtoReflect() protoreflect.Message {
-	mi := &file_aiproxy_conf_conf_proto_msgTypes[4]
+	mi := &file_aiproxy_conf_conf_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -343,7 +420,7 @@ func (x *Envoy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Envoy.ProtoReflect.Descriptor instead.
 func (*Envoy) Descriptor() ([]byte, []int) {
-	return file_aiproxy_conf_conf_proto_rawDescGZIP(), []int{4}
+	return file_aiproxy_conf_conf_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Envoy) GetEgressSocket() string {
@@ -372,7 +449,7 @@ type Log_File struct {
 
 func (x *Log_File) Reset() {
 	*x = Log_File{}
-	mi := &file_aiproxy_conf_conf_proto_msgTypes[5]
+	mi := &file_aiproxy_conf_conf_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -384,7 +461,7 @@ func (x *Log_File) String() string {
 func (*Log_File) ProtoMessage() {}
 
 func (x *Log_File) ProtoReflect() protoreflect.Message {
-	mi := &file_aiproxy_conf_conf_proto_msgTypes[5]
+	mi := &file_aiproxy_conf_conf_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -464,11 +541,18 @@ const file_aiproxy_conf_conf_proto_rawDesc = "" +
 	"\x06Server\x12\x1f\n" +
 	"\x06socket\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06socket\x12<\n" +
 	"\x16max_request_body_bytes\x18\x02 \x01(\x03B\a\xbaH\x04\"\x02 \x00R\x13maxRequestBodyBytes\x12Q\n" +
-	"\x10shutdown_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationB\v\xbaH\b\xc8\x01\x01\xaa\x01\x02*\x00R\x0fshutdownTimeout\"\x87\x01\n" +
+	"\x10shutdown_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationB\v\xbaH\b\xc8\x01\x01\xaa\x01\x02*\x00R\x0fshutdownTimeout\"\xb5\x01\n" +
 	"\tDiscovery\x12!\n" +
 	"\aaddress\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aaddress\x12 \n" +
 	"\anode_id\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06nodeId\x125\n" +
-	"\x12max_response_bytes\x18\x03 \x01(\x05B\a\xbaH\x04\x1a\x02 \x00R\x10maxResponseBytes\"5\n" +
+	"\x12max_response_bytes\x18\x03 \x01(\x05B\a\xbaH\x04\x1a\x02 \x00R\x10maxResponseBytes\x12,\n" +
+	"\x03tls\x18\x04 \x01(\v2\x1a.aiproxy.conf.DiscoveryTLSR\x03tls\"\xc3\x01\n" +
+	"\fDiscoveryTLS\x12 \n" +
+	"\aca_file\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06caFile\x12*\n" +
+	"\vserver_name\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01h\x01R\n" +
+	"serverName\x122\n" +
+	"\x10certificate_file\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x0fcertificateFile\x121\n" +
+	"\x10private_key_file\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x0eprivateKeyFile\"5\n" +
 	"\x05Envoy\x12,\n" +
 	"\regress_socket\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\fegressSocketB5Z3github.com/lgc202/ingate/internal/aiproxy/conf;confb\x06proto3"
 
@@ -484,28 +568,30 @@ func file_aiproxy_conf_conf_proto_rawDescGZIP() []byte {
 	return file_aiproxy_conf_conf_proto_rawDescData
 }
 
-var file_aiproxy_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_aiproxy_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_aiproxy_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),           // 0: aiproxy.conf.Bootstrap
 	(*Log)(nil),                 // 1: aiproxy.conf.Log
 	(*Server)(nil),              // 2: aiproxy.conf.Server
 	(*Discovery)(nil),           // 3: aiproxy.conf.Discovery
-	(*Envoy)(nil),               // 4: aiproxy.conf.Envoy
-	(*Log_File)(nil),            // 5: aiproxy.conf.Log.File
-	(*durationpb.Duration)(nil), // 6: google.protobuf.Duration
+	(*DiscoveryTLS)(nil),        // 4: aiproxy.conf.DiscoveryTLS
+	(*Envoy)(nil),               // 5: aiproxy.conf.Envoy
+	(*Log_File)(nil),            // 6: aiproxy.conf.Log.File
+	(*durationpb.Duration)(nil), // 7: google.protobuf.Duration
 }
 var file_aiproxy_conf_conf_proto_depIdxs = []int32{
 	2, // 0: aiproxy.conf.Bootstrap.server:type_name -> aiproxy.conf.Server
 	3, // 1: aiproxy.conf.Bootstrap.discovery:type_name -> aiproxy.conf.Discovery
-	4, // 2: aiproxy.conf.Bootstrap.envoy:type_name -> aiproxy.conf.Envoy
+	5, // 2: aiproxy.conf.Bootstrap.envoy:type_name -> aiproxy.conf.Envoy
 	1, // 3: aiproxy.conf.Bootstrap.log:type_name -> aiproxy.conf.Log
-	5, // 4: aiproxy.conf.Log.file:type_name -> aiproxy.conf.Log.File
-	6, // 5: aiproxy.conf.Server.shutdown_timeout:type_name -> google.protobuf.Duration
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	6, // 4: aiproxy.conf.Log.file:type_name -> aiproxy.conf.Log.File
+	7, // 5: aiproxy.conf.Server.shutdown_timeout:type_name -> google.protobuf.Duration
+	4, // 6: aiproxy.conf.Discovery.tls:type_name -> aiproxy.conf.DiscoveryTLS
+	7, // [7:7] is the sub-list for method output_type
+	7, // [7:7] is the sub-list for method input_type
+	7, // [7:7] is the sub-list for extension type_name
+	7, // [7:7] is the sub-list for extension extendee
+	0, // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_aiproxy_conf_conf_proto_init() }
@@ -519,7 +605,7 @@ func file_aiproxy_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_aiproxy_conf_conf_proto_rawDesc), len(file_aiproxy_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

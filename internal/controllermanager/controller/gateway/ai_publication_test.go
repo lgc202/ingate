@@ -284,7 +284,7 @@ func newPublicationADSClient(t *testing.T, publisher *xds.Publisher) *grpc.Clien
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
-	server := xds.NewServer(address, publisher, logr.Discard())
+	server := xds.NewServer(address, publisher, logr.Discard(), nil)
 	finished := make(chan error, 1)
 	go func() { finished <- server.Start(ctx) }()
 	t.Cleanup(func() {

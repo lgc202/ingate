@@ -70,7 +70,6 @@ message Server {
 }
 
 // Discovery 只订阅共享数据面组的 AI 配置资源，不订阅 Envoy 或领域资源。
-// 当前连接与 Envoy 的 ADS 一样依赖受保护的部署网络，不提供 TLS 或服务间认证。
 message Discovery {
   // address 是 Controller ADS 的 host:port，不接受由业务请求指定的地址。
   string address = 1 [(buf.validate.field).string.min_len = 1];
@@ -78,6 +77,19 @@ message Discovery {
   string node_id = 2 [(buf.validate.field).string.min_len = 1];
   // max_response_bytes 限制单个完整初始响应及增量批次，须按部署规模显式选择。
   int32 max_response_bytes = 3 [(buf.validate.field).int32.gt = 0];
+  // tls 启用服务端身份验证与客户端证书认证；省略时仅用于无敏感配置的开发通道。
+  DiscoveryTLS tls = 4;
+}
+
+// DiscoveryTLS 使用显式信任根和客户端证书，配置在启动时加载。
+message DiscoveryTLS {
+  string ca_file = 1 [(buf.validate.field).string.min_len = 1];
+  string server_name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    hostname: true
+  }];
+  string certificate_file = 3 [(buf.validate.field).string.min_len = 1];
+  string private_key_file = 4 [(buf.validate.field).string.min_len = 1];
 }
 
 // Envoy 只指定固定的本地出口，不允许请求选择网络地址。

@@ -9,11 +9,8 @@ import (
 	"log/slog"
 	"net"
 
-	discoveryv3 "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
 	"github.com/go-kratos/kratos/v3"
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/lgc202/ingate/internal/aiproxy/conf"
 	"github.com/lgc202/ingate/internal/aiproxy/handler"
@@ -173,18 +170,4 @@ func runApp(ctx context.Context, app *kratos.App, loader *aiconfig.Loader) error
 	}
 
 	return errors.Join(appErr, loaderErr)
-}
-
-func newConfigLoader(config *conf.Discovery, logger *slog.Logger) (*aiconfig.Loader, func() error, error) {
-	connection, err := grpc.NewClient("passthrough:///"+config.GetAddress(),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(int(config.GetMaxResponseBytes()))),
-	)
-	if err != nil {
-		return nil, nil, fmt.Errorf("create AI discovery connection: %w", err)
-	}
-
-	loader := aiconfig.NewLoader(discoveryv3.NewAggregatedDiscoveryServiceClient(connection), config.GetNodeId(), logger)
-
-	return loader, connection.Close, nil
 }

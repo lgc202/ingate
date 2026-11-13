@@ -6,6 +6,7 @@ import (
 
 	"buf.build/go/protovalidate"
 	"github.com/lgc202/ingate/internal/controllermanager/conf"
+	"github.com/lgc202/ingate/internal/controllermanager/dataplane/xds"
 	mysqlclient "github.com/lgc202/ingate/internal/pkg/mysql"
 	"google.golang.org/protobuf/encoding/protojson"
 	"sigs.k8s.io/yaml"
@@ -42,4 +43,17 @@ func mysqlConfig(config *conf.MySQL) mysqlclient.Config {
 		ConnectionMaxLifetime: config.GetConnectionMaxLifetime().AsDuration(),
 		ConnectionMaxIdleTime: config.GetConnectionMaxIdleTime().AsDuration(),
 	}
+}
+
+func discoverySecurity(config *conf.DiscoverySecurity) (*xds.Security, error) {
+	if config == nil {
+		return nil, nil
+	}
+
+	return xds.LoadSecurity(xds.SecurityConfig{
+		CertificateFile: config.GetCertificateFile(),
+		PrivateKeyFile:  config.GetPrivateKeyFile(),
+		ClientCAFile:    config.GetClientCaFile(),
+		Clients:         config.GetClients(),
+	})
 }

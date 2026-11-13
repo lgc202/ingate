@@ -40,7 +40,7 @@ func (w callbackLogWriter) Write(data []byte) (int, error) {
 
 func TestServerLifecycle(t *testing.T) {
 	publisher := NewPublisher("", "")
-	server := NewServer("127.0.0.1:0", publisher, logr.Discard())
+	server := NewServer("127.0.0.1:0", publisher, logr.Discard(), nil)
 	if !server.NeedLeaderElection() {
 		t.Error("NeedLeaderElection() = false, want true")
 	}
@@ -108,7 +108,7 @@ func TestServerStartReportsBindError(t *testing.T) {
 
 	t.Cleanup(func() { _ = listener.Close() })
 
-	server := NewServer(listener.Addr().String(), NewPublisher("", ""), logr.Discard())
+	server := NewServer(listener.Addr().String(), NewPublisher("", ""), logr.Discard(), nil)
 	if err := server.Start(context.Background()); err == nil {
 		t.Error("Start(occupied address) error = nil, want bind error")
 	}
@@ -248,7 +248,7 @@ func TestADSStreamsPublishedResources(t *testing.T) {
 func newTestADSClient(t *testing.T, publisher *Publisher, logger logr.Logger) discoveryv3.AggregatedDiscoveryServiceClient {
 	t.Helper()
 	listener := bufconn.Listen(1 << 20)
-	server := NewServer("", publisher, logger)
+	server := NewServer("", publisher, logger, nil)
 	finished := make(chan error, 1)
 	go func() { finished <- server.grpcServer.Serve(listener) }()
 	t.Cleanup(func() {

@@ -23,6 +23,7 @@ import (
 type Config struct {
 	RESTConfig      *rest.Config
 	XDSBindAddress  string
+	XDSSecurity     *xds.Security
 	AIIngressSocket string
 	AIEgressSocket  string
 	ManagerOptions  ctrl.Options
@@ -44,7 +45,7 @@ func (c *Config) New(store *mysqlstore.Store) (ctrl.Manager, error) {
 	}
 
 	publisher := xds.NewPublisher(c.AIIngressSocket, c.AIEgressSocket)
-	xdsServer := xds.NewServer(c.XDSBindAddress, publisher, manager.GetLogger().WithName("xds"))
+	xdsServer := xds.NewServer(c.XDSBindAddress, publisher, manager.GetLogger().WithName("xds"), c.XDSSecurity)
 	if err := manager.Add(xdsServer); err != nil {
 		return nil, fmt.Errorf("add xDS server: %w", err)
 	}

@@ -11,6 +11,27 @@ option go_package = "github.com/lgc202/ingate/internal/controllermanager/conf;co
 message Bootstrap {
   // mysql 配置资源查询模型使用的 MySQL。
   MySQL mysql = 1 [(buf.validate.field).required = true];
+  // discovery_security 配置 ADS 的 mTLS 与证书身份授权；省略时为无敏感资源的开发通道。
+  DiscoverySecurity discovery_security = 2;
+}
+
+// DiscoverySecurity 的证书与授权名单在启动时加载，更新需要重启组件。
+message DiscoverySecurity {
+  option (buf.validate.message).cel = {
+    id: "discovery_security.canonical_names"
+    message: "client DNS identities must use lowercase names"
+    expression: "this.clients.all(name, name == name.lowerAscii())"
+  };
+
+  string certificate_file = 1 [(buf.validate.field).string.min_len = 1];
+  string private_key_file = 2 [(buf.validate.field).string.min_len = 1];
+  string client_ca_file = 3 [(buf.validate.field).string.min_len = 1];
+  // clients 将已验证证书中的明确 DNS SAN 关联到可订阅的组件角色。
+  map<string, string> clients = 4 [(buf.validate.field).map = {
+    min_pairs: 1
+    keys: {string: {hostname: true}}
+    values: {string: {in: ["envoy", "ai-proxy"]}}
+  }];
 }
 
 // MySQL 配置资源查询模型使用的数据库连接。

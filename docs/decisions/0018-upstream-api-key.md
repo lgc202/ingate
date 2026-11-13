@@ -41,6 +41,36 @@ AI Proxy 捕获不可变配置视图并在请求时注入凭据，Envoy 负责�
 删除 Secret 传播到数据面后禁止依赖它的新请求。断线沿用最后接受的配置，
 重连对账。提供商侧撤销负责作废仍在传播或被在途请求持有的旧密钥。
 
+## ADS 身份与订阅授权
+
+Controller 的 discovery_security 启用 mTLS，AI Proxy 的 discovery.tls 配置
+信任根、服务端 DNS 身份及客户端证书。Envoy 在原生 ADS Cluster 配置 TLS。
+证书、信任根与授权名单属于启动配置，更新需要重启组件。
+
+角色通过已验证客户端证书的明确 DNS SAN 匹配，配置名称使用小写。
+Common Name、通配符和客户端自报的 Node ID 均不授予角色。
+一个证书有多个已配置 SAN 时，拥有这些身份所明确授予的角色。
+所有角色只访问 ingate-shared-data-plane，Envoy 可以订阅当前支持的原生资源，
+AI Proxy 可以订阅 aidataplane.v1.Resource。
+
+请求流程使用 go-control-plane 的原生回调。
+
+```text
+TLS 握手验证证书链
+    ↓
+OnDeltaStreamOpen 校验 SAN 并保存流角色
+    ↓
+OnStreamDeltaRequest 检查资源类型与数据面组
+    ↓
+原生缓存处理订阅、版本与差异
+    ↓
+OnDeltaStreamClosed 释放流状态
+```
+
+每次订阅、ACK 和 NACK 都通过同一权限检查，拒绝返回 PermissionDenied。
+证书链或服务端名称错误由原生 TLS 握手拒绝。
+省略安全配置保留无敏感资源的开发通道，凭据编译和分发在后续切片接入。
+
 ## 参考与差异
 
 认证策略的 targetRefs、APIKey 和 secretRef 参考 Agent Router。
@@ -83,3 +113,24 @@ TokenReview/SAR 使用隔离 HTTPS 授权替身，验证允许读取、跨空间
 
 部署侧的加密配置、组件身份及授权规则需要实际配置与验收。
 本阶段尚未进行真实提供商调用，ADS 安全接入、凭据注入和控制台在后续阶段实现。
+
+## ADS 安全接入实现与审查
+
+本阶段完成 Controller 的 ADS mTLS、证书身份与订阅授权，以及 AI Proxy 的客户端 TLS。
+使用上述同一 GoCanon 构建与规则快照，完整读取 Controller Manager 和配置生命周期规范、
+函数声明及语义分隔规则，并核对 Manager、启动命令的完整组件参考。
+
+- 声明顺序以 xds/security.go 的配置、运行结构、加载入口和认证方法，以及 aiproxy/discovery.go 的连接入口、凭据构造为依据。
+- 启动直接读取证书，加载失败沿调用链返回并保留原因。原生 TLS 完成证书验证，原生 Delta 回调依次完成开流认证和逐请求授权，错误返回 PermissionDenied。
+- 启动准备、证书读取、信任根构造、权限校验和状态登记按语义分隔。测试分别组织证书准备、调用与断言，另行复查换行和空行。
+
+已通过 gofmt、git diff --check、全仓 golangci-lint、go vet、go test、go build，
+以及 proto-lint。固定配置生成命令重跑后，55 个生成文件的内容哈希一致。
+ADS 与 AI Proxy 两个包的竞态检查通过。
+
+隔离 gRPC mTLS 验证覆盖合法订阅、角色越权、自报 Node ID、Common Name、通配符、
+未知身份、错误数据面组、流内切换类型与组、无客户端证书、不可信证书及错误服务端名称。
+AI Proxy 使用实际启动连接入口完成握手、配置接收与 ACK，启动证书读取失败保留原始错误。
+
+证书及授权名单在启动时加载，更新需要重启。现有无敏感资源的开发配置继续使用明文通道。
+本阶段未进行真实 Envoy 的 TLS 部署验证，凭据编译、下发、注入与控制台仍待实现。

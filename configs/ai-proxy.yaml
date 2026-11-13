@@ -9,7 +9,7 @@ server:
   # 示例关闭期限；没有代码默认值，超时会中断仍未结束的 SSE。
   shutdown_timeout: 30s
 discovery:
-  # 当前与 Envoy 的 ADS 端口相同，必须位于受保护的部署网络。
+  # 此开发示例省略 TLS，只用于无敏感配置的受保护部署网络；mTLS 示例见初始化说明。
   address: 127.0.0.1:18000
   node_id: ingate-ai-proxy-1
   # 示例为 16 MiB，约束单批初始全集与更新，不是无限容量或默认值。

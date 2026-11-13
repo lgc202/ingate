@@ -43,6 +43,11 @@ func (o *Options) Run(ctx context.Context) (runErr error) {
 		return err
 	}
 
+	config.XDSSecurity, err = discoverySecurity(bootstrap.GetDiscoverySecurity())
+	if err != nil {
+		return err
+	}
+
 	db, err := mysqlclient.Open(mysqlConfig(bootstrap.GetMysql()))
 	if err != nil {
 		return fmt.Errorf("open MySQL projection store: %w", err)

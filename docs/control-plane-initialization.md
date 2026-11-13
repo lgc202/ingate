@@ -15,8 +15,9 @@ AI Proxy 只连接 Manager 的 ADS 地址，不再需要 kubeconfig 或读取 Co
 Envoy 和 AI Proxy 可以是同一共享数据面组的多个副本；当前固定组名为 `ingate-shared-data-plane`。
 每个实例的 Node ID 由部署侧分配，不能用 Node ID 代替身份认证。
 
-当前 ADS 使用明文 gRPC，与现有 Envoy 控制连接一样依赖受保护的部署网络。
-Unix 入口和出口目录必须由部署侧预先创建并限制权限。当前没有 ADS 通道 TLS、服务间鉴权或自动安装器；
+ADS 支持显式启用 mTLS，按证书 DNS SAN 授权 Envoy 与 AI Proxy 订阅各自的资源。
+省略安全配置时，开发通道使用明文 gRPC，只用于无敏感配置的受保护部署网络。
+Unix 入口和出口目录必须由部署侧预先创建并限制权限。自动安装器仍待实现。
 Backend 的上游 TLS 是另一段连接，已支持显式 SNI 与系统 CA。
 Manager 未配置可用选主，只能部署一个副本；多个 Envoy/AI Proxy 副本不等于控制面支持多活。
 
@@ -50,6 +51,66 @@ go run ./cmd/ingate-ai-proxy --conf configs/ai-proxy.yaml
 地址中的回环只适用于同主机部署；跨主机需替换为受保护网络内可达的地址。
 入口、出口 UDS 路径必须与 Envoy 和 Controller 的下发配置一致；它们是数据面主机路径，不是 Manager 本机连接路径。
 示例接收预算是 16 MiB，须结合初始全集大小选择，不是默认值或无限容量。
+
+## ADS mTLS
+
+Controller 启动配置增加以下内容，与现有 mysql 配置放在同一文件。
+
+```yaml
+discovery_security:
+  certificate_file: /etc/ingate/certs/controller.pem
+  private_key_file: /etc/ingate/certs/controller-key.pem
+  client_ca_file: /etc/ingate/certs/clients-ca.pem
+  clients:
+    envoy.ingate.internal: envoy
+    ai-proxy.ingate.internal: ai-proxy
+```
+
+AI Proxy 在 discovery 下配置 TLS。证书应具有客户端用途，DNS SAN 与 Controller 授权名单相符。
+
+```yaml
+discovery:
+  address: controller.internal:18000
+  node_id: ingate-ai-proxy-1
+  max_response_bytes: 16777216
+  tls:
+    ca_file: /etc/ingate/certs/controller-ca.pem
+    server_name: controller.ingate.internal
+    certificate_file: /etc/ingate/certs/ai-proxy.pem
+    private_key_file: /etc/ingate/certs/ai-proxy-key.pem
+```
+
+Envoy 在现有 ADS Cluster 下增加原生 transport_socket 配置。保留已有的 HTTP/2、地址与端口设置。
+
+```yaml
+transport_socket:
+  name: envoy.transport_sockets.tls
+  typed_config:
+    "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext
+    sni: controller.ingate.internal
+    common_tls_context:
+      alpn_protocols: [h2]
+      tls_params:
+        tls_minimum_protocol_version: TLSv1_2
+      tls_certificates:
+        - certificate_chain:
+            filename: /etc/ingate/certs/envoy.pem
+          private_key:
+            filename: /etc/ingate/certs/envoy-key.pem
+      validation_context:
+        trusted_ca:
+          filename: /etc/ingate/certs/controller-ca.pem
+        match_typed_subject_alt_names:
+          - san_type: DNS
+            matcher:
+              exact: controller.ingate.internal
+```
+
+TLS 和证书用途检查由 Go/gRPC 或 Envoy 提供，最低 TLS 版本为 1.2。
+证书及授权配置在启动时加载，更新需要重启相应组件。路由配置仍使用 Delta ADS 动态同步。
+Node ID 只用于实例标识，Node cluster 仍使用固定共享组名。授权同时检查后续订阅与 ACK/NACK，
+流内切换类型或数据面组越权时返回 PermissionDenied。
+密钥的编译、注入与控制台属于后续阶段，此切片的 TLS 验证不代表真实厂商调用已经验收。
 
 ## 同步与就绪
 

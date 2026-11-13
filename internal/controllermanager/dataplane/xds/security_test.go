@@ -1,0 +1,290 @@
+package xds
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
+	discoveryv3 "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
+	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
+	"github.com/go-logr/logr"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
+
+	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
+	"github.com/lgc202/ingate/internal/pkg/testcert"
+)
+
+func TestServerMutualTLSAuthorization(t *testing.T) {
+	ca := testcert.NewAuthority(t)
+	serverCertificate := ca.Issue(t, x509.Certificate{
+		DNSNames:    []string{"controller.ingate.internal"},
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	})
+	clients := map[string]string{
+		"envoy.ingate.internal":    "envoy",
+		"ai-proxy.ingate.internal": "ai-proxy",
+		"cn-only":                  "ai-proxy",
+	}
+	security, err := LoadSecurity(SecurityConfig{
+		CertificateFile: serverCertificate.CertificateFile,
+		PrivateKeyFile:  serverCertificate.PrivateKeyFile,
+		ClientCAFile:    ca.File,
+		Clients:         clients,
+	})
+	if err != nil {
+		t.Fatalf("LoadSecurity(): %v", err)
+	}
+
+	// 启动选项必须拥有自己的授权名单，调用方后续修改原 map 不应扩大权限。
+	clients["ai-proxy.ingate.internal"] = "envoy"
+	listener := startSecureTestADS(t, security)
+	roots := testRoots(t, ca.File)
+	otherCA := testcert.NewAuthority(t)
+
+	for _, tt := range []struct {
+		name       string
+		dnsName    string
+		commonName string
+		typeURL    string
+		cluster    string
+		issuer     *testcert.Authority
+		want       codes.Code
+	}{
+		{name: "Envoy native resources", dnsName: "envoy.ingate.internal", typeURL: resourcev3.ClusterType, want: codes.OK},
+		{name: "AI Proxy resources", dnsName: "ai-proxy.ingate.internal", typeURL: aidataplanev1.ResourceType, want: codes.OK},
+		{name: "AI Proxy cannot claim Envoy", dnsName: "ai-proxy.ingate.internal", typeURL: resourcev3.ClusterType, want: codes.PermissionDenied},
+		{name: "Envoy cannot read AI resources", dnsName: "envoy.ingate.internal", typeURL: aidataplanev1.ResourceType, want: codes.PermissionDenied},
+		{name: "unknown identity", dnsName: "unknown.ingate.internal", typeURL: aidataplanev1.ResourceType, want: codes.PermissionDenied},
+		{name: "Common Name grants no role", commonName: "cn-only", typeURL: aidataplanev1.ResourceType, want: codes.PermissionDenied},
+		{name: "wildcard SAN grants no role", dnsName: "*.ingate.internal", typeURL: aidataplanev1.ResourceType, want: codes.PermissionDenied},
+		{name: "wrong data plane group", dnsName: "ai-proxy.ingate.internal", typeURL: aidataplanev1.ResourceType, cluster: "other-group", want: codes.PermissionDenied},
+		{name: "unknown resource type", dnsName: "envoy.ingate.internal", typeURL: "type.googleapis.com/unknown.Resource", want: codes.PermissionDenied},
+		{name: "untrusted issuer", dnsName: "ai-proxy.ingate.internal", typeURL: aidataplanev1.ResourceType, issuer: otherCA, want: codes.Unavailable},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			issuer := tt.issuer
+			if issuer == nil {
+				issuer = ca
+			}
+
+			template := x509.Certificate{
+				Subject:     pkix.Name{CommonName: tt.commonName},
+				ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+			}
+			if tt.dnsName != "" {
+				template.DNSNames = []string{tt.dnsName}
+			}
+
+			pair := issuer.Issue(t, template)
+			certificate, err := tls.LoadX509KeyPair(pair.CertificateFile, pair.PrivateKeyFile)
+			if err != nil {
+				t.Fatalf("load test client certificate: %v", err)
+			}
+
+			cluster := tt.cluster
+			if cluster == "" {
+				cluster = sharedDataPlaneCluster
+			}
+
+			transport := &tls.Config{
+				MinVersion:   tls.VersionTLS12,
+				RootCAs:      roots,
+				ServerName:   "controller.ingate.internal",
+				Certificates: []tls.Certificate{certificate},
+			}
+			request := &discoveryv3.DeltaDiscoveryRequest{
+				Node:    &corev3.Node{Id: "claimed-envoy", Cluster: cluster},
+				TypeUrl: tt.typeURL,
+			}
+
+			response, err := secureTestRequest(t, listener, transport, request)
+
+			if got := status.Code(err); got != tt.want {
+				t.Fatalf("Delta ADS status = %s, want %s (error %v)", got, tt.want, err)
+			}
+
+			if tt.want == codes.OK && response.GetTypeUrl() != tt.typeURL {
+				t.Errorf("Delta ADS type = %q, want %q", response.GetTypeUrl(), tt.typeURL)
+			}
+		})
+	}
+
+	validPair := ca.Issue(t, x509.Certificate{
+		DNSNames:    []string{"ai-proxy.ingate.internal"},
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	})
+	validCertificate, err := tls.LoadX509KeyPair(validPair.CertificateFile, validPair.PrivateKeyFile)
+	if err != nil {
+		t.Fatalf("load valid test client certificate: %v", err)
+	}
+
+	for _, tt := range []struct {
+		name, serverName string
+		roots            *x509.CertPool
+		certificates     []tls.Certificate
+	}{
+		{name: "missing client certificate", serverName: "controller.ingate.internal", roots: roots},
+		{name: "wrong server name", serverName: "other.ingate.internal", roots: roots, certificates: []tls.Certificate{validCertificate}},
+		{name: "untrusted server", serverName: "controller.ingate.internal", roots: testRoots(t, otherCA.File), certificates: []tls.Certificate{validCertificate}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			transport := &tls.Config{
+				MinVersion:   tls.VersionTLS12,
+				ServerName:   tt.serverName,
+				RootCAs:      tt.roots,
+				Certificates: tt.certificates,
+			}
+
+			_, err := secureTestRequest(t, listener, transport, &discoveryv3.DeltaDiscoveryRequest{
+				Node:    &corev3.Node{Id: "untrusted", Cluster: sharedDataPlaneCluster},
+				TypeUrl: aidataplanev1.ResourceType,
+			})
+
+			if got := status.Code(err); got != codes.Unavailable {
+				t.Errorf("Delta ADS handshake status = %s, want Unavailable (error %v)", got, err)
+			}
+		})
+	}
+
+	for _, tt := range []struct {
+		name    string
+		request *discoveryv3.DeltaDiscoveryRequest
+	}{
+		{name: "later type switch", request: &discoveryv3.DeltaDiscoveryRequest{TypeUrl: resourcev3.ClusterType}},
+		{
+			name: "later group switch",
+			request: &discoveryv3.DeltaDiscoveryRequest{
+				Node:    &corev3.Node{Id: "claimed-envoy", Cluster: "other-group"},
+				TypeUrl: aidataplanev1.ResourceType,
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			transport := &tls.Config{
+				MinVersion:   tls.VersionTLS12,
+				ServerName:   "controller.ingate.internal",
+				RootCAs:      roots,
+				Certificates: []tls.Certificate{validCertificate},
+			}
+			stream, err := newSecureTestStream(t, listener, transport)
+			if err != nil {
+				t.Fatalf("open authorized stream: %v", err)
+			}
+
+			sendTestDelta(t, stream, &discoveryv3.DeltaDiscoveryRequest{
+				Node:    &corev3.Node{Id: "claimed-envoy", Cluster: sharedDataPlaneCluster},
+				TypeUrl: aidataplanev1.ResourceType,
+			})
+			first := receiveTestDelta(t, stream)
+			tt.request.ResponseNonce = first.Nonce
+
+			sendTestDelta(t, stream, tt.request)
+			_, err = stream.Recv()
+			if got := status.Code(err); got != codes.PermissionDenied {
+				t.Errorf("later request status = %s, want PermissionDenied (error %v)", got, err)
+			}
+		})
+	}
+}
+
+func startSecureTestADS(t *testing.T, security *Security) *bufconn.Listener {
+	t.Helper()
+
+	publisher := NewPublisher("", "")
+	if err := publisher.PublishAI(t.Context(), emptyAIConfig(), nil); err != nil {
+		t.Fatalf("publish initial AI configuration: %v", err)
+	}
+
+	if err := publisher.Publish(t.Context(), twoPortConfig()); err != nil {
+		t.Fatalf("publish initial Envoy configuration: %v", err)
+	}
+
+	listener := bufconn.Listen(1 << 20)
+	server := NewServer("", publisher, logr.Discard(), security)
+	var worker sync.WaitGroup
+	worker.Go(func() {
+		if err := server.grpcServer.Serve(listener); err != nil {
+			t.Errorf("serve secure test ADS: %v", err)
+		}
+	})
+	t.Cleanup(func() {
+		server.grpcServer.Stop()
+		worker.Wait()
+	})
+
+	return listener
+}
+
+func secureTestRequest(
+	t *testing.T,
+	listener *bufconn.Listener,
+	transport *tls.Config,
+	request *discoveryv3.DeltaDiscoveryRequest,
+) (*discoveryv3.DeltaDiscoveryResponse, error) {
+	t.Helper()
+	stream, err := newSecureTestStream(t, listener, transport)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := stream.Send(request); err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+
+	return stream.Recv()
+}
+
+func newSecureTestStream(
+	t *testing.T,
+	listener *bufconn.Listener,
+	transport *tls.Config,
+) (discoveryv3.AggregatedDiscoveryService_DeltaAggregatedResourcesClient, error) {
+	t.Helper()
+
+	connection, err := grpc.NewClient("passthrough:///secure-test-ads",
+		grpc.WithTransportCredentials(credentials.NewTLS(transport)),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
+	)
+	if err != nil {
+		t.Fatalf("create secure test ADS client: %v", err)
+	}
+
+	t.Cleanup(func() {
+		if err := connection.Close(); err != nil {
+			t.Errorf("close secure test ADS client: %v", err)
+		}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
+
+	return discoveryv3.NewAggregatedDiscoveryServiceClient(connection).DeltaAggregatedResources(ctx)
+}
+
+func testRoots(t *testing.T, path string) *x509.CertPool {
+	t.Helper()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read test CA: %v", err)
+	}
+
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(data) {
+		t.Fatal("test CA contains no certificates")
+	}
+
+	return roots
+}

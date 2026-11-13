@@ -97,7 +97,8 @@ resources:
 ## 编译、分发和界面
 
 后续 Controller 通过 krt 解析引用，编译独立认证资源，模型目标保存认证引用。
-密钥轮转只更新相关认证资源。Delta ADS 接入 TLS、身份认证和订阅授权后才分发密钥。
+密钥轮转只更新相关认证资源。Delta ADS 已支持 mTLS 和证书 SAN 订阅授权，
+配置方式见[初始化说明](../control-plane-initialization.md#ads-mtls)。凭据分发仍待下一切片接入。
 AI Proxy 捕获不可变视图并注入 Authorization Bearer，网络出口仍交给 Envoy。
 
 控制台提供凭据创建、替换和删除，模型服务选择凭据。查询返回元数据与配置状态，
