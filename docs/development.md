@@ -22,7 +22,8 @@ Namespace → Controller → Admin API → 前端的顺序启动并检查入口�
 重复执行复用已经运行的托管组件，不会重启它们；修改代码后通过单组件 stop/start 恢复。
 
 `dev-init` 也可单独生成 `.dev/`，目录权限为 0700，初始化文件权限为 0600，包含一年有效的本地 CA、
-服务端/客户端证书、独立 kubeconfig、随机 MySQL 口令和两个进程的配置。重复执行会拒绝覆盖。
+API Server 服务端/客户端证书、独立 ADS CA 及三个角色的证书、独立 kubeconfig、
+随机 MySQL 口令和两个进程的配置。重复执行会拒绝覆盖。
 该目录已被 Git 忽略，不能提交、共享或用于生产；不要把开发 CA 加入系统信任库。
 镜像版本固定在 [Compose](../deploy/dev/compose.yaml)，使用 `pull_policy: missing`，
 本地有相同标签时直接复用，缺少时才拉取。当前采用本机已有的 `mysql:8.4.11`、
@@ -174,7 +175,7 @@ Controller 使用 `--config .dev/controller-manager.yaml` 和显式 kubeconfig�
 不包含 `.dev/` 的证书或口令；运行镜像复用缓存的 `envoyproxy/envoy:v1.39.1` 及其系统 CA。
 
 Controller 默认下发上述 Socket 路径。Envoy 和 AI Proxy 通过 `host.docker.internal:18000`
-连接宿主的 Delta ADS；该接线已在 macOS/OrbStack 验证。其他容器运行时仍需确认能访问
+连接宿主的 mTLS Delta ADS；该接线已在 macOS/OrbStack 验证。其他容器运行时仍需确认能访问
 宿主回环监听，不因容器内 `127.0.0.1` 与宿主相同而假设可用，脚本不把 ADS 暴露到所有网卡。
 
 本地仅映射 Gateway Listener 的 `8080` 到宿主 `18088`；创建网关时选 HTTP 端口 8080。
@@ -189,7 +190,28 @@ make dev-up EXCLUDE=data-plane
 ```
 
 数据面作为一个容器组操作；`dev-start` 重新编译 AI Proxy 并启动两容器。本机 IDE 不能直接
-代替 Linux 容器中的 UDS 服务；远程调试需在同一 Linux 环境配置。模型凭据管理仍未接入。
+代替 Linux 容器中的 UDS 服务；远程调试需在同一 Linux 环境配置。
+
+控制台已提供上游 API Key 与认证策略管理，凭据通过 Admin API 写入原生 Secret。
+本地脚本默认启用 ADS mTLS，Controller 按证书 DNS SAN 区分 Envoy 与 AI Proxy。
+Envoy 使用原生 TLS transport socket 校验 Controller 的 CA 和服务名，并提供自己的客户端证书。
+两容器分别只读挂载 `.dev/discovery/envoy` 与 `.dev/discovery/ai-proxy`，各目录仅包含
+该角色的证书、私钥和 ADS CA 公钥。CA 私钥与 Controller 私钥留在宿主 `.dev/discovery/`。
+生产部署的字段说明见[ADS mTLS 接线](control-plane-initialization.md#ads-mtls)。
+
+已有 `.dev/` 的检出目录先补齐本地 ADS 证书与 Controller 配置，再重启相关组件。
+该命令复用已有 ADS 证书，并保留 Controller 已显式配置的 discovery_security 段。
+
+```sh
+make dev-discovery-init
+make dev-stop COMPONENT=data-plane
+make dev-stop COMPONENT=controller
+make dev-start COMPONENT=controller
+make dev-start COMPONENT=data-plane
+```
+
+证书在启动时读取，更新后需重启对应组件。模拟模型服务已验证密钥注入、轮转、删除及恢复，
+包含两个模型创建接口的普通响应和 SSE；真实厂商调用仍待验收。
 
 ## 停止、恢复与数据保留
 

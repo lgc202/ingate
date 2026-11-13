@@ -8,6 +8,7 @@ cd "$repo_dir"
 dev_dir="$repo_dir/.dev"
 source "$repo_dir/scripts/dev/processes.sh"
 source "$repo_dir/scripts/dev/dataplane.sh"
+source "$repo_dir/scripts/dev/discovery.sh"
 
 require_config() {
     if [[ ! -f "$dev_dir/compose.env" || ! -f "$dev_dir/ingate.kubeconfig" ]]; then
@@ -132,6 +133,7 @@ mysql:
   connection_max_idle_time: 300s
   ping_timeout: 3s
 EOF
+    init_discovery "$config_dir"
     rm "$config_dir/ca.cnf" "$config_dir/server.ext" "$config_dir/client.ext" \
         "$config_dir/server.csr" "$config_dir/client.csr"
     mv "$config_dir" "$dev_dir"
@@ -177,6 +179,11 @@ case "${1:-help}" in
         ;;
     init)
         init_config
+        ;;
+    discovery-init)
+        require_config
+        init_discovery "$dev_dir"
+        echo 'ADS mTLS 开发配置已就绪；已有组件需按开发文档重启。'
         ;;
     deps-up)
         compose up -d --wait --wait-timeout 180
@@ -233,7 +240,7 @@ case "${1:-help}" in
         exec npm run dev
         ;;
     *)
-        echo '用法：bash scripts/dev.sh {up|down|start|stop|status|logs|init|deps-up|deps-down|deps-status|migrate|apiserver|namespace|controller|admin|web}' >&2
+        echo '用法：bash scripts/dev.sh {up|down|start|stop|status|logs|init|discovery-init|deps-up|deps-down|deps-status|migrate|apiserver|namespace|controller|admin|web}' >&2
         exit 1
         ;;
 esac

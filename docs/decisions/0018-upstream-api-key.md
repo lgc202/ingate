@@ -1,8 +1,9 @@
 # 0018 上游 API Key 管理
 
 - 状态为已接受，2026-11-13 用户确认方案并授权分阶段实现。
-- 第一阶段接入原生 Secret、BackendSecurityPolicy、标准存储加密与 API Server 权限链。
-- 后续阶段接入受保护 Delta ADS、认证资源编译、请求注入与管理界面。
+- 已实现原生 Secret、BackendSecurityPolicy、标准存储加密接入与 API Server 权限链。
+- 已实现受保护 Delta ADS、认证资源编译、请求注入与管理界面，本地模拟模型链路已验证。
+- 真实提供商调用与生产委托授权部署仍待验收，各阶段验证范围见下文。
 
 ## 资源关系
 
@@ -316,3 +317,72 @@ git diff --check、新增文件尾部空白及文档本地链接检查通过。
 后端策略接口提交前已复核全仓 Go lint、vet、test、build 及 gofmt，本阶段继续新增前端与文档代码。
 
 Admin API、API Server、Controller、代理及提供商的真实跨组件联调仍待验收。
+
+## 本地跨进程管理链路验证
+
+2026-11-13 在控制台提交 c96b5fec 后，恢复现有 OrbStack 依赖容器，保留原有数据卷，
+重新构建并启动 API Server、Controller 和 Admin API。验证使用临时 Namespace 与合成密钥，
+通过显式 Ingate kubeconfig 操作资源，结束后确认 Namespace 删除并撤销验证 Session。
+
+真实管理接口验证通过以下操作。
+
+- 创建凭据后，原生 Opaque Secret 持久化对应值，公开接口只返回元数据。
+- 省略 apiKey 的名称修改保留原值，显式替换更新密钥，过期 version 返回 409。
+- 原生游标分页只返回受管理凭据，未标记 Secret 和跨 Namespace 查询返回 404。
+- 缺失 Secret 时，当前代数的 ResolvedRefs 为 False；改为有效引用后恢复为 True。
+- 两个策略绑定同一模型服务时，两者均报告 Conflicted；删除竞争策略后恢复。
+- 删除被引用 Secret 后，Controller 通过真实 Watch 报告引用缺失；重新绑定后恢复。
+- 策略删除后读取返回 404，Namespace 回收完成。
+
+继续使用已有 Playwright 与 Chrome 连接本地 Vite 和真实 Admin API，
+通过浏览器 Session 验证凭据创建、名称修改、显式轮转和删除后的列表刷新。
+策略编辑器可选择真实模型服务和凭据，页面刷新后显示 Controller 当前代数的“引用已解析”；
+删除凭据后显示“引用异常”，删除策略后列表为空。
+浏览器无运行时错误，合成密钥未进入 localStorage 或 sessionStorage，状态页截图已检查。
+
+随后以当前提交重新构建 AI Proxy 并启动现有数据面容器，复用本地 Envoy 镜像，
+Envoy 与 AI Proxy 容器健康检查、Envoy /ready 通过。
+
+本轮没有变更 Go 或前端实现。默认开发 ADS 仍使用明文，认证资源被过滤；
+上述结果只覆盖管理写入与引用状态，真实 mTLS 数据面凭据下发和提供商调用仍待验收。
+
+## 本地 ADS mTLS 接线与凭据请求验证
+
+本阶段为开发入口启用现有 ADS mTLS。首次 dev-init 生成独立 ADS CA 及
+Controller、Envoy、AI Proxy 三份证书，服务端与客户端用途分别限定为 serverAuth 与 clientAuth。
+已有 .dev 通过 dev-discovery-init 补齐，重复执行保留证书与显式安全配置。
+生成在隔离临时目录完成，证书成组安装，Controller 配置通过临时文件替换；
+初始化锁避免两个命令同时覆盖同一组文件。失败清理只作用于本次临时目录和锁。
+
+Controller 配置授权 envoy.ingate.internal 与 ai-proxy.ingate.internal 对应角色。
+容器各自只读挂载角色目录，挂载源缺失时由 Compose 返回错误。
+Envoy 接线使用原生 UpstreamTlsContext，设置客户端证书、受信 CA、明确服务名匹配和 h2。
+实际使用现有 Envoy v1.39.1 完成配置校验和跨进程运行，字段依据来自官方协议。
+[Envoy TLS 协议](https://www.envoyproxy.io/docs/envoy/latest/api-v3/extensions/transport_sockets/tls/v3/tls.proto)、
+[证书校验字段](https://www.envoyproxy.io/docs/envoy/latest/api-v3/extensions/transport_sockets/tls/v3/common.proto)、
+[Compose 挂载定义](https://docs.docker.com/reference/compose-file/services/#volumes)。
+
+本轮核对 GoCanon 构建 1bb46c0，规则源为 /Users/lgc202/workspace/source/lgc202/gocanon，
+revision 为 1bb46c058fb0febb4354a9324431b1bad2a4f2fe，checkout clean。
+完整读取开发入口与规范索引，采用稳定 BUILD-003/004/007/008 和 RUNTIME-001..005、009、012。
+本轮变更为开发 Shell、Make、YAML 与文档，组件配置继续使用现有严格加载入口。
+
+隔离证书测试覆盖链与主机名校验、客户端用途拒绝、角色目录内容、重复初始化不变和生成失败清理。
+另在带空格的临时检出目录执行完整 dev-init，核对独立 CA、配置接线和私有文件权限。
+Compose 配置与实际 Envoy --mode validate 通过。真实 ADS 拒绝无客户端证书、
+错误服务名、Envoy 订阅 AI 资源、AI Proxy 订阅 Envoy 资源及错误数据面组。
+
+通过真实 Admin API 写入临时 Namespace 内的网关、模型路由、Backend、AIBackend、
+Secret 与 BackendSecurityPolicy，并经 Envoy、AI Proxy 调用本地模拟模型服务。
+两个模型创建接口均验证密钥注入、模型名映射、普通响应、SSE 和未匹配模型拒绝。
+Secret 轮转经 Delta ADS 生效，Envoy 配置内容及两个数据面容器的启动时间保持不变。
+删除 Secret 后两接口均返回 503，后续请求未到达上游；策略重新绑定有效凭据后恢复。
+合成密钥未出现在 Envoy 配置或本次数据面日志中。临时 Namespace、Session、诊断容器和模拟服务已清理。
+
+最初诊断请求受客户端未发送自定义 Host 和已有 8080 Listener 冲突影响，
+调整为原生 HTTP 客户端和独立测试端口后重跑。Envoy 配置比较先解析 JSON 并规范化对象键顺序，
+避免将字段输出顺序变化解释为配置更新。上述完整验证最终通过，真实提供商调用仍待验收。
+
+交付前逐文件复核新增及修改的 Shell、Make、YAML 与文档，并独立检查换行、空行及失败清理路径。
+Shell 语法、证书回归、现有 tmux 托管回归、文档本地链接、未跟踪文件尾部空白和 git diff --check 通过。
+全仓 gofmt、golangci-lint、go vet、go test 和 go build 通过，开发 Controller 与 Envoy 就绪检查通过。

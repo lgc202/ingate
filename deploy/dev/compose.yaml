@@ -75,6 +75,11 @@ services:
     volumes:
       - ai-sockets:/run/ingate
       - ./ai-proxy.yaml:/etc/ingate/ai-proxy.yaml:ro
+      - type: bind
+        source: ../../.dev/discovery/ai-proxy
+        target: /etc/ingate/discovery
+        read_only: true
+        bind: {create_host_path: false}
     healthcheck:
       test: [CMD-SHELL, "test -S /run/ingate/ingress.sock"]
       interval: 2s
@@ -98,6 +103,11 @@ services:
     volumes:
       - ai-sockets:/run/ingate
       - ./envoy.yaml:/etc/ingate/envoy.yaml:ro
+      - type: bind
+        source: ../../.dev/discovery/envoy
+        target: /etc/ingate/discovery
+        read_only: true
+        bind: {create_host_path: false}
     stop_grace_period: 35s
 
 volumes:

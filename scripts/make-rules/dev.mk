@@ -1,4 +1,4 @@
-.PHONY: dev-init dev-deps-up dev-deps-down dev-deps-status dev-migrate dev-apiserver dev-namespace dev-controller dev-admin dev-web
+.PHONY: dev-init dev-discovery-init dev-deps-up dev-deps-down dev-deps-status dev-migrate dev-apiserver dev-namespace dev-controller dev-admin dev-web
 
 # 通过环境传递并在脚本中校验，避免把参数插入 Shell 命令字符串。
 export COMPONENT
@@ -26,6 +26,9 @@ dev-logs: ## 持续查看日志；可指定 COMPONENT=admin-api，Ctrl+C 只停�
 
 dev-init: ## 生成本地开发证书、kubeconfig 和连接配置，不启动服务
 	bash scripts/dev.sh init
+
+dev-discovery-init: ## 为已有 .dev 补齐 ADS mTLS 开发证书与 Controller 配置
+	bash scripts/dev.sh discovery-init
 
 dev-deps-up: ## 启动开发用 MySQL、Redis、etcd，等待健康检查通过
 	bash scripts/dev.sh deps-up

@@ -118,7 +118,7 @@ TLS 和证书用途检查由 Go/gRPC 或 Envoy 提供，最低 TLS 版本为 1.2
 证书及授权配置在启动时加载，更新需要重启相应组件。路由配置仍使用 Delta ADS 动态同步。
 Node ID 只用于实例标识，Node cluster 仍使用固定共享组名。授权同时检查后续订阅与 ACK/NACK，
 流内切换类型或数据面组越权时返回 PermissionDenied。
-密钥已通过独立 Authentication 资源编译并注入上游请求，控制台凭据管理仍待实现。
+密钥已通过独立 Authentication 资源编译并注入上游请求，控制台已接入凭据与认证策略管理。
 未启用 mTLS 时发布器过滤凭据，依赖凭据的模型请求返回不可用。真实厂商调用仍待验收。
 
 ## 同步与就绪
@@ -132,4 +132,8 @@ AI Proxy 在完整批次校验、构建入口索引后交换运行视图并 ACK�
 
 HTTP 关闭时先停止接收并排空在途请求，再取消 ADS Loader，最后关闭连接。
 已捕获视图不会在处理中改变。Manager ready 仅说明本地监听和缓存状态，不表示代理已 ACK 或真实后端可用。
-原生 ADS 联合测试不替代实际 Envoy、API Server/etcd、MySQL 和跨进程部署验证；这些仍留待统一验收。
+本地已验证浏览器、Admin API、API Server/etcd、MySQL 和 Controller 的跨进程管理链路，
+覆盖凭据增删改、显式轮转、版本冲突、策略引用与冲突状态，以及 Secret Watch 后的状态恢复。
+本地 Envoy/AI Proxy 的 mTLS 接线和真实 Secret 增量下发已验证，
+模拟模型服务确认请求注入、轮转、删除后拒绝及重新绑定后的恢复。
+提供商调用和生产委托授权部署仍待联合验收。
