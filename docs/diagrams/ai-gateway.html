@@ -30,7 +30,7 @@
     <nav aria-label="图示导航"><a href="#current">配置流转</a><a href="#resources">资源关系</a><a href="#request">请求流程</a><a href="#config">增量同步</a></nav>
     <section id="current">
       <h2>权威资源、两路配置与查询投影</h2>
-      <p>网关资源、BackendSecurityPolicy 和 Secret 写入 API Server/etcd。Controller 编译后分别发布 Envoy 和 AI Proxy 资源，并异步维护业务查询投影。凭据元数据由 Admin API 直接向 API Server 查询。模型凭据通过独立 Authentication 资源，经 mTLS ADS 下发给 AI Proxy，具体配置见<a href="../design/ai-credentials-and-runtime-config.md">上游凭据设计</a>。</p>
+      <p>网关资源、BackendSecurityPolicy 和 Secret 写入 API Server/etcd。Controller 编译后分别发布 Envoy 和 AI Proxy 资源，并异步维护业务查询投影。凭据元数据与认证策略由 Admin API 直接向 API Server 查询。模型凭据通过独立 Authentication 资源，经 mTLS ADS 下发给 AI Proxy，具体配置见<a href="../design/ai-credentials-and-runtime-config.md">上游凭据设计</a>。</p>
       <img src="ai-current-config-flow.svg" alt="当前配置流转：API Server、Controller、两路 Delta ADS 与 MySQL 查询投影">
     </section>
     <section id="resources">

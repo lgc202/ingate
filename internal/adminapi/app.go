@@ -20,6 +20,7 @@ import (
 	accountservice "github.com/lgc202/ingate/internal/adminapi/service/account"
 	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
 	backendservice "github.com/lgc202/ingate/internal/adminapi/service/backend"
+	backendsecuritypolicyservice "github.com/lgc202/ingate/internal/adminapi/service/backendsecuritypolicy"
 	credentialservice "github.com/lgc202/ingate/internal/adminapi/service/credential"
 	gatewayservice "github.com/lgc202/ingate/internal/adminapi/service/gateway"
 	httprouteservice "github.com/lgc202/ingate/internal/adminapi/service/httproute"
@@ -136,6 +137,7 @@ func newApp(
 	modelRoutes := repository.NewModelRoute(apiServerStore, mysqlStore)
 	mcpRoutes := repository.NewMCPRoute(apiServerStore, mysqlStore)
 	credentials := repository.NewCredential(apiServerStore, apiServerStore.Metadata())
+	policies := repository.NewBackendSecurityPolicy(apiServerStore)
 
 	gatewayService := gatewayservice.New(gateways)
 	httpRouteService := httprouteservice.New(httpRoutes)
@@ -144,6 +146,7 @@ func newApp(
 	modelRouteService := modelrouteservice.New(modelRoutes)
 	mcpRouteService := mcprouteservice.New(mcpRoutes)
 	credentialService := credentialservice.New(credentials)
+	policyService := backendsecuritypolicyservice.New(policies)
 
 	gatewayHandler := handler.NewGateway(gatewayService)
 	httpRouteHandler := handler.NewHTTPRoute(httpRouteService)
@@ -152,17 +155,19 @@ func newApp(
 	modelRouteHandler := handler.NewModelRoute(modelRouteService)
 	mcpRouteHandler := handler.NewMCPRoute(mcpRouteService)
 	credentialHandler := handler.NewCredential(credentialService)
+	policyHandler := handler.NewBackendSecurityPolicy(policyService)
 	accountHandler := handler.NewAccount(accountService)
 
 	handlers := server.Handlers{
-		Gateway:    gatewayHandler,
-		HTTPRoute:  httpRouteHandler,
-		Backend:    backendHandler,
-		AIBackend:  aiBackendHandler,
-		ModelRoute: modelRouteHandler,
-		MCPRoute:   mcpRouteHandler,
-		Credential: credentialHandler,
-		Account:    accountHandler,
+		Gateway:               gatewayHandler,
+		HTTPRoute:             httpRouteHandler,
+		Backend:               backendHandler,
+		AIBackend:             aiBackendHandler,
+		ModelRoute:            modelRouteHandler,
+		MCPRoute:              mcpRouteHandler,
+		Credential:            credentialHandler,
+		BackendSecurityPolicy: policyHandler,
+		Account:               accountHandler,
 	}
 	middlewareChain := server.NewMiddlewareChain(logger, middleware.RequireSession(accountService))
 	httpServer, grpcServer := server.New(config.GetServer(), handlers, middlewareChain)

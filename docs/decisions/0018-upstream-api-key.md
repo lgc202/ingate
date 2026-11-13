@@ -251,3 +251,35 @@ API Server 全部 integration 测试及该标签下 lint 通过，凭据 Reposit
 固定协议生成命令重跑后，包含本次新增文件的 58 个生成 Go 文件内容哈希一致。
 
 管理 API 的策略绑定与控制台操作留在后续步骤，真实 Envoy/提供商调用及完整委托授权部署仍待验收。
+
+## 策略绑定管理 API 实现与审查
+
+本阶段通过 BackendSecurityPolicyService 暴露既有策略资源的 Namespace 级 CRUD。
+创建由服务端生成稳定名称，输入 Spec 直接表达多个 AIBackend 目标与同空间 Secret 引用。
+Service 保存期望状态，Controller 继续负责目标、凭据和竞争策略裁决。
+详情及列表直接读取 API Server，列表复用原生 Limit/Continue，默认 50 项，上限 200 项。
+响应保留 generation 与只读 Conditions，调用方可识别旧代数的观测结果。
+更新完整替换 Spec，保留原生元数据及状态，并由 resourceVersion 防止并发覆盖。
+删除携带读取到的 UID 与版本前置条件。
+
+继续使用本轮重新核对的 GoCanon 构建 1bb46c0，规则来源、revision 和 clean 状态同上。
+已完整重读开发入口与规范索引、GO-FUNC-012..015 和错误规范，
+Web、Repository、请求校验与测试沿用同源已完整读取的规范。
+重新获取 Book 文件索引及完整 Handler、Service、Repository 参考。
+API 追加工具仍因 .dev/tmux.sock 无法扫描项目，手写接线依据完整参考和现有结构适配，
+协议产物由固定版本 Buf 生成。
+
+- 声明顺序以 BackendSecurityPolicyHandler 的类型、构造入口、五个协议方法和转换、错误辅助函数为依据，Service 和 Repository 方法按主调用路径集中排列。
+- 入站校验拥有 protobuf 结构约束，API Server 拥有完整资源校验；Service 翻译稳定结果，Handler 只映射 Service 错误。错误链保留存储原因，记录边界沿用公共 Server。
+- Repository 按读取与错误检查、版本比较、Spec 替换、写入和结果转换分隔阶段。手写代码在功能审查后独立复查空行，测试区分准备、调用、断言和下一项操作。
+
+已通过 gofmt、git diff --check、全仓 golangci-lint、go vet、go test、go build 和 proto-lint。
+策略 Repository、Server 和 Service 竞态检查通过，固定协议生成命令重跑后
+61 个生成 Go 文件内容哈希一致。新增文件尾部空白与文档本地链接检查通过。
+用例验证 HTTP/gRPC 接线、认证与结构校验先于存储、双目标转换、Namespace 隔离、
+分页参数与游标、元数据和状态保留、更新后旧代数 Conditions 保留、
+读取及写入阶段的版本冲突、删除前置条件，以及公开 code、reason、message 和内部原因链。
+业务接口用例使用原生客户端 Fake 与 httptest、bufconn，
+Admin API、API Server、Controller 的跨进程联调仍待部署验收。
+
+控制台凭据管理与模型服务绑定交互属于下一阶段，真实 Envoy/提供商调用及完整委托授权部署仍待验收。

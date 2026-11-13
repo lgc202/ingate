@@ -77,6 +77,11 @@ func (s *Store) MCPRoutes(namespace string) gatewayclient.MCPRouteInterface {
 	return s.client.GatewayV1alpha1().MCPRoutes(namespace)
 }
 
+// BackendSecurityPolicies 返回指定 Namespace 的上游认证策略客户端。
+func (s *Store) BackendSecurityPolicies(namespace string) gatewayclient.BackendSecurityPolicyInterface {
+	return s.client.GatewayV1alpha1().BackendSecurityPolicies(namespace)
+}
+
 // Secrets 返回指定 Namespace 的原生 Secret 写入客户端。
 func (s *Store) Secrets(namespace string) coreclient.SecretInterface {
 	return s.core.Secrets(namespace)

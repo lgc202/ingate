@@ -46,6 +46,16 @@ func TestRequestNamespaceContract(t *testing.T) {
 		&adminv1.ListMCPRoutesRequest{},
 		&adminv1.UpdateMCPRouteRequest{},
 		&adminv1.DeleteMCPRouteRequest{},
+		&adminv1.CreateCredentialRequest{},
+		&adminv1.GetCredentialRequest{},
+		&adminv1.ListCredentialsRequest{},
+		&adminv1.UpdateCredentialRequest{},
+		&adminv1.DeleteCredentialRequest{},
+		&adminv1.CreateBackendSecurityPolicyRequest{},
+		&adminv1.GetBackendSecurityPolicyRequest{},
+		&adminv1.ListBackendSecurityPoliciesRequest{},
+		&adminv1.UpdateBackendSecurityPolicyRequest{},
+		&adminv1.DeleteBackendSecurityPolicyRequest{},
 	}
 	namespaces := []string{
 		"team-a", "a", strings.Repeat("a", 63),

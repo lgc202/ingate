@@ -23,6 +23,7 @@ import (
 	"github.com/lgc202/ingate/internal/adminapi/server"
 	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
 	backendservice "github.com/lgc202/ingate/internal/adminapi/service/backend"
+	backendsecuritypolicyservice "github.com/lgc202/ingate/internal/adminapi/service/backendsecuritypolicy"
 	gatewayservice "github.com/lgc202/ingate/internal/adminapi/service/gateway"
 	routeservice "github.com/lgc202/ingate/internal/adminapi/service/httproute"
 	mcprouteservice "github.com/lgc202/ingate/internal/adminapi/service/mcproute"
@@ -244,6 +245,7 @@ func newTestServersWithCredential(
 	aiBackends := repository.NewAIBackend(client.GatewayV1alpha1(), store)
 	modelRoutes := repository.NewModelRoute(client.GatewayV1alpha1(), store)
 	mcpRoutes := repository.NewMCPRoute(client.GatewayV1alpha1(), store)
+	policies := repository.NewBackendSecurityPolicy(client.GatewayV1alpha1())
 
 	gatewayHandler := handler.NewGateway(gatewayservice.New(gateways))
 	routeHandler := handler.NewHTTPRoute(routeservice.New(routes))
@@ -251,6 +253,7 @@ func newTestServersWithCredential(
 	aiBackendHandler := handler.NewAIBackend(aibackendservice.New(aiBackends))
 	modelRouteHandler := handler.NewModelRoute(modelrouteservice.New(modelRoutes))
 	mcpRouteHandler := handler.NewMCPRoute(mcprouteservice.New(mcpRoutes))
+	policyHandler := handler.NewBackendSecurityPolicy(backendsecuritypolicyservice.New(policies))
 
 	config := &conf.Server{
 		Http: &conf.Server_HTTP{
@@ -264,14 +267,15 @@ func newTestServersWithCredential(
 	}
 
 	handlers := server.Handlers{
-		Gateway:    gatewayHandler,
-		HTTPRoute:  routeHandler,
-		Backend:    backendHandler,
-		AIBackend:  aiBackendHandler,
-		ModelRoute: modelRouteHandler,
-		MCPRoute:   mcpRouteHandler,
-		Account:    handler.NewAccount(nil),
-		Credential: credential,
+		Gateway:               gatewayHandler,
+		HTTPRoute:             routeHandler,
+		Backend:               backendHandler,
+		AIBackend:             aiBackendHandler,
+		ModelRoute:            modelRouteHandler,
+		MCPRoute:              mcpRouteHandler,
+		Account:               handler.NewAccount(nil),
+		Credential:            credential,
+		BackendSecurityPolicy: policyHandler,
 	}
 	chain := server.NewMiddlewareChain(slog.New(slog.NewTextHandler(io.Discard, nil)), authentication)
 	httpServer, grpcServer := server.New(config, handlers, chain)

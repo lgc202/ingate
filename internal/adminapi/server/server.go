@@ -10,14 +10,15 @@ import (
 
 // Handlers 保存 Admin API 需要注册的业务 Handler。
 type Handlers struct {
-	Gateway    *handler.GatewayHandler
-	HTTPRoute  *handler.HTTPRouteHandler
-	Backend    *handler.BackendHandler
-	AIBackend  *handler.AIBackendHandler
-	ModelRoute *handler.ModelRouteHandler
-	MCPRoute   *handler.MCPRouteHandler
-	Account    *handler.AccountHandler
-	Credential *handler.CredentialHandler
+	Gateway               *handler.GatewayHandler
+	HTTPRoute             *handler.HTTPRouteHandler
+	Backend               *handler.BackendHandler
+	AIBackend             *handler.AIBackendHandler
+	ModelRoute            *handler.ModelRouteHandler
+	MCPRoute              *handler.MCPRouteHandler
+	Account               *handler.AccountHandler
+	Credential            *handler.CredentialHandler
+	BackendSecurityPolicy *handler.BackendSecurityPolicyHandler
 }
 
 // New 构造并注册 Admin API 的入站服务，但不开始监听端口。
@@ -52,6 +53,9 @@ func New(
 
 	adminv1.RegisterCredentialServiceHTTPServer(httpServer, handlers.Credential)
 	adminv1.RegisterCredentialServiceServer(grpcServer, handlers.Credential)
+
+	adminv1.RegisterBackendSecurityPolicyServiceHTTPServer(httpServer, handlers.BackendSecurityPolicy)
+	adminv1.RegisterBackendSecurityPolicyServiceServer(grpcServer, handlers.BackendSecurityPolicy)
 
 	return httpServer, grpcServer
 }

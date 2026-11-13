@@ -18,6 +18,8 @@ Manager 需要 List/Watch BackendSecurityPolicy、Secret 和原有六类网关�
 Admin API 使用同一 Ingate API Server 的原生 Secret 客户端写入凭据，详情、列表及更新响应
 使用元数据协商。部署身份需要业务 Namespace 内 Secret 的 create、get、list、patch、delete 权限。
 元数据协商沿用 Secret 的原生资源授权，没有独立的权限类型。
+策略管理直接访问 gateway.ingate.io 的 backendsecuritypolicies，Admin API 部署身份还需要
+业务 Namespace 内该资源的 create、get、list、update、delete 权限。
 Envoy 和 AI Proxy 可以是同一共享数据面组的多个副本；当前固定组名为 `ingate-shared-data-plane`。
 每个实例的 Node ID 由部署侧分配，不能用 Node ID 代替身份认证。
 

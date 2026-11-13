@@ -136,7 +136,7 @@ AI Proxy 捕获不可变视图并注入 Authorization Bearer，网络出口仍�
 
 控制台提供凭据创建、替换和删除，模型服务选择凭据。查询返回元数据与配置状态，
 Secret 原文不进入 MySQL、普通查询响应、日志或公开配置转储。
-凭据管理 API 已接入，策略绑定通过原生 Policy API 配置。绑定管理接口与控制台操作待实现。
+凭据与策略绑定的管理 API 已接入，控制台操作待实现。
 
 ## 管理 API 接入
 
@@ -171,7 +171,42 @@ HTTP 入口为 `/api/admin/v1/namespaces/{namespace}/credentials`，共用现有
 删除先读取元数据核对管理标签，再携带 UID 与资源版本前置条件，避免删除期间的并发替换。
 存储错误对上层提供固定的错误文本并保留进程内原因链，防止外部错误回显密钥。
 
-管理 API 的 Secret CRUD 与模型服务的 Policy 绑定分别接入，绑定及控制台属于后续步骤。
+Secret 的创建、替换、查询和删除由 credentials 接口负责，模型服务的绑定使用下述策略接口。
+
+### 策略绑定管理
+
+绑定使用现有 BackendSecurityPolicy 的 Namespace 级 CRUD，HTTP 路径为
+`/api/admin/v1/namespaces/{namespace}/backend-security-policies`。
+创建由服务端生成稳定名称。写入字段直接对应原生 Spec 的 target_refs、type 和 api_key.secret_ref，
+一个策略可以引用多个同 Namespace 的 AIBackend，并共享同一 Secret。
+
+创建请求中的 Spec 与原生策略使用相同结构。
+
+```json
+{
+  "spec": {
+    "targetRefs": [
+      {"group": "gateway.ingate.io", "kind": "AIBackend", "name": "model-a"},
+      {"group": "gateway.ingate.io", "kind": "AIBackend", "name": "model-b"}
+    ],
+    "type": "APIKey",
+    "apiKey": {"secretRef": {"name": "credential-example"}}
+  }
+}
+```
+
+示例中的模型和凭据名称须替换为对应接口返回的稳定名称。
+
+详情及列表直接查询 API Server，列表使用 page_size、page_token 和 next_page_token，默认每页 50 项，
+上限 200 项。查询返回 Spec、generation、
+只读 Conditions 和版本，调用方结合 Condition 的 observed_generation 判断观测结果是否对应当前配置。
+更新完整替换 Spec 并提交 version，保留原生元数据和 Controller 状态。
+删除先读取当前对象，再携带 UID 与版本前置条件，原生 API Server 裁决并发替换。
+目标缺失、凭据缺失及竞争策略沿用 Controller 的裁决，写入成功表示期望配置已保存。
+删除策略显式取消其认证配置，模型服务的其它附着策略继续参与裁决。
+
+此接口沿用已有 Session、协议校验、Service 错误和原生 API Server 存储边界。
+策略只携带引用，密钥管理继续使用 credentials 接口。
 
 更新、删除、在途流和失联行为以 0018 为准。配置传播期间可能仍使用旧密钥，
 需要立即作废时应同时在提供商侧撤销。
