@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"istio.io/istio/pkg/kube/krt"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -14,7 +15,7 @@ import (
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-// compilationSource 统一拥有六类源和跨资源派生集合，依赖全部创建后再等待初始同步。
+// compilationSource 统一拥有领域资源、Secret 和跨资源派生集合，创建全部依赖后等待初始同步。
 // 所有集合受同一个 Manager Context 管理，不另建 Informer 或后台发布循环。
 type compilationSource struct {
 	gateways         *resourceSource[*gatewayv1alpha1.Gateway, gatewayv1alpha1.Gateway]
@@ -23,6 +24,13 @@ type compilationSource struct {
 	aiBackends       *resourceSource[*gatewayv1alpha1.AIBackend, modelBackend]
 	modelRoutes      *resourceSource[*gatewayv1alpha1.ModelRoute, modelRoute]
 	mcpRoutes        *resourceSource[*gatewayv1alpha1.MCPRoute, mcpRoute]
+	securityPolicies *resourceSource[*gatewayv1alpha1.BackendSecurityPolicy, gatewayv1alpha1.BackendSecurityPolicy]
+	secrets          *resourceSource[*corev1.Secret, credentialSecret]
+	policiesByTarget krt.Index[client.ObjectKey, *gatewayv1alpha1.BackendSecurityPolicy]
+	policyStatuses   krt.Collection[*securityPolicyStatus]
+	policySync       krt.HandlerRegistration
+	authentications  krt.Collection[*modelAuthentication]
+	authSync         krt.HandlerRegistration
 	bindings         krt.Collection[*modelBackendBinding]
 	boundSync        krt.HandlerRegistration
 	selection        krt.Singleton[gatewaySelection]
@@ -41,12 +49,14 @@ var _ source.SyncingSource = (*compilationSource)(nil)
 
 func newCompilationSource(resourceCache cache.Cache) *compilationSource {
 	return &compilationSource{
-		gateways:    newResourceSource(resourceCache, &gatewayv1alpha1.Gateway{}, projectGateway),
-		httpRoutes:  newResourceSource(resourceCache, &gatewayv1alpha1.HTTPRoute{}, compileHTTPRoute),
-		backends:    newResourceSource(resourceCache, &gatewayv1alpha1.Backend{}, compileNetworkBackend),
-		aiBackends:  newResourceSource(resourceCache, &gatewayv1alpha1.AIBackend{}, compileModelBackend),
-		modelRoutes: newResourceSource(resourceCache, &gatewayv1alpha1.ModelRoute{}, compileModelRoute),
-		mcpRoutes:   newResourceSource(resourceCache, &gatewayv1alpha1.MCPRoute{}, compileMCPRoute),
+		gateways:         newResourceSource(resourceCache, &gatewayv1alpha1.Gateway{}, projectGateway),
+		httpRoutes:       newResourceSource(resourceCache, &gatewayv1alpha1.HTTPRoute{}, compileHTTPRoute),
+		backends:         newResourceSource(resourceCache, &gatewayv1alpha1.Backend{}, compileNetworkBackend),
+		aiBackends:       newResourceSource(resourceCache, &gatewayv1alpha1.AIBackend{}, compileModelBackend),
+		modelRoutes:      newResourceSource(resourceCache, &gatewayv1alpha1.ModelRoute{}, compileModelRoute),
+		mcpRoutes:        newResourceSource(resourceCache, &gatewayv1alpha1.MCPRoute{}, compileMCPRoute),
+		securityPolicies: newResourceSource(resourceCache, &gatewayv1alpha1.BackendSecurityPolicy{}, projectSecurityPolicy),
+		secrets:          newResourceSource(resourceCache, &corev1.Secret{}, compileCredentialSecret),
 	}
 }
 
@@ -61,6 +71,7 @@ func (s *compilationSource) Start(
 	}
 
 	s.registerBindings(ctx, queue)
+	s.registerSecurityPolicies(ctx, queue)
 	s.registerEntryGraph(ctx, queue)
 
 	return nil
@@ -77,11 +88,22 @@ func (s *compilationSource) WaitForSync(ctx context.Context) error {
 		return fmt.Errorf("wait for model backend bindings: %w", ctx.Err())
 	}
 
+	if !s.policySync.WaitUntilSynced(ctx.Done()) {
+		return fmt.Errorf("wait for backend security policy resolution: %w", ctx.Err())
+	}
+
+	if !s.authSync.WaitUntilSynced(ctx.Done()) {
+		return fmt.Errorf("wait for model authentication bindings: %w", ctx.Err())
+	}
+
 	return s.waitForEntries(ctx)
 }
 
 func (s *compilationSource) sources() []source.SyncingSource {
-	return []source.SyncingSource{s.gateways, s.httpRoutes, s.backends, s.aiBackends, s.modelRoutes, s.mcpRoutes}
+	return []source.SyncingSource{
+		s.gateways, s.httpRoutes, s.backends, s.aiBackends, s.modelRoutes, s.mcpRoutes,
+		s.securityPolicies, s.secrets,
+	}
 }
 
 func (s *compilationSource) registerBindings(

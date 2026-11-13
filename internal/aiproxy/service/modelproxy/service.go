@@ -170,6 +170,7 @@ func newModelRequest(
 	request.Header.Set(aidataplane.TargetHeader, backend.TargetName)
 	request.Header["Accept"] = slices.Clone(accept)
 	request.Header["User-Agent"] = []string{""}
+	backend.ApplyAuthentication(request.Header)
 
 	return request, nil
 }

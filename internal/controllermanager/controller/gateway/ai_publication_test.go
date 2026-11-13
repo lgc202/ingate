@@ -42,7 +42,7 @@ func TestGatewayDeletionTransfersPublicAIEntries(t *testing.T) {
 		snapshot.httpRoutes.Items = append(snapshot.httpRoutes.Items, route)
 	}
 
-	publisher := xds.NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock")
+	publisher := xds.NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock", nil)
 	connection := newPublicationADSClient(t, publisher)
 	for _, phase := range []struct {
 		name       string
@@ -141,7 +141,7 @@ func TestGatewayDeletionTransfersPublicAIEntries(t *testing.T) {
 func TestReconcilePublishesAIResourcesOverADS(t *testing.T) {
 	fixtures := aiResourceSnapshot()
 	apiClient := aiResourceClient(t, fixtures)
-	publisher := xds.NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock")
+	publisher := xds.NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock", nil)
 	reconciler := newTestReconciler(t, apiClient, publisher)
 	connection := newPublicationADSClient(t, publisher)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -191,7 +191,7 @@ func TestReconcilePublishesAIResourcesOverADS(t *testing.T) {
 func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 	fixtures := aiResourceSnapshot()
 	apiClient := aiResourceClient(t, fixtures)
-	publisher := xds.NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock")
+	publisher := xds.NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock", nil)
 	reconciler := newTestReconciler(t, apiClient, publisher)
 	connection := newPublicationADSClient(t, publisher)
 	loader := aiconfig.NewLoader(discoveryv3.NewAggregatedDiscoveryServiceClient(connection), "runtime-test", slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -284,7 +284,7 @@ func newPublicationADSClient(t *testing.T, publisher *xds.Publisher) *grpc.Clien
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
-	server := xds.NewServer(address, publisher, logr.Discard(), nil)
+	server := xds.NewServer(address, publisher, logr.Discard())
 	finished := make(chan error, 1)
 	go func() { finished <- server.Start(ctx) }()
 	t.Cleanup(func() {

@@ -20,6 +20,8 @@ const sharedDataPlaneCluster = aidataplanev1.SharedDataPlaneCluster
 // Publisher 将同一次 AI 编译的两类输出分别安装到原生 SnapshotCache 和 AI Proxy LinearCache。
 // 缓存安装不是跨代理事务，也不表示客户端已经 ACK 或后端已可用。
 type Publisher struct {
+	// security 同时决定 Server 的传输认证与凭据发布权限，启动后保持只读。
+	security *Security
 	// mu 保证并发 AI 发布在两个缓存中采用同一安装顺序；不构成跨代理原子提交。
 	mu          sync.Mutex
 	envoy       *envoy.Publisher
@@ -28,8 +30,9 @@ type Publisher struct {
 }
 
 // NewPublisher 创建两类内存缓存，不监听网络或启动后台任务。
-func NewPublisher(aiIngressSocket, aiEgressSocket string) *Publisher {
+func NewPublisher(aiIngressSocket, aiEgressSocket string, security *Security) *Publisher {
 	p := &Publisher{
+		security:    security,
 		envoy:       envoy.NewPublisher(aiIngressSocket, aiEgressSocket),
 		aiResources: newAIResourceCache(),
 	}
@@ -63,6 +66,19 @@ func (p *Publisher) PublishAI(
 ) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
+	if p.security == nil {
+		// 开发通道保留规则的认证引用，缺少凭据时由 AI Proxy 拒绝依赖请求。
+		// 只筛除独立凭据，不能沿用旧的匿名规则或向明文连接发布密钥。
+		var public []*aidataplanev1.Resource
+		for _, resource := range resources {
+			if resource.GetAuthentication() == nil {
+				public = append(public, resource)
+			}
+		}
+
+		resources = public
+	}
 
 	envoyErr := p.envoy.PublishAI(ctx, config)
 	if envoyErr != nil {

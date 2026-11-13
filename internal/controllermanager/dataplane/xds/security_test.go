@@ -119,6 +119,24 @@ func TestServerMutualTLSAuthorization(t *testing.T) {
 			if tt.want == codes.OK && response.GetTypeUrl() != tt.typeURL {
 				t.Errorf("Delta ADS type = %q, want %q", response.GetTypeUrl(), tt.typeURL)
 			}
+
+			if tt.want == codes.OK && tt.typeURL == aidataplanev1.ResourceType {
+				found := false
+				for _, resource := range response.Resources {
+					message := new(aidataplanev1.Resource)
+					if err := resource.Resource.UnmarshalTo(message); err != nil {
+						t.Fatalf("decode secure resource: %v", err)
+					}
+
+					if message.GetAuthentication().GetApiKey() == "sk-example" {
+						found = true
+					}
+				}
+
+				if !found {
+					t.Error("authenticated AI Proxy did not receive the credential resource")
+				}
+			}
 		})
 	}
 
@@ -203,8 +221,14 @@ func TestServerMutualTLSAuthorization(t *testing.T) {
 func startSecureTestADS(t *testing.T, security *Security) *bufconn.Listener {
 	t.Helper()
 
-	publisher := NewPublisher("", "")
-	if err := publisher.PublishAI(t.Context(), emptyAIConfig(), nil); err != nil {
+	publisher := NewPublisher("", "", security)
+	authentication := &aidataplanev1.Resource{
+		Name: "authentication/team-a/key",
+		Payload: &aidataplanev1.Resource_Authentication{Authentication: &aidataplanev1.Authentication{
+			ApiKey: "sk-example",
+		}},
+	}
+	if err := publisher.PublishAI(t.Context(), emptyAIConfig(), []*aidataplanev1.Resource{authentication}); err != nil {
 		t.Fatalf("publish initial AI configuration: %v", err)
 	}
 
@@ -213,7 +237,7 @@ func startSecureTestADS(t *testing.T, security *Security) *bufconn.Listener {
 	}
 
 	listener := bufconn.Listen(1 << 20)
-	server := NewServer("", publisher, logr.Discard(), security)
+	server := NewServer("", publisher, logr.Discard())
 	var worker sync.WaitGroup
 	worker.Go(func() {
 		if err := server.grpcServer.Serve(listener); err != nil {

@@ -37,13 +37,13 @@ var (
 )
 
 // NewServer 注册 ADS 服务，但不监听端口或启动 goroutine。
-// security 在启动阶段加载；nil 选择无敏感资源的开发通道。
+// 传输安全与凭据发布共用 Publisher 启动时冻结的 Security。
 func NewServer(
 	address string,
 	publisher *Publisher,
 	logger logr.Logger,
-	security *Security,
 ) *Server {
+	security := publisher.security
 	var options []grpc.ServerOption
 	if security != nil {
 		options = append(options, grpc.Creds(security.credentials))

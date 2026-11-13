@@ -12,6 +12,9 @@ Controller 通过 Ingate API Server 的 List/Watch 读取领域资源，为 Envo
 
 Manager 使用指向 Ingate API 的 kubeconfig，不能误用宿主 Kubernetes 的当前上下文。
 AI Proxy 只连接 Manager 的 ADS 地址，不再需要 kubeconfig 或读取 ConfigMap 的权限。
+Manager 需要 List/Watch BackendSecurityPolicy、Secret 和原有六类网关资源，
+以及更新 BackendSecurityPolicy/status 的权限。当前启动入口使用全 Namespace 缓存，
+部署身份须具备对应的集群范围读取权限；权限不足时初始同步无法完成。
 Envoy 和 AI Proxy 可以是同一共享数据面组的多个副本；当前固定组名为 `ingate-shared-data-plane`。
 每个实例的 Node ID 由部署侧分配，不能用 Node ID 代替身份认证。
 
@@ -110,11 +113,14 @@ TLS 和证书用途检查由 Go/gRPC 或 Envoy 提供，最低 TLS 版本为 1.2
 证书及授权配置在启动时加载，更新需要重启相应组件。路由配置仍使用 Delta ADS 动态同步。
 Node ID 只用于实例标识，Node cluster 仍使用固定共享组名。授权同时检查后续订阅与 ACK/NACK，
 流内切换类型或数据面组越权时返回 PermissionDenied。
-密钥的编译、注入与控制台属于后续阶段，此切片的 TLS 验证不代表真实厂商调用已经验收。
+密钥已通过独立 Authentication 资源编译并注入上游请求，控制台凭据管理仍待实现。
+未启用 mTLS 时发布器过滤凭据，依赖凭据的模型请求返回不可用。真实厂商调用仍待验收。
 
 ## 同步与就绪
 
-Manager 等待六类源集合同步后发布第一份有效配置；没有 AI 路由时发布合法空集合。
+Manager 等待六类网关资源、BackendSecurityPolicy 和 Secret 源集合同步后发布第一份有效配置；
+没有 AI 路由时发布合法空集合。策略引用状态在 krt 集合完成初始同步后独立协调，
+其中 Accepted 与 ResolvedRefs 表示引用裁决。密钥更新通过独立认证资源的 Delta 生效。
 AI Proxy 在完整批次校验、构建入口索引后交换运行视图并 ACK；首次成功之前，请求返回配置不可用。
 完整撤销路由后仍有有效空视图，请求返回未匹配；断线或坏更新保留最近有效值，不解释为资源删除。
 进程重启不继承内存版本，会重新完整同步；普通重连通过已接受版本补发变化和删除。

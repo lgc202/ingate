@@ -1,7 +1,7 @@
 # AI Proxy 编译资源契约
 
 - 状态：已实现资源级 Delta ADS；真实数据面与部署验收尚未执行。
-- 更新日期：2026-10-20。
+- 更新日期：2026-11-13。
 - 范围：Controller 到 AI Proxy 的编译资源，不是管理 API 或服务启动配置。
 
 本文取代原 ConfigMap/JSON 下发说明。当前 Controller 不持久化派生 ConfigMap，
@@ -11,7 +11,7 @@ AI Proxy 不再连接 API Server，也没有配置 Namespace 参数。选型与�
 
 ## 边界与数据流
 
-Controller 解析六种领域资源，将相同的一份 AI 期望分别转换成 Envoy 网络资源和 AI Proxy 规则。
+Controller 解析网关资源、BackendSecurityPolicy 和 Secret，分别生成 Envoy 网络资源和 AI Proxy 规则及认证资源。
 Envoy 管理入口、出口和网络连接；AI Proxy 只接收已经解析的入口、匹配与目标，不重新解释领域引用。
 
 ![当前配置流转](../diagrams/ai-current-config-flow.svg)
@@ -31,6 +31,7 @@ payload 使用 oneof，必须且只能包含以下一种内容。
 | Entry | 一个已接纳的 AI 入口；`entry/{port}/{hostName}` | port、host_name、hostname |
 | ModelRule | 一条 ModelRoute 规则；`model/{namespace}/{name}/rule/{index}` | entry_refs、origin、rule_index、matches、target 或 unavailable |
 | MCPRoute | 一个 MCPRoute 对象；`mcp/{namespace}/{name}` | entry_refs、origin、path、target 或 unavailable |
+| Authentication | 一个被模型规则实际使用的 Secret；`authentication/{namespace}/{secretName}` | api_key |
 
 `host_name` 是 `gateway/{namespace}/{name}/listener/{listener}` 形式的内部标识，
 不是客户端 Host；`hostname` 才是外部主机名，空值表示不限主机名。一个 Gateway 的多个 Listener
@@ -84,11 +85,11 @@ MCP 使用精确路径并保留尾斜杠；同路径候选按来源排序。缺�
 真正删除路由则撤销匹配，公开入口可能重新落到已有普通 HTTP 路由。
 
 非空 entry_refs 必须唯一，候选中每个被引用入口恰有一个 Entry。Loader 合并整批更新和删除后
-检查这些约束，不接受悬空引用或重复规则身份。当前不支持 TTL、别名或部分资源 payload。
+检查这些约束，不接受悬空 Entry 引用或重复规则身份。当前不支持 TTL、别名或部分资源 payload。
 
 ## 目标关联
 
-ModelTarget 保存协议绑定、OpenAI schema/prefix、模型名覆盖、网络后端标识与 target_name；
+ModelTarget 保存协议绑定、OpenAI schema/prefix、模型名覆盖、网络后端标识、target_name 与 authentication_ref；
 MCPTarget 保存固定上游路径、网络后端标识与 target_name。两者都不包含端点、CA 或密钥。
 
 target_name 由 [aidataplane](../../internal/pkg/aidataplane/target.go) 按协议参数和网络内容生成，
@@ -102,7 +103,7 @@ Backend 名称而改投新目标。不保留双版本出口，也不承诺在途
 
 [Controller](../../internal/controllermanager/controller/gateway/controller.go) 从已收敛的 krt 集合
 组装候选；[转换缓存](../../internal/controllermanager/controller/gateway/ai_resource_translation.go)
-复用未变化的 Entry、ModelRule、MCPRoute 及目标。只保留当前有效键，不保存历史代次；
+复用未变化的 Entry、ModelRule、MCPRoute、Authentication 及目标。只保留当前有效键，不保存历史代次；
 重启从领域资源重建，不依赖这份缓存恢复事实。
 
 构建、引用或协议校验失败不登记半份候选。发布失败则重试最新期望，不能假定已经安装的缓存会回滚。
@@ -146,6 +147,26 @@ ADS 不提供 SotW 兼容入口，Envoy bootstrap 必须使用 DELTA_GRPC。
 重新连接的基准退避从 1 秒增长到 30 秒，并附加抖动。断线保旧没有新鲜度期限，
 不能据此承诺故障期间即时撤销；安装缓存、发送响应、收到 ACK 和实际转发成功是不同确认边界。
 
+## 凭据引用与轮转
+
+Authentication 使用同空间 Secret 的稳定名称。模型目标的 authentication_ref 为空时匿名，
+非空时按名称读取对应认证资源。独立认证资源携带敏感 api_key，路由中保留引用。
+同一 Secret 被多个规则或 Policy 使用时只生成一个认证资源，密钥轮转只更新该资源。
+target_name 的网络与协议内容寻址计算保持独立，Envoy 接收的配置不含上游 API Key。
+
+缺失、删除或无效 Secret 会撤销对应 Authentication，同时保留模型规则中的引用。
+Proxy 接受这一缺失状态，并将依赖它的候选标记为不可用，首个命中时拒绝请求。
+冲突策略使受影响 AIBackend 对应的规则生成 unavailable。
+显式删除 Policy 会移除认证引用，恢复该模型后端的匿名配置。
+
+Proxy 维护认证资源到规则的反向索引。认证变化只重建依赖规则涉及的入口，
+与路由更新、删除按同一批候选应用。已捕获视图继续持有旧凭据，新请求使用新视图。
+缺失认证恢复后会重新构造相关入口；坏凭据批次 NACK 并保留最近有效状态。
+
+发布器与 Server 共用启动时的 Security。启用 mTLS 时认证资源进入受限 AI 缓存，
+Envoy 的证书身份无权订阅 AI 资源类型。未启用 mTLS 时发布器过滤 Authentication，
+保留规则中的引用，依赖凭据的请求因引用不可用而拒绝。
+
 ## 容量与安全
 
 不再受单 ConfigMap 的 1 MiB 限制，但配置容量并非无限。启动参数 max_response_bytes
@@ -153,8 +174,10 @@ ADS 不提供 SotW 兼容入口，Envoy bootstrap 必须使用 DELTA_GRPC。
 超限会使订阅失败并重试，首次同步无法建立视图。当前不分块、不落盘，候选顶层 map 仍需复制，
 容量须结合资源数、序列化大小、引用扇出和在途旧视图测量。
 
-ADS 目前使用明文 gRPC，依赖受保护部署网络，没有服务身份鉴权。Node、资源名和内容哈希
-都不能替代认证。协议不含凭据；Secret 存储、密钥注入、轮转和撤销仍属于未实施的安全设计。
+ADS 支持 mTLS 与证书 SAN 订阅授权，AI Proxy 证书身份可以订阅 AI 资源类型。
+开发配置省略 mTLS 时使用明文 gRPC，发布器过滤认证资源。
+Node、资源名和内容哈希用于实例标识与版本对账。Secret 原文只进入受保护 AI 资源及私有运行视图，
+管理查询、状态消息、日志和公开转储禁止包含密钥。
 
 ## 验证边界
 

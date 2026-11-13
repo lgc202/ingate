@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"istio.io/istio/pkg/kube/krt"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
 
@@ -20,6 +21,8 @@ type resourceFixtures struct {
 	aiBackends  gatewayv1alpha1.AIBackendList
 	modelRoutes gatewayv1alpha1.ModelRouteList
 	mcpRoutes   gatewayv1alpha1.MCPRouteList
+	policies    gatewayv1alpha1.BackendSecurityPolicyList
+	secrets     corev1.SecretList
 }
 
 func (f resourceFixtures) compiled() resources {
@@ -72,7 +75,22 @@ func setTestResources(t *testing.T, reconciler *Reconciler, fixtures resourceFix
 			projected: krt.NewStaticCollection(nil, compiled.mcpRoutes, stop),
 		},
 		bindings: krt.NewStaticCollection(nil, compiled.aiBackends, stop),
+		securityPolicies: &resourceSource[*gatewayv1alpha1.BackendSecurityPolicy, gatewayv1alpha1.BackendSecurityPolicy]{
+			projected: krt.NewStaticCollection(nil, compileTestObjects(fixtures.policies.Items, projectSecurityPolicy), stop),
+		},
+		secrets: &resourceSource[*corev1.Secret, credentialSecret]{
+			projected: krt.NewStaticCollection(nil, compileTestObjects(fixtures.secrets.Items, compileCredentialSecret), stop),
+		},
 	}
+	reconciler.sources.registerSecurityPolicies(t.Context(), newResourceSourceQueue(t))
+	if !reconciler.sources.policySync.WaitUntilSynced(t.Context().Done()) {
+		t.Fatal("test policy graph did not synchronize")
+	}
+
+	if !reconciler.sources.authSync.WaitUntilSynced(t.Context().Done()) {
+		t.Fatal("test authentication graph did not synchronize")
+	}
+
 	reconciler.sources.registerEntryGraph(t.Context(), newResourceSourceQueue(t))
 	if err := reconciler.sources.waitForEntries(t.Context()); err != nil {
 		t.Fatalf("waitForEntries() error = %v, want nil", err)

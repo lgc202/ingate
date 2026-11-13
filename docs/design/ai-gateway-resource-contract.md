@@ -12,7 +12,7 @@
 
 项目没有旧方案兼容压力，Route、Upstream 已替换为 HTTPRoute、Backend，不保留同义的兼容 API。普通 HTTP 路径匹配、端点权重、资源版本并发控制、异步管理查询继续保留。模型/MCP 的资源、管理、编译与代理已接通；共用网络层支持上游 TLS，配置通过资源级 Delta ADS 下发。
 
-资源字段参考 Agent Router v1.2.0 固定提交的类型、Controller、请求入口注册和实际 YAML，具体依据见[上游对照](ai-gateway-upstream-alignment.md)。已采用下文基础字段，不保留旧稿的 `ModelRoute.path`、`ModelRoute.schema`、`matches.model`。统一 Go Proxy 不要求改变官方资源形状；凭据与安全策略仍待独立评审。
+资源字段参考 Agent Router v1.2.0 固定提交的类型、Controller、请求入口注册和实际 YAML，具体依据见[上游对照](ai-gateway-upstream-alignment.md)。已采用下文基础字段，不保留旧稿的 `ModelRoute.path`、`ModelRoute.schema`、`matches.model`。统一 Go Proxy 不要求改变官方资源形状；凭据与安全策略采用 [0018](../decisions/0018-upstream-api-key.md)。
 
 ![已确认的资源引用关系](../diagrams/ai-resource-model.svg)
 
@@ -136,7 +136,9 @@ schema 定义上游 API 格式，客户端操作由运行实现的标准路径�
 
 已按 [0018](../decisions/0018-upstream-api-key.md) 确认 BackendSecurityPolicy，通过 targetRefs 附着 AIBackend，分别管理 API 契约和访问身份。它不是第四类路由，也不改变已确认引用关系。凭据权限、轮转和撤销本就具有独立生命周期，因此不再以「暂时减少资源」为理由把认证写死进 AIBackend。
 
-BackendSecurityPolicy 已按 0018 接入声明式存储，首版支持 APIKey 和同 Namespace Secret 引用。策略冲突与凭据解析属于后续 Controller 阶段，存储成功只表示期望状态已保存。
+BackendSecurityPolicy 已按 0018 接入声明式存储，首版支持 APIKey 和同 Namespace Secret 引用。
+Controller 已处理引用、策略冲突和独立认证资源编译，AI Proxy 接收后向模型请求注入 Bearer 凭据。
+存储成功表示期望状态已保存，状态裁决、数据面接受及真实上游调用分别确认。
 
 AIBackend 可被多条 ModelRoute 使用，也可访问该服务提供的多个模型。共享账号轮转不要求重写所有模型路由；路由切换模型不要求重建 Backend。认证或 TLS 的必需引用不可用时关闭该访问路径，不回退到无认证、客户端 Authorization 或其他账号。
 
@@ -359,7 +361,10 @@ backendRefs:
 
 删除继续允许造成悬空引用，不通过跨对象预查询强行阻止。删除 Backend 使依赖的 HTTP/MCP 规则和 AIBackend 引用失效；删除 AIBackend 只影响引用它的模型规则；删除 Gateway 或 Listener 只影响相应绑定。Controller 重新编译并移除失效转发目标、保留应报错的匹配，不级联删除管理员创建的其他资源。引用补齐后自动恢复。
 
-普通配置更新后的已有流使用已捕获视图，新流使用新版本。删除和凭据撤销有不同安全优先级，不能仅靠旧流排空无限保留访问权限。撤销时限、旧流终止、重启恢复和离线实例处理属于尚未批准的发布/安全契约；在这些契约完成前，不承诺立即撤销或生产可用。
+普通配置更新后的已有流使用已捕获视图，新流使用新版本。
+凭据轮换、撤销与失联行为按 0018 执行。Secret 删除传播后拒绝依赖它的新请求，
+在途请求沿用已捕获的凭据；失联实例保留最近接受的配置。
+需要立即作废的密钥在提供商侧撤销，当前传播机制没有即时撤销时限保证。
 
 ## 认证：沿用既有策略模式，凭据存储不能假设存在
 

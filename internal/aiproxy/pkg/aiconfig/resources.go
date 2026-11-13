@@ -14,12 +14,14 @@ import (
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
-// resourceState 只保存已接受的资源与入口索引；更新先构建候选，不修改旧状态。
+// resourceState 保存已接受的资源、入口与认证引用索引；更新先构建候选，不修改旧状态。
 // 单个订阅循环拥有写入权，查询只持有独立的不可变 entryConfig。
 type resourceState struct {
 	resources map[string]versionedResource
 	byEntry   map[hostKey]map[string]bool
-	views     map[hostKey]*entryConfig
+	// byAuthentication 关联认证资源名与模型规则名，缺失的认证也保留使用者索引。
+	byAuthentication map[string]map[string]bool
+	views            map[hostKey]*entryConfig
 }
 
 type versionedResource struct {
@@ -67,15 +69,18 @@ func (s *resourceState) apply(response *discoveryv3.DeltaDiscoveryResponse) (*re
 	}
 
 	next := &resourceState{
-		resources: make(map[string]versionedResource, len(s.resources)+len(changes)),
-		byEntry:   make(map[hostKey]map[string]bool, len(s.byEntry)),
-		views:     make(map[hostKey]*entryConfig, len(s.views)),
+		resources:        make(map[string]versionedResource, len(s.resources)+len(changes)),
+		byEntry:          make(map[hostKey]map[string]bool, len(s.byEntry)),
+		byAuthentication: make(map[string]map[string]bool, len(s.byAuthentication)),
+		views:            make(map[hostKey]*entryConfig, len(s.views)),
 	}
 	maps.Copy(next.resources, s.resources)
 	maps.Copy(next.byEntry, s.byEntry)
+	maps.Copy(next.byAuthentication, s.byAuthentication)
 	maps.Copy(next.views, s.views)
 
 	affected := make(map[hostKey]bool)
+	changedReferences := make(map[string]bool)
 	for name, resource := range changes {
 		previous := s.resources[name]
 		if resource.message != nil {
@@ -88,12 +93,44 @@ func (s *resourceState) apply(response *discoveryv3.DeltaDiscoveryResponse) (*re
 			continue
 		}
 
+		oldReference := previous.message.GetModelRule().GetTarget().GetAuthenticationRef()
+		newReference := resource.message.GetModelRule().GetTarget().GetAuthenticationRef()
+		if oldReference != newReference {
+			next.changeAuthentication(oldReference, name, false, changedReferences)
+			next.changeAuthentication(newReference, name, true, changedReferences)
+		}
+
 		for _, key := range resourceEntries(previous.message) {
 			next.changeEntry(key, name, false, affected)
 		}
 
 		for _, key := range resourceEntries(resource.message) {
 			next.changeEntry(key, name, true, affected)
+		}
+	}
+
+	for reference := range changedReferences {
+		if len(next.byAuthentication[reference]) == 0 {
+			delete(next.byAuthentication, reference)
+		}
+	}
+
+	// 所有规则索引更新完后再标记凭据影响范围，避免受 map 遍历顺序影响。
+	for name, change := range changes {
+		if proto.Equal(change.message, s.resources[name].message) {
+			continue
+		}
+
+		if change.message.GetAuthentication() == nil && s.resources[name].message.GetAuthentication() == nil {
+			continue
+		}
+
+		for _, state := range []*resourceState{s, next} {
+			for rule := range state.byAuthentication[name] {
+				for _, key := range resourceEntries(state.resources[rule].message) {
+					affected[key] = true
+				}
+			}
 		}
 	}
 
@@ -180,6 +217,27 @@ func (s *resourceState) changeEntry(key hostKey, name string, add bool, affected
 	}
 }
 
+func (s *resourceState) changeAuthentication(reference, rule string, add bool, changed map[string]bool) {
+	if reference == "" {
+		return
+	}
+
+	if !changed[reference] {
+		s.byAuthentication[reference] = maps.Clone(s.byAuthentication[reference])
+		if s.byAuthentication[reference] == nil {
+			s.byAuthentication[reference] = make(map[string]bool)
+		}
+
+		changed[reference] = true
+	}
+
+	if add {
+		s.byAuthentication[reference][rule] = true
+	} else {
+		delete(s.byAuthentication[reference], rule)
+	}
+}
+
 func (s *resourceState) buildEntry(key hostKey) (*entryConfig, error) {
 	names := s.byEntry[key]
 	if len(names) == 0 {
@@ -204,7 +262,7 @@ func (s *resourceState) buildEntry(key hostKey) (*entryConfig, error) {
 			}
 
 			models[identity] = true
-			view.addModelRule(payload.ModelRule)
+			view.addModelRule(payload.ModelRule, s.resources)
 		case *aidataplanev1.Resource_McpRoute:
 			route := payload.McpRoute
 			identity := ruleKey{namespace: route.Origin.Namespace, name: route.Origin.Name}
@@ -226,7 +284,7 @@ func (s *resourceState) buildEntry(key hostKey) (*entryConfig, error) {
 	return view, nil
 }
 
-func (v *entryConfig) addModelRule(rule *aidataplanev1.ModelRule) {
+func (v *entryConfig) addModelRule(rule *aidataplanev1.ModelRule, resources map[string]versionedResource) {
 	for index, match := range rule.Matches {
 		candidate := modelCandidate{
 			model: match.GetExact(), all: match.GetAll() != nil, unavailable: rule.GetUnavailable() != nil,
@@ -239,6 +297,14 @@ func (v *entryConfig) addModelRule(rule *aidataplanev1.ModelRule) {
 			candidate.backend.ModelNameOverride = target.ModelNameOverride
 			candidate.backend.NetworkBackendName = target.NetworkBackendName
 			candidate.backend.TargetName = target.TargetName
+			if target.AuthenticationRef != "" {
+				authentication := resources[target.AuthenticationRef].message.GetAuthentication()
+				if authentication == nil {
+					candidate.unavailable = true
+				} else {
+					candidate.backend.apiKey = authentication.ApiKey
+				}
+			}
 		}
 
 		v.models = append(v.models, candidate)

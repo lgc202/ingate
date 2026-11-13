@@ -17,11 +17,13 @@ import (
 // publication 是一次发布捕获的只读结果；校验中间集合的收敛后才允许发布和确认状态。
 // 读取不构成跨资源事务；校验排除已观察到的不匹配，后续变化仍由事件驱动协调。
 type publication struct {
-	selection *gatewaySelection
-	tables    []*entryTable
-	statuses  []*httpRouteStatus
-	networks  map[string]*networkBackend
-	err       error
+	selection         *gatewaySelection
+	tables            []*entryTable
+	statuses          []*httpRouteStatus
+	networks          map[string]*networkBackend
+	authentications   map[string]*modelAuthentication
+	authenticationErr error
+	err               error
 }
 
 var errCompilationPending = errors.New("entry compilation is still converging")
@@ -46,6 +48,7 @@ func (s *compilationSource) readPublication() publication {
 	})
 
 	p.err = s.checkEntryVersions(p)
+	p.authentications, p.authenticationErr = s.readAuthentications()
 
 	return p
 }

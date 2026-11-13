@@ -29,7 +29,7 @@ Envoy 与 AI Proxy 分别确认资源，不提供跨进程原子切换。
 
 ## 后续实现与验证计划
 
-- [上游模型凭据与运行配置](design/ai-credentials-and-runtime-config.md)：原生 Secret、BackendSecurityPolicy、标准存储保护及 ADS mTLS/订阅授权已接入；认证编译、注入和控制台待后续阶段实现。
+- [上游模型凭据与运行配置](design/ai-credentials-and-runtime-config.md)：Secret、Policy、引用状态、受保护认证资源分发、上游注入与轮转已接入；凭据管理 API 和控制台待实现。
 - [HTTP 主链路隔离验证方案](design/http-gateway-validation-plan.md)：验证计划；本轮已执行范围见上述功能记录，未覆盖项继续保留。
 - [重构审查记录](refactoring-review.md)：各轮范围、修复和实际检查；带日期的历史结果不推定为当前结果。
 - [API 网关完成度快照](api-gateway-readiness.md)：2026-10-10 的历史评估，不描述当前 AI/MCP 完成度。

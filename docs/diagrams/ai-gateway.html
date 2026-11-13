@@ -24,18 +24,18 @@
 <body>
   <main>
     <h1>Ingate 当前架构与数据流</h1>
-    <p class="status">2026-10-20 · 描述当前代码实现；真实 Envoy、数据库和跨进程部署尚未验收</p>
+    <p class="status">2026-11-13 · 描述当前代码实现；凭据链路的真实 Envoy 与提供商调用待验收</p>
     <p class="decision">Controller 使用 krt 计算依赖，通过 Delta ADS 分别向 Envoy 和 Go AI Proxy 下发资源。普通 HTTP 由 Envoy 转发；模型与 MCP 经两段 UDS 交给 Go 处理协议，再由 Envoy 连接后端。不再通过 ConfigMap 下发 AI 配置。</p>
     <p>设计与边界见 <a href="../design/control-plane-incremental-design.md">增量编译设计</a>、<a href="../design/ai-compiled-config-contract.md">编译资源契约</a>和<a href="../design/ai-model-operations-and-deployment.md">请求与部署契约</a>。本页引用仓库内 SVG，无脚本或外部渲染服务，可离线查看；维护源见<a href="README.md">图表说明</a>。</p>
     <nav aria-label="图示导航"><a href="#current">配置流转</a><a href="#resources">资源关系</a><a href="#request">请求流程</a><a href="#config">增量同步</a></nav>
     <section id="current">
       <h2>权威资源、两路配置与查询投影</h2>
-      <p>六类领域资源写入 API Server/etcd。Controller 编译后分别发布 Envoy 和 AI Proxy 资源，并异步维护 MySQL 查询投影。管理端账户和 Redis Session 不参与数据面选路。</p>
+      <p>网关资源、BackendSecurityPolicy 和 Secret 写入 API Server/etcd。Controller 编译后分别发布 Envoy 和 AI Proxy 资源，并异步维护业务查询投影。模型凭据通过独立 Authentication 资源，经 mTLS ADS 下发给 AI Proxy，具体配置见<a href="../design/ai-credentials-and-runtime-config.md">上游凭据设计</a>。</p>
       <img src="ai-current-config-flow.svg" alt="当前配置流转：API Server、Controller、两路 Delta ADS 与 MySQL 查询投影">
     </section>
     <section id="resources">
       <h2>三种路由共享网络 Backend，模型服务契约独立定义</h2>
-      <p>六种资源均已实现。箭头表示引用，不是请求转发：三种路由通过 parentRefs 引用同 Namespace 的 Gateway；ModelRoute 经 AIBackend 引用 Backend，HTTPRoute 和 MCPRoute 直接引用 Backend。统一资源类型不要求所有业务共用同一个实例。</p>
+      <p>六种基础网关资源均已实现。三种路由通过 parentRefs 引用同 Namespace 的 Gateway，ModelRoute 经 AIBackend 引用 Backend，HTTPRoute 和 MCPRoute 直接引用 Backend。BackendSecurityPolicy 附着 AIBackend，并引用同 Namespace 的 Secret 管理上游凭据。</p>
       <img src="ai-resource-model.svg" alt="已确认的 Gateway、三种路由、AIBackend 与 Backend 资源引用关系">
     </section>
     <section id="request">

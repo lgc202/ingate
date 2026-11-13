@@ -44,8 +44,8 @@ func (c *Config) New(store *mysqlstore.Store) (ctrl.Manager, error) {
 		return nil, fmt.Errorf("add health check: %w", err)
 	}
 
-	publisher := xds.NewPublisher(c.AIIngressSocket, c.AIEgressSocket)
-	xdsServer := xds.NewServer(c.XDSBindAddress, publisher, manager.GetLogger().WithName("xds"), c.XDSSecurity)
+	publisher := xds.NewPublisher(c.AIIngressSocket, c.AIEgressSocket, c.XDSSecurity)
+	xdsServer := xds.NewServer(c.XDSBindAddress, publisher, manager.GetLogger().WithName("xds"))
 	if err := manager.Add(xdsServer); err != nil {
 		return nil, fmt.Errorf("add xDS server: %w", err)
 	}

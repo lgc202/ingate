@@ -7,7 +7,7 @@ import (
 )
 
 func TestPublishAIAttemptsAIProxyWhenEnvoyBuildFails(t *testing.T) {
-	publisher := NewPublisher("", "")
+	publisher := NewPublisher("", "", nil)
 	config := emptyAIConfig()
 	config.FormatVersion = "invalid"
 
@@ -26,7 +26,7 @@ func TestPublishAIAttemptsAIProxyWhenEnvoyBuildFails(t *testing.T) {
 }
 
 func TestPublishAIDoesNotRollBackEnvoyOnAIProxyBuildFailure(t *testing.T) {
-	publisher := NewPublisher("", "")
+	publisher := NewPublisher("", "", nil)
 	resources := []*aidataplanev1.Resource{{Name: "\xff"}}
 
 	err := publisher.PublishAI(t.Context(), emptyAIConfig(), resources)

@@ -20,7 +20,7 @@ import (
 
 func TestDeltaADSUpdatesDeletesAndResumes(t *testing.T) {
 	config := twoPortConfig()
-	publisher := NewPublisher("", "")
+	publisher := NewPublisher("", "", nil)
 	initial := publishTestSnapshot(t, publisher, config)
 	client := newTestADSClient(t, publisher, logr.Discard())
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -122,7 +122,7 @@ func TestDeltaADSUpdatesDeletesAndResumes(t *testing.T) {
 
 func TestDeltaADSRespectsNamedSubscriptions(t *testing.T) {
 	config := twoPortConfig()
-	publisher := NewPublisher("", "")
+	publisher := NewPublisher("", "", nil)
 	publishTestSnapshot(t, publisher, config)
 	client := newTestADSClient(t, publisher, logr.Discard())
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -181,7 +181,7 @@ func TestDeltaADSRespectsNamedSubscriptions(t *testing.T) {
 }
 
 func TestDeltaADSReconnectSkipsKnownResources(t *testing.T) {
-	publisher := NewPublisher("", "")
+	publisher := NewPublisher("", "", nil)
 	initial := publishTestSnapshot(t, publisher, twoPortConfig())
 	client := newTestADSClient(t, publisher, logr.Discard())
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -204,7 +204,7 @@ func TestDeltaADSReconnectSkipsKnownResources(t *testing.T) {
 }
 
 func TestDeltaADSEmptySnapshotAndSotWDisabled(t *testing.T) {
-	publisher := NewPublisher("", "")
+	publisher := NewPublisher("", "", nil)
 	publishTestSnapshot(t, publisher, dataplane.Config{})
 	client := newTestADSClient(t, publisher, logr.Discard())
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

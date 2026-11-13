@@ -39,15 +39,16 @@ type aiMCPTargetTranslation struct {
 // aiResourceSource 只记录生成一个命名资源所需的输入；领域结果来自只读计算图。
 // refs 由本次候选独立拥有，不能向上次消息追加入口引用。
 type aiResourceSource struct {
-	entry       *listenerEntry
-	model       *modelRoute
-	ruleIndex   int
-	modelTarget *aidataplanev1.ModelTarget
-	mcp         *mcpRoute
-	mcpBackend  string
-	mcpTarget   string
-	refs        []aiEntryReference
-	resource    *aidataplanev1.Resource
+	authentication *credentialSecret
+	entry          *listenerEntry
+	model          *modelRoute
+	ruleIndex      int
+	modelTarget    *aidataplanev1.ModelTarget
+	mcp            *mcpRoute
+	mcpBackend     string
+	mcpTarget      string
+	refs           []aiEntryReference
+	resource       *aidataplanev1.Resource
 }
 
 type aiEntryReference struct {
@@ -62,6 +63,10 @@ func (t *aiResourceTranslation) compile(
 	snapshot publication,
 	config aidataplane.Config,
 ) (aiResourceTranslation, error) {
+	if snapshot.authenticationErr != nil {
+		return aiResourceTranslation{}, snapshot.authenticationErr
+	}
+
 	c, err := newAIResourceCompilation(snapshot, config, t)
 	if err != nil {
 		return aiResourceTranslation{}, err
@@ -91,6 +96,11 @@ func (t *aiResourceTranslation) compile(
 		} else {
 			source.resource = source.compile(name)
 			if err := protovalidate.Validate(source.resource); err != nil {
+				if source.authentication != nil {
+					// 凭据校验失败只报告资源身份，内部错误可能含敏感字段。
+					return aiResourceTranslation{}, fmt.Errorf("validate AI Proxy authentication resource %q", name)
+				}
+
 				return aiResourceTranslation{}, fmt.Errorf("validate AI Proxy data-plane resource %q: %w", name, err)
 			}
 		}
@@ -109,6 +119,10 @@ func (s aiResourceSource) same(previous aiResourceSource) bool {
 		return false
 	}
 
+	if s.authentication != nil {
+		return previous.authentication != nil && s.authentication.apiKey == previous.authentication.apiKey
+	}
+
 	if s.entry != nil {
 		return previous.entry != nil && s.entry.listener.Port == previous.entry.listener.Port &&
 			s.entry.ResourceName() == previous.entry.ResourceName() && s.entry.listener.Hostname == previous.entry.listener.Hostname
@@ -117,7 +131,8 @@ func (s aiResourceSource) same(previous aiResourceSource) bool {
 	if s.model != nil {
 		if previous.model == nil || s.ruleIndex != previous.ruleIndex ||
 			compareMeta(s.model.ObjectMeta, previous.model.ObjectMeta) != 0 ||
-			s.modelTarget.GetTargetName() != previous.modelTarget.GetTargetName() {
+			s.modelTarget.GetTargetName() != previous.modelTarget.GetTargetName() ||
+			s.modelTarget.GetAuthenticationRef() != previous.modelTarget.GetAuthenticationRef() {
 			return false
 		}
 
@@ -134,6 +149,15 @@ func (s aiResourceSource) same(previous aiResourceSource) bool {
 }
 
 func (s aiResourceSource) compile(name string) *aidataplanev1.Resource {
+	if s.authentication != nil {
+		return &aidataplanev1.Resource{
+			Name: name,
+			Payload: &aidataplanev1.Resource_Authentication{Authentication: &aidataplanev1.Authentication{
+				ApiKey: s.authentication.apiKey,
+			}},
+		}
+	}
+
 	if s.entry != nil {
 		return &aidataplanev1.Resource{
 			Name: name,

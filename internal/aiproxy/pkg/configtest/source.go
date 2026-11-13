@@ -74,6 +74,13 @@ func New(t *testing.T) *Source {
 func (s *Source) Publish(t *testing.T, config aidataplane.Config) {
 	t.Helper()
 	resources := Resources(t, config)
+	s.PublishResources(t, resources)
+}
+
+// PublishResources 用显式 protobuf 夹具替换期望资源，支持凭据等独立资源的 Delta 测试。
+func (s *Source) PublishResources(t *testing.T, resources []*aidataplanev1.Resource) {
+	t.Helper()
+
 	updates := make(map[string]types.Resource, len(resources))
 	names := make(map[string]bool, len(resources))
 	for _, resource := range resources {

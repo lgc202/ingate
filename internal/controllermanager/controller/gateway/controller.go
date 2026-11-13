@@ -36,7 +36,7 @@ type Publisher interface {
 	PublishAI(context.Context, aidataplane.Config, []*aidataplanev1.Resource) error
 }
 
-// Reconciler 协调六种领域资源，分别发布共享 HTTP 与 AI 配置。
+// Reconciler 协调网关领域资源与 Secret，分别发布共享 HTTP 与 AI 配置并回写资源状态。
 type Reconciler struct {
 	client    client.Client
 	publisher Publisher
@@ -57,7 +57,7 @@ func New(
 	}
 }
 
-// SetupWithManager 通过 krt 运行投影合并六类领域资源事件。
+// SetupWithManager 通过 krt 运行投影合并领域资源与 Secret 事件。
 // 所有源完成初始同步后才启动 Worker；空资源集合也主动协调一次。
 func (r *Reconciler) SetupWithManager(manager ctrl.Manager) error {
 	r.sources = newCompilationSource(manager.GetCache())
@@ -77,8 +77,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result
 
 	httpErr := r.reconcileHTTP(ctx, snapshot)
 	aiErr := r.reconcileAI(ctx, snapshot)
+	policyErr := r.reconcileSecurityPolicies(ctx)
 
-	return ctrl.Result{}, errors.Join(httpErr, aiErr)
+	return ctrl.Result{}, errors.Join(httpErr, aiErr, policyErr)
 }
 
 func (r *Reconciler) reconcileHTTP(ctx context.Context, snapshot publication) error {

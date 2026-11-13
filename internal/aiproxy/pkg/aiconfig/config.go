@@ -3,6 +3,7 @@ package aiconfig
 import (
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
@@ -38,6 +39,8 @@ type ModelBackend struct {
 	NetworkBackendName string
 	// TargetName 同时绑定协议参数和网络快照，只能交给专用 Envoy 出口。
 	TargetName string
+	// apiKey 借用不可变资源的字符串，随请求捕获的视图固定；查询与日志不能输出它。
+	apiKey string
 }
 
 // MCPBackend 是一次 MCP 精确路径匹配的网络与上游路径绑定，不包含会话或工具状态。
@@ -65,6 +68,7 @@ type hostKey struct {
 //
 // 本方法按精确模型优先、来源创建时间、Namespace、名称、规则与匹配位置寻找首个候选，
 // catch-all 匹配任意模型。匹配后交付规则携带的协议、覆盖值与受保护的出口。
+// 认证引用在构建视图时解析；返回结果私有持有同一视图的凭据，由 ApplyAuthentication 注入出站 Header。
 // 没有匹配返回 ErrModelRouteNotFound；首个命中为 unavailable 则返回 ErrModelBackendUnavailable，
 // 不继续尝试后面的候选，也不跨入口回退。
 //
@@ -111,4 +115,12 @@ func (c *Config) ResolveMCP(port int32, hostName, path string) (MCPBackend, erro
 	}
 
 	return MCPBackend{}, fmt.Errorf("port %d host %q path %q: %w", port, hostName, path, ErrMCPRouteNotFound)
+}
+
+// ApplyAuthentication 向新建的出站 Header 注入当前视图持有的上游凭据。
+// 匿名后端不增加认证 Header；调用方只传入自行构造的出站 Header。
+func (b ModelBackend) ApplyAuthentication(header http.Header) {
+	if b.apiKey != "" {
+		header.Set("Authorization", "Bearer "+b.apiKey)
+	}
 }

@@ -134,3 +134,84 @@ AI Proxy 使用实际启动连接入口完成握手、配置接收与 ACK，启�
 
 证书及授权名单在启动时加载，更新需要重启。现有无敏感资源的开发配置继续使用明文通道。
 本阶段未进行真实 Envoy 的 TLS 部署验证，凭据编译、下发、注入与控制台仍待实现。
+
+## 策略引用状态实现与审查
+
+本阶段在现有 Manager 缓存与 resourceSource 上接入 BackendSecurityPolicy 和 Secret，
+通过 krt 的按键依赖与目标索引维护 Accepted、ResolvedRefs。
+状态投影只保留 Secret 的身份及 Bearer 凭据有效性，Conditions 使用固定错误原因及资源名称。
+目标缺失、Secret 缺失或无效、竞争策略、引用切换和删除恢复都由集合事件重新裁决。
+
+同一目标上的所有未删除策略参与冲突判断，凭据失效不会使竞争策略自动退出。
+Accepted 聚合目标存在性与冲突，ResolvedRefs 聚合目标及 Secret 有效性。
+状态回写由 Reconcile 独立执行，核对 UID、Generation 和删除状态，
+保留其他 Condition，相同内容跳过写入，API 失败沿工作队列重试。
+
+本轮再次通过 GoCanon MCP 核对构建及规则 revision 为
+1bb46c058fb0febb4354a9324431b1bad2a4f2fe，规则源 checkout clean，来源与上一阶段相同。
+按 GO-FUNC-012..015、ERROR-005/008/015、Controller 与测试规范逐文件复查，
+并核对 Manager 的完整组件参考。三个审查锚点如下。
+
+- securitypolicy.go 先声明状态结果，再定义集合注册、引用计算和投影，沿计算路径阅读。
+- securitypolicy_status.go 的 Get 与 Update 错误增加策略名称及操作上下文并保留原因，错误向 Reconcile 返回，由框架处理重试与最终日志。
+- 引用读取、Condition 组装和回写分别按语义分隔，测试区分对象准备、事件或操作、状态断言，功能审查后独立复查空行。
+
+已通过 gofmt、git diff --check、全仓 golangci-lint、go vet、go test 和 go build，
+Gateway Controller 包的竞态检查通过。新增文件另外核对尾部空白，文档本地链接检查通过。
+用例覆盖跨 Namespace 不匹配、缺失引用恢复、无效 Bearer 值、双向冲突、
+引用切换、删除与同名重建、无关策略结果复用、状态去重、旧代次保护及 API 失败保留原因。
+
+当前 Conditions 确认引用裁决。认证资源编译、受保护分发、请求注入及控制台仍待实现，
+真实 API Server、委托授权与 Controller 跨进程运行留待部署验收。
+
+## 凭据运行链路实现与审查
+
+本阶段在既有资源及状态处理上接通凭据编译、受保护下发和模型请求注入。
+每个 AIBackend 通过 krt 查询目标索引中的 Policy，单策略绑定同空间 Secret，
+多策略使本目标不可用。发布前核对认证绑定的源对象身份，收敛期间保留最近有效 AI 输出。
+此核对与普通 HTTP 发布分别执行。
+
+独立资源使用 authentication/{namespace}/{secretName} 命名，模型目标通过
+authentication_ref 引用。同一 Secret 的多个使用者共享认证资源，轮转只更新该资源，
+模型规则及 Envoy 的目标内容寻址保持独立。仅编译被有效模型规则实际引用的凭据。
+同一 Policy 的各目标分别裁决，Conditions 汇总该 Policy 的目标与引用问题。
+
+发布器与 Server 共用启动时加载的 Security，凭据发布权限由实际 ADS 传输模式决定。
+启用 mTLS 时由原生 TLS 及证书角色控制分发。开发通道过滤 Authentication，
+保留模型目标的认证引用，Proxy 遇到缺失认证时拒绝依赖请求。
+
+```text
+Secret、Policy、AIBackend
+           ↓ krt 按键及目标索引依赖
+   独立 Authentication + ModelRule 引用
+           ↓ Delta ADS 与 mTLS
+   Proxy 批次候选及认证反向索引
+           ↓ 原子交换不可变视图
+   选择模型 → 新建请求 → 注入 Bearer → Envoy 出口
+```
+
+Proxy 通过反向索引只重建凭据关联的入口，更新与删除同批应用。
+在途视图继续持有旧密钥，新请求捕获更新后的视图。
+Secret 缺失、删除或无效时撤销认证资源并保留规则引用，首个命中后拒绝。
+Policy 冲突保留规则的 unavailable，显式移除 Policy 恢复匿名配置。
+模型后端的私有字段持有凭据，ApplyAuthentication 只作用于 Service 新建的出站 Header。
+Chat Completions 与 Responses 复用同一条注入流程。
+
+敏感校验失败只返回资源身份或通用 NACK，订阅重连日志沿用该脱敏结果。
+Secret 的运行投影现在包含私有的只读密钥字段，状态结果继续只携带可用性与固定消息。
+敏感集合未接入调试转储，凭据内容不写入 MySQL 或 Envoy 配置。
+
+继续使用上述同一 GoCanon 构建及规则快照，核对 GO-FUNC-012..015、ERROR-005/008/015、
+Controller、生命周期和测试规范。手写代码按声明、调用与状态更新路径逐文件复查。
+
+- authentication.go 从认证结果类型、集合计算到发布核对排列，aiResourceSource 只转换变化的凭据消息。
+- 引用暂缺通过认证引用表达并在请求选择时拒绝，输入结构约束沿用 API validation。发布、客户端调用和状态错误沿既有边界返回，敏感校验错误使用脱敏结果。
+- Proxy 将批次解码、候选复制、索引更新、关联入口重建与视图交接按语义分隔；复制后的索引按键另行拥有，旧视图保持只读。功能审查后独立复查空行。
+
+原生 TLS/gRPC、计算图及请求用例覆盖合法身份接收密钥、Envoy 越权拒绝、明文过滤、
+只更新认证资源、旧视图保留、删除后拒绝且不回退、冲突与显式取消、引用收敛及陈旧入口保护，
+并验证两个模型操作的 Header 注入和敏感 NACK 脱敏。
+已通过 gofmt、git diff --check、全仓 golangci-lint、go vet、go test、go build 和 proto-lint。
+计算图、ADS、Proxy 视图及模型 Service 的竞态检查通过，固定协议生成命令重跑后
+55 个生成 Go 文件的内容哈希一致。新增文件尾部空白与文档本地链接检查通过。
+真实 Envoy/提供商调用、完整委托授权部署及控制台凭据管理仍待后续验收或实现。

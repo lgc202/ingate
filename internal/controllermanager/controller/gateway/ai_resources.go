@@ -2,7 +2,9 @@ package gateway
 
 import (
 	"fmt"
+	"path"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -13,9 +15,10 @@ import (
 // aiResourceCompilation 将同一份已收敛的入口结果转换为独立 AI Proxy 资源。
 // 目标名称复用 Envoy 出口的计算规则，不从路由名称反解析来源或规则位置。
 type aiResourceCompilation struct {
-	sources      map[string]aiResourceSource
-	modelTargets map[string]aiModelTargetTranslation
-	mcpTargets   map[string]aiMCPTargetTranslation
+	authentications map[string]*modelAuthentication
+	sources         map[string]aiResourceSource
+	modelTargets    map[string]aiModelTargetTranslation
+	mcpTargets      map[string]aiMCPTargetTranslation
 }
 
 func newAIResourceCompilation(
@@ -24,9 +27,10 @@ func newAIResourceCompilation(
 	previous *aiResourceTranslation,
 ) (*aiResourceCompilation, error) {
 	c := &aiResourceCompilation{
-		sources:      make(map[string]aiResourceSource),
-		modelTargets: make(map[string]aiModelTargetTranslation, len(config.Backends)),
-		mcpTargets:   make(map[string]aiMCPTargetTranslation, len(config.NetworkBackends)),
+		authentications: snapshot.authentications,
+		sources:         make(map[string]aiResourceSource),
+		modelTargets:    make(map[string]aiModelTargetTranslation, len(config.Backends)),
+		mcpTargets:      make(map[string]aiMCPTargetTranslation, len(config.NetworkBackends)),
 	}
 	networks := make(map[string]aidataplane.NetworkBackend, len(config.NetworkBackends))
 	for _, network := range config.NetworkBackends {
@@ -124,6 +128,20 @@ func (c *aiResourceCompilation) addModelRule(
 	source.model = route
 	source.ruleIndex = index
 	source.modelTarget = c.modelTargets[backendName].resource
+	if source.modelTarget != nil {
+		ref := route.rules[index].refs[0]
+		authentication := c.authentications[path.Join(route.Namespace, ref.Name)]
+		if authentication == nil || authentication.unavailable {
+			source.modelTarget = nil
+		} else if authentication.reference != "" {
+			source.modelTarget = proto.CloneOf(source.modelTarget)
+			source.modelTarget.AuthenticationRef = authentication.reference
+			if authentication.secret != nil && authentication.secret.valid {
+				c.sources[authentication.reference] = aiResourceSource{authentication: authentication.secret}
+			}
+		}
+	}
+
 	source.refs = append(source.refs, aiEntryReference{port: entry.listener.Port, name: entry.ResourceName()})
 	c.sources[name] = source
 }

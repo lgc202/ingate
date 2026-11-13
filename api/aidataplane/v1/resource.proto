@@ -17,6 +17,7 @@ message Resource {
     Entry entry = 2;
     ModelRule model_rule = 3;
     MCPRoute mcp_route = 4;
+    Authentication authentication = 5;
   }
 }
 
@@ -97,6 +98,17 @@ message ModelTarget {
   string model_name_override = 3;
   string network_backend_name = 4 [(buf.validate.field).string.min_len = 1];
   string target_name = 5 [(buf.validate.field).string.min_len = 1];
+  // 空字符串表示匿名；非空时必须解析到可用 Authentication，否则拒绝请求。
+  string authentication_ref = 6;
+}
+
+// Authentication 独立保存一个 Secret 的 Bearer 凭据，只经启用 mTLS 的 ADS 发布给 AI Proxy。
+// api_key 为敏感内容，不能写入日志、公开转储或普通管理查询。
+message Authentication {
+  string api_key = 1 [(buf.validate.field).string = {
+    min_len: 1
+    pattern: "^[A-Za-z0-9._~+/-]+=*$"
+  }];
 }
 
 // MCPRoute 对应单个 MCPRoute 对象，不包含聚合、会话或工具状态。

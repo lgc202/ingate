@@ -24,7 +24,7 @@ import (
 
 func TestAIProxyDeltaADSUpdatesDeletesAndResumes(t *testing.T) {
 	resources := aiTestResources()
-	publisher := NewPublisher("", "")
+	publisher := NewPublisher("", "", nil)
 	publishTestAIResources(t, publisher, resources)
 	initialEnvoy := publishTestSnapshot(t, publisher, twoPortConfig())
 	client := newTestADSClient(t, publisher, logr.Discard())
@@ -106,7 +106,7 @@ func TestAIProxyDeltaADSUpdatesDeletesAndResumes(t *testing.T) {
 	sendTestDelta(t, resumed, &discoveryv3.DeltaDiscoveryRequest{TypeUrl: aidataplanev1.ResourceType, ResponseNonce: catchup.Nonce})
 
 	// 使用全新缓存模拟控制面重建，不能因为安装顺序或本地计数变化重发相同资源。
-	rebuilt := NewPublisher("", "")
+	rebuilt := NewPublisher("", "", nil)
 	slices.Reverse(resources)
 	publishTestAIResources(t, rebuilt, resources)
 	rebuiltClient := newTestADSClient(t, rebuilt, logr.Discard())
@@ -140,7 +140,7 @@ func TestAIProxyDeltaADSUpdatesDeletesAndResumes(t *testing.T) {
 }
 
 func TestADSMuxSeparatesTypesAndRejectsOtherGroups(t *testing.T) {
-	publisher := NewPublisher("", "")
+	publisher := NewPublisher("", "", nil)
 	publishTestAIResources(t, publisher, aiTestResources())
 	publishTestSnapshot(t, publisher, twoPortConfig())
 	client := newTestADSClient(t, publisher, logr.Discard())
@@ -185,7 +185,7 @@ func TestADSMuxSeparatesTypesAndRejectsOtherGroups(t *testing.T) {
 }
 
 func TestAIProxyADSRejectsUninitializedAndAcceptsValidEmpty(t *testing.T) {
-	publisher := NewPublisher("", "")
+	publisher := NewPublisher("", "", nil)
 	client := newTestADSClient(t, publisher, logr.Discard())
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

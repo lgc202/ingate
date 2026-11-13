@@ -18,7 +18,7 @@ func projectGateway(gateway *gatewayv1alpha1.Gateway) *gatewayv1alpha1.Gateway {
 
 func projectResourceMeta(resource client.Object) metav1.ObjectMeta {
 	meta := projectForwardingMeta(resource)
-	// Gateway 与 HTTPRoute 当前仍协调状态，保留实例身份和代次用于写回前核对。
+	// 需要协调状态的运行投影保留实例身份和代次，用于写回前核对。
 	meta.UID = resource.GetUID()
 	meta.Generation = resource.GetGeneration()
 

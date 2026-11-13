@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	toolscache "k8s.io/client-go/tools/cache"
 	informertesting "k8s.io/client-go/tools/cache/testing"
@@ -167,6 +168,7 @@ func TestCompilationSourceRejectsPartialInitialSync(t *testing.T) {
 	for _, object := range []client.Object{
 		&gatewayv1alpha1.Gateway{}, &gatewayv1alpha1.HTTPRoute{}, &gatewayv1alpha1.Backend{},
 		&gatewayv1alpha1.AIBackend{}, &gatewayv1alpha1.ModelRoute{}, &gatewayv1alpha1.MCPRoute{},
+		&gatewayv1alpha1.BackendSecurityPolicy{}, &corev1.Secret{},
 	} {
 		t.Run(fmt.Sprintf("%T", object), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -229,6 +231,8 @@ func newCompilationTestSource(
 		{object: &gatewayv1alpha1.AIBackend{}, list: &fixtures.aiBackends},
 		{object: &gatewayv1alpha1.ModelRoute{}, list: &fixtures.modelRoutes},
 		{object: &gatewayv1alpha1.MCPRoute{}, list: &fixtures.mcpRoutes},
+		{object: &gatewayv1alpha1.BackendSecurityPolicy{}, list: &fixtures.policies},
+		{object: &corev1.Secret{}, list: &fixtures.secrets},
 	} {
 		producer := informertesting.NewFakeControllerSource()
 		t.Cleanup(producer.Shutdown)
