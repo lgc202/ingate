@@ -30,8 +30,9 @@ type httpRule struct {
 
 type modelRoute struct {
 	metav1.ObjectMeta
-	parents []gatewayv1alpha1.ParentReference
-	rules   []modelRule
+	parents             []gatewayv1alpha1.ParentReference
+	rules               []modelRule
+	requireConsumerAuth bool
 }
 
 type modelRule struct {
@@ -71,7 +72,11 @@ func compileHTTPRoute(route *gatewayv1alpha1.HTTPRoute) *httpRoute {
 }
 
 func compileModelRoute(route *gatewayv1alpha1.ModelRoute) *modelRoute {
-	compiled := &modelRoute{ObjectMeta: projectForwardingMeta(route), parents: slices.Clone(route.Spec.ParentRefs)}
+	compiled := &modelRoute{
+		ObjectMeta:          projectForwardingMeta(route),
+		parents:             slices.Clone(route.Spec.ParentRefs),
+		requireConsumerAuth: route.Spec.Authentication != nil && route.Spec.Authentication.Mode == gatewayv1alpha1.ClientAuthModeRequired,
+	}
 	for i, rule := range route.Spec.Rules {
 		matches := rule.Matches
 		if len(matches) == 0 {

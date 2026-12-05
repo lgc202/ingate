@@ -37,8 +37,12 @@ func SetDefaultsHTTPRoute(route *HTTPRoute) {
 	}
 }
 
-// SetDefaultsModelRoute 应用已声明 Header 条件的缺省匹配方式，保留空匹配及规则顺序。
+// SetDefaultsModelRoute 应用已声明 Header 条件的缺省匹配方式和鉴权模式，保留空匹配及规则顺序。
 func SetDefaultsModelRoute(route *ModelRoute) {
+	if route.Spec.Authentication != nil && route.Spec.Authentication.Mode == "" {
+		route.Spec.Authentication.Mode = ClientAuthModeNone
+	}
+
 	for i := range route.Spec.Rules {
 		rule := &route.Spec.Rules[i]
 		for j := range rule.Matches {

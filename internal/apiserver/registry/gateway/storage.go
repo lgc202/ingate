@@ -11,6 +11,7 @@ import (
 	aibackendstorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/aibackend"
 	backendstorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/backend"
 	backendsecuritypolicystorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/backendsecuritypolicy"
+	consumerkeystorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/consumerkey"
 	gatewaystorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/gateway"
 	routestorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/httproute"
 	mcproutestorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/mcproute"
@@ -83,6 +84,19 @@ func NewStorage(
 		return nil, fmt.Errorf("create BackendSecurityPolicy REST storage: %w", err)
 	}
 
+	consumerKeyREST, err := consumerkeystorage.NewREST(scheme, optionsGetter)
+	if err != nil {
+		policyREST.Destroy()
+		mcpRouteREST.Destroy()
+		modelRouteREST.Destroy()
+		aiBackendREST.Destroy()
+		backendREST.Destroy()
+		routeREST.Destroy()
+		gatewayREST.Destroy()
+
+		return nil, fmt.Errorf("create ConsumerKey REST storage: %w", err)
+	}
+
 	return map[string]rest.Storage{
 		"gateways":                       gatewayREST,
 		"gateways/status":                statusREST,
@@ -98,5 +112,6 @@ func NewStorage(
 		"mcproutes/status":               mcpRouteStatusREST,
 		"backendsecuritypolicies":        policyREST,
 		"backendsecuritypolicies/status": policyStatusREST,
+		"consumerkeys":                   consumerKeyREST,
 	}, nil
 }

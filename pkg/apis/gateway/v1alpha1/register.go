@@ -33,6 +33,7 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&ModelRoute{}, &ModelRouteList{},
 		&MCPRoute{}, &MCPRouteList{},
 		&BackendSecurityPolicy{}, &BackendSecurityPolicyList{},
+		&ConsumerKey{}, &ConsumerKeyList{},
 	)
 	metav1.AddToGroupVersion(scheme, SchemeGroupVersion)
 

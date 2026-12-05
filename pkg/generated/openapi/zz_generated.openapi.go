@@ -36,6 +36,9 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1alpha1.BackendSpec{}.OpenAPIModelName():                  schema_pkg_apis_gateway_v1alpha1_BackendSpec(ref),
 		v1alpha1.BackendStatus{}.OpenAPIModelName():                schema_pkg_apis_gateway_v1alpha1_BackendStatus(ref),
 		v1alpha1.BackendTLSSettings{}.OpenAPIModelName():           schema_pkg_apis_gateway_v1alpha1_BackendTLSSettings(ref),
+		v1alpha1.ConsumerKey{}.OpenAPIModelName():                  schema_pkg_apis_gateway_v1alpha1_ConsumerKey(ref),
+		v1alpha1.ConsumerKeyList{}.OpenAPIModelName():              schema_pkg_apis_gateway_v1alpha1_ConsumerKeyList(ref),
+		v1alpha1.ConsumerKeySpec{}.OpenAPIModelName():              schema_pkg_apis_gateway_v1alpha1_ConsumerKeySpec(ref),
 		v1alpha1.Endpoint{}.OpenAPIModelName():                     schema_pkg_apis_gateway_v1alpha1_Endpoint(ref),
 		v1alpha1.Gateway{}.OpenAPIModelName():                      schema_pkg_apis_gateway_v1alpha1_Gateway(ref),
 		v1alpha1.GatewayList{}.OpenAPIModelName():                  schema_pkg_apis_gateway_v1alpha1_GatewayList(ref),
@@ -57,6 +60,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1alpha1.MCPRouteSpec{}.OpenAPIModelName():                 schema_pkg_apis_gateway_v1alpha1_MCPRouteSpec(ref),
 		v1alpha1.MCPRouteStatus{}.OpenAPIModelName():               schema_pkg_apis_gateway_v1alpha1_MCPRouteStatus(ref),
 		v1alpha1.ModelRoute{}.OpenAPIModelName():                   schema_pkg_apis_gateway_v1alpha1_ModelRoute(ref),
+		v1alpha1.ModelRouteAuthentication{}.OpenAPIModelName():     schema_pkg_apis_gateway_v1alpha1_ModelRouteAuthentication(ref),
 		v1alpha1.ModelRouteList{}.OpenAPIModelName():               schema_pkg_apis_gateway_v1alpha1_ModelRouteList(ref),
 		v1alpha1.ModelRouteMatch{}.OpenAPIModelName():              schema_pkg_apis_gateway_v1alpha1_ModelRouteMatch(ref),
 		v1alpha1.ModelRouteRule{}.OpenAPIModelName():               schema_pkg_apis_gateway_v1alpha1_ModelRouteRule(ref),
@@ -1024,6 +1028,168 @@ func schema_pkg_apis_gateway_v1alpha1_BackendTLSSettings(ref common.ReferenceCal
 	}
 }
 
+func schema_pkg_apis_gateway_v1alpha1_ConsumerKey(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ConsumerKey 声明签发给下游调用方的虚拟 API Key 哈希及模型访问权限，不保存明文密钥。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(metav1.ObjectMeta{}.OpenAPIModelName()),
+						},
+					},
+					"spec": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(v1alpha1.ConsumerKeySpec{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"spec"},
+			},
+		},
+		Dependencies: []string{
+			v1alpha1.ConsumerKeySpec{}.OpenAPIModelName(), metav1.ObjectMeta{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_gateway_v1alpha1_ConsumerKeyList(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ConsumerKeyList 表示下游调用方虚拟 API Key 集合。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(metav1.ListMeta{}.OpenAPIModelName()),
+						},
+					},
+					"items": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(v1alpha1.ConsumerKey{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"items"},
+			},
+		},
+		Dependencies: []string{
+			v1alpha1.ConsumerKey{}.OpenAPIModelName(), metav1.ListMeta{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_gateway_v1alpha1_ConsumerKeySpec(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ConsumerKeySpec 定义虚拟 API Key 的不可变身份哈希与可编辑访问控制属性。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"displayName": {
+						SchemaProps: spec.SchemaProps{
+							Description: "DisplayName 是可修改且允许重复的展示名称。",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"keyPrefix": {
+						SchemaProps: spec.SchemaProps{
+							Description: "KeyPrefix 是创建时记录的脱敏前缀，仅用于界面辨认，创建后不可变。",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"keyHash": {
+						SchemaProps: spec.SchemaProps{
+							Description: "KeyHash 是完整虚拟 Key 原文的不可逆 SHA-256 摘要，创建后不可变。",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"enabled": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Enabled 控制该虚拟 Key 是否下发到数据面参与鉴权。",
+							Default:     false,
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+					"allowedModels": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "AllowedModels 限制允许调用的客户端模型名；为空表示不限同空间内受保护模型。",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"expiresAt": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ExpiresAt 为空表示永不过期；非空时由数据面按 UTC 时钟实时校验。",
+							Ref:         ref(metav1.Time{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"keyPrefix", "keyHash", "enabled"},
+			},
+		},
+		Dependencies: []string{
+			metav1.Time{}.OpenAPIModelName()},
+	}
+}
+
 func schema_pkg_apis_gateway_v1alpha1_Endpoint(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -1896,6 +2062,26 @@ func schema_pkg_apis_gateway_v1alpha1_ModelRoute(ref common.ReferenceCallback) c
 	}
 }
 
+func schema_pkg_apis_gateway_v1alpha1_ModelRouteAuthentication(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ModelRouteAuthentication 定义模型路由的下游调用方鉴权模式。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"mode": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Mode 为 Required 时强制校验同 Namespace 有效 ConsumerKey；None 或省略允许匿名访问。",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
 func schema_pkg_apis_gateway_v1alpha1_ModelRouteList(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -2080,12 +2266,18 @@ func schema_pkg_apis_gateway_v1alpha1_ModelRouteSpec(ref common.ReferenceCallbac
 							},
 						},
 					},
+					"authentication": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Authentication 控制下游调用方访问该路由时的虚拟 API Key 鉴权策略；省略默认匿名。",
+							Ref:         ref(v1alpha1.ModelRouteAuthentication{}.OpenAPIModelName()),
+						},
+					},
 				},
 				Required: []string{"parentRefs", "rules"},
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.ModelRouteRule{}.OpenAPIModelName(), v1alpha1.ParentReference{}.OpenAPIModelName()},
+			v1alpha1.ModelRouteAuthentication{}.OpenAPIModelName(), v1alpha1.ModelRouteRule{}.OpenAPIModelName(), v1alpha1.ParentReference{}.OpenAPIModelName()},
 	}
 }
 

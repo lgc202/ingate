@@ -8,6 +8,7 @@ import (
 
 	"buf.build/go/protovalidate"
 	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
@@ -40,6 +41,7 @@ type aiMCPTargetTranslation struct {
 // refs 由本次候选独立拥有，不能向上次消息追加入口引用。
 type aiResourceSource struct {
 	authentication *credentialSecret
+	consumerKey    *compiledConsumerKey
 	entry          *listenerEntry
 	model          *modelRoute
 	ruleIndex      int
@@ -79,6 +81,12 @@ func (t *aiResourceTranslation) compile(
 
 		if err := c.addEntry(table); err != nil {
 			return aiResourceTranslation{}, err
+		}
+	}
+
+	for _, key := range snapshot.consumerKeys {
+		if key != nil && key.valid {
+			c.sources["consumer-key/"+key.ResourceName()] = aiResourceSource{consumerKey: key}
 		}
 	}
 
@@ -123,6 +131,10 @@ func (s aiResourceSource) same(previous aiResourceSource) bool {
 		return previous.authentication != nil && s.authentication.apiKey == previous.authentication.apiKey
 	}
 
+	if s.consumerKey != nil {
+		return previous.consumerKey != nil && sameConsumerKey(s.consumerKey, previous.consumerKey)
+	}
+
 	if s.entry != nil {
 		return previous.entry != nil && s.entry.listener.Port == previous.entry.listener.Port &&
 			s.entry.ResourceName() == previous.entry.ResourceName() && s.entry.listener.Hostname == previous.entry.listener.Hostname
@@ -131,6 +143,7 @@ func (s aiResourceSource) same(previous aiResourceSource) bool {
 	if s.model != nil {
 		if previous.model == nil || s.ruleIndex != previous.ruleIndex ||
 			compareMeta(s.model.ObjectMeta, previous.model.ObjectMeta) != 0 ||
+			s.model.requireConsumerAuth != previous.model.requireConsumerAuth ||
 			s.modelTarget.GetTargetName() != previous.modelTarget.GetTargetName() ||
 			s.modelTarget.GetAuthenticationRef() != previous.modelTarget.GetAuthenticationRef() {
 			return false
@@ -158,6 +171,23 @@ func (s aiResourceSource) compile(name string) *aidataplanev1.Resource {
 		}
 	}
 
+	if s.consumerKey != nil {
+		compiled := &aidataplanev1.ConsumerKey{
+			Namespace:     s.consumerKey.key.Namespace,
+			Name:          s.consumerKey.key.Name,
+			KeyHash:       s.consumerKey.keyHash,
+			AllowedModels: slices.Clone(s.consumerKey.allowedModels),
+		}
+		if s.consumerKey.expiresAt != nil {
+			compiled.ExpiresAt = timestamppb.New(*s.consumerKey.expiresAt)
+		}
+
+		return &aidataplanev1.Resource{
+			Name:    name,
+			Payload: &aidataplanev1.Resource_ConsumerKey{ConsumerKey: compiled},
+		}
+	}
+
 	if s.entry != nil {
 		return &aidataplanev1.Resource{
 			Name: name,
@@ -176,10 +206,11 @@ func (s aiResourceSource) compile(name string) *aidataplanev1.Resource {
 
 	if s.model != nil {
 		compiled := &aidataplanev1.ModelRule{
-			Origin:    aiResourceOrigin(s.model.ObjectMeta),
-			RuleIndex: uint32(s.ruleIndex),
-			EntryRefs: refs,
-			Outcome:   &aidataplanev1.ModelRule_Unavailable{Unavailable: &emptypb.Empty{}},
+			Origin:              aiResourceOrigin(s.model.ObjectMeta),
+			RuleIndex:           uint32(s.ruleIndex),
+			EntryRefs:           refs,
+			Outcome:             &aidataplanev1.ModelRule_Unavailable{Unavailable: &emptypb.Empty{}},
+			RequireConsumerAuth: s.model.requireConsumerAuth,
 		}
 		for _, match := range s.model.rules[s.ruleIndex].matches {
 			condition := &aidataplanev1.ModelMatch{Condition: &aidataplanev1.ModelMatch_All{All: &emptypb.Empty{}}}
@@ -220,4 +251,16 @@ func compareAIEntryReferences(a, b aiEntryReference) int {
 	}
 
 	return cmp.Compare(a.name, b.name)
+}
+
+func sameConsumerKey(a, b *compiledConsumerKey) bool {
+	if a.key != b.key || a.keyHash != b.keyHash || !slices.Equal(a.allowedModels, b.allowedModels) {
+		return false
+	}
+
+	if (a.expiresAt == nil) != (b.expiresAt == nil) {
+		return false
+	}
+
+	return a.expiresAt == nil || a.expiresAt.Equal(*b.expiresAt)
 }

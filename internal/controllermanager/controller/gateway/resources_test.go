@@ -15,14 +15,15 @@ import (
 
 // resourceFixtures 保留 API 对象，编译测试显式转换对象结果和引用绑定。
 type resourceFixtures struct {
-	gateways    gatewayv1alpha1.GatewayList
-	httpRoutes  gatewayv1alpha1.HTTPRouteList
-	backends    gatewayv1alpha1.BackendList
-	aiBackends  gatewayv1alpha1.AIBackendList
-	modelRoutes gatewayv1alpha1.ModelRouteList
-	mcpRoutes   gatewayv1alpha1.MCPRouteList
-	policies    gatewayv1alpha1.BackendSecurityPolicyList
-	secrets     corev1.SecretList
+	gateways     gatewayv1alpha1.GatewayList
+	httpRoutes   gatewayv1alpha1.HTTPRouteList
+	backends     gatewayv1alpha1.BackendList
+	aiBackends   gatewayv1alpha1.AIBackendList
+	modelRoutes  gatewayv1alpha1.ModelRouteList
+	mcpRoutes    gatewayv1alpha1.MCPRouteList
+	policies     gatewayv1alpha1.BackendSecurityPolicyList
+	secrets      corev1.SecretList
+	consumerKeys gatewayv1alpha1.ConsumerKeyList
 }
 
 func (f resourceFixtures) compiled() resources {
@@ -80,6 +81,9 @@ func setTestResources(t *testing.T, reconciler *Reconciler, fixtures resourceFix
 		},
 		secrets: &resourceSource[*corev1.Secret, credentialSecret]{
 			projected: krt.NewStaticCollection(nil, compileTestObjects(fixtures.secrets.Items, compileCredentialSecret), stop),
+		},
+		consumerKeys: &resourceSource[*gatewayv1alpha1.ConsumerKey, compiledConsumerKey]{
+			projected: krt.NewStaticCollection(nil, compileTestObjects(fixtures.consumerKeys.Items, compileConsumerKey), stop),
 		},
 	}
 	reconciler.sources.registerSecurityPolicies(t.Context(), newResourceSourceQueue(t))

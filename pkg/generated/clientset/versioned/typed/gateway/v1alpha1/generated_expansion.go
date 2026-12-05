@@ -8,6 +8,8 @@ type BackendExpansion interface{}
 
 type BackendSecurityPolicyExpansion interface{}
 
+type ConsumerKeyExpansion interface{}
+
 type GatewayExpansion interface{}
 
 type HTTPRouteExpansion interface{}

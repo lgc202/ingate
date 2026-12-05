@@ -168,7 +168,7 @@ func TestCompilationSourceRejectsPartialInitialSync(t *testing.T) {
 	for _, object := range []client.Object{
 		&gatewayv1alpha1.Gateway{}, &gatewayv1alpha1.HTTPRoute{}, &gatewayv1alpha1.Backend{},
 		&gatewayv1alpha1.AIBackend{}, &gatewayv1alpha1.ModelRoute{}, &gatewayv1alpha1.MCPRoute{},
-		&gatewayv1alpha1.BackendSecurityPolicy{}, &corev1.Secret{},
+		&gatewayv1alpha1.BackendSecurityPolicy{}, &corev1.Secret{}, &gatewayv1alpha1.ConsumerKey{},
 	} {
 		t.Run(fmt.Sprintf("%T", object), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -233,6 +233,7 @@ func newCompilationTestSource(
 		{object: &gatewayv1alpha1.MCPRoute{}, list: &fixtures.mcpRoutes},
 		{object: &gatewayv1alpha1.BackendSecurityPolicy{}, list: &fixtures.policies},
 		{object: &corev1.Secret{}, list: &fixtures.secrets},
+		{object: &gatewayv1alpha1.ConsumerKey{}, list: &fixtures.consumerKeys},
 	} {
 		producer := informertesting.NewFakeControllerSource()
 		t.Cleanup(producer.Shutdown)

@@ -44,6 +44,7 @@ func TestGatewayDiscoveryNamespaceScope(t *testing.T) {
 		"modelroutes": true, "modelroutes/status": true,
 		"mcproutes": true, "mcproutes/status": true,
 		"backendsecuritypolicies": true, "backendsecuritypolicies/status": true,
+		"consumerkeys": true,
 	}
 	if diff := cmp.Diff(want, scopes); diff != "" {
 		t.Errorf("Discovery(gateway) namespace scope mismatch (-want +got):\n%s", diff)

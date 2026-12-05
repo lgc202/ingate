@@ -15,6 +15,7 @@ type GatewayV1alpha1Interface interface {
 	AIBackendsGetter
 	BackendsGetter
 	BackendSecurityPoliciesGetter
+	ConsumerKeysGetter
 	GatewaysGetter
 	HTTPRoutesGetter
 	MCPRoutesGetter
@@ -36,6 +37,10 @@ func (c *GatewayV1alpha1Client) Backends(namespace string) BackendInterface {
 
 func (c *GatewayV1alpha1Client) BackendSecurityPolicies(namespace string) BackendSecurityPolicyInterface {
 	return newBackendSecurityPolicies(c, namespace)
+}
+
+func (c *GatewayV1alpha1Client) ConsumerKeys(namespace string) ConsumerKeyInterface {
+	return newConsumerKeys(c, namespace)
 }
 
 func (c *GatewayV1alpha1Client) Gateways(namespace string) GatewayInterface {

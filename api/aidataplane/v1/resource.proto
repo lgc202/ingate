@@ -18,6 +18,7 @@ message Resource {
     ModelRule model_rule = 3;
     MCPRoute mcp_route = 4;
     Authentication authentication = 5;
+    ConsumerKey consumer_key = 6;
   }
 }
 
@@ -61,6 +62,8 @@ message ModelRule {
     ModelTarget target = 5;
     google.protobuf.Empty unavailable = 6;
   }
+  // require_consumer_auth 为 true 时，AI Proxy 必须校验同 Origin.namespace 下有效的 ConsumerKey。
+  bool require_consumer_auth = 7;
 }
 
 // ModelMatch 只支持当前契约的精确模型名与 catch-all，不新增 Header 匹配能力。
@@ -109,6 +112,21 @@ message Authentication {
     min_len: 1
     pattern: "^[A-Za-z0-9._~+/-]+=*$"
   }];
+}
+
+// ConsumerKey 保存下游调用方虚拟 API Key 的不可逆 SHA-256 哈希与模型授权，不含明文密钥。
+message ConsumerKey {
+  string namespace = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 2 [(buf.validate.field).string.min_len = 1];
+  // key_hash 是 64 位小写 hex 编码的 SHA-256 摘要。
+  string key_hash = 3 [(buf.validate.field).string = {
+    len: 64
+    pattern: "^[0-9a-f]{64}$"
+  }];
+  // allowed_models 为空表示允许访问同 Namespace 下所有受保护模型。
+  repeated string allowed_models = 4;
+  // expires_at 省略表示永不过期；运行时由 AI Proxy 按当前 UTC 时钟校验。
+  google.protobuf.Timestamp expires_at = 5;
 }
 
 // MCPRoute 对应单个 MCPRoute 对象，不包含聚合、会话或工具状态。

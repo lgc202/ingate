@@ -50,6 +50,18 @@ func validateModelRouteSpec(spec *gateway.ModelRouteSpec, path *field.Path) fiel
 		errs = append(errs, field.TooMany(parentsPath, len(spec.ParentRefs), 16))
 	}
 
+	if spec.Authentication != nil {
+		authPath := path.Child("authentication", "mode")
+		switch spec.Authentication.Mode {
+		case "", gateway.ClientAuthModeNone, gateway.ClientAuthModeRequired:
+		default:
+			errs = append(errs, field.NotSupported(authPath, spec.Authentication.Mode, []gateway.ClientAuthMode{
+				gateway.ClientAuthModeNone,
+				gateway.ClientAuthModeRequired,
+			}))
+		}
+	}
+
 	rulesPath := path.Child("rules")
 	if len(spec.Rules) == 0 {
 		errs = append(errs, field.Required(rulesPath, "at least one rule is required"))

@@ -33,7 +33,25 @@ type ModelRouteSpec struct {
 	ParentRefs []ParentReference `json:"parentRefs"`
 	// +listType=atomic
 	Rules []ModelRouteRule `json:"rules"`
+	// Authentication 控制下游调用方访问该路由时的虚拟 API Key 鉴权策略；省略默认匿名。
+	Authentication *ModelRouteAuthentication `json:"authentication,omitempty"`
 }
+
+// ModelRouteAuthentication 定义模型路由的下游调用方鉴权模式。
+type ModelRouteAuthentication struct {
+	// Mode 为 Required 时强制校验同 Namespace 有效 ConsumerKey；None 或省略允许匿名访问。
+	Mode ClientAuthMode `json:"mode,omitempty"`
+}
+
+// ClientAuthMode 表示下游调用方鉴权模式。
+type ClientAuthMode string
+
+const (
+	// ClientAuthModeNone 表示允许匿名访问，不校验下游虚拟 API Key。
+	ClientAuthModeNone ClientAuthMode = "None"
+	// ClientAuthModeRequired 表示强制校验同 Namespace 有效的下游虚拟 API Key。
+	ClientAuthModeRequired ClientAuthMode = "Required"
+)
 
 // ModelRouteRule 包含 OR 匹配条件和单个 AIBackend 引用；Name 可选且不参与排序。
 type ModelRouteRule struct {

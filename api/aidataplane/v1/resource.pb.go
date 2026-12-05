@@ -82,6 +82,7 @@ type Resource struct {
 	//	*Resource_ModelRule
 	//	*Resource_McpRoute
 	//	*Resource_Authentication
+	//	*Resource_ConsumerKey
 	Payload       isResource_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -167,6 +168,15 @@ func (x *Resource) GetAuthentication() *Authentication {
 	return nil
 }
 
+func (x *Resource) GetConsumerKey() *ConsumerKey {
+	if x != nil {
+		if x, ok := x.Payload.(*Resource_ConsumerKey); ok {
+			return x.ConsumerKey
+		}
+	}
+	return nil
+}
+
 type isResource_Payload interface {
 	isResource_Payload()
 }
@@ -187,6 +197,10 @@ type Resource_Authentication struct {
 	Authentication *Authentication `protobuf:"bytes,5,opt,name=authentication,proto3,oneof"`
 }
 
+type Resource_ConsumerKey struct {
+	ConsumerKey *ConsumerKey `protobuf:"bytes,6,opt,name=consumer_key,json=consumerKey,proto3,oneof"`
+}
+
 func (*Resource_Entry) isResource_Payload() {}
 
 func (*Resource_ModelRule) isResource_Payload() {}
@@ -194,6 +208,8 @@ func (*Resource_ModelRule) isResource_Payload() {}
 func (*Resource_McpRoute) isResource_Payload() {}
 
 func (*Resource_Authentication) isResource_Payload() {}
+
+func (*Resource_ConsumerKey) isResource_Payload() {}
 
 // Entry 只描述一个已接纳的模型或 MCP 入口，不包含子路由或网络参数。
 type Entry struct {
@@ -385,9 +401,11 @@ type ModelRule struct {
 	//
 	//	*ModelRule_Target
 	//	*ModelRule_Unavailable
-	Outcome       isModelRule_Outcome `protobuf_oneof:"outcome"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Outcome isModelRule_Outcome `protobuf_oneof:"outcome"`
+	// require_consumer_auth 为 true 时，AI Proxy 必须校验同 Origin.namespace 下有效的 ConsumerKey。
+	RequireConsumerAuth bool `protobuf:"varint,7,opt,name=require_consumer_auth,json=requireConsumerAuth,proto3" json:"require_consumer_auth,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ModelRule) Reset() {
@@ -471,6 +489,13 @@ func (x *ModelRule) GetUnavailable() *emptypb.Empty {
 		}
 	}
 	return nil
+}
+
+func (x *ModelRule) GetRequireConsumerAuth() bool {
+	if x != nil {
+		return x.RequireConsumerAuth
+	}
+	return false
 }
 
 type isModelRule_Outcome interface {
@@ -758,6 +783,86 @@ func (x *Authentication) GetApiKey() string {
 	return ""
 }
 
+// ConsumerKey 保存下游调用方虚拟 API Key 的不可逆 SHA-256 哈希与模型授权，不含明文密钥。
+type ConsumerKey struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Namespace string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// key_hash 是 64 位小写 hex 编码的 SHA-256 摘要。
+	KeyHash string `protobuf:"bytes,3,opt,name=key_hash,json=keyHash,proto3" json:"key_hash,omitempty"`
+	// allowed_models 为空表示允许访问同 Namespace 下所有受保护模型。
+	AllowedModels []string `protobuf:"bytes,4,rep,name=allowed_models,json=allowedModels,proto3" json:"allowed_models,omitempty"`
+	// expires_at 省略表示永不过期；运行时由 AI Proxy 按当前 UTC 时钟校验。
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConsumerKey) Reset() {
+	*x = ConsumerKey{}
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConsumerKey) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConsumerKey) ProtoMessage() {}
+
+func (x *ConsumerKey) ProtoReflect() protoreflect.Message {
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConsumerKey.ProtoReflect.Descriptor instead.
+func (*ConsumerKey) Descriptor() ([]byte, []int) {
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ConsumerKey) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *ConsumerKey) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ConsumerKey) GetKeyHash() string {
+	if x != nil {
+		return x.KeyHash
+	}
+	return ""
+}
+
+func (x *ConsumerKey) GetAllowedModels() []string {
+	if x != nil {
+		return x.AllowedModels
+	}
+	return nil
+}
+
+func (x *ConsumerKey) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
 // MCPRoute 对应单个 MCPRoute 对象，不包含聚合、会话或工具状态。
 type MCPRoute struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
@@ -775,7 +880,7 @@ type MCPRoute struct {
 
 func (x *MCPRoute) Reset() {
 	*x = MCPRoute{}
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[9]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -787,7 +892,7 @@ func (x *MCPRoute) String() string {
 func (*MCPRoute) ProtoMessage() {}
 
 func (x *MCPRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[9]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -800,7 +905,7 @@ func (x *MCPRoute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MCPRoute.ProtoReflect.Descriptor instead.
 func (*MCPRoute) Descriptor() ([]byte, []int) {
-	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{9}
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *MCPRoute) GetEntryRefs() []*EntryReference {
@@ -877,7 +982,7 @@ type MCPTarget struct {
 
 func (x *MCPTarget) Reset() {
 	*x = MCPTarget{}
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[10]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -889,7 +994,7 @@ func (x *MCPTarget) String() string {
 func (*MCPTarget) ProtoMessage() {}
 
 func (x *MCPTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[10]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -902,7 +1007,7 @@ func (x *MCPTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MCPTarget.ProtoReflect.Descriptor instead.
 func (*MCPTarget) Descriptor() ([]byte, []int) {
-	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{10}
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *MCPTarget) GetNetworkBackendName() string {
@@ -930,14 +1035,15 @@ var File_aidataplane_v1_resource_proto protoreflect.FileDescriptor
 
 const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"\n" +
-	"\x1daidataplane/v1/resource.proto\x12\x0eaidataplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa7\x02\n" +
+	"\x1daidataplane/v1/resource.proto\x12\x0eaidataplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe9\x02\n" +
 	"\bResource\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12-\n" +
 	"\x05entry\x18\x02 \x01(\v2\x15.aidataplane.v1.EntryH\x00R\x05entry\x12:\n" +
 	"\n" +
 	"model_rule\x18\x03 \x01(\v2\x19.aidataplane.v1.ModelRuleH\x00R\tmodelRule\x127\n" +
 	"\tmcp_route\x18\x04 \x01(\v2\x18.aidataplane.v1.MCPRouteH\x00R\bmcpRoute\x12H\n" +
-	"\x0eauthentication\x18\x05 \x01(\v2\x1e.aidataplane.v1.AuthenticationH\x00R\x0eauthenticationB\x10\n" +
+	"\x0eauthentication\x18\x05 \x01(\v2\x1e.aidataplane.v1.AuthenticationH\x00R\x0eauthentication\x12@\n" +
+	"\fconsumer_key\x18\x06 \x01(\v2\x1b.aidataplane.v1.ConsumerKeyH\x00R\vconsumerKeyB\x10\n" +
 	"\apayload\x12\x05\xbaH\x02\b\x01\"j\n" +
 	"\x05Entry\x12\x1f\n" +
 	"\x04port\x18\x01 \x01(\x05B\v\xbaH\b\x1a\x06\x18\xff\xff\x03(\x01R\x04port\x12$\n" +
@@ -949,7 +1055,7 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"\x06Origin\x12%\n" +
 	"\tnamespace\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tnamespace\x12\x1b\n" +
 	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12G\n" +
-	"\rcreation_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\fcreationTime\"\xf0\x02\n" +
+	"\rcreation_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\fcreationTime\"\xa4\x03\n" +
 	"\tModelRule\x12G\n" +
 	"\n" +
 	"entry_refs\x18\x01 \x03(\v2\x1e.aidataplane.v1.EntryReferenceB\b\xbaH\x05\x92\x01\x02\b\x01R\tentryRefs\x126\n" +
@@ -958,7 +1064,8 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"rule_index\x18\x03 \x01(\rR\truleIndex\x12>\n" +
 	"\amatches\x18\x04 \x03(\v2\x1a.aidataplane.v1.ModelMatchB\b\xbaH\x05\x92\x01\x02\b\x01R\amatches\x125\n" +
 	"\x06target\x18\x05 \x01(\v2\x1b.aidataplane.v1.ModelTargetH\x00R\x06target\x12:\n" +
-	"\vunavailable\x18\x06 \x01(\v2\x16.google.protobuf.EmptyH\x00R\vunavailableB\x10\n" +
+	"\vunavailable\x18\x06 \x01(\v2\x16.google.protobuf.EmptyH\x00R\vunavailable\x122\n" +
+	"\x15require_consumer_auth\x18\a \x01(\bR\x13requireConsumerAuthB\x10\n" +
 	"\aoutcome\x12\x05\xbaH\x02\b\x01\"m\n" +
 	"\n" +
 	"ModelMatch\x12\x1f\n" +
@@ -979,7 +1086,14 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"targetName\x12-\n" +
 	"\x12authentication_ref\x18\x06 \x01(\tR\x11authenticationRef\"J\n" +
 	"\x0eAuthentication\x128\n" +
-	"\aapi_key\x18\x01 \x01(\tB\x1f\xbaH\x1cr\x1a\x10\x012\x16^[A-Za-z0-9._~+/-]+=*$R\x06apiKey\"\xb1\x02\n" +
+	"\aapi_key\x18\x01 \x01(\tB\x1f\xbaH\x1cr\x1a\x10\x012\x16^[A-Za-z0-9._~+/-]+=*$R\x06apiKey\"\xe8\x01\n" +
+	"\vConsumerKey\x12%\n" +
+	"\tnamespace\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tnamespace\x12\x1b\n" +
+	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x123\n" +
+	"\bkey_hash\x18\x03 \x01(\tB\x18\xbaH\x15r\x132\x0e^[0-9a-f]{64}$\x98\x01@R\akeyHash\x12%\n" +
+	"\x0eallowed_models\x18\x04 \x03(\tR\rallowedModels\x129\n" +
+	"\n" +
+	"expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\xb1\x02\n" +
 	"\bMCPRoute\x12G\n" +
 	"\n" +
 	"entry_refs\x18\x01 \x03(\v2\x1e.aidataplane.v1.EntryReferenceB\b\xbaH\x05\x92\x01\x02\b\x01R\tentryRefs\x126\n" +
@@ -1012,7 +1126,7 @@ func file_aidataplane_v1_resource_proto_rawDescGZIP() []byte {
 }
 
 var file_aidataplane_v1_resource_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_aidataplane_v1_resource_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_aidataplane_v1_resource_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_aidataplane_v1_resource_proto_goTypes = []any{
 	(APISchemaName)(0),            // 0: aidataplane.v1.APISchemaName
 	(*Resource)(nil),              // 1: aidataplane.v1.Resource
@@ -1024,34 +1138,37 @@ var file_aidataplane_v1_resource_proto_goTypes = []any{
 	(*APISchema)(nil),             // 7: aidataplane.v1.APISchema
 	(*ModelTarget)(nil),           // 8: aidataplane.v1.ModelTarget
 	(*Authentication)(nil),        // 9: aidataplane.v1.Authentication
-	(*MCPRoute)(nil),              // 10: aidataplane.v1.MCPRoute
-	(*MCPTarget)(nil),             // 11: aidataplane.v1.MCPTarget
-	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),         // 13: google.protobuf.Empty
+	(*ConsumerKey)(nil),           // 10: aidataplane.v1.ConsumerKey
+	(*MCPRoute)(nil),              // 11: aidataplane.v1.MCPRoute
+	(*MCPTarget)(nil),             // 12: aidataplane.v1.MCPTarget
+	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),         // 14: google.protobuf.Empty
 }
 var file_aidataplane_v1_resource_proto_depIdxs = []int32{
 	2,  // 0: aidataplane.v1.Resource.entry:type_name -> aidataplane.v1.Entry
 	5,  // 1: aidataplane.v1.Resource.model_rule:type_name -> aidataplane.v1.ModelRule
-	10, // 2: aidataplane.v1.Resource.mcp_route:type_name -> aidataplane.v1.MCPRoute
+	11, // 2: aidataplane.v1.Resource.mcp_route:type_name -> aidataplane.v1.MCPRoute
 	9,  // 3: aidataplane.v1.Resource.authentication:type_name -> aidataplane.v1.Authentication
-	12, // 4: aidataplane.v1.Origin.creation_time:type_name -> google.protobuf.Timestamp
-	3,  // 5: aidataplane.v1.ModelRule.entry_refs:type_name -> aidataplane.v1.EntryReference
-	4,  // 6: aidataplane.v1.ModelRule.origin:type_name -> aidataplane.v1.Origin
-	6,  // 7: aidataplane.v1.ModelRule.matches:type_name -> aidataplane.v1.ModelMatch
-	8,  // 8: aidataplane.v1.ModelRule.target:type_name -> aidataplane.v1.ModelTarget
-	13, // 9: aidataplane.v1.ModelRule.unavailable:type_name -> google.protobuf.Empty
-	13, // 10: aidataplane.v1.ModelMatch.all:type_name -> google.protobuf.Empty
-	0,  // 11: aidataplane.v1.APISchema.name:type_name -> aidataplane.v1.APISchemaName
-	7,  // 12: aidataplane.v1.ModelTarget.schema:type_name -> aidataplane.v1.APISchema
-	3,  // 13: aidataplane.v1.MCPRoute.entry_refs:type_name -> aidataplane.v1.EntryReference
-	4,  // 14: aidataplane.v1.MCPRoute.origin:type_name -> aidataplane.v1.Origin
-	11, // 15: aidataplane.v1.MCPRoute.target:type_name -> aidataplane.v1.MCPTarget
-	13, // 16: aidataplane.v1.MCPRoute.unavailable:type_name -> google.protobuf.Empty
-	17, // [17:17] is the sub-list for method output_type
-	17, // [17:17] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	10, // 4: aidataplane.v1.Resource.consumer_key:type_name -> aidataplane.v1.ConsumerKey
+	13, // 5: aidataplane.v1.Origin.creation_time:type_name -> google.protobuf.Timestamp
+	3,  // 6: aidataplane.v1.ModelRule.entry_refs:type_name -> aidataplane.v1.EntryReference
+	4,  // 7: aidataplane.v1.ModelRule.origin:type_name -> aidataplane.v1.Origin
+	6,  // 8: aidataplane.v1.ModelRule.matches:type_name -> aidataplane.v1.ModelMatch
+	8,  // 9: aidataplane.v1.ModelRule.target:type_name -> aidataplane.v1.ModelTarget
+	14, // 10: aidataplane.v1.ModelRule.unavailable:type_name -> google.protobuf.Empty
+	14, // 11: aidataplane.v1.ModelMatch.all:type_name -> google.protobuf.Empty
+	0,  // 12: aidataplane.v1.APISchema.name:type_name -> aidataplane.v1.APISchemaName
+	7,  // 13: aidataplane.v1.ModelTarget.schema:type_name -> aidataplane.v1.APISchema
+	13, // 14: aidataplane.v1.ConsumerKey.expires_at:type_name -> google.protobuf.Timestamp
+	3,  // 15: aidataplane.v1.MCPRoute.entry_refs:type_name -> aidataplane.v1.EntryReference
+	4,  // 16: aidataplane.v1.MCPRoute.origin:type_name -> aidataplane.v1.Origin
+	12, // 17: aidataplane.v1.MCPRoute.target:type_name -> aidataplane.v1.MCPTarget
+	14, // 18: aidataplane.v1.MCPRoute.unavailable:type_name -> google.protobuf.Empty
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_aidataplane_v1_resource_proto_init() }
@@ -1064,6 +1181,7 @@ func file_aidataplane_v1_resource_proto_init() {
 		(*Resource_ModelRule)(nil),
 		(*Resource_McpRoute)(nil),
 		(*Resource_Authentication)(nil),
+		(*Resource_ConsumerKey)(nil),
 	}
 	file_aidataplane_v1_resource_proto_msgTypes[4].OneofWrappers = []any{
 		(*ModelRule_Target)(nil),
@@ -1073,7 +1191,7 @@ func file_aidataplane_v1_resource_proto_init() {
 		(*ModelMatch_Exact)(nil),
 		(*ModelMatch_All)(nil),
 	}
-	file_aidataplane_v1_resource_proto_msgTypes[9].OneofWrappers = []any{
+	file_aidataplane_v1_resource_proto_msgTypes[10].OneofWrappers = []any{
 		(*MCPRoute_Target)(nil),
 		(*MCPRoute_Unavailable)(nil),
 	}
@@ -1083,7 +1201,7 @@ func file_aidataplane_v1_resource_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_aidataplane_v1_resource_proto_rawDesc), len(file_aidataplane_v1_resource_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   11,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

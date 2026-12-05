@@ -23,6 +23,7 @@ type publication struct {
 	networks          map[string]*networkBackend
 	authentications   map[string]*modelAuthentication
 	authenticationErr error
+	consumerKeys      []*compiledConsumerKey
 	err               error
 }
 
@@ -37,6 +38,14 @@ func (s *compilationSource) readPublication() publication {
 	}
 	for _, backend := range s.backends.projected.List() {
 		p.networks[backend.ResourceName()] = backend
+	}
+
+	if s.consumerKeys != nil {
+		for _, key := range s.consumerKeys.projected.List() {
+			if key.valid {
+				p.consumerKeys = append(p.consumerKeys, key)
+			}
+		}
 	}
 
 	slices.SortFunc(p.tables, func(a, b *entryTable) int {

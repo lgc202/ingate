@@ -91,6 +91,21 @@ func (in BackendTLSSettings) OpenAPIModelName() string {
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
+func (in ConsumerKey) OpenAPIModelName() string {
+	return "io.ingate.pkg.apis.gateway.v1alpha1.ConsumerKey"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in ConsumerKeyList) OpenAPIModelName() string {
+	return "io.ingate.pkg.apis.gateway.v1alpha1.ConsumerKeyList"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in ConsumerKeySpec) OpenAPIModelName() string {
+	return "io.ingate.pkg.apis.gateway.v1alpha1.ConsumerKeySpec"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
 func (in Endpoint) OpenAPIModelName() string {
 	return "io.ingate.pkg.apis.gateway.v1alpha1.Endpoint"
 }
@@ -193,6 +208,11 @@ func (in MCPRouteStatus) OpenAPIModelName() string {
 // OpenAPIModelName returns the OpenAPI model name for this type.
 func (in ModelRoute) OpenAPIModelName() string {
 	return "io.ingate.pkg.apis.gateway.v1alpha1.ModelRoute"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in ModelRouteAuthentication) OpenAPIModelName() string {
+	return "io.ingate.pkg.apis.gateway.v1alpha1.ModelRouteAuthentication"
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.

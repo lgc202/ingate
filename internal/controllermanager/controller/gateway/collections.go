@@ -26,6 +26,7 @@ type compilationSource struct {
 	mcpRoutes        *resourceSource[*gatewayv1alpha1.MCPRoute, mcpRoute]
 	securityPolicies *resourceSource[*gatewayv1alpha1.BackendSecurityPolicy, gatewayv1alpha1.BackendSecurityPolicy]
 	secrets          *resourceSource[*corev1.Secret, credentialSecret]
+	consumerKeys     *resourceSource[*gatewayv1alpha1.ConsumerKey, compiledConsumerKey]
 	policiesByTarget krt.Index[client.ObjectKey, *gatewayv1alpha1.BackendSecurityPolicy]
 	policyStatuses   krt.Collection[*securityPolicyStatus]
 	policySync       krt.HandlerRegistration
@@ -57,6 +58,7 @@ func newCompilationSource(resourceCache cache.Cache) *compilationSource {
 		mcpRoutes:        newResourceSource(resourceCache, &gatewayv1alpha1.MCPRoute{}, compileMCPRoute),
 		securityPolicies: newResourceSource(resourceCache, &gatewayv1alpha1.BackendSecurityPolicy{}, projectSecurityPolicy),
 		secrets:          newResourceSource(resourceCache, &corev1.Secret{}, compileCredentialSecret),
+		consumerKeys:     newResourceSource(resourceCache, &gatewayv1alpha1.ConsumerKey{}, compileConsumerKey),
 	}
 }
 
@@ -102,7 +104,7 @@ func (s *compilationSource) WaitForSync(ctx context.Context) error {
 func (s *compilationSource) sources() []source.SyncingSource {
 	return []source.SyncingSource{
 		s.gateways, s.httpRoutes, s.backends, s.aiBackends, s.modelRoutes, s.mcpRoutes,
-		s.securityPolicies, s.secrets,
+		s.securityPolicies, s.secrets, s.consumerKeys,
 	}
 }
 
