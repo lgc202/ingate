@@ -53,7 +53,7 @@ func (h *AIBackendHandler) GetAIBackend(
 	ctx context.Context,
 	req *adminv1.GetAIBackendRequest,
 ) (*adminv1.GetAIBackendReply, error) {
-	backend, err := h.service.Get(ctx, req.GetNamespace(), req.GetName())
+	backend, err := h.service.Get(ctx, req.GetNamespace(), req.GetName(), req.GetIncludeSummary())
 	if err != nil {
 		return nil, toAIBackendError(err)
 	}
@@ -67,10 +67,11 @@ func (h *AIBackendHandler) ListAIBackends(
 	req *adminv1.ListAIBackendsRequest,
 ) (*adminv1.ListAIBackendsReply, error) {
 	page, err := h.service.List(ctx, aibackendservice.ListParams{
-		Namespace:   req.GetNamespace(),
-		PageSize:    req.GetPageSize(),
-		PageNum:     req.GetPageNum(),
-		DisplayName: req.GetDisplayName(),
+		Namespace:      req.GetNamespace(),
+		PageSize:       req.GetPageSize(),
+		PageNum:        req.GetPageNum(),
+		DisplayName:    req.GetDisplayName(),
+		IncludeSummary: req.GetIncludeSummary(),
 	})
 	if err != nil {
 		return nil, toAIBackendError(err)
@@ -124,7 +125,7 @@ func aiBackendSchemaFromProto(schema *adminv1.APISchema) gatewayv1alpha1.APISche
 }
 
 func aiBackendToProto(backend repository.AIBackendInfo) *adminv1.AIBackend {
-	return &adminv1.AIBackend{
+	result := &adminv1.AIBackend{
 		Namespace:   backend.Namespace,
 		Name:        backend.Name,
 		DisplayName: backend.DisplayName,
@@ -133,6 +134,20 @@ func aiBackendToProto(backend repository.AIBackendInfo) *adminv1.AIBackend {
 		CreateTime:  timestamppb.New(backend.CreateTime),
 		Version:     backend.Version,
 	}
+	if backend.Backend != nil {
+		result.Backend = backendToProto(*backend.Backend)
+	}
+
+	if backend.CredentialSummary != nil {
+		result.CredentialSummary = &adminv1.AIBackendCredentialSummary{
+			PolicyName:            backend.CredentialSummary.PolicyName,
+			CredentialName:        backend.CredentialSummary.CredentialName,
+			CredentialDisplayName: backend.CredentialSummary.CredentialDisplayName,
+			Status:                backend.CredentialSummary.Status,
+		}
+	}
+
+	return result
 }
 
 func toAIBackendError(err error) error {

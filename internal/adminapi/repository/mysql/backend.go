@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -169,31 +170,79 @@ func (s *Store) ListBackends(ctx context.Context, params ResourceListParams) (Ba
 			return nil
 		}
 
-		ids := make([]uint64, len(result.Items))
-		indexes := make(map[uint64]int, len(result.Items))
-		for i, backend := range result.Items {
-			ids[i] = backend.ID
-			indexes[backend.ID] = i
-		}
-
-		var endpoints []BackendEndpoint
-		endpointQuery := tx.Where("backend_id IN ?", ids).Order("backend_id, address, port")
-		if err := endpointQuery.Find(&endpoints).Error; err != nil {
-			return fmt.Errorf("list backend endpoints: %w", err)
-		}
-
-		for _, endpoint := range endpoints {
-			i := indexes[endpoint.BackendID]
-			result.Items[i].Endpoints = append(result.Items[i].Endpoints, endpoint)
-		}
-
-		return nil
+		return loadBackendEndpoints(tx, result.Items)
 	})
 	if err != nil {
 		return BackendPage{}, err
 	}
 
 	return result, nil
+}
+
+// GetBackendsByNames 在同一只读事务中按名称批量读取指定命名空间的 Backend 及其 Endpoint。
+func (s *Store) GetBackendsByNames(
+	ctx context.Context,
+	namespace string,
+	names []string,
+) (map[string]Backend, error) {
+	unique := make([]string, 0, len(names))
+	for _, name := range names {
+		if name != "" {
+			unique = append(unique, name)
+		}
+	}
+
+	if len(unique) == 0 {
+		return map[string]Backend{}, nil
+	}
+
+	slices.Sort(unique)
+	unique = slices.Compact(unique)
+
+	var items []Backend
+	err := s.readOnlyTransaction(ctx, func(tx *gorm.DB) error {
+		if err := tx.Where("namespace = ? AND name IN ?", namespace, unique).Order("name").Find(&items).Error; err != nil {
+			return fmt.Errorf("list backends by names: %w", err)
+		}
+
+		if len(items) == 0 {
+			return nil
+		}
+
+		return loadBackendEndpoints(tx, items)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	result := make(map[string]Backend, len(items))
+	for _, item := range items {
+		result[item.Name] = item
+	}
+
+	return result, nil
+}
+
+func loadBackendEndpoints(tx *gorm.DB, items []Backend) error {
+	ids := make([]uint64, len(items))
+	indexes := make(map[uint64]int, len(items))
+	for i, backend := range items {
+		ids[i] = backend.ID
+		indexes[backend.ID] = i
+	}
+
+	var endpoints []BackendEndpoint
+	endpointQuery := tx.Where("backend_id IN ?", ids).Order("backend_id, address, port")
+	if err := endpointQuery.Find(&endpoints).Error; err != nil {
+		return fmt.Errorf("list backend endpoints: %w", err)
+	}
+
+	for _, endpoint := range endpoints {
+		i := indexes[endpoint.BackendID]
+		items[i].Endpoints = append(items[i].Endpoints, endpoint)
+	}
+
+	return nil
 }
 
 func upsertBackendRow(tx *gorm.DB, backend Backend) (uint64, error) {

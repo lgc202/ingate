@@ -75,6 +75,8 @@ message GetAIBackendRequest {
     max_len: 63
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
   }];
+  // include_summary 为 true 时聚合返回关联网络后端与上游凭据摘要。
+  bool include_summary = 3;
 }
 
 // GetAIBackendReply 表示读取到的模型服务。
@@ -97,6 +99,8 @@ message ListAIBackendsRequest {
     max_len: 63
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
   }];
+  // include_summary 为 true 时聚合返回关联网络后端与上游凭据摘要。
+  bool include_summary = 5;
 }
 
 // ListAIBackendsReply 表示一页模型服务。
@@ -164,6 +168,22 @@ message AIBackend {
   string version = 6;
   // namespace 是资源所属的命名空间。
   string namespace = 7;
+  // backend 是关联网络后端的只读连接快照；仅在请求 include_summary 且引用存在时填充。
+  Backend backend = 8;
+  // credential_summary 是关联上游凭据与认证状态的只读摘要；未配置或未请求时为空。
+  AIBackendCredentialSummary credential_summary = 9;
+}
+
+// AIBackendCredentialSummary 表示模型服务关联的上游 API Key 凭据与认证状态只读摘要。
+message AIBackendCredentialSummary {
+  // policy_name 是绑定该模型服务的认证策略稳定名称。
+  string policy_name = 1;
+  // credential_name 是引用的上游凭据稳定名称。
+  string credential_name = 2;
+  // credential_display_name 是上游凭据的展示名称；凭据不存在时为空。
+  string credential_display_name = 3;
+  // status 是当前策略观测状态的只读摘要：RESOLVED、CONFLICTED、REJECTED、INVALID_REF 或 PENDING。
+  string status = 4;
 }
 
 // APISchema 表示上游模型 API 格式，不是具体操作名称。

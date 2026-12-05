@@ -19,15 +19,25 @@ type AIBackend struct {
 	store  *mysql.Store
 }
 
+// AIBackendCredentialSummary 保存模型服务关联的上游凭据与认证状态只读摘要。
+type AIBackendCredentialSummary struct {
+	PolicyName            string
+	CredentialName        string
+	CredentialDisplayName string
+	Status                string
+}
+
 // AIBackendInfo 保存管理查询及创建、更新响应所需的模型服务信息，不表示完整的 Kubernetes 资源。
 type AIBackendInfo struct {
-	Namespace   string
-	Name        string
-	DisplayName string
-	BackendRef  gatewayv1alpha1.BackendReference
-	Schema      gatewayv1alpha1.APISchema
-	CreateTime  time.Time
-	Version     string
+	Namespace         string
+	Name              string
+	DisplayName       string
+	BackendRef        gatewayv1alpha1.BackendReference
+	Schema            gatewayv1alpha1.APISchema
+	CreateTime        time.Time
+	Version           string
+	Backend           *BackendInfo
+	CredentialSummary *AIBackendCredentialSummary
 }
 
 // AIBackendPage 保存一页产品查询视图及应用相同筛选条件的总数。

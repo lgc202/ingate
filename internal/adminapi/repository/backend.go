@@ -94,6 +94,25 @@ func (r *Backend) List(
 	return BackendPage{Items: backends, TotalCount: result.TotalCount}, nil
 }
 
+// GetByNames 从 MySQL 查询模型按名称批量读取指定命名空间的 Backend。
+func (r *Backend) GetByNames(
+	ctx context.Context,
+	namespace string,
+	names []string,
+) (map[string]BackendInfo, error) {
+	items, err := r.store.GetBackendsByNames(ctx, namespace, names)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make(map[string]BackendInfo, len(items))
+	for name, item := range items {
+		result[name] = backendFromMySQL(item)
+	}
+
+	return result, nil
+}
+
 // Update 使用 API Server 当前对象核对版本，并替换 Backend 的可编辑配置。
 func (r *Backend) Update(
 	ctx context.Context,

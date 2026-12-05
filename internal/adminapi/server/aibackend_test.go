@@ -3,6 +3,8 @@ package server_test
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -18,16 +20,28 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/testing/protocmp"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	gormmysql "gorm.io/driver/mysql"
+	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	metadatafake "k8s.io/client-go/metadata/fake"
 	clienttesting "k8s.io/client-go/testing"
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
+	"github.com/lgc202/ingate/internal/adminapi/conf"
+	"github.com/lgc202/ingate/internal/adminapi/handler"
+	"github.com/lgc202/ingate/internal/adminapi/repository"
+	mysqlstore "github.com/lgc202/ingate/internal/adminapi/repository/mysql"
+	"github.com/lgc202/ingate/internal/adminapi/server"
+	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
+	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
 )
 
 func TestCreateAIBackendReturnsSavedState(t *testing.T) {
@@ -240,6 +254,151 @@ func TestAIBackendQueryHTTP(t *testing.T) {
 	requireHTTPStatus(t, response, http.StatusNotFound)
 	if actions := client.Actions(); len(actions) != 0 {
 		t.Errorf("Get/ListAIBackends() API actions = %v, want query model only", actions)
+	}
+}
+
+func TestAIBackendIncludeSummaryHTTP(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock.New() error = %v, want nil", err)
+	}
+
+	t.Cleanup(func() {
+		mock.ExpectClose()
+		if err := db.Close(); err != nil {
+			t.Errorf("SQL pool Close() error = %v, want nil", err)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("SQL expectations error = %v, want nil", err)
+		}
+	})
+
+	gormDB, err := gorm.Open(gormmysql.New(gormmysql.Config{
+		Conn:                      db,
+		SkipInitializeWithVersion: true,
+	}), &gorm.Config{Logger: gormlogger.Default.LogMode(gormlogger.Silent)})
+	if err != nil {
+		t.Fatalf("gorm.Open() error = %v, want nil", err)
+	}
+
+	createdAt := time.Date(2026, 10, 12, 1, 2, 3, 0, time.UTC)
+	policy := &gatewayv1alpha1.BackendSecurityPolicy{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace:       "team-a",
+			Name:            "policy-1",
+			Generation:      2,
+			ResourceVersion: "5",
+		},
+		Spec: gatewayv1alpha1.BackendSecurityPolicySpec{
+			TargetRefs: []gatewayv1alpha1.LocalPolicyTargetReference{{
+				Group: gatewayv1alpha1.GroupName,
+				Kind:  "AIBackend",
+				Name:  "models-a",
+			}},
+			Type:   gatewayv1alpha1.BackendSecurityPolicyTypeAPIKey,
+			APIKey: &gatewayv1alpha1.BackendSecurityPolicyAPIKey{SecretRef: gatewayv1alpha1.LocalSecretReference{Name: "cred-1"}},
+		},
+		Status: gatewayv1alpha1.BackendSecurityPolicyStatus{
+			Conditions: []metav1.Condition{
+				{Type: "Accepted", Status: metav1.ConditionTrue, ObservedGeneration: 2},
+				{Type: "ResolvedRefs", Status: metav1.ConditionTrue, ObservedGeneration: 2},
+			},
+		},
+	}
+
+	apiClient := clientfake.NewSimpleClientset(policy)
+	meta := metadatafake.NewSimpleMetadataClient(runtime.NewScheme())
+	meta.PrependReactor("list", "secrets", func(clienttesting.Action) (bool, runtime.Object, error) {
+		return true, &metav1.List{
+			Items: []runtime.RawExtension{{
+				Object: &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{
+					Namespace:       "team-a",
+					Name:            "cred-1",
+					ResourceVersion: "3",
+					Labels:          map[string]string{repository.CredentialTypeLabel: repository.CredentialTypeAPIKey},
+					Annotations:     map[string]string{repository.CredentialDisplayNameAnnotation: "DeepSeek Key"},
+				}},
+			}},
+		}, nil
+	})
+
+	store := mysqlstore.New(gormDB)
+	aiBackends := repository.NewAIBackend(apiClient.GatewayV1alpha1(), store)
+	backends := repository.NewBackend(apiClient.GatewayV1alpha1(), store)
+	policies := repository.NewBackendSecurityPolicy(apiClient.GatewayV1alpha1())
+	credentials := repository.NewCredential(nil, meta)
+	aiHandler := handler.NewAIBackend(aibackendservice.New(aiBackends, backends, policies, credentials))
+
+	config := &conf.Server{
+		Http: &conf.Server_HTTP{Addr: "127.0.0.1:0", Timeout: durationpb.New(5 * time.Second)},
+		Grpc: &conf.Server_GRPC{Addr: "127.0.0.1:0", Timeout: durationpb.New(5 * time.Second)},
+	}
+	allow := func(next kratosmiddleware.Handler) kratosmiddleware.Handler { return next }
+	chain := server.NewMiddlewareChain(slog.New(slog.NewTextHandler(io.Discard, nil)), allow)
+	httpServer, _ := server.New(config, server.Handlers{
+		Gateway:               handler.NewGateway(nil),
+		HTTPRoute:             handler.NewHTTPRoute(nil),
+		Backend:               handler.NewBackend(nil),
+		AIBackend:             aiHandler,
+		ModelRoute:            handler.NewModelRoute(nil),
+		MCPRoute:              handler.NewMCPRoute(nil),
+		Account:               handler.NewAccount(nil),
+		Namespace:             handler.NewNamespace(nil),
+		Credential:            handler.NewCredential(nil),
+		BackendSecurityPolicy: handler.NewBackendSecurityPolicy(nil),
+	}, chain)
+
+	aiColumns := []string{"namespace", "name", "display_name", "backend_name", "schema_name", "schema_prefix", "version", "created_at"}
+	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT count(*) FROM `aibackends` WHERE namespace = ?")).
+		WithArgs("team-a").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
+	mock.ExpectQuery("FROM `aibackends` WHERE namespace = \\? ORDER BY name LIMIT").
+		WithArgs("team-a", 50).
+		WillReturnRows(sqlmock.NewRows(aiColumns).
+			AddRow("team-a", "models-a", "DeepSeek", "net-a", "OpenAI", "/", "9", createdAt).
+			AddRow("team-a", "models-b", "无凭据服务", "missing-net", "OpenAI", "/v1", "10", createdAt))
+	mock.ExpectCommit()
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT * FROM `backends` WHERE namespace = ? AND name IN (?,?) ORDER BY name")).
+		WithArgs("team-a", "missing-net", "net-a").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "namespace", "name", "display_name", "tls", "version", "created_at"}).
+			AddRow(7, "team-a", "net-a", "DeepSeek Net", `{"sni":"api.deepseek.com","wellKnownCACertificates":"System"}`, "4", createdAt))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT * FROM `backend_endpoints` WHERE backend_id IN (?) ORDER BY backend_id, address, port")).
+		WithArgs(7).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "backend_id", "address", "port", "weight"}).
+			AddRow(1, 7, "api.deepseek.com", 443, 1))
+	mock.ExpectCommit()
+
+	response := requestResource(httpServer, http.MethodGet, "/api/admin/v1/namespaces/team-a/ai-backends?includeSummary=true", "")
+	requireHTTPStatus(t, response, http.StatusOK)
+
+	var listReply adminv1.ListAIBackendsReply
+	decodeReply(t, response, &listReply)
+	if len(listReply.GetBackends()) != 2 {
+		t.Fatalf("ListAIBackends(includeSummary) count = %d, want 2", len(listReply.GetBackends()))
+	}
+
+	first := listReply.GetBackends()[0]
+	if first.GetBackend().GetName() != "net-a" ||
+		len(first.GetBackend().GetEndpoints()) != 1 ||
+		first.GetBackend().GetEndpoints()[0].GetAddress() != "api.deepseek.com" ||
+		first.GetBackend().GetTls().GetSni() != "api.deepseek.com" {
+		t.Errorf("ListAIBackends(models-a).backend = %v, want net-a with TLS endpoint", first.GetBackend())
+	}
+
+	summary := first.GetCredentialSummary()
+	if summary.GetPolicyName() != "policy-1" ||
+		summary.GetCredentialName() != "cred-1" ||
+		summary.GetCredentialDisplayName() != "DeepSeek Key" ||
+		summary.GetStatus() != "RESOLVED" {
+		t.Errorf("ListAIBackends(models-a).credentialSummary = %v, want RESOLVED DeepSeek Key", summary)
+	}
+
+	second := listReply.GetBackends()[1]
+	if second.GetBackend() != nil || second.GetCredentialSummary() != nil {
+		t.Errorf("ListAIBackends(models-b) = (backend=%v, summary=%v), want both nil", second.GetBackend(), second.GetCredentialSummary())
 	}
 }
 

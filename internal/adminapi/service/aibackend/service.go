@@ -14,7 +14,16 @@ import (
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-const defaultPageSize = 50
+const (
+	defaultPageSize = 50
+	summaryPageSize = 200
+
+	credentialStatusResolved   = "RESOLVED"
+	credentialStatusConflicted = "CONFLICTED"
+	credentialStatusRejected   = "REJECTED"
+	credentialStatusInvalidRef = "INVALID_REF"
+	credentialStatusPending    = "PENDING"
+)
 
 var (
 	// ErrInvalidArgument 表示模型服务参数不合法。
@@ -45,22 +54,36 @@ type UpdateParams struct {
 	Schema      gatewayv1alpha1.APISchema
 }
 
-// ListParams 保存分页与展示名称包含匹配条件。
+// ListParams 保存分页、展示名称包含匹配与聚合摘要开关。
 type ListParams struct {
-	Namespace   string
-	PageSize    int32
-	PageNum     int32
-	DisplayName string
+	Namespace      string
+	PageSize       int32
+	PageNum        int32
+	DisplayName    string
+	IncludeSummary bool
 }
 
-// Service 实现 AIBackend 管理用例。
+// Service 实现 AIBackend 管理用例及可选的连接与凭据摘要聚合。
 type Service struct {
-	backends *repository.AIBackend
+	aiBackends  *repository.AIBackend
+	backends    *repository.Backend
+	policies    *repository.BackendSecurityPolicy
+	credentials *repository.Credential
 }
 
 // New 创建 AIBackend Service。
-func New(backends *repository.AIBackend) *Service {
-	return &Service{backends: backends}
+func New(
+	aiBackends *repository.AIBackend,
+	backends *repository.Backend,
+	policies *repository.BackendSecurityPolicy,
+	credentials *repository.Credential,
+) *Service {
+	return &Service{
+		aiBackends:  aiBackends,
+		backends:    backends,
+		policies:    policies,
+		credentials: credentials,
+	}
 }
 
 // Create 生成稳定资源标识并创建 AIBackend，不按展示名称去重。
@@ -80,7 +103,7 @@ func (s *Service) Create(
 		},
 	}
 
-	created, err := s.backends.Create(ctx, backend)
+	created, err := s.aiBackends.Create(ctx, backend)
 	if err != nil {
 		return repository.AIBackendInfo{}, translateRepositoryError(err)
 	}
@@ -88,20 +111,30 @@ func (s *Service) Create(
 	return created, nil
 }
 
-// Get 读取指定 AIBackend。
+// Get 读取指定 AIBackend，按需聚合关联网络后端与上游凭据摘要。
 func (s *Service) Get(
 	ctx context.Context,
 	namespace, name string,
+	includeSummary bool,
 ) (repository.AIBackendInfo, error) {
-	backend, err := s.backends.Get(ctx, namespace, name)
+	backend, err := s.aiBackends.Get(ctx, namespace, name)
 	if err != nil {
 		return repository.AIBackendInfo{}, translateRepositoryError(err)
+	}
+
+	if includeSummary {
+		items := []repository.AIBackendInfo{backend}
+		if err := s.enrichSummaries(ctx, namespace, items); err != nil {
+			return repository.AIBackendInfo{}, translateRepositoryError(err)
+		}
+
+		backend = items[0]
 	}
 
 	return backend, nil
 }
 
-// List 分页列出 AIBackend。
+// List 分页列出 AIBackend，按需批量聚合关联网络后端与上游凭据摘要。
 func (s *Service) List(
 	ctx context.Context,
 	params ListParams,
@@ -114,7 +147,7 @@ func (s *Service) List(
 		params.PageNum = 1
 	}
 
-	page, err := s.backends.List(ctx, repository.ResourceListParams{
+	page, err := s.aiBackends.List(ctx, repository.ResourceListParams{
 		Namespace:   params.Namespace,
 		PageSize:    params.PageSize,
 		PageNum:     params.PageNum,
@@ -122,6 +155,12 @@ func (s *Service) List(
 	})
 	if err != nil {
 		return repository.AIBackendPage{}, translateRepositoryError(err)
+	}
+
+	if params.IncludeSummary && len(page.Items) > 0 {
+		if err := s.enrichSummaries(ctx, params.Namespace, page.Items); err != nil {
+			return repository.AIBackendPage{}, translateRepositoryError(err)
+		}
 	}
 
 	return page, nil
@@ -145,7 +184,7 @@ func (s *Service) Update(
 		},
 	}
 
-	updated, err := s.backends.Update(ctx, backend)
+	updated, err := s.aiBackends.Update(ctx, backend)
 	if err != nil {
 		return repository.AIBackendInfo{}, translateRepositoryError(err)
 	}
@@ -155,7 +194,181 @@ func (s *Service) Update(
 
 // Delete 删除指定 AIBackend。
 func (s *Service) Delete(ctx context.Context, namespace, name string) error {
-	return translateRepositoryError(s.backends.Delete(ctx, namespace, name))
+	return translateRepositoryError(s.aiBackends.Delete(ctx, namespace, name))
+}
+
+func (s *Service) enrichSummaries(
+	ctx context.Context,
+	namespace string,
+	items []repository.AIBackendInfo,
+) error {
+	if s.backends != nil {
+		refNames := make([]string, 0, len(items))
+		for _, item := range items {
+			if item.BackendRef.Name != "" {
+				refNames = append(refNames, item.BackendRef.Name)
+			}
+		}
+
+		loaded, err := s.backends.GetByNames(ctx, namespace, refNames)
+		if err != nil {
+			return err
+		}
+
+		for i := range items {
+			if found, ok := loaded[items[i].BackendRef.Name]; ok {
+				items[i].Backend = &found
+			}
+		}
+	}
+
+	if s.policies == nil {
+		return nil
+	}
+
+	targets := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		targets[item.Name] = struct{}{}
+	}
+
+	matchedPolicies, err := s.listPoliciesByTarget(ctx, namespace, targets)
+	if err != nil {
+		return err
+	}
+
+	if len(matchedPolicies) == 0 {
+		return nil
+	}
+
+	var credentialNames map[string]string
+	if s.credentials != nil {
+		credentialNames, err = s.listCredentialDisplayNames(ctx, namespace)
+		if err != nil {
+			return err
+		}
+	}
+
+	for i := range items {
+		policy, ok := matchedPolicies[items[i].Name]
+		if !ok {
+			continue
+		}
+
+		var secretName string
+		if policy.Spec.APIKey != nil {
+			secretName = policy.Spec.APIKey.SecretRef.Name
+		}
+
+		items[i].CredentialSummary = &repository.AIBackendCredentialSummary{
+			PolicyName:            policy.Name,
+			CredentialName:        secretName,
+			CredentialDisplayName: credentialNames[secretName],
+			Status:                policyStatus(policy),
+		}
+	}
+
+	return nil
+}
+
+func (s *Service) listPoliciesByTarget(
+	ctx context.Context,
+	namespace string,
+	targets map[string]struct{},
+) (map[string]repository.BackendSecurityPolicyInfo, error) {
+	matched := make(map[string]repository.BackendSecurityPolicyInfo, len(targets))
+	token := ""
+	for {
+		page, err := s.policies.List(ctx, repository.BackendSecurityPolicyListParams{
+			Namespace: namespace,
+			PageSize:  summaryPageSize,
+			PageToken: token,
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		for _, policy := range page.Items {
+			for _, ref := range policy.Spec.TargetRefs {
+				if _, needed := targets[ref.Name]; !needed {
+					continue
+				}
+
+				if existing, ok := matched[ref.Name]; !ok || policy.Name < existing.Name {
+					matched[ref.Name] = policy
+				}
+			}
+		}
+
+		if page.NextPageToken == "" {
+			return matched, nil
+		}
+
+		token = page.NextPageToken
+	}
+}
+
+func (s *Service) listCredentialDisplayNames(
+	ctx context.Context,
+	namespace string,
+) (map[string]string, error) {
+	names := make(map[string]string)
+	token := ""
+	for {
+		page, err := s.credentials.List(ctx, repository.CredentialListParams{
+			Namespace: namespace,
+			PageSize:  summaryPageSize,
+			PageToken: token,
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		for _, item := range page.Items {
+			names[item.Name] = item.DisplayName
+		}
+
+		if page.NextPageToken == "" {
+			return names, nil
+		}
+
+		token = page.NextPageToken
+	}
+}
+
+func policyStatus(policy repository.BackendSecurityPolicyInfo) string {
+	var accepted, resolved *metav1.Condition
+	for i := range policy.Conditions {
+		condition := &policy.Conditions[i]
+		if condition.ObservedGeneration != policy.Generation {
+			continue
+		}
+
+		switch condition.Type {
+		case "Accepted":
+			accepted = condition
+		case "ResolvedRefs":
+			resolved = condition
+		}
+	}
+
+	if accepted != nil && accepted.Status == metav1.ConditionFalse {
+		if accepted.Reason == "Conflicted" {
+			return credentialStatusConflicted
+		}
+
+		return credentialStatusRejected
+	}
+
+	if resolved != nil && resolved.Status == metav1.ConditionFalse {
+		return credentialStatusInvalidRef
+	}
+
+	if accepted != nil && accepted.Status == metav1.ConditionTrue &&
+		resolved != nil && resolved.Status == metav1.ConditionTrue {
+		return credentialStatusResolved
+	}
+
+	return credentialStatusPending
 }
 
 func translateRepositoryError(err error) error {

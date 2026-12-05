@@ -149,9 +149,11 @@ type GetAIBackendRequest struct {
 	// name 是资源在所属命名空间内的稳定名称。
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// namespace 是本次操作的目标命名空间，必须显式指定。
-	Namespace     string `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Namespace string `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// include_summary 为 true 时聚合返回关联网络后端与上游凭据摘要。
+	IncludeSummary bool `protobuf:"varint,3,opt,name=include_summary,json=includeSummary,proto3" json:"include_summary,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *GetAIBackendRequest) Reset() {
@@ -196,6 +198,13 @@ func (x *GetAIBackendRequest) GetNamespace() string {
 		return x.Namespace
 	}
 	return ""
+}
+
+func (x *GetAIBackendRequest) GetIncludeSummary() bool {
+	if x != nil {
+		return x.IncludeSummary
+	}
+	return false
 }
 
 // GetAIBackendReply 表示读取到的模型服务。
@@ -254,9 +263,11 @@ type ListAIBackendsRequest struct {
 	// display_name 按展示名称文字包含匹配筛选。
 	DisplayName string `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// namespace 是本次操作的目标命名空间，必须显式指定。
-	Namespace     string `protobuf:"bytes,4,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Namespace string `protobuf:"bytes,4,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// include_summary 为 true 时聚合返回关联网络后端与上游凭据摘要。
+	IncludeSummary bool `protobuf:"varint,5,opt,name=include_summary,json=includeSummary,proto3" json:"include_summary,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ListAIBackendsRequest) Reset() {
@@ -315,6 +326,13 @@ func (x *ListAIBackendsRequest) GetNamespace() string {
 		return x.Namespace
 	}
 	return ""
+}
+
+func (x *ListAIBackendsRequest) GetIncludeSummary() bool {
+	if x != nil {
+		return x.IncludeSummary
+	}
+	return false
 }
 
 // ListAIBackendsReply 表示一页模型服务。
@@ -617,9 +635,13 @@ type AIBackend struct {
 	// version 是更新时必须提交的资源版本。
 	Version string `protobuf:"bytes,6,opt,name=version,proto3" json:"version,omitempty"`
 	// namespace 是资源所属的命名空间。
-	Namespace     string `protobuf:"bytes,7,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Namespace string `protobuf:"bytes,7,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// backend 是关联网络后端的只读连接快照；仅在请求 include_summary 且引用存在时填充。
+	Backend *Backend `protobuf:"bytes,8,opt,name=backend,proto3" json:"backend,omitempty"`
+	// credential_summary 是关联上游凭据与认证状态的只读摘要；未配置或未请求时为空。
+	CredentialSummary *AIBackendCredentialSummary `protobuf:"bytes,9,opt,name=credential_summary,json=credentialSummary,proto3" json:"credential_summary,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *AIBackend) Reset() {
@@ -701,6 +723,93 @@ func (x *AIBackend) GetNamespace() string {
 	return ""
 }
 
+func (x *AIBackend) GetBackend() *Backend {
+	if x != nil {
+		return x.Backend
+	}
+	return nil
+}
+
+func (x *AIBackend) GetCredentialSummary() *AIBackendCredentialSummary {
+	if x != nil {
+		return x.CredentialSummary
+	}
+	return nil
+}
+
+// AIBackendCredentialSummary 表示模型服务关联的上游 API Key 凭据与认证状态只读摘要。
+type AIBackendCredentialSummary struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// policy_name 是绑定该模型服务的认证策略稳定名称。
+	PolicyName string `protobuf:"bytes,1,opt,name=policy_name,json=policyName,proto3" json:"policy_name,omitempty"`
+	// credential_name 是引用的上游凭据稳定名称。
+	CredentialName string `protobuf:"bytes,2,opt,name=credential_name,json=credentialName,proto3" json:"credential_name,omitempty"`
+	// credential_display_name 是上游凭据的展示名称；凭据不存在时为空。
+	CredentialDisplayName string `protobuf:"bytes,3,opt,name=credential_display_name,json=credentialDisplayName,proto3" json:"credential_display_name,omitempty"`
+	// status 是当前策略观测状态的只读摘要：RESOLVED、CONFLICTED、REJECTED、INVALID_REF 或 PENDING。
+	Status        string `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AIBackendCredentialSummary) Reset() {
+	*x = AIBackendCredentialSummary{}
+	mi := &file_admin_v1_aibackend_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AIBackendCredentialSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AIBackendCredentialSummary) ProtoMessage() {}
+
+func (x *AIBackendCredentialSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_aibackend_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AIBackendCredentialSummary.ProtoReflect.Descriptor instead.
+func (*AIBackendCredentialSummary) Descriptor() ([]byte, []int) {
+	return file_admin_v1_aibackend_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *AIBackendCredentialSummary) GetPolicyName() string {
+	if x != nil {
+		return x.PolicyName
+	}
+	return ""
+}
+
+func (x *AIBackendCredentialSummary) GetCredentialName() string {
+	if x != nil {
+		return x.CredentialName
+	}
+	return ""
+}
+
+func (x *AIBackendCredentialSummary) GetCredentialDisplayName() string {
+	if x != nil {
+		return x.CredentialDisplayName
+	}
+	return ""
+}
+
+func (x *AIBackendCredentialSummary) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
 // APISchema 表示上游模型 API 格式，不是具体操作名称。
 type APISchema struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -714,7 +823,7 @@ type APISchema struct {
 
 func (x *APISchema) Reset() {
 	*x = APISchema{}
-	mi := &file_admin_v1_aibackend_proto_msgTypes[11]
+	mi := &file_admin_v1_aibackend_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -726,7 +835,7 @@ func (x *APISchema) String() string {
 func (*APISchema) ProtoMessage() {}
 
 func (x *APISchema) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_aibackend_proto_msgTypes[11]
+	mi := &file_admin_v1_aibackend_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -739,7 +848,7 @@ func (x *APISchema) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APISchema.ProtoReflect.Descriptor instead.
 func (*APISchema) Descriptor() ([]byte, []int) {
-	return file_admin_v1_aibackend_proto_rawDescGZIP(), []int{11}
+	return file_admin_v1_aibackend_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *APISchema) GetName() string {
@@ -768,18 +877,20 @@ const file_admin_v1_aibackend_proto_rawDesc = "" +
 	"\x06schema\x18\x03 \x01(\v2\x13.admin.v1.APISchemaB\x06\xbaH\x03\xc8\x01\x01R\x06schema\x12H\n" +
 	"\tnamespace\x18\x04 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\"E\n" +
 	"\x14CreateAIBackendReply\x12-\n" +
-	"\abackend\x18\x01 \x01(\v2\x13.admin.v1.AIBackendR\abackend\"|\n" +
+	"\abackend\x18\x01 \x01(\v2\x13.admin.v1.AIBackendR\abackend\"\xa5\x01\n" +
 	"\x13GetAIBackendRequest\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12H\n" +
-	"\tnamespace\x18\x02 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\"B\n" +
+	"\tnamespace\x18\x02 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12'\n" +
+	"\x0finclude_summary\x18\x03 \x01(\bR\x0eincludeSummary\"B\n" +
 	"\x11GetAIBackendReply\x12-\n" +
-	"\abackend\x18\x01 \x01(\v2\x13.admin.v1.AIBackendR\abackend\"\xd1\x01\n" +
+	"\abackend\x18\x01 \x01(\v2\x13.admin.v1.AIBackendR\abackend\"\xfa\x01\n" +
 	"\x15ListAIBackendsRequest\x12'\n" +
 	"\tpage_size\x18\x01 \x01(\x05B\n" +
 	"\xbaH\a\x1a\x05\x18\xc8\x01(\x00R\bpageSize\x12\"\n" +
 	"\bpage_num\x18\x02 \x01(\x05B\a\xbaH\x04\x1a\x02(\x00R\apageNum\x12!\n" +
 	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12H\n" +
-	"\tnamespace\x18\x04 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\"g\n" +
+	"\tnamespace\x18\x04 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12'\n" +
+	"\x0finclude_summary\x18\x05 \x01(\bR\x0eincludeSummary\"g\n" +
 	"\x13ListAIBackendsReply\x12/\n" +
 	"\bbackends\x18\x01 \x03(\v2\x13.admin.v1.AIBackendR\bbackends\x12\x1f\n" +
 	"\vtotal_count\x18\x02 \x01(\x03R\n" +
@@ -797,7 +908,7 @@ const file_admin_v1_aibackend_proto_rawDesc = "" +
 	"\x16DeleteAIBackendRequest\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12H\n" +
 	"\tnamespace\x18\x02 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\"\x16\n" +
-	"\x14DeleteAIBackendReply\"\xa1\x02\n" +
+	"\x14DeleteAIBackendReply\"\xa3\x03\n" +
 	"\tAIBackend\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12;\n" +
@@ -807,7 +918,15 @@ const file_admin_v1_aibackend_proto_rawDesc = "" +
 	"\vcreate_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x12\x18\n" +
 	"\aversion\x18\x06 \x01(\tR\aversion\x12\x1c\n" +
-	"\tnamespace\x18\a \x01(\tR\tnamespace\"F\n" +
+	"\tnamespace\x18\a \x01(\tR\tnamespace\x12+\n" +
+	"\abackend\x18\b \x01(\v2\x11.admin.v1.BackendR\abackend\x12S\n" +
+	"\x12credential_summary\x18\t \x01(\v2$.admin.v1.AIBackendCredentialSummaryR\x11credentialSummary\"\xb6\x01\n" +
+	"\x1aAIBackendCredentialSummary\x12\x1f\n" +
+	"\vpolicy_name\x18\x01 \x01(\tR\n" +
+	"policyName\x12'\n" +
+	"\x0fcredential_name\x18\x02 \x01(\tR\x0ecredentialName\x126\n" +
+	"\x17credential_display_name\x18\x03 \x01(\tR\x15credentialDisplayName\x12\x16\n" +
+	"\x06status\x18\x04 \x01(\tR\x06status\"F\n" +
 	"\tAPISchema\x12!\n" +
 	"\x04name\x18\x01 \x01(\tB\r\xbaH\n" +
 	"r\b\n" +
@@ -832,50 +951,54 @@ func file_admin_v1_aibackend_proto_rawDescGZIP() []byte {
 	return file_admin_v1_aibackend_proto_rawDescData
 }
 
-var file_admin_v1_aibackend_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_admin_v1_aibackend_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_admin_v1_aibackend_proto_goTypes = []any{
-	(*CreateAIBackendRequest)(nil), // 0: admin.v1.CreateAIBackendRequest
-	(*CreateAIBackendReply)(nil),   // 1: admin.v1.CreateAIBackendReply
-	(*GetAIBackendRequest)(nil),    // 2: admin.v1.GetAIBackendRequest
-	(*GetAIBackendReply)(nil),      // 3: admin.v1.GetAIBackendReply
-	(*ListAIBackendsRequest)(nil),  // 4: admin.v1.ListAIBackendsRequest
-	(*ListAIBackendsReply)(nil),    // 5: admin.v1.ListAIBackendsReply
-	(*UpdateAIBackendRequest)(nil), // 6: admin.v1.UpdateAIBackendRequest
-	(*UpdateAIBackendReply)(nil),   // 7: admin.v1.UpdateAIBackendReply
-	(*DeleteAIBackendRequest)(nil), // 8: admin.v1.DeleteAIBackendRequest
-	(*DeleteAIBackendReply)(nil),   // 9: admin.v1.DeleteAIBackendReply
-	(*AIBackend)(nil),              // 10: admin.v1.AIBackend
-	(*APISchema)(nil),              // 11: admin.v1.APISchema
-	(*BackendReference)(nil),       // 12: admin.v1.BackendReference
-	(*timestamppb.Timestamp)(nil),  // 13: google.protobuf.Timestamp
+	(*CreateAIBackendRequest)(nil),     // 0: admin.v1.CreateAIBackendRequest
+	(*CreateAIBackendReply)(nil),       // 1: admin.v1.CreateAIBackendReply
+	(*GetAIBackendRequest)(nil),        // 2: admin.v1.GetAIBackendRequest
+	(*GetAIBackendReply)(nil),          // 3: admin.v1.GetAIBackendReply
+	(*ListAIBackendsRequest)(nil),      // 4: admin.v1.ListAIBackendsRequest
+	(*ListAIBackendsReply)(nil),        // 5: admin.v1.ListAIBackendsReply
+	(*UpdateAIBackendRequest)(nil),     // 6: admin.v1.UpdateAIBackendRequest
+	(*UpdateAIBackendReply)(nil),       // 7: admin.v1.UpdateAIBackendReply
+	(*DeleteAIBackendRequest)(nil),     // 8: admin.v1.DeleteAIBackendRequest
+	(*DeleteAIBackendReply)(nil),       // 9: admin.v1.DeleteAIBackendReply
+	(*AIBackend)(nil),                  // 10: admin.v1.AIBackend
+	(*AIBackendCredentialSummary)(nil), // 11: admin.v1.AIBackendCredentialSummary
+	(*APISchema)(nil),                  // 12: admin.v1.APISchema
+	(*BackendReference)(nil),           // 13: admin.v1.BackendReference
+	(*timestamppb.Timestamp)(nil),      // 14: google.protobuf.Timestamp
+	(*Backend)(nil),                    // 15: admin.v1.Backend
 }
 var file_admin_v1_aibackend_proto_depIdxs = []int32{
-	12, // 0: admin.v1.CreateAIBackendRequest.backend_ref:type_name -> admin.v1.BackendReference
-	11, // 1: admin.v1.CreateAIBackendRequest.schema:type_name -> admin.v1.APISchema
+	13, // 0: admin.v1.CreateAIBackendRequest.backend_ref:type_name -> admin.v1.BackendReference
+	12, // 1: admin.v1.CreateAIBackendRequest.schema:type_name -> admin.v1.APISchema
 	10, // 2: admin.v1.CreateAIBackendReply.backend:type_name -> admin.v1.AIBackend
 	10, // 3: admin.v1.GetAIBackendReply.backend:type_name -> admin.v1.AIBackend
 	10, // 4: admin.v1.ListAIBackendsReply.backends:type_name -> admin.v1.AIBackend
-	12, // 5: admin.v1.UpdateAIBackendRequest.backend_ref:type_name -> admin.v1.BackendReference
-	11, // 6: admin.v1.UpdateAIBackendRequest.schema:type_name -> admin.v1.APISchema
+	13, // 5: admin.v1.UpdateAIBackendRequest.backend_ref:type_name -> admin.v1.BackendReference
+	12, // 6: admin.v1.UpdateAIBackendRequest.schema:type_name -> admin.v1.APISchema
 	10, // 7: admin.v1.UpdateAIBackendReply.backend:type_name -> admin.v1.AIBackend
-	12, // 8: admin.v1.AIBackend.backend_ref:type_name -> admin.v1.BackendReference
-	11, // 9: admin.v1.AIBackend.schema:type_name -> admin.v1.APISchema
-	13, // 10: admin.v1.AIBackend.create_time:type_name -> google.protobuf.Timestamp
-	0,  // 11: admin.v1.AIBackendService.CreateAIBackend:input_type -> admin.v1.CreateAIBackendRequest
-	2,  // 12: admin.v1.AIBackendService.GetAIBackend:input_type -> admin.v1.GetAIBackendRequest
-	4,  // 13: admin.v1.AIBackendService.ListAIBackends:input_type -> admin.v1.ListAIBackendsRequest
-	6,  // 14: admin.v1.AIBackendService.UpdateAIBackend:input_type -> admin.v1.UpdateAIBackendRequest
-	8,  // 15: admin.v1.AIBackendService.DeleteAIBackend:input_type -> admin.v1.DeleteAIBackendRequest
-	1,  // 16: admin.v1.AIBackendService.CreateAIBackend:output_type -> admin.v1.CreateAIBackendReply
-	3,  // 17: admin.v1.AIBackendService.GetAIBackend:output_type -> admin.v1.GetAIBackendReply
-	5,  // 18: admin.v1.AIBackendService.ListAIBackends:output_type -> admin.v1.ListAIBackendsReply
-	7,  // 19: admin.v1.AIBackendService.UpdateAIBackend:output_type -> admin.v1.UpdateAIBackendReply
-	9,  // 20: admin.v1.AIBackendService.DeleteAIBackend:output_type -> admin.v1.DeleteAIBackendReply
-	16, // [16:21] is the sub-list for method output_type
-	11, // [11:16] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	13, // 8: admin.v1.AIBackend.backend_ref:type_name -> admin.v1.BackendReference
+	12, // 9: admin.v1.AIBackend.schema:type_name -> admin.v1.APISchema
+	14, // 10: admin.v1.AIBackend.create_time:type_name -> google.protobuf.Timestamp
+	15, // 11: admin.v1.AIBackend.backend:type_name -> admin.v1.Backend
+	11, // 12: admin.v1.AIBackend.credential_summary:type_name -> admin.v1.AIBackendCredentialSummary
+	0,  // 13: admin.v1.AIBackendService.CreateAIBackend:input_type -> admin.v1.CreateAIBackendRequest
+	2,  // 14: admin.v1.AIBackendService.GetAIBackend:input_type -> admin.v1.GetAIBackendRequest
+	4,  // 15: admin.v1.AIBackendService.ListAIBackends:input_type -> admin.v1.ListAIBackendsRequest
+	6,  // 16: admin.v1.AIBackendService.UpdateAIBackend:input_type -> admin.v1.UpdateAIBackendRequest
+	8,  // 17: admin.v1.AIBackendService.DeleteAIBackend:input_type -> admin.v1.DeleteAIBackendRequest
+	1,  // 18: admin.v1.AIBackendService.CreateAIBackend:output_type -> admin.v1.CreateAIBackendReply
+	3,  // 19: admin.v1.AIBackendService.GetAIBackend:output_type -> admin.v1.GetAIBackendReply
+	5,  // 20: admin.v1.AIBackendService.ListAIBackends:output_type -> admin.v1.ListAIBackendsReply
+	7,  // 21: admin.v1.AIBackendService.UpdateAIBackend:output_type -> admin.v1.UpdateAIBackendReply
+	9,  // 22: admin.v1.AIBackendService.DeleteAIBackend:output_type -> admin.v1.DeleteAIBackendReply
+	18, // [18:23] is the sub-list for method output_type
+	13, // [13:18] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_admin_v1_aibackend_proto_init() }
@@ -890,7 +1013,7 @@ func file_admin_v1_aibackend_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_admin_v1_aibackend_proto_rawDesc), len(file_admin_v1_aibackend_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

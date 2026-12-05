@@ -259,7 +259,7 @@ func newTestServersWithHandlers(
 	gatewayHandler := handler.NewGateway(gatewayservice.New(gateways))
 	routeHandler := handler.NewHTTPRoute(routeservice.New(routes))
 	backendHandler := handler.NewBackend(backendservice.New(backends))
-	aiBackendHandler := handler.NewAIBackend(aibackendservice.New(aiBackends))
+	aiBackendHandler := handler.NewAIBackend(aibackendservice.New(aiBackends, backends, policies, nil))
 	modelRouteHandler := handler.NewModelRoute(modelrouteservice.New(modelRoutes))
 	mcpRouteHandler := handler.NewMCPRoute(mcprouteservice.New(mcpRoutes))
 	policyHandler := handler.NewBackendSecurityPolicy(backendsecuritypolicyservice.New(policies))

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	"github.com/lgc202/ingate/internal/adminapi/repository"
 )
 
@@ -33,5 +35,71 @@ func TestTranslateRepositoryErrorPreservesCause(t *testing.T) {
 
 	if got := translateRepositoryError(nil); got != nil {
 		t.Errorf("translateRepositoryError(nil) = %v, want nil", got)
+	}
+}
+
+func TestPolicyStatusClassification(t *testing.T) {
+	tests := []struct {
+		name       string
+		generation int64
+		conditions []metav1.Condition
+		want       string
+	}{
+		{
+			name:       "resolved",
+			generation: 3,
+			conditions: []metav1.Condition{
+				{Type: "Accepted", Status: metav1.ConditionTrue, ObservedGeneration: 3},
+				{Type: "ResolvedRefs", Status: metav1.ConditionTrue, ObservedGeneration: 3},
+			},
+			want: credentialStatusResolved,
+		},
+		{
+			name:       "conflicted",
+			generation: 3,
+			conditions: []metav1.Condition{
+				{Type: "Accepted", Status: metav1.ConditionFalse, Reason: "Conflicted", ObservedGeneration: 3},
+				{Type: "ResolvedRefs", Status: metav1.ConditionTrue, ObservedGeneration: 3},
+			},
+			want: credentialStatusConflicted,
+		},
+		{
+			name:       "rejected",
+			generation: 3,
+			conditions: []metav1.Condition{
+				{Type: "Accepted", Status: metav1.ConditionFalse, Reason: "Invalid", ObservedGeneration: 3},
+			},
+			want: credentialStatusRejected,
+		},
+		{
+			name:       "invalid ref",
+			generation: 3,
+			conditions: []metav1.Condition{
+				{Type: "Accepted", Status: metav1.ConditionTrue, ObservedGeneration: 3},
+				{Type: "ResolvedRefs", Status: metav1.ConditionFalse, Reason: "SecretNotFound", ObservedGeneration: 3},
+			},
+			want: credentialStatusInvalidRef,
+		},
+		{
+			name:       "stale generation falls back to pending",
+			generation: 4,
+			conditions: []metav1.Condition{
+				{Type: "Accepted", Status: metav1.ConditionTrue, ObservedGeneration: 3},
+				{Type: "ResolvedRefs", Status: metav1.ConditionTrue, ObservedGeneration: 3},
+			},
+			want: credentialStatusPending,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := policyStatus(repository.BackendSecurityPolicyInfo{
+				Generation: tt.generation,
+				Conditions: tt.conditions,
+			})
+			if got != tt.want {
+				t.Errorf("policyStatus(%s) = %q, want %q", tt.name, got, tt.want)
+			}
+		})
 	}
 }
