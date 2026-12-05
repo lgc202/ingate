@@ -16,6 +16,7 @@ type ModelRoute struct {
 	Namespace   string             `gorm:"column:namespace"`
 	Name        string             `gorm:"column:name"`
 	DisplayName string             `gorm:"column:display_name"`
+	AuthMode    string             `gorm:"column:auth_mode"`
 	Version     string             `gorm:"column:version"`
 	CreatedAt   time.Time          `gorm:"column:created_at;autoCreateTime:false"`
 	UpdatedAt   time.Time          `gorm:"column:updated_at;autoCreateTime;autoUpdateTime"`
@@ -95,7 +96,7 @@ func (s *Store) UpsertModelRoute(ctx context.Context, route ModelRoute) error {
 		}
 
 		if err := tx.Model(&row).
-			Select("display_name", "version", "created_at", "parents", "rules").
+			Select("display_name", "auth_mode", "version", "created_at", "parents", "rules").
 			Updates(&route).Error; err != nil {
 			return fmt.Errorf("update ModelRoute projection: %w", err)
 		}

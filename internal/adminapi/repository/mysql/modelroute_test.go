@@ -21,6 +21,7 @@ func TestListModelRoutesPreservesJSONOrder(t *testing.T) {
 				Namespace:   "team-a",
 				Name:        "first",
 				DisplayName: "模型路由",
+				AuthMode:    "Required",
 				Parents: []ModelRouteParent{
 					{Name: "edge", SectionName: "z"},
 					{Name: "edge", SectionName: "a"},
@@ -71,9 +72,9 @@ func TestListModelRoutesPreservesJSONOrder(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT count\\(\\*\\) FROM `modelroutes` WHERE namespace = \\?").WithArgs("team-a").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
 	mock.ExpectQuery("FROM `modelroutes` WHERE namespace = \\? ORDER BY name LIMIT").WithArgs("team-a", 20).
-		WillReturnRows(sqlmock.NewRows([]string{"namespace", "id", "name", "display_name", "parents", "rules"}).
-			AddRow("team-a", route.ID, route.Name, route.DisplayName, projectionJSON(t, route.Parents), projectionJSON(t, route.Rules)).
-			AddRow("team-a", second.ID, second.Name, second.DisplayName, projectionJSON(t, second.Parents), projectionJSON(t, second.Rules)))
+		WillReturnRows(sqlmock.NewRows([]string{"namespace", "id", "name", "display_name", "auth_mode", "parents", "rules"}).
+			AddRow("team-a", route.ID, route.Name, route.DisplayName, route.AuthMode, projectionJSON(t, route.Parents), projectionJSON(t, route.Rules)).
+			AddRow("team-a", second.ID, second.Name, second.DisplayName, second.AuthMode, projectionJSON(t, second.Parents), projectionJSON(t, second.Rules)))
 	mock.ExpectCommit()
 
 	got, err := store.ListModelRoutes(t.Context(), ModelRouteListParams{Namespace: "team-a", PageSize: 20, PageNum: 1})
@@ -107,6 +108,7 @@ func TestUpsertModelRouteReplacesJSONAndClearsDisplayName(t *testing.T) {
 	route := ModelRoute{
 		Namespace: "team-a",
 		Name:      "edge",
+		AuthMode:  "Required",
 		Version:   "9",
 		CreatedAt: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC),
 		Parents:   []ModelRouteParent{{Name: "gateway", SectionName: "http"}},
@@ -121,8 +123,8 @@ func TestUpsertModelRouteReplacesJSONAndClearsDisplayName(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT `id` FROM `modelroutes` WHERE namespace = \\? AND name =").WithArgs("team-a", "edge", 1).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(41))
-	mock.ExpectExec(regexp.QuoteMeta("UPDATE `modelroutes` SET `display_name`=?,`version`=?,`created_at`=?,`updated_at`=?,`parents`=?,`rules`=? WHERE `id` = ?")).
-		WithArgs("", "9", route.CreatedAt, sqlmock.AnyArg(), projectionJSON(t, route.Parents), projectionJSON(t, route.Rules), 41).
+	mock.ExpectExec(regexp.QuoteMeta("UPDATE `modelroutes` SET `display_name`=?,`auth_mode`=?,`version`=?,`created_at`=?,`updated_at`=?,`parents`=?,`rules`=? WHERE `id` = ?")).
+		WithArgs("", "Required", "9", route.CreatedAt, sqlmock.AnyArg(), projectionJSON(t, route.Parents), projectionJSON(t, route.Rules), 41).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 

@@ -29,20 +29,22 @@ var (
 
 // CreateParams 保存创建 ModelRoute 所需的参数。
 type CreateParams struct {
-	Namespace   string
-	DisplayName string
-	ParentRefs  []gatewayv1alpha1.ParentReference
-	Rules       []gatewayv1alpha1.ModelRouteRule
+	Namespace      string
+	DisplayName    string
+	Authentication *gatewayv1alpha1.ModelRouteAuthentication
+	ParentRefs     []gatewayv1alpha1.ParentReference
+	Rules          []gatewayv1alpha1.ModelRouteRule
 }
 
 // UpdateParams 保存完整替换 ModelRoute 可编辑配置所需的参数。
 type UpdateParams struct {
-	Namespace   string
-	Name        string
-	Version     string
-	DisplayName string
-	ParentRefs  []gatewayv1alpha1.ParentReference
-	Rules       []gatewayv1alpha1.ModelRouteRule
+	Namespace      string
+	Name           string
+	Version        string
+	DisplayName    string
+	Authentication *gatewayv1alpha1.ModelRouteAuthentication
+	ParentRefs     []gatewayv1alpha1.ParentReference
+	Rules          []gatewayv1alpha1.ModelRouteRule
 }
 
 // ListParams 保存分页、展示名称包含匹配、Gateway 和后端精确筛选条件。
@@ -76,9 +78,10 @@ func (s *Service) Create(
 			Name:      "modelroute-" + strings.ToLower(rand.Text()),
 		},
 		Spec: gatewayv1alpha1.ModelRouteSpec{
-			DisplayName: params.DisplayName,
-			ParentRefs:  params.ParentRefs,
-			Rules:       params.Rules,
+			DisplayName:    params.DisplayName,
+			Authentication: params.Authentication,
+			ParentRefs:     params.ParentRefs,
+			Rules:          params.Rules,
 		},
 	}
 
@@ -143,9 +146,10 @@ func (s *Service) Update(
 			ResourceVersion: params.Version,
 		},
 		Spec: gatewayv1alpha1.ModelRouteSpec{
-			DisplayName: params.DisplayName,
-			ParentRefs:  params.ParentRefs,
-			Rules:       params.Rules,
+			DisplayName:    params.DisplayName,
+			Authentication: params.Authentication,
+			ParentRefs:     params.ParentRefs,
+			Rules:          params.Rules,
 		},
 	}
 

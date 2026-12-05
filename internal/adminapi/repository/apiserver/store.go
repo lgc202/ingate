@@ -82,6 +82,11 @@ func (s *Store) BackendSecurityPolicies(namespace string) gatewayclient.BackendS
 	return s.client.GatewayV1alpha1().BackendSecurityPolicies(namespace)
 }
 
+// ConsumerKeys 返回指定 Namespace 的下游调用密钥客户端。
+func (s *Store) ConsumerKeys(namespace string) gatewayclient.ConsumerKeyInterface {
+	return s.client.GatewayV1alpha1().ConsumerKeys(namespace)
+}
+
 // Namespaces 返回原生 Namespace 客户端。
 func (s *Store) Namespaces() coreclient.NamespaceInterface {
 	return s.core.Namespaces()

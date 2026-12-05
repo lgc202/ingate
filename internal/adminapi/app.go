@@ -21,6 +21,7 @@ import (
 	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
 	backendservice "github.com/lgc202/ingate/internal/adminapi/service/backend"
 	backendsecuritypolicyservice "github.com/lgc202/ingate/internal/adminapi/service/backendsecuritypolicy"
+	consumerkeyservice "github.com/lgc202/ingate/internal/adminapi/service/consumerkey"
 	credentialservice "github.com/lgc202/ingate/internal/adminapi/service/credential"
 	gatewayservice "github.com/lgc202/ingate/internal/adminapi/service/gateway"
 	httprouteservice "github.com/lgc202/ingate/internal/adminapi/service/httproute"
@@ -138,6 +139,7 @@ func newApp(
 	modelRoutes := repository.NewModelRoute(apiServerStore, mysqlStore)
 	mcpRoutes := repository.NewMCPRoute(apiServerStore, mysqlStore)
 	credentials := repository.NewCredential(apiServerStore, apiServerStore.Metadata())
+	consumerKeys := repository.NewConsumerKey(apiServerStore)
 	namespaces := repository.NewNamespace(apiServerStore)
 	policies := repository.NewBackendSecurityPolicy(apiServerStore)
 
@@ -148,6 +150,7 @@ func newApp(
 	modelRouteService := modelrouteservice.New(modelRoutes)
 	mcpRouteService := mcprouteservice.New(mcpRoutes)
 	credentialService := credentialservice.New(credentials)
+	consumerKeyService := consumerkeyservice.New(consumerKeys)
 	namespaceService := namespaceservice.New(namespaces)
 	policyService := backendsecuritypolicyservice.New(policies)
 
@@ -158,6 +161,7 @@ func newApp(
 	modelRouteHandler := handler.NewModelRoute(modelRouteService)
 	mcpRouteHandler := handler.NewMCPRoute(mcpRouteService)
 	credentialHandler := handler.NewCredential(credentialService)
+	consumerKeyHandler := handler.NewConsumerKey(consumerKeyService)
 	namespaceHandler := handler.NewNamespace(namespaceService)
 	policyHandler := handler.NewBackendSecurityPolicy(policyService)
 	accountHandler := handler.NewAccount(accountService)
@@ -171,6 +175,7 @@ func newApp(
 		MCPRoute:              mcpRouteHandler,
 		Namespace:             namespaceHandler,
 		Credential:            credentialHandler,
+		ConsumerKey:           consumerKeyHandler,
 		BackendSecurityPolicy: policyHandler,
 		Account:               accountHandler,
 	}

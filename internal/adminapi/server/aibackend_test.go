@@ -346,6 +346,7 @@ func TestAIBackendIncludeSummaryHTTP(t *testing.T) {
 		Account:               handler.NewAccount(nil),
 		Namespace:             handler.NewNamespace(nil),
 		Credential:            handler.NewCredential(nil),
+		ConsumerKey:           handler.NewConsumerKey(nil),
 		BackendSecurityPolicy: handler.NewBackendSecurityPolicy(nil),
 	}, chain)
 

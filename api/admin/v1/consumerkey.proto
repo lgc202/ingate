@@ -1,0 +1,158 @@
+syntax = "proto3";
+
+package admin.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/lgc202/ingate/api/admin/v1;v1";
+
+// ConsumerKeyService 管理 Namespace 内的下游调用方虚拟 API Key，明文仅在创建响应中返回一次。
+service ConsumerKeyService {
+  // CreateConsumerKey 生成并保存虚拟密钥的不可逆哈希，响应仅此次返回完整明文密钥。
+  rpc CreateConsumerKey(CreateConsumerKeyRequest) returns (CreateConsumerKeyReply) {
+    option (google.api.http) = {
+      post: "/api/admin/v1/namespaces/{namespace}/consumer-keys"
+      body: "*"
+    };
+  }
+
+  // GetConsumerKey 读取指定调用密钥的元数据与授权策略，不含明文或哈希。
+  rpc GetConsumerKey(GetConsumerKeyRequest) returns (GetConsumerKeyReply) {
+    option (google.api.http) = {get: "/api/admin/v1/namespaces/{namespace}/consumer-keys/{name}"};
+  }
+
+  // ListConsumerKeys 使用 API Server 原生游标分页列出调用密钥元数据。
+  rpc ListConsumerKeys(ListConsumerKeysRequest) returns (ListConsumerKeysReply) {
+    option (google.api.http) = {get: "/api/admin/v1/namespaces/{namespace}/consumer-keys"};
+  }
+
+  // UpdateConsumerKey 完整替换可编辑策略字段（展示名、模型白名单、过期时间、启用状态）。
+  rpc UpdateConsumerKey(UpdateConsumerKeyRequest) returns (UpdateConsumerKeyReply) {
+    option (google.api.http) = {
+      put: "/api/admin/v1/namespaces/{namespace}/consumer-keys/{name}"
+      body: "*"
+    };
+  }
+
+  // DeleteConsumerKey 删除指定调用密钥，数据面撤销随 Delta ADS 立即生效。
+  rpc DeleteConsumerKey(DeleteConsumerKeyRequest) returns (DeleteConsumerKeyReply) {
+    option (google.api.http) = {delete: "/api/admin/v1/namespaces/{namespace}/consumer-keys/{name}"};
+  }
+}
+
+// CreateConsumerKeyRequest 定义新建调用密钥的可配置字段，实际密钥由服务端随机生成。
+message CreateConsumerKeyRequest {
+  string namespace = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 63
+    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+  }];
+  string display_name = 2;
+  // allowed_models 为空时允许访问同 Namespace 内所有模型路由；非空时按客户端原始 model 精确匹配。
+  repeated string allowed_models = 3 [(buf.validate.field).repeated = {
+    max_items: 128
+    items: {
+      string: {min_len: 1}
+    }
+  }];
+  // expires_at 未设置表示永不过期。
+  google.protobuf.Timestamp expires_at = 4;
+  // disabled 为 true 时创建为停用状态，不下发到数据面。
+  bool disabled = 5;
+}
+
+// CreateConsumerKeyReply 是唯一包含明文密钥的响应，调用方需立即展示或安全保存。
+message CreateConsumerKeyReply {
+  ConsumerKey consumer_key = 1;
+  string plaintext_key = 2;
+}
+
+// GetConsumerKeyRequest 指定同 Namespace 的调用密钥。
+message GetConsumerKeyRequest {
+  string namespace = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 63
+    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+  }];
+  string name = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+// GetConsumerKeyReply 返回调用密钥元数据。
+message GetConsumerKeyReply {
+  ConsumerKey consumer_key = 1;
+}
+
+// ListConsumerKeysRequest 的 page_token 直接透传 API Server 的 continue 游标。
+message ListConsumerKeysRequest {
+  string namespace = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 63
+    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+  }];
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }];
+  string page_token = 3;
+}
+
+// ListConsumerKeysReply 的空 next_page_token 表示已到最后一页。
+message ListConsumerKeysReply {
+  repeated ConsumerKey consumer_keys = 1;
+  string next_page_token = 2;
+}
+
+// UpdateConsumerKeyRequest 完整替换调用密钥的可编辑策略，提交读取版本防止并发覆盖。
+message UpdateConsumerKeyRequest {
+  string namespace = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 63
+    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+  }];
+  string name = 2 [(buf.validate.field).string.min_len = 1];
+  string version = 3 [(buf.validate.field).string.min_len = 1];
+  string display_name = 4;
+  repeated string allowed_models = 5 [(buf.validate.field).repeated = {
+    max_items: 128
+    items: {
+      string: {min_len: 1}
+    }
+  }];
+  // expires_at 未设置表示清除过期时间（永不过期）。
+  google.protobuf.Timestamp expires_at = 6;
+  bool disabled = 7;
+}
+
+// UpdateConsumerKeyReply 返回更新后的调用密钥元数据。
+message UpdateConsumerKeyReply {
+  ConsumerKey consumer_key = 1;
+}
+
+// DeleteConsumerKeyRequest 指定待删除的调用密钥。
+message DeleteConsumerKeyRequest {
+  string namespace = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 63
+    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+  }];
+  string name = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+// DeleteConsumerKeyReply 表示 API Server 已接受删除。
+message DeleteConsumerKeyReply {}
+
+// ConsumerKey 只返回用于管理与排查的元数据及授权策略，不包含明文密钥或哈希。
+message ConsumerKey {
+  string namespace = 1;
+  string name = 2;
+  string display_name = 3;
+  // key_prefix 固定展示密钥前缀（如 sk-ig-xxxxxx），便于核对密钥身份。
+  string key_prefix = 4;
+  bool disabled = 5;
+  repeated string allowed_models = 6;
+  google.protobuf.Timestamp expires_at = 7;
+  google.protobuf.Timestamp create_time = 8;
+  string version = 9;
+}

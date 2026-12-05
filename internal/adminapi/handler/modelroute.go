@@ -36,10 +36,11 @@ func (h *ModelRouteHandler) CreateModelRoute(
 	req *adminv1.CreateModelRouteRequest,
 ) (*adminv1.CreateModelRouteReply, error) {
 	created, err := h.service.Create(ctx, modelrouteservice.CreateParams{
-		Namespace:   req.GetNamespace(),
-		DisplayName: req.GetDisplayName(),
-		ParentRefs:  modelRouteParentsFromProto(req.GetParentRefs()),
-		Rules:       modelRouteRulesFromProto(req.GetRules()),
+		Namespace:      req.GetNamespace(),
+		DisplayName:    req.GetDisplayName(),
+		Authentication: modelRouteAuthenticationFromProto(req.GetAuthentication()),
+		ParentRefs:     modelRouteParentsFromProto(req.GetParentRefs()),
+		Rules:          modelRouteRulesFromProto(req.GetRules()),
 	})
 	if err != nil {
 		return nil, toModelRouteError(err)
@@ -92,12 +93,13 @@ func (h *ModelRouteHandler) UpdateModelRoute(
 	req *adminv1.UpdateModelRouteRequest,
 ) (*adminv1.UpdateModelRouteReply, error) {
 	updated, err := h.service.Update(ctx, modelrouteservice.UpdateParams{
-		Namespace:   req.GetNamespace(),
-		DisplayName: req.GetDisplayName(),
-		Name:        req.GetName(),
-		Version:     req.GetVersion(),
-		ParentRefs:  modelRouteParentsFromProto(req.GetParentRefs()),
-		Rules:       modelRouteRulesFromProto(req.GetRules()),
+		Namespace:      req.GetNamespace(),
+		DisplayName:    req.GetDisplayName(),
+		Name:           req.GetName(),
+		Version:        req.GetVersion(),
+		Authentication: modelRouteAuthenticationFromProto(req.GetAuthentication()),
+		ParentRefs:     modelRouteParentsFromProto(req.GetParentRefs()),
+		Rules:          modelRouteRulesFromProto(req.GetRules()),
 	})
 	if err != nil {
 		return nil, toModelRouteError(err)
@@ -116,6 +118,36 @@ func (h *ModelRouteHandler) DeleteModelRoute(
 	}
 
 	return &adminv1.DeleteModelRouteReply{}, nil
+}
+
+func modelRouteAuthenticationFromProto(auth *adminv1.ModelRouteAuthentication) *gatewayv1alpha1.ModelRouteAuthentication {
+	if auth == nil {
+		return nil
+	}
+
+	switch auth.GetMode() {
+	case adminv1.ClientAuthMode_CLIENT_AUTH_MODE_REQUIRED:
+		return &gatewayv1alpha1.ModelRouteAuthentication{Mode: gatewayv1alpha1.ClientAuthModeRequired}
+	case adminv1.ClientAuthMode_CLIENT_AUTH_MODE_NONE:
+		return &gatewayv1alpha1.ModelRouteAuthentication{Mode: gatewayv1alpha1.ClientAuthModeNone}
+	default:
+		return nil
+	}
+}
+
+func modelRouteAuthenticationToProto(auth *gatewayv1alpha1.ModelRouteAuthentication) *adminv1.ModelRouteAuthentication {
+	if auth == nil {
+		return nil
+	}
+
+	switch auth.Mode {
+	case gatewayv1alpha1.ClientAuthModeRequired:
+		return &adminv1.ModelRouteAuthentication{Mode: adminv1.ClientAuthMode_CLIENT_AUTH_MODE_REQUIRED}
+	case gatewayv1alpha1.ClientAuthModeNone:
+		return &adminv1.ModelRouteAuthentication{Mode: adminv1.ClientAuthMode_CLIENT_AUTH_MODE_NONE}
+	default:
+		return nil
+	}
 }
 
 func modelRouteParentsFromProto(refs []*adminv1.ParentReference) []gatewayv1alpha1.ParentReference {
@@ -158,11 +190,12 @@ func modelRouteRulesFromProto(rules []*adminv1.ModelRouteRule) []gatewayv1alpha1
 
 func modelRouteToProto(route repository.ModelRouteInfo) *adminv1.ModelRoute {
 	result := &adminv1.ModelRoute{
-		Namespace:   route.Namespace,
-		Name:        route.Name,
-		DisplayName: route.DisplayName,
-		CreateTime:  timestamppb.New(route.CreateTime),
-		Version:     route.Version,
+		Namespace:      route.Namespace,
+		Name:           route.Name,
+		DisplayName:    route.DisplayName,
+		Authentication: modelRouteAuthenticationToProto(route.Authentication),
+		CreateTime:     timestamppb.New(route.CreateTime),
+		Version:        route.Version,
 	}
 
 	for _, ref := range route.ParentRefs {

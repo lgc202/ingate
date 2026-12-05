@@ -24,6 +24,7 @@ import (
 	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
 	backendservice "github.com/lgc202/ingate/internal/adminapi/service/backend"
 	backendsecuritypolicyservice "github.com/lgc202/ingate/internal/adminapi/service/backendsecuritypolicy"
+	consumerkeyservice "github.com/lgc202/ingate/internal/adminapi/service/consumerkey"
 	gatewayservice "github.com/lgc202/ingate/internal/adminapi/service/gateway"
 	routeservice "github.com/lgc202/ingate/internal/adminapi/service/httproute"
 	mcprouteservice "github.com/lgc202/ingate/internal/adminapi/service/mcproute"
@@ -255,6 +256,7 @@ func newTestServersWithHandlers(
 	modelRoutes := repository.NewModelRoute(client.GatewayV1alpha1(), store)
 	mcpRoutes := repository.NewMCPRoute(client.GatewayV1alpha1(), store)
 	policies := repository.NewBackendSecurityPolicy(client.GatewayV1alpha1())
+	consumerKeys := repository.NewConsumerKey(client.GatewayV1alpha1())
 
 	gatewayHandler := handler.NewGateway(gatewayservice.New(gateways))
 	routeHandler := handler.NewHTTPRoute(routeservice.New(routes))
@@ -263,6 +265,7 @@ func newTestServersWithHandlers(
 	modelRouteHandler := handler.NewModelRoute(modelrouteservice.New(modelRoutes))
 	mcpRouteHandler := handler.NewMCPRoute(mcprouteservice.New(mcpRoutes))
 	policyHandler := handler.NewBackendSecurityPolicy(backendsecuritypolicyservice.New(policies))
+	consumerKeyHandler := handler.NewConsumerKey(consumerkeyservice.New(consumerKeys))
 
 	config := &conf.Server{
 		Http: &conf.Server_HTTP{
@@ -285,6 +288,7 @@ func newTestServersWithHandlers(
 		Account:               handler.NewAccount(nil),
 		Namespace:             namespace,
 		Credential:            credential,
+		ConsumerKey:           consumerKeyHandler,
 		BackendSecurityPolicy: policyHandler,
 	}
 	chain := server.NewMiddlewareChain(slog.New(slog.NewTextHandler(io.Discard, nil)), authentication)

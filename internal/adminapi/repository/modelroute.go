@@ -31,13 +31,14 @@ type ModelRouteListParams struct {
 
 // ModelRouteInfo 保存管理查询及创建、更新响应所需的模型路由信息，不表示完整的 Kubernetes 资源。
 type ModelRouteInfo struct {
-	Namespace   string
-	Name        string
-	DisplayName string
-	ParentRefs  []gatewayv1alpha1.ParentReference
-	Rules       []gatewayv1alpha1.ModelRouteRule
-	CreateTime  time.Time
-	Version     string
+	Namespace      string
+	Name           string
+	DisplayName    string
+	Authentication *gatewayv1alpha1.ModelRouteAuthentication
+	ParentRefs     []gatewayv1alpha1.ParentReference
+	Rules          []gatewayv1alpha1.ModelRouteRule
+	CreateTime     time.Time
+	Version        string
 }
 
 // ModelRoutePage 保存一页产品查询视图及应用相同筛选条件的总数。
@@ -138,13 +139,14 @@ func modelRouteFromAPI(route *gatewayv1alpha1.ModelRoute) ModelRouteInfo {
 	spec := route.Spec.DeepCopy()
 
 	return ModelRouteInfo{
-		Namespace:   route.Namespace,
-		Name:        route.Name,
-		DisplayName: spec.DisplayName,
-		ParentRefs:  spec.ParentRefs,
-		Rules:       spec.Rules,
-		CreateTime:  route.CreationTimestamp.Time,
-		Version:     route.ResourceVersion,
+		Namespace:      route.Namespace,
+		Name:           route.Name,
+		DisplayName:    spec.DisplayName,
+		Authentication: spec.Authentication,
+		ParentRefs:     spec.ParentRefs,
+		Rules:          spec.Rules,
+		CreateTime:     route.CreationTimestamp.Time,
+		Version:        route.ResourceVersion,
 	}
 }
 
@@ -155,6 +157,11 @@ func modelRouteFromMySQL(route mysql.ModelRoute) ModelRouteInfo {
 		DisplayName: route.DisplayName,
 		CreateTime:  route.CreatedAt,
 		Version:     route.Version,
+	}
+	if route.AuthMode != "" {
+		result.Authentication = &gatewayv1alpha1.ModelRouteAuthentication{
+			Mode: gatewayv1alpha1.ClientAuthMode(route.AuthMode),
+		}
 	}
 
 	for _, ref := range route.Parents {

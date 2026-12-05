@@ -57,6 +57,8 @@ message CreateModelRouteRequest {
     max_len: 63
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
   }];
+  // authentication 控制下游调用方访问该模型路由时是否必须携带有效虚拟 API Key。
+  ModelRouteAuthentication authentication = 5;
 }
 
 // CreateModelRouteReply 表示创建后的路由。
@@ -129,6 +131,8 @@ message UpdateModelRouteRequest {
     max_len: 63
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
   }];
+  // authentication 控制下游调用方访问该模型路由时是否必须携带有效虚拟 API Key。
+  ModelRouteAuthentication authentication = 7;
 }
 
 // UpdateModelRouteReply 表示更新后的路由。
@@ -168,6 +172,20 @@ message ModelRoute {
   string display_name = 6;
   // namespace 是资源所属的命名空间。
   string namespace = 7;
+  // authentication 声明该模型路由的下游调用方鉴权配置。
+  ModelRouteAuthentication authentication = 8;
+}
+
+// ClientAuthMode 定义模型路由对下游调用方的鉴权模式。
+enum ClientAuthMode {
+  CLIENT_AUTH_MODE_UNSPECIFIED = 0;
+  CLIENT_AUTH_MODE_NONE = 1;
+  CLIENT_AUTH_MODE_REQUIRED = 2;
+}
+
+// ModelRouteAuthentication 保存模型路由的下游调用方鉴权策略。
+message ModelRouteAuthentication {
+  ClientAuthMode mode = 1 [(buf.validate.field).enum.defined_only = true];
 }
 
 // ModelRouteRule 保存有序模型规则，不包含操作路径或 API 格式。
