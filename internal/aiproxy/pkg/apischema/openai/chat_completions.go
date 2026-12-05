@@ -1,5 +1,5 @@
 // Package openai 定义 AI Proxy 当前使用的 OpenAI 协议字段。
-// 请求类型只提取所需字段，错误类型只编码本地响应，不用于重建上游消息。
+// 请求和用量解析只读取所需字段，错误类型用于编码本地响应。
 package openai
 
 // ChatCompletionRequest 表达 Chat Completions 当前需要读取的请求字段。

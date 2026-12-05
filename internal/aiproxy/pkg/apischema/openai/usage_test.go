@@ -1,0 +1,149 @@
+package openai
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"testing/iotest"
+
+	"github.com/google/go-cmp/cmp"
+)
+
+func TestUsageReaderReadsReportedCounts(t *testing.T) {
+	for _, tt := range []struct {
+		name, mediaType, body string
+		chatCompletion        bool
+		want                  *TokenUsage
+	}{
+		{
+			name: "chat JSON", mediaType: "application/json; charset=UTF-8", chatCompletion: true,
+			body: `{"choices":[{"message":{"content":"hello"}}],"usage":{"prompt_tokens":12,"completion_tokens":3}}`,
+			want: &TokenUsage{InputTokens: 12, OutputTokens: 3},
+		},
+		{
+			name: "responses JSON with zero", mediaType: "application/json",
+			body: `{"usage":{"input_tokens":0,"output_tokens":0}}`, want: &TokenUsage{},
+		},
+		{
+			name: "partial counts", mediaType: "application/json",
+			body: `{"usage":{"input_tokens":12}}`,
+		},
+		{
+			name: "invalid counts", mediaType: "application/json", chatCompletion: true,
+			body: `{"usage":{"prompt_tokens":12,"completion_tokens":-1}}`,
+		},
+		{
+			name: "trailing JSON", mediaType: "application/json",
+			body: `{"usage":{"input_tokens":12,"output_tokens":3}} {}`,
+		},
+		{
+			name: "chat SSE usage block", mediaType: "text/event-stream", chatCompletion: true,
+			body: ": keepalive\r\n\r\n" +
+				"data: {\"choices\":[{\"delta\":{}}],\"usage\":null}\r\n\r\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3}}\r\n\r\n" +
+				"data: [DONE]\r\n\r\n",
+			want: &TokenUsage{InputTokens: 12, OutputTokens: 3},
+		},
+		{
+			name: "chat SSE cumulative counts only", mediaType: "text/event-stream", chatCompletion: true,
+			body: "data: {\"choices\":[{\"delta\":{}}],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3}}\n\n",
+		},
+		{
+			name: "responses SSE multiline", mediaType: "text/event-stream",
+			body: "\uFEFFevent: response.completed\r" +
+				"data: {\"type\":\"response.completed\",\r" +
+				"data: \"response\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}}\r\r",
+			want: &TokenUsage{InputTokens: 5, OutputTokens: 2},
+		},
+		{
+			name: "responses SSE incomplete result with usage", mediaType: "text/event-stream",
+			body: "data: {\"type\":\"response.incomplete\",\"response\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}}\n\n",
+			want: &TokenUsage{InputTokens: 5, OutputTokens: 2},
+		},
+		{
+			name: "responses SSE nonterminal event", mediaType: "text/event-stream",
+			body: "data: {\"type\":\"response.in_progress\",\"response\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}}\n\n",
+		},
+		{
+			name: "responses SSE event cut before dispatch", mediaType: "text/event-stream",
+			body: "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}}\n",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			upstream := usageResponse(tt.mediaType, iotest.OneByteReader(strings.NewReader(tt.body)))
+			reader := NewUsageReader(upstream, tt.chatCompletion)
+			if reader == nil {
+				t.Fatalf("NewUsageReader(%q) = nil, want reader", tt.mediaType)
+			}
+
+			body, err := io.ReadAll(reader)
+			if err != nil || string(body) != tt.body {
+				t.Errorf("ReadAll(usage reader for %q) = %q, %v, want original body", tt.mediaType, body, err)
+			}
+
+			if diff := cmp.Diff(tt.want, reader.Usage()); diff != "" {
+				t.Errorf("Usage(%q) mismatch (-want +got):\n%s", tt.name, diff)
+			}
+		})
+	}
+}
+
+func TestUsageReaderSkipsOversizedCapture(t *testing.T) {
+	const reported = `{"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2}}`
+	oversized := strings.Repeat(" ", maxUsageCaptureBytes) + reported
+	for _, tt := range []struct {
+		name, mediaType, body string
+		want                  *TokenUsage
+	}{
+		{
+			name: "JSON", mediaType: "application/json",
+			body: oversized,
+		},
+		{
+			name: "SSE", mediaType: "text/event-stream",
+			body: "data: " + oversized + "\n\n",
+		},
+		{
+			name: "SSE resumes after blank line", mediaType: "text/event-stream",
+			body: "data: " + oversized + "\n\ndata: " + reported + "\n\n",
+			want: &TokenUsage{InputTokens: 5, OutputTokens: 2},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			upstream := usageResponse(tt.mediaType, strings.NewReader(tt.body))
+			reader := NewUsageReader(upstream, true /* chatCompletion */)
+			n, err := io.Copy(io.Discard, reader)
+			if err != nil || n != int64(len(tt.body)) {
+				t.Errorf("Copy(oversized %s) = %d, %v, want %d bytes and no error", tt.name, n, err, len(tt.body))
+			}
+
+			if diff := cmp.Diff(tt.want, reader.Usage()); diff != "" {
+				t.Errorf("Usage(oversized %s) mismatch (-want +got):\n%s", tt.name, diff)
+			}
+		})
+	}
+}
+
+func TestUsageReaderPreservesReadError(t *testing.T) {
+	const body = `{"usage":{"input_tokens":12,"output_tokens":3}}`
+	cause := errors.New("upstream interrupted")
+	upstream := usageResponse("application/json", io.MultiReader(strings.NewReader(body), iotest.ErrReader(cause)))
+	reader := NewUsageReader(upstream, false /* chatCompletion */)
+
+	got, err := io.ReadAll(reader)
+
+	if !errors.Is(err, cause) || string(got) != body || reader.Usage() != nil {
+		t.Errorf("ReadAll(interrupted JSON) = %q, %v, usage %v, want original body, original error, and unknown usage", got, err, reader.Usage())
+	}
+}
+
+func usageResponse(mediaType string, body io.Reader) *http.Response {
+	return &http.Response{
+		StatusCode:    http.StatusOK,
+		Header:        http.Header{"Content-Type": {mediaType}},
+		Body:          io.NopCloser(body),
+		ContentLength: -1,
+	}
+}

@@ -28,6 +28,8 @@ import (
 type modelLogTransport struct {
 	forwardError error
 	streamError  error
+	contentType  string
+	body         string
 }
 
 type modelLogReadError struct {
@@ -35,17 +37,19 @@ type modelLogReadError struct {
 }
 
 type modelLogRecord struct {
-	Level        string  `json:"level"`
-	Message      string  `json:"msg"`
-	Operation    string  `json:"operation"`
-	ListenerPort int     `json:"listener_port"`
-	Entry        string  `json:"entry"`
-	Route        string  `json:"route"`
-	Consumer     string  `json:"consumer"`
-	Code         int     `json:"code"`
-	Reason       string  `json:"reason"`
-	Interrupted  bool    `json:"interrupted"`
-	Latency      float64 `json:"latency"`
+	Level        string          `json:"level"`
+	Message      string          `json:"msg"`
+	Operation    string          `json:"operation"`
+	ListenerPort int             `json:"listener_port"`
+	Entry        string          `json:"entry"`
+	Route        string          `json:"route"`
+	Consumer     string          `json:"consumer"`
+	Code         int             `json:"code"`
+	Reason       string          `json:"reason"`
+	Interrupted  bool            `json:"interrupted"`
+	Latency      float64         `json:"latency"`
+	InputTokens  json.RawMessage `json:"input_tokens"`
+	OutputTokens json.RawMessage `json:"output_tokens"`
 }
 
 func (transport modelLogTransport) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -54,16 +58,18 @@ func (transport modelLogTransport) RoundTrip(request *http.Request) (*http.Respo
 		return nil, transport.forwardError
 	}
 
-	var body io.Reader = strings.NewReader("data: private-provider-event\n\n")
+	var body io.Reader = strings.NewReader(transport.body)
+	length := int64(len(transport.body))
 	if transport.streamError != nil {
 		body = io.MultiReader(body, modelLogReadError{err: transport.streamError})
+		length = -1
 	}
 
 	return &http.Response{
 		StatusCode:    http.StatusOK,
-		Header:        http.Header{"Content-Type": {"text/event-stream"}},
+		Header:        http.Header{"Content-Type": {transport.contentType}},
 		Body:          io.NopCloser(body),
-		ContentLength: -1,
+		ContentLength: length,
 	}, nil
 }
 
@@ -75,8 +81,9 @@ func (reader modelLogReadError) Read([]byte) (int, error) {
 
 func TestModelRequestLogging(t *testing.T) {
 	const (
-		entry = "gateway/team-a/public/listener/api"
-		route = "team-a/coding/rule/0/match/0"
+		entry  = "gateway/team-a/public/listener/api"
+		route  = "team-a/coding/rule/0/match/0"
+		stream = "data: private-provider-event\n\n"
 	)
 	privateError := errors.New("private-upstream-error")
 	for _, tt := range []struct {
@@ -89,12 +96,34 @@ func TestModelRequestLogging(t *testing.T) {
 		want      modelLogRecord
 	}{
 		{
-			name: "chat stream", operation: aidataplane.ModelChatCompletionsPath, port: "8080", logLevel: slog.LevelDebug,
-			want: modelLogRecord{Level: "DEBUG", Code: 200, ListenerPort: 8080, Entry: entry, Route: route},
+			name: "chat JSON with usage", operation: aidataplane.ModelChatCompletionsPath, port: "8080", logLevel: slog.LevelDebug,
+			transport: modelLogTransport{
+				contentType: "application/json",
+				body:        `{"private":"private-provider-content","usage":{"prompt_tokens":120,"completion_tokens":0}}`,
+			},
+			want: modelLogRecord{
+				Level: "DEBUG", Code: 200, ListenerPort: 8080, Entry: entry, Route: route,
+				InputTokens: json.RawMessage("120"), OutputTokens: json.RawMessage("0"),
+			},
 		},
 		{
-			name: "responses stream interrupted", operation: aidataplane.ModelResponsesPath, port: "8080", logLevel: slog.LevelInfo,
-			transport: modelLogTransport{streamError: privateError},
+			name: "responses SSE with usage", operation: aidataplane.ModelResponsesPath, port: "8080", logLevel: slog.LevelDebug,
+			transport: modelLogTransport{
+				contentType: "text/event-stream",
+				body: "event: response.completed\n" +
+					"data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":11,\"output_tokens\":7}}}\n\n",
+			},
+			want: modelLogRecord{
+				Level: "DEBUG", Code: 200, ListenerPort: 8080, Entry: entry, Route: route,
+				InputTokens: json.RawMessage("11"), OutputTokens: json.RawMessage("7"),
+			},
+		},
+		{
+			name: "responses stream interrupted", operation: aidataplane.ModelResponsesPath, port: "8080", logLevel: slog.LevelDebug,
+			transport: modelLogTransport{
+				contentType: "text/event-stream", streamError: privateError,
+				body: stream + "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":11,\"output_tokens\":7}}}\n",
+			},
 			want: modelLogRecord{
 				Level: "ERROR", Code: 200, ListenerPort: 8080, Entry: entry, Route: route,
 				Interrupted: true, Reason: "RESPONSE_INTERRUPTED", Latency: 0.05,
@@ -111,7 +140,8 @@ func TestModelRequestLogging(t *testing.T) {
 		},
 		{
 			name: "debug disabled", operation: aidataplane.ModelChatCompletionsPath, port: "8080", logLevel: slog.LevelInfo,
-			want: modelLogRecord{Code: 200},
+			transport: modelLogTransport{contentType: "text/event-stream", body: stream},
+			want:      modelLogRecord{Code: 200},
 		},
 		{
 			name: "MCP on model path", operation: aidataplane.ModelChatCompletionsPath, protocol: "mcp", port: "invalid", logLevel: slog.LevelDebug,
@@ -145,8 +175,11 @@ func TestModelRequestLogging(t *testing.T) {
 					t.Fatalf("status/abort = %d/%v, want %d/%v", response.Code, interrupted, tt.want.Code, wantPanic)
 				}
 
-				if tt.want.Code == http.StatusOK && (!response.Flushed || response.Body.String() != "data: private-provider-event\n\n") {
-					t.Errorf("stream flushed/body = %t/%q, want one unchanged event", response.Flushed, response.Body)
+				if tt.want.Code == http.StatusOK {
+					wantFlush := tt.transport.contentType == "text/event-stream"
+					if response.Flushed != wantFlush || response.Body.String() != tt.transport.body {
+						t.Errorf("response flushed/body = %t/%q, want %t/%q", response.Flushed, response.Body, wantFlush, tt.transport.body)
+					}
 				}
 
 				if tt.want.Level == "" {
@@ -165,6 +198,11 @@ func TestModelRequestLogging(t *testing.T) {
 				want := tt.want
 				want.Message = "model request"
 				want.Operation = tt.operation
+				if want.InputTokens == nil {
+					want.InputTokens = json.RawMessage("null")
+					want.OutputTokens = json.RawMessage("null")
+				}
+
 				if diff := cmp.Diff(want, record); diff != "" {
 					t.Errorf("model request log mismatch (-want +got):\n%s", diff)
 				}

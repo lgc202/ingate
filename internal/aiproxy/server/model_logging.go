@@ -53,6 +53,12 @@ func logModelRequest(
 		return
 	}
 
+	inputTokens, outputTokens := slog.AnyValue(nil), slog.AnyValue(nil)
+	if record.Usage != nil {
+		inputTokens = slog.Uint64Value(record.Usage.InputTokens)
+		outputTokens = slog.Uint64Value(record.Usage.OutputTokens)
+	}
+
 	logger.LogAttrs(ctx, level, "model request",
 		slog.String("operation", operation),
 		slog.Int("listener_port", int(record.ListenerPort)),
@@ -63,5 +69,7 @@ func logModelRequest(
 		slog.String("reason", record.Reason),
 		slog.Bool("interrupted", interrupted),
 		slog.Float64("latency", time.Since(start).Seconds()),
+		slog.Attr{Key: "input_tokens", Value: inputTokens},
+		slog.Attr{Key: "output_tokens", Value: outputTokens},
 	)
 }

@@ -1,6 +1,10 @@
 package handler
 
-import "context"
+import (
+	"context"
+
+	"github.com/lgc202/ingate/internal/aiproxy/pkg/apischema/openai"
+)
 
 type entryKey struct{}
 
@@ -21,6 +25,7 @@ type ModelRequestLog struct {
 	ConsumerName string
 	StatusCode   int
 	Reason       string
+	Usage        *openai.TokenUsage
 }
 
 // WithEntry 将已确定的 Listener 端口和 Host 完整编译标识关联到本次请求。

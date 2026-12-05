@@ -153,8 +153,13 @@ AI Proxy 在 Chat Completions 和 Responses 请求处理结束时写一条 `mode
 `code` 记录准备写出的 HTTP 状态，`reason` 记录本地错误原因。
 如果 SSE 已开始后断开，日志可以是 `code=200`、`interrupted=true`、`reason=RESPONSE_INTERRUPTED`。
 正常完成、4xx 和客户端取消按 `debug` 记录，5xx 以及客户端未取消时的响应中断按 `error` 记录。
-日常排查可将 AI Proxy 的 `log.level` 设为 `debug`。访问日志只使用上述字段，
-不写请求正文、查询参数、调用密钥、上游凭据或底层错误内容。
+访问日志不写请求正文、查询参数、调用密钥、上游凭据或底层错误内容。
+
+将 AI Proxy 的 `log.level` 设为 `debug` 后，`input_tokens` 和 `output_tokens` 记录上游明确报告的用量。
+普通 JSON 响应从 `usage` 读取。Chat Completions 流式响应读取最终用量块，Responses 流式响应读取终止事件中的 `response.usage`。
+代理保留调用方的 `stream_options`。调用 Chat Completions 时可用 `stream_options.include_usage=true` 请求上游发送用量块。
+Handler 在写回响应时读取用量，Server 随访问日志一起输出。单个 JSON 正文或 SSE 事件的用量采集上限是 1 MiB。
+上游未报告完整用量、响应格式不支持观察、超过上限或未开启 `debug` 时，日志中的两个字段为 `null`，表示用量未知。
 
 ## 部署与生命周期
 

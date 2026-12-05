@@ -12,7 +12,9 @@ import (
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 
 	"github.com/lgc202/ingate/internal/aiproxy/errno"
+	"github.com/lgc202/ingate/internal/aiproxy/pkg/apischema/openai"
 	"github.com/lgc202/ingate/internal/aiproxy/service/modelproxy"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
 // modelOperation 是两个已注册模型操作的 Service 方法，不是可动态注册的处理链。
@@ -109,10 +111,20 @@ func (h *ModelProxyHandler) proxyRequest(
 		return toModelTransportError(err)
 	}
 
-	if record := ModelRequestLogFromContext(ctx); record != nil {
+	record := ModelRequestLogFromContext(ctx)
+	if record != nil {
 		record.RouteName = upstream.RouteName
 		record.ConsumerName = upstream.ConsumerName
 		record.StatusCode = upstream.StatusCode
+	}
+
+	// 常规请求日志使用 debug，只在该级别开启时观察响应中的用量。
+	if record != nil && h.logger.Enabled(ctx, slog.LevelDebug) {
+		chatCompletion := request.URL.Path == aidataplane.ModelChatCompletionsPath
+		if usageReader := openai.NewUsageReader(upstream.Response, chatCompletion); usageReader != nil {
+			upstream.Body = usageReader
+			defer func() { record.Usage = usageReader.Usage() }()
+		}
 	}
 
 	if err := writeUpstreamResponse(ctx, response, upstream.Response, h.logger); err != nil {
