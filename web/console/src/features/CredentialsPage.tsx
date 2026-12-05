@@ -1,10 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus, RefreshCw } from 'lucide-react';
 import { errorMessage } from '../api/client';
-import { deleteSecurityResource, getSecurityResource } from '../api/security';
+import {
+  deleteSecurityResource,
+  getSecurityResource,
+  listSecurityResources,
+} from '../api/security';
 import { useSecurityPage } from '../api/useSecurityPage';
-import { Confirm, StatePanel, Tabs } from '../components/ui';
+import { Breadcrumb, Confirm, StatePanel } from '../components/ui';
 import { RowActions } from '../components/RowActions';
 import { ResourceName } from '../components/ResourceName';
 import { CredentialName } from '../components/CredentialPicker';
@@ -23,16 +27,9 @@ import { SecurityDetail } from './SecurityDetail';
 
 export function CredentialsPage({ namespace }: { namespace: string }) {
   const [params, setParams] = useSearchParams();
-  const focusTab = useRef(false);
+  // 认证策略仅作为底层排障视图保留直达 URL（?view=policies），常规界面不暴露该概念。
   const kind: SecurityKind =
     params.get('view') === 'policies' ? 'backend-security-policies' : 'credentials';
-
-  useLayoutEffect(() => {
-    if (!focusTab.current) return;
-
-    document.getElementById('security-' + kind)?.focus();
-    focusTab.current = false;
-  }, [kind]);
 
   return (
     <SecurityCollection
@@ -41,7 +38,6 @@ export function CredentialsPage({ namespace }: { namespace: string }) {
       kind={kind}
       onKindChange={(next) => {
         if (next === kind) return;
-        focusTab.current = true;
         setParams({
           namespace,
           ...(next === 'backend-security-policies' ? { view: 'policies' } : {}),
@@ -72,6 +68,7 @@ function SecurityCollection({
   const [candidate, setCandidate] = useState<SecurityResource>();
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [policies, setPolicies] = useState<BackendSecurityPolicy[]>([]);
   const openingRequest = useRef<AbortController | undefined>(undefined);
   const result = useSecurityPage(namespace, kind, pageSize, tokens[pageIndex], revision);
   const label = kind === 'credentials' ? '凭据' : '认证策略';
@@ -83,22 +80,41 @@ function SecurityCollection({
     return () => clearTimeout(timer);
   }, [notice, noticeTone]);
 
-  // Kubernetes continue 指向旧快照；写入或手动刷新后从空游标获取新快照。
+  // 凭据列表自动反查被哪些模型服务引用，避免用户去单独查策略表。
+  useEffect(() => {
+    if (kind !== 'credentials') {
+      setPolicies([]);
+      return;
+    }
+    const controller = new AbortController();
+    listSecurityResources(namespace, 'backend-security-policies', 200, '', controller.signal).then(
+      (res) => {
+        if (!controller.signal.aborted) setPolicies(res.items);
+      },
+      () => {
+        if (!controller.signal.aborted) setPolicies([]);
+      },
+    );
+    return () => controller.abort();
+  }, [namespace, kind, revision]);
+
   const refresh = () => {
     setTokens(['']);
     setPageIndex(0);
     setRevision((value) => value + 1);
   };
+
   const saved = (resource: SecurityResource) => {
     setEditor(undefined);
     setNoticeTone('success');
     setNotice(
       kind === 'credentials'
-        ? '已保存「' + credentialTitle(resource as Credential) + '」'
+        ? '已保存凭据「' + credentialTitle(resource as Credential) + '」'
         : '认证策略已保存',
     );
     refresh();
   };
+
   const open = async (resource: SecurityResource, editing: boolean) => {
     openingRequest.current?.abort();
     const controller = new AbortController();
@@ -120,6 +136,7 @@ function SecurityCollection({
       if (!controller.signal.aborted) setOpening(false);
     }
   };
+
   const remove = async () => {
     if (deleting || !candidate) return;
 
@@ -139,40 +156,69 @@ function SecurityCollection({
     }
   };
 
+  const relatedModels = (credentialName: string) => {
+    const names = new Set<string>();
+    for (const policy of policies) {
+      if (policy.spec.apiKey.secretRef.name !== credentialName) continue;
+      for (const target of policy.spec.targetRefs) names.add(target.name);
+    }
+    return [...names];
+  };
+
   return (
     <div className="list-page">
-      <header className="page-heading">
-        <h1>凭据</h1>
-        <button
-          type="button"
-          className="button primary"
-          disabled={opening || deleting}
-          onClick={() => {
-            setNotice('');
-            setEditor({});
-          }}
-        >
-          <Plus />
-          新建{label}
-        </button>
-      </header>
-      <Tabs
-        label="凭据管理"
-        items={[
-          { value: 'credentials', label: 'API Key' },
-          { value: 'backend-security-policies', label: '认证策略' },
-        ]}
-        value={kind}
-        onChange={onKindChange}
-        panelId="security-content"
-        idPrefix="security"
-      />
-      <div
-        className="collection-body"
-        id="security-content"
-        role="tabpanel"
-        aria-labelledby={'security-' + kind}
-      >
+      <div className="head-stack">
+        {kind === 'backend-security-policies' && (
+          <Breadcrumb
+            items={[
+              { label: '凭据', onClick: () => onKindChange('credentials') },
+              { label: '认证策略（底层排障）' },
+            ]}
+          />
+        )}
+        <header className="page-heading">
+          <h1>{kind === 'credentials' ? '凭据' : '认证策略'}</h1>
+          <div className="page-actions">
+            {kind === 'backend-security-policies' && (
+              <button
+                type="button"
+                className="button"
+                disabled={opening || deleting}
+                onClick={() => onKindChange('credentials')}
+              >
+                返回凭据
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="刷新列表"
+              title="刷新列表"
+              disabled={result.loading || opening || deleting}
+              onClick={() => {
+                setNotice('');
+                refresh();
+              }}
+            >
+              <RefreshCw className={result.loading ? 'spinning' : ''} />
+            </button>
+            <button
+              type="button"
+              className="button primary"
+              disabled={opening || deleting}
+              onClick={() => {
+                setNotice('');
+                setEditor({});
+              }}
+            >
+              <Plus />
+              新建{label}
+            </button>
+          </div>
+        </header>
+      </div>
+
+      <div className="collection-body" id="security-content">
         {notice && (
           <div
             className={'notice ' + noticeTone}
@@ -184,35 +230,13 @@ function SecurityCollection({
             </button>
           </div>
         )}
+        {result.error !== undefined && result.page && (
+          <div className="notice error" role="alert">
+            列表刷新失败：{errorMessage(result.error)}
+          </div>
+        )}
+
         <section className="table-card">
-          <header className="list-heading">
-            <span className="collection-count">
-              {result.page ? `本页 ${result.page.items.length} 项` : label}
-            </span>
-            <div className="list-tools">
-              {result.loading && result.page && (
-                <span className="refresh-status" role="status">
-                  正在更新列表…
-                </span>
-              )}
-              <button
-                className="icon-button"
-                aria-label="刷新列表"
-                disabled={result.loading || opening || deleting}
-                onClick={() => {
-                  setNotice('');
-                  refresh();
-                }}
-              >
-                <RefreshCw className={result.loading ? 'spinning' : ''} />
-              </button>
-            </div>
-          </header>
-          {result.error !== undefined && result.page && (
-            <div className="notice error" role="alert">
-              列表刷新失败：{errorMessage(result.error)}
-            </div>
-          )}
           {!result.page && result.loading ? (
             <StatePanel title="正在加载…" />
           ) : !result.page && result.error !== undefined ? (
@@ -220,6 +244,21 @@ function SecurityCollection({
           ) : !result.page?.items.length ? (
             <StatePanel
               title={(pageIndex > 0 || result.page?.nextPageToken ? '本页暂无' : '暂无') + label}
+              action={
+                pageIndex === 0 ? (
+                  <button
+                    type="button"
+                    className="button primary"
+                    onClick={() => {
+                      setNotice('');
+                      setEditor({});
+                    }}
+                  >
+                    <Plus />
+                    新建{label}
+                  </button>
+                ) : undefined
+              }
             />
           ) : (
             <div className="table-scroll" aria-busy={result.loading || opening || deleting}>
@@ -229,6 +268,7 @@ function SecurityCollection({
                     {kind === 'credentials' ? (
                       <>
                         <th>凭据名称</th>
+                        <th>关联模型服务</th>
                         <th>创建时间</th>
                       </>
                     ) : (
@@ -243,48 +283,73 @@ function SecurityCollection({
                   </tr>
                 </thead>
                 <tbody>
-                  {result.page.items.map((resource) => (
-                    <tr key={resource.name} title={resource.name}>
-                      {kind === 'credentials' ? (
+                  {result.page.items.map((resource) => {
+                    const models = kind === 'credentials' ? relatedModels(resource.name) : [];
+                    return (
+                      <tr key={resource.name} title={resource.name}>
+                        {kind === 'credentials' ? (
+                          <>
+                            <td>
+                              <button
+                                type="button"
+                                className="name-button"
+                                title={resource.name}
+                                disabled={opening || deleting || result.loading}
+                                onClick={() => void open(resource, false)}
+                              >
+                                <span>{credentialTitle(resource as Credential)}</span>
+                              </button>
+                            </td>
+                            <td>
+                              {models.length > 0 ? (
+                                <div className="cell-models">
+                                  {models.map((modelName) => (
+                                    <div key={modelName}>
+                                      <ResourceName
+                                        namespace={namespace}
+                                        kind="ai-backends"
+                                        name={modelName}
+                                      />
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="muted">暂未绑定</span>
+                              )}
+                            </td>
+                          </>
+                        ) : (
+                          <PolicyCells
+                            key={revision}
+                            namespace={namespace}
+                            policy={resource as BackendSecurityPolicy}
+                          />
+                        )}
+                        <td className="timestamp">{timestamp(resource.createTime)}</td>
                         <td>
-                          <button
-                            type="button"
-                            className="name-button"
-                            title={resource.name}
+                          <RowActions
                             disabled={opening || deleting || result.loading}
-                            onClick={() => void open(resource, false)}
-                          >
-                            <span>{credentialTitle(resource as Credential)}</span>
-                          </button>
+                            onDetail={() => void open(resource, false)}
+                            onEdit={() => void open(resource, true)}
+                            onDelete={() => {
+                              setDeleteError('');
+                              setCandidate(resource);
+                            }}
+                          />
                         </td>
-                      ) : (
-                        <PolicyCells
-                          key={revision}
-                          namespace={namespace}
-                          policy={resource as BackendSecurityPolicy}
-                        />
-                      )}
-                      <td className="timestamp">{timestamp(resource.createTime)}</td>
-                      <td>
-                        <RowActions
-                          disabled={opening || deleting || result.loading}
-                          onDetail={() => void open(resource, false)}
-                          onEdit={() => void open(resource, true)}
-                          onDelete={() => {
-                            setDeleteError('');
-                            setCandidate(resource);
-                          }}
-                        />
-                      </td>
-                    </tr>
-                  ))}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
           {result.page && (
             <footer className="pagination">
-              <span>本页 {result.page.items.length} 条</span>
+              <span>
+                本页 {result.page.items.length} 条
+                {result.loading && result.page ? ' · 正在刷新…' : ''}
+              </span>
               <div>
                 <label>
                   每页{' '}
@@ -328,6 +393,7 @@ function SecurityCollection({
             </footer>
           )}
         </section>
+
         {editor &&
           (kind === 'credentials' ? (
             <CredentialEditor
@@ -344,11 +410,13 @@ function SecurityCollection({
               onSaved={saved}
             />
           ))}
+
         {detail && (
           <SecurityDetail
             namespace={namespace}
             kind={kind}
             resource={detail}
+            relatedModels={kind === 'credentials' ? relatedModels(detail.name) : []}
             onClose={() => setDetail(undefined)}
             onEdit={() => {
               setEditor({ resource: detail });
@@ -356,6 +424,7 @@ function SecurityCollection({
             }}
           />
         )}
+
         {candidate && (
           <Confirm
             title={'删除' + label}
@@ -366,7 +435,7 @@ function SecurityCollection({
           >
             <p>
               {kind === 'credentials'
-                ? '确认删除「' + credentialTitle(candidate as Credential) + '」？'
+                ? '确认删除凭据「' + credentialTitle(candidate as Credential) + '」？'
                 : '确认删除该认证策略？'}
             </p>
             <p className="mono muted">
@@ -374,8 +443,10 @@ function SecurityCollection({
             </p>
             <p className="muted">
               {kind === 'credentials'
-                ? '依赖该凭据的模型请求将在配置更新后被拒绝。'
-                : '删除将取消该策略的认证配置，其余策略继续参与裁决。'}
+                ? relatedModels(candidate.name).length > 0
+                  ? `当前仍有 ${relatedModels(candidate.name).length} 个模型服务在使用此凭据，删除后相关模型请求将被拒绝。`
+                  : '删除后不可恢复。'
+                : '删除将取消该策略的认证配置。'}
             </p>
           </Confirm>
         )}
@@ -391,7 +462,7 @@ function PolicyCells({ namespace, policy }: { namespace: string; policy: Backend
       <td>
         {policy.spec.targetRefs.map((target) => (
           <div key={target.name}>
-            <ResourceName namespace={namespace} kind="ai-backends" name={target.name} link />
+            <ResourceName namespace={namespace} kind="ai-backends" name={target.name} />
           </div>
         ))}
       </td>

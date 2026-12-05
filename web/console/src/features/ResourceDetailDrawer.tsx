@@ -1,0 +1,369 @@
+import { useEffect, useState } from 'react';
+import { getResource } from '../api/resources';
+import { listSecurityResources } from '../api/security';
+import { CredentialName } from '../components/CredentialPicker';
+import { ResourceName } from '../components/ResourceName';
+import { Drawer } from '../components/ui';
+import {
+  labels,
+  timestamp,
+  title,
+  type AIBackend,
+  type AnyResource,
+  type Backend,
+  type Gateway,
+  type HTTPRoute,
+  type Kind,
+  type MCPRoute,
+  type ModelRoute,
+} from '../domain/resources';
+import { policyState, type BackendSecurityPolicy } from '../domain/security';
+import { formatBaseURL } from '../domain/url';
+
+export function ResourceDetailDrawer({
+  namespace,
+  kind,
+  resource,
+  onClose,
+  onEdit,
+  onViewGatewayRoutes,
+}: {
+  namespace: string;
+  kind: Kind;
+  resource: AnyResource;
+  onClose: () => void;
+  onEdit: () => void;
+  onViewGatewayRoutes?: (gateway: Gateway) => void;
+}) {
+  return (
+    <Drawer
+      namespace={namespace}
+      title={title(resource)}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="button" onClick={onClose}>
+            关闭
+          </button>
+          <button type="button" className="button primary" onClick={onEdit}>
+            编辑{labels[kind]}
+          </button>
+        </>
+      }
+    >
+      <div className="drawer-detail">
+        <div className="kv-list">
+          <div className="kv-row">
+            <span>类型</span>
+            <strong>{labels[kind]}</strong>
+          </div>
+          <div className="kv-row">
+            <span>创建时间</span>
+            <strong className="mono">{timestamp(resource.createTime)}</strong>
+          </div>
+        </div>
+
+        {kind === 'gateways' && (
+          <GatewayDrawerBody gateway={resource as Gateway} onViewRoutes={onViewGatewayRoutes} />
+        )}
+        {kind === 'backends' && <BackendDrawerBody backend={resource as Backend} />}
+        {kind === 'ai-backends' && (
+          <AIBackendDrawerBody namespace={namespace} model={resource as AIBackend} />
+        )}
+        {kind === 'model-routes' && (
+          <ModelRouteDrawerBody namespace={namespace} route={resource as ModelRoute} />
+        )}
+        {kind === 'http-routes' && (
+          <HTTPRouteDrawerBody namespace={namespace} route={resource as HTTPRoute} />
+        )}
+        {kind === 'mcp-routes' && (
+          <MCPRouteDrawerBody namespace={namespace} route={resource as MCPRoute} />
+        )}
+
+        <details className="technical">
+          <summary>技术标识</summary>
+          <dl>
+            <dt>命名空间</dt>
+            <dd>{resource.namespace}</dd>
+            <dt>稳定标识</dt>
+            <dd>{resource.name}</dd>
+            <dt>版本</dt>
+            <dd>{resource.version}</dd>
+          </dl>
+        </details>
+      </div>
+    </Drawer>
+  );
+}
+
+function GatewayDrawerBody({
+  gateway,
+  onViewRoutes,
+}: {
+  gateway: Gateway;
+  onViewRoutes?: (gateway: Gateway) => void;
+}) {
+  return (
+    <>
+      <section className="drawer-section">
+        <div className="drawer-section-head">
+          <h3>监听入口</h3>
+          {onViewRoutes && (
+            <button type="button" className="text-button" onClick={() => onViewRoutes(gateway)}>
+              查看挂载路由 →
+            </button>
+          )}
+        </div>
+        <div className="kv-list">
+          {gateway.listeners?.map((listener) => (
+            <div className="kv-row" key={listener.name}>
+              <span>{listener.name}</span>
+              <strong className="mono">
+                HTTP :{listener.port} · {listener.hostname || '全部域名'}
+              </strong>
+            </div>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}
+
+function BackendDrawerBody({ backend }: { backend: Backend }) {
+  return (
+    <section className="drawer-section">
+      <h3>上游连接</h3>
+      <div className="kv-list">
+        <div className="kv-row">
+          <span>连接方式</span>
+          <strong>{backend.tls ? 'HTTPS · 系统 CA' : 'HTTP'}</strong>
+        </div>
+        {backend.tls?.sni && (
+          <div className="kv-row">
+            <span>SNI</span>
+            <strong className="mono">{backend.tls.sni}</strong>
+          </div>
+        )}
+        {backend.endpoints?.map((ep, idx) => (
+          <div className="kv-row" key={ep.address + ':' + ep.port + ':' + idx}>
+            <span>节点 {idx + 1}</span>
+            <strong className="mono">
+              {ep.address}:{ep.port}
+              {(backend.endpoints?.length ?? 0) > 1 ? ` (权重 ${ep.weight})` : ''}
+            </strong>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function AIBackendDrawerBody({ namespace, model }: { namespace: string; model: AIBackend }) {
+  const refName = model.backendRef?.name ?? '';
+  const [backend, setBackend] = useState<Backend>();
+  const [policies, setPolicies] = useState<BackendSecurityPolicy[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    Promise.all([
+      refName
+        ? getResource(namespace, 'backends', refName, controller.signal).catch(() => undefined)
+        : Promise.resolve(undefined),
+      listSecurityResources(namespace, 'backend-security-policies', 200, '', controller.signal)
+        .then((page) =>
+          page.items.filter((policy) =>
+            policy.spec.targetRefs.some((target) => target.name === model.name),
+          ),
+        )
+        .catch(() => [] as BackendSecurityPolicy[]),
+    ])
+      .then(([foundBackend, foundPolicies]) => {
+        if (controller.signal.aborted) return;
+        setBackend(foundBackend);
+        setPolicies(foundPolicies);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [namespace, refName, model.name]);
+
+  const prefix = model.schema?.prefix || '/v1';
+  const url = formatBaseURL(backend, prefix);
+  const primary = policies[0];
+  const state = primary ? policyState(primary) : undefined;
+
+  return (
+    <section className="drawer-section">
+      <h3>模型接入配置</h3>
+      {loading ? (
+        <p className="muted">正在读取连接与鉴权状态…</p>
+      ) : (
+        <div className="kv-list">
+          <div className="kv-row">
+            <span>接口协议</span>
+            <strong>
+              {!model.schema?.name || model.schema.name === 'OpenAI'
+                ? 'OpenAI 兼容'
+                : model.schema.name}
+            </strong>
+          </div>
+          <div className="kv-row">
+            <span>上游地址</span>
+            <strong className="mono">{url || refName || '未配置'}</strong>
+          </div>
+          {backend?.tls?.sni && (
+            <div className="kv-row">
+              <span>TLS / SNI</span>
+              <strong className="mono">系统 CA · {backend.tls.sni}</strong>
+            </div>
+          )}
+          {(backend?.endpoints?.length ?? 0) > 1 && (
+            <div className="kv-row">
+              <span>上游节点</span>
+              <strong className="mono">
+                {backend!
+                  .endpoints!.map((ep) => `${ep.address}:${ep.port} (w=${ep.weight})`)
+                  .join(', ')}
+              </strong>
+            </div>
+          )}
+          <div className="kv-row">
+            <span>上游 API Key</span>
+            <strong>
+              {primary ? (
+                <span className="inline-status">
+                  <CredentialName namespace={namespace} name={primary.spec.apiKey.secretRef.name} />
+                  {state && <span className={'badge ' + state.tone}>{state.label}</span>}
+                </span>
+              ) : (
+                <span className="muted">未配置</span>
+              )}
+            </strong>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ParentRefsList({
+  namespace,
+  parents,
+}: {
+  namespace: string;
+  parents?: { name: string; sectionName?: string }[];
+}) {
+  return (
+    <section className="drawer-section">
+      <h3>入口网关</h3>
+      <div className="kv-list">
+        {parents?.map((parent) => (
+          <div className="kv-row" key={parent.name + ':' + (parent.sectionName ?? '')}>
+            <span>
+              <ResourceName namespace={namespace} kind="gateways" name={parent.name} />
+            </span>
+            <strong className="mono">{parent.sectionName || '全部合格入口'}</strong>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ModelRouteDrawerBody({ namespace, route }: { namespace: string; route: ModelRoute }) {
+  return (
+    <>
+      <ParentRefsList namespace={namespace} parents={route.parentRefs} />
+      <section className="drawer-section">
+        <h3>模型规则</h3>
+        <div className="kv-list">
+          {route.rules?.map((rule, index) => (
+            <div className="kv-row" key={index}>
+              <span className="mono">
+                {rule.matches?.length
+                  ? rule.matches
+                      .map((m) =>
+                        m.headers?.length ? m.headers.map((h) => h.value).join(' & ') : '所有模型',
+                      )
+                      .join(' / ')
+                  : '所有模型'}
+              </span>
+              <strong>
+                {rule.backendRefs?.map((ref) => (
+                  <div key={ref.name}>
+                    <ResourceName namespace={namespace} kind="ai-backends" name={ref.name} />
+                    {ref.modelNameOverride && (
+                      <span className="mono muted"> → {ref.modelNameOverride}</span>
+                    )}
+                  </div>
+                ))}
+              </strong>
+            </div>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}
+
+function HTTPRouteDrawerBody({ namespace, route }: { namespace: string; route: HTTPRoute }) {
+  return (
+    <>
+      <ParentRefsList namespace={namespace} parents={route.parentRefs} />
+      <section className="drawer-section">
+        <h3>转发规则</h3>
+        <div className="kv-list">
+          {route.rules?.map((rule, index) => (
+            <div className="kv-row" key={index}>
+              <span className="mono">
+                {rule.matches?.length
+                  ? rule.matches
+                      .map(
+                        (m) =>
+                          `${m.path?.type === 'PATH_MATCH_TYPE_EXACT' ? '精确' : '前缀'} ${m.path?.value || '/'}`,
+                      )
+                      .join(' / ')
+                  : '前缀 /'}
+              </span>
+              <strong>
+                {rule.backendRefs?.map((ref) => (
+                  <div key={ref.name}>
+                    <ResourceName namespace={namespace} kind="backends" name={ref.name} />
+                  </div>
+                ))}
+              </strong>
+            </div>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}
+
+function MCPRouteDrawerBody({ namespace, route }: { namespace: string; route: MCPRoute }) {
+  return (
+    <>
+      <ParentRefsList namespace={namespace} parents={route.parentRefs} />
+      <section className="drawer-section">
+        <h3>MCP 转发</h3>
+        <div className="kv-list">
+          <div className="kv-row">
+            <span>入口路径</span>
+            <strong className="mono">{route.path ?? '/mcp'}</strong>
+          </div>
+          {route.backendRefs?.map((ref) => (
+            <div className="kv-row" key={ref.name}>
+              <span>
+                <ResourceName namespace={namespace} kind="backends" name={ref.name} />
+              </span>
+              <strong className="mono">{ref.path ?? '/mcp'}</strong>
+            </div>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}

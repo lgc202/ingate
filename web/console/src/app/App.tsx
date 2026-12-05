@@ -13,8 +13,6 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { ResourcePage } from '../features/ResourcePage';
-import { ResourceDetailPage } from '../features/ResourceDetailPage';
-import { ResourceEditorPage } from '../features/ResourceEditorPage';
 import { CredentialsPage } from '../features/CredentialsPage';
 import { APIError, errorMessage, request } from '../api/client';
 import { Login } from '../features/Login';
@@ -339,43 +337,11 @@ export function App() {
                 )}
               />
               <Route
-                path="/gateways/new"
-                element={requireNamespace(
-                  <ResourceEditorPage namespace={namespace} fixedKind="gateways" />,
-                )}
-              />
-              <Route
-                path="/gateways/:name"
-                element={requireNamespace(
-                  <ResourceDetailPage namespace={namespace} fixedKind="gateways" />,
-                )}
-              />
-              <Route
-                path="/gateways/:name/edit"
-                element={requireNamespace(
-                  <ResourceEditorPage namespace={namespace} fixedKind="gateways" />,
-                )}
-              />
-
-              <Route
                 path="/routes"
                 element={requireNamespace(
                   <ResourcePage key={namespace + '/routes'} namespace={namespace} page="routes" />,
                 )}
               />
-              <Route
-                path="/routes/:kind/new"
-                element={requireNamespace(<ResourceEditorPage namespace={namespace} />)}
-              />
-              <Route
-                path="/routes/:kind/:name"
-                element={requireNamespace(<ResourceDetailPage namespace={namespace} />)}
-              />
-              <Route
-                path="/routes/:kind/:name/edit"
-                element={requireNamespace(<ResourceEditorPage namespace={namespace} />)}
-              />
-
               <Route
                 path="/services"
                 element={requireNamespace(
@@ -386,19 +352,6 @@ export function App() {
                   />,
                 )}
               />
-              <Route
-                path="/services/:kind/new"
-                element={requireNamespace(<ResourceEditorPage namespace={namespace} />)}
-              />
-              <Route
-                path="/services/:kind/:name"
-                element={requireNamespace(<ResourceDetailPage namespace={namespace} />)}
-              />
-              <Route
-                path="/services/:kind/:name/edit"
-                element={requireNamespace(<ResourceEditorPage namespace={namespace} />)}
-              />
-
               <Route
                 path="/credentials"
                 element={requireNamespace(

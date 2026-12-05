@@ -1,95 +1,189 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, RefreshCw } from 'lucide-react';
-import { waitForProjection, type SavedChange } from '../api/projection';
+import { deleteResource, getResource, type ListQuery } from '../api/resources';
+import { listSecurityResources } from '../api/security';
 import { useResourcePage } from '../api/useResource';
-import { deleteResource, type ListQuery } from '../api/resources';
+import { waitForProjection, type SavedChange } from '../api/projection';
 import { errorMessage } from '../api/client';
 import {
-  detailRoute,
-  editRoute,
   labels,
+  namespaceSearch,
   shortTabLabels,
   title,
-  type Kind,
   type AnyResource,
+  type Gateway,
+  type Kind,
 } from '../domain/resources';
+import type { BackendSecurityPolicy } from '../domain/security';
 import { Confirm, InsetField, StatePanel, Tabs } from '../components/ui';
-import { RowActions } from '../components/RowActions';
 import { ResourcePicker } from '../components/ResourcePicker';
+import { RowActions } from '../components/RowActions';
 import { ResourceCells } from './ResourceCells';
+import { ResourceDetailDrawer } from './ResourceDetailDrawer';
+import { ResourceEditor } from './ResourceEditor';
 
-const pageLabels = { gateways: '网关', routes: '路由', services: '服务' };
-const pageKinds: Record<keyof typeof pageLabels, Kind[]> = {
+type Page = 'gateways' | 'routes' | 'services';
+
+const pageKinds: Record<Page, Kind[]> = {
   gateways: ['gateways'],
   routes: ['model-routes', 'http-routes', 'mcp-routes'],
   services: ['ai-backends', 'backends'],
 };
 
-interface ListNavigationState {
-  change?: SavedChange;
-  notice?: string;
-}
+const pageTitles: Record<Page, string> = {
+  gateways: '网关',
+  routes: '路由',
+  services: '服务',
+};
 
-export function ResourcePage({
-  namespace,
-  page,
-}: {
-  namespace: string;
-  page: keyof typeof pageLabels;
-}) {
-  const navigate = useNavigate();
-  const location = useLocation();
+const columnsByKind: Record<Kind, string[]> = {
+  gateways: ['名称', '监听端口', '域名', '挂载路由', '创建时间'],
+  backends: ['名称', '服务地址', '连接方式', '创建时间'],
+  'ai-backends': ['名称', '上游地址', 'API Key', '创建时间'],
+  'http-routes': ['名称', '入口网关', '请求匹配', '后端服务', '创建时间'],
+  'model-routes': ['名称', '入口网关', '模型映射', '模型服务', '创建时间'],
+  'mcp-routes': ['名称', '入口网关', '入口路径', '后端服务', '创建时间'],
+};
+
+export function ResourcePage({ namespace, page }: { namespace: string; page: Page }) {
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const kinds = pageKinds[page];
-  const paramKind = params.get('kind') as Kind | null;
-  const kind: Kind = paramKind && kinds.includes(paramKind) ? paramKind : kinds[0];
+  const urlKind = params.get('kind') as Kind | null;
+  const kind: Kind = urlKind && kinds.includes(urlKind) ? urlKind : kinds[0];
+  const urlGateway = page === 'routes' ? (params.get('gatewayName') ?? '') : '';
 
-  const [draft, setDraft] = useState({ displayName: '', gatewayName: '' });
-  const [query, setQuery] = useState<ListQuery>({ pageNum: 1, pageSize: 20 });
+  const [query, setQuery] = useState<ListQuery>({
+    pageNum: 1,
+    pageSize: 20,
+    gatewayName: urlGateway || undefined,
+  });
+  const [draft, setDraft] = useState({ displayName: '', gatewayName: urlGateway });
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState('');
   const [noticeTone, setNoticeTone] = useState<'success' | 'warning' | 'error'>('success');
   const [syncing, setSyncing] = useState(false);
+
+  const [detail, setDetail] = useState<AnyResource>();
+  const [editor, setEditor] = useState<{ observed?: AnyResource }>();
+  const [opening, setOpening] = useState(false);
+
   const [candidate, setCandidate] = useState<AnyResource>();
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
-  const projectionRequest = useRef<AbortController | undefined>(undefined);
-  const result = useResourcePage(namespace, kind, query, revision);
-  const label = pageLabels[page];
+  const [policies, setPolicies] = useState<BackendSecurityPolicy[]>([]);
 
-  useEffect(
-    () => () => {
-      projectionRequest.current?.abort();
-    },
-    [],
-  );
+  const syncController = useRef<AbortController | undefined>(undefined);
+  const openController = useRef<AbortController | undefined>(undefined);
+
+  // URL 中的 gatewayName 变化时（例如从网关列表点「查看路由」），同步筛选条件。
+  useEffect(() => {
+    if (page !== 'routes') return;
+    setDraft((current) =>
+      current.gatewayName === urlGateway ? current : { ...current, gatewayName: urlGateway },
+    );
+    setQuery((current) =>
+      (current.gatewayName ?? '') === urlGateway
+        ? current
+        : { ...current, pageNum: 1, gatewayName: urlGateway || undefined },
+    );
+  }, [page, urlGateway]);
 
   useEffect(() => {
-    const state = (location.state ?? undefined) as ListNavigationState | undefined;
-    if (!state?.change && !state?.notice) return;
-    navigate(location.pathname + location.search, { replace: true, state: null });
-    if (state.change) {
-      void refreshAfterChange(state.change, state.notice || '操作已保存');
-    } else if (state.notice) {
-      setNoticeTone('success');
-      setNotice(state.notice);
-    }
-  }, [location.state]);
+    return () => {
+      syncController.current?.abort();
+      openController.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
-    if (!notice || noticeTone !== 'success' || syncing) return;
+    if (!notice || noticeTone !== 'success') return;
     const timer = setTimeout(() => setNotice(''), 5000);
     return () => clearTimeout(timer);
-  }, [notice, noticeTone, syncing]);
+  }, [notice, noticeTone]);
 
-  const refreshAfterChange = async (change: SavedChange, message: string) => {
-    projectionRequest.current?.abort();
+  // 模型服务列表统一拉一次策略用于展示 API Key 与状态，避免逐行重复请求。
+  useEffect(() => {
+    if (kind !== 'ai-backends') {
+      setPolicies([]);
+      return;
+    }
     const controller = new AbortController();
-    projectionRequest.current = controller;
+    listSecurityResources(namespace, 'backend-security-policies', 200, '', controller.signal).then(
+      (res) => {
+        if (!controller.signal.aborted) setPolicies(res.items);
+      },
+      () => {
+        if (!controller.signal.aborted) setPolicies([]);
+      },
+    );
+    return () => controller.abort();
+  }, [namespace, kind, revision]);
+
+  const result = useResourcePage(namespace, kind, query, revision);
+
+  const changeKind = (next: Kind) => {
+    if (next === kind) return;
+    syncController.current?.abort();
+    openController.current?.abort();
+    setSyncing(false);
+    setOpening(false);
+    setDetail(undefined);
+    setEditor(undefined);
+    setNotice('');
+    setDraft({ displayName: '', gatewayName: '' });
+    setQuery({ pageNum: 1, pageSize: query.pageSize });
+    setParams(
+      {
+        namespace,
+        ...(next !== kinds[0] ? { kind: next } : {}),
+      },
+      { replace: true },
+    );
+  };
+
+  const apply = (event: FormEvent) => {
+    event.preventDefault();
+    const displayName = draft.displayName.trim() || undefined;
+    const gatewayName = page === 'routes' ? draft.gatewayName || undefined : undefined;
+    setQuery({ pageNum: 1, pageSize: query.pageSize, displayName, gatewayName });
+    if (page === 'routes') {
+      setParams(
+        {
+          namespace,
+          ...(kind !== kinds[0] ? { kind } : {}),
+          ...(gatewayName ? { gatewayName } : {}),
+        },
+        { replace: true },
+      );
+    }
+    setRevision((value) => value + 1);
+  };
+
+  const reset = () => {
+    setDraft({ displayName: '', gatewayName: '' });
+    setQuery({ pageNum: 1, pageSize: query.pageSize });
+    if (page === 'routes' && urlGateway) {
+      setParams(
+        {
+          namespace,
+          ...(kind !== kinds[0] ? { kind } : {}),
+        },
+        { replace: true },
+      );
+    }
+    setRevision((value) => value + 1);
+  };
+
+  const syncAfterChange = async (change: SavedChange, message: string, resetFilters = false) => {
+    syncController.current?.abort();
+    const controller = new AbortController();
+    syncController.current = controller;
     setSyncing(true);
     setNoticeTone('success');
     setNotice(message);
+
     try {
       const converged = await waitForProjection(namespace, kind, change, controller.signal);
       if (controller.signal.aborted) return;
@@ -97,74 +191,84 @@ export function ResourcePage({
         setNoticeTone('warning');
         setNotice(message + '，查询视图同步较慢，请稍后刷新。');
       }
-    } catch (cause) {
-      if (controller.signal.aborted) return;
-      setNoticeTone('warning');
-      setNotice(message + '，列表刷新失败：' + errorMessage(cause));
-    } finally {
-      if (!controller.signal.aborted) {
-        setSyncing(false);
-        setRevision((value) => value + 1);
+      if (resetFilters) {
+        setDraft({ displayName: '', gatewayName: '' });
+        setQuery({ pageNum: 1, pageSize: query.pageSize });
       }
+      setRevision((value) => value + 1);
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setNoticeTone('warning');
+        setNotice(message + '，但刷新列表失败：' + errorMessage(cause));
+      }
+    } finally {
+      if (!controller.signal.aborted) setSyncing(false);
     }
   };
 
-  const apply = (event: FormEvent) => {
-    event.preventDefault();
-    setQuery({
-      ...query,
-      pageNum: 1,
-      displayName: draft.displayName.trim(),
-      gatewayName: page === 'routes' ? draft.gatewayName : undefined,
-    });
-    setRevision((value) => value + 1);
+  const openResource = async (resource: AnyResource, forEdit: boolean) => {
+    openController.current?.abort();
+    const controller = new AbortController();
+    openController.current = controller;
+    setOpening(true);
+    setNotice('');
+    try {
+      const fresh = await getResource(namespace, kind, resource.name, controller.signal);
+      if (controller.signal.aborted) return;
+      if (forEdit) {
+        setDetail(undefined);
+        setEditor({ observed: fresh });
+      } else {
+        setEditor(undefined);
+        setDetail(fresh);
+      }
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setNoticeTone('error');
+        setNotice(errorMessage(cause));
+      }
+    } finally {
+      if (!controller.signal.aborted) setOpening(false);
+    }
   };
 
-  const changeKind = (next: Kind) => {
-    if (next === kind) return;
-    projectionRequest.current?.abort();
-    setSyncing(false);
-    setNotice('');
-    setQuery({ pageNum: 1, pageSize: query.pageSize });
-    setDraft({ displayName: '', gatewayName: '' });
-    const nextParams = new URLSearchParams(params);
-    nextParams.set('namespace', namespace);
-    nextParams.set('kind', next);
-    setParams(nextParams);
+  const handleSaved = (resource: AnyResource) => {
+    const isCreate = !editor?.observed;
+    setEditor(undefined);
+    void syncAfterChange(
+      { saved: resource },
+      (isCreate ? '已创建' : '已保存') + labels[kind] + '「' + title(resource) + '」',
+      isCreate,
+    );
   };
 
   const remove = async () => {
-    if (deleting || !candidate) return;
+    if (!candidate || deleting) return;
     setDeleting(true);
     setDeleteError('');
+    const target = candidate;
     try {
-      await deleteResource(namespace, kind, candidate.name);
-      const deleted = candidate.name;
-      const targetTitle = title(candidate);
+      await deleteResource(namespace, kind, target.name);
       setCandidate(undefined);
-      if (result.page?.items.length === 1 && query.pageNum > 1) {
-        setQuery((current) => ({ ...current, pageNum: current.pageNum - 1 }));
-      }
-      void refreshAfterChange({ deleted }, '已删除「' + targetTitle + '」');
-    } catch (error) {
-      setDeleteError(errorMessage(error));
+      const lastItemOnPage = (result.page?.items.length ?? 0) <= 1 && query.pageNum > 1;
+      if (lastItemOnPage) setQuery((current) => ({ ...current, pageNum: current.pageNum - 1 }));
+      void syncAfterChange({ deleted: target.name }, '已删除「' + title(target) + '」');
+    } catch (cause) {
+      setDeleteError(errorMessage(cause));
     } finally {
       setDeleting(false);
     }
   };
 
-  const columns =
-    page === 'gateways'
-      ? ['网关名称', '监听入口', '主机名', '创建时间']
-      : page === 'services'
-        ? ['服务名称', kind === 'backends' ? '服务地址' : '后端服务', '连接 / 协议', '创建时间']
-        : kind === 'model-routes'
-          ? ['路由名称', '入口网关', '模型匹配', '转发目标', '创建时间']
-          : kind === 'http-routes'
-            ? ['路由名称', '入口网关', '路径匹配', '后端服务', '创建时间']
-            : ['路由名称', '入口网关', '入口路径', '上游 MCP', '创建时间'];
+  const goGatewayRoutes = (gateway: Gateway) => {
+    setDetail(undefined);
+    navigate('/routes' + namespaceSearch(namespace, { gatewayName: gateway.name }));
+  };
 
-  const createButtonLabel = kind === 'ai-backends' ? '接入模型服务' : '新建' + labels[kind];
+  const columns = columnsByKind[kind];
+  const label = pageTitles[page];
+  const createButtonLabel = '新建' + labels[kind];
+  const busy = syncing || opening || deleting;
 
   return (
     <div className="list-page">
@@ -173,8 +277,11 @@ export function ResourcePage({
         <button
           type="button"
           className="button primary"
-          disabled={syncing}
-          onClick={() => navigate(editRoute(namespace, kind))}
+          disabled={busy}
+          onClick={() => {
+            setDetail(undefined);
+            setEditor({});
+          }}
         >
           <Plus />
           {createButtonLabel}
@@ -228,15 +335,7 @@ export function ResourcePage({
             </InsetField>
           )}
           <div className="filter-actions">
-            <button
-              type="button"
-              className="button"
-              onClick={() => {
-                setDraft({ displayName: '', gatewayName: '' });
-                setQuery({ pageNum: 1, pageSize: query.pageSize });
-                setRevision((value) => value + 1);
-              }}
-            >
+            <button type="button" className="button" onClick={reset}>
               重置
             </button>
             <button type="submit" className="button primary">
@@ -246,7 +345,8 @@ export function ResourcePage({
               type="button"
               className="icon-button"
               aria-label="刷新列表"
-              disabled={result.loading || syncing}
+              title="刷新列表"
+              disabled={result.loading || busy}
               onClick={() => {
                 setNotice('');
                 setRevision((value) => value + 1);
@@ -279,11 +379,7 @@ export function ResourcePage({
               }
               action={
                 !query.displayName && !query.gatewayName ? (
-                  <button
-                    type="button"
-                    className="button primary"
-                    onClick={() => navigate(editRoute(namespace, kind))}
-                  >
+                  <button type="button" className="button primary" onClick={() => setEditor({})}>
                     <Plus />
                     {createButtonLabel}
                   </button>
@@ -291,10 +387,7 @@ export function ResourcePage({
               }
             />
           ) : (
-            <div
-              className={'table-scroll' + (syncing ? ' opening' : '')}
-              aria-busy={syncing || result.loading}
-            >
+            <div className={'table-scroll' + (busy ? ' opening' : '')} aria-busy={busy}>
               <table>
                 <thead>
                   <tr>
@@ -311,18 +404,16 @@ export function ResourcePage({
                         key={revision}
                         kind={kind}
                         resource={resource}
-                        disabled={syncing}
-                        onDetail={() => navigate(detailRoute(namespace, kind, resource.name))}
+                        policies={policies}
+                        disabled={busy}
+                        onDetail={() => void openResource(resource, false)}
+                        onViewGatewayRoutes={kind === 'gateways' ? goGatewayRoutes : undefined}
                       />
                       <td>
                         <RowActions
-                          disabled={syncing}
-                          onDetail={() => navigate(detailRoute(namespace, kind, resource.name))}
-                          onEdit={() =>
-                            navigate(editRoute(namespace, kind, resource.name), {
-                              state: { observed: resource },
-                            })
-                          }
+                          disabled={busy}
+                          onDetail={() => void openResource(resource, false)}
+                          onEdit={() => void openResource(resource, true)}
                           onDelete={() => {
                             setDeleteError('');
                             setCandidate(resource);
@@ -385,6 +476,31 @@ export function ResourcePage({
         </div>
       </section>
 
+      {detail && (
+        <ResourceDetailDrawer
+          namespace={namespace}
+          kind={kind}
+          resource={detail}
+          onClose={() => setDetail(undefined)}
+          onEdit={() => {
+            const target = detail;
+            setDetail(undefined);
+            setEditor({ observed: target });
+          }}
+          onViewGatewayRoutes={kind === 'gateways' ? goGatewayRoutes : undefined}
+        />
+      )}
+
+      {editor && (
+        <ResourceEditor
+          namespace={namespace}
+          kind={kind}
+          observed={editor.observed}
+          onClose={() => setEditor(undefined)}
+          onSaved={handleSaved}
+        />
+      )}
+
       {candidate && (
         <Confirm
           title={'删除' + labels[kind]}
@@ -397,7 +513,6 @@ export function ResourcePage({
           <p className="mono muted">
             {namespace} · {candidate.name}
           </p>
-          <p className="muted">只删除当前资源，不会自动级联删除其他资源。</p>
         </Confirm>
       )}
     </div>

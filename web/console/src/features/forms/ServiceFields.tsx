@@ -1,10 +1,17 @@
+import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Field, Section } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
 import { ResourcePicker, type CreateResource } from '../../components/ResourcePicker';
 import type { AIBackend, Backend, Endpoint, Spec } from '../../domain/resources';
+import {
+  applyBaseURLToBackend,
+  formatBaseURL,
+  needsAdvancedBackend,
+  parseBaseURL,
+} from '../../domain/url';
 
-export function BackendFields({
+export function BackendAdvancedFields({
   value,
   onChange,
 }: {
@@ -21,7 +28,7 @@ export function BackendFields({
     });
 
   return (
-    <Section title="连接设置">
+    <div className="advanced-backend-fields">
       <div className="grid-two">
         <Field label="连接方式">
           <select
@@ -32,7 +39,10 @@ export function BackendFields({
                 ...value,
                 tls:
                   event.target.value === 'tls'
-                    ? { sni: '', wellKnownCaCertificates: 'System' }
+                    ? {
+                        sni: value.endpoints?.[0]?.address ?? '',
+                        wellKnownCaCertificates: 'System',
+                      }
                     : null,
               })
             }
@@ -80,7 +90,7 @@ export function BackendFields({
           }
         >
           <Plus />
-          添加地址
+          添加节点
         </button>
       </div>
       <div className="endpoint-labels">
@@ -134,6 +144,96 @@ export function BackendFields({
           </button>
         </div>
       ))}
+    </div>
+  );
+}
+
+export function BackendFields({
+  value,
+  onChange,
+}: {
+  value: Spec<Backend>;
+  onChange: (value: Spec<Backend>) => void;
+}) {
+  const [urlText, setUrlText] = useState(() => formatBaseURL(value));
+  const [showAdvanced, setShowAdvanced] = useState(() => needsAdvancedBackend(value));
+  const canReturnSimple = !needsAdvancedBackend(value);
+  const parsed = parseBaseURL(urlText);
+
+  return (
+    <Section title="连接设置">
+      {!showAdvanced ? (
+        <div className="field">
+          <div className="field-label mode-switch-row">
+            <span>服务地址（URL）</span>
+            <button
+              type="button"
+              className="text-button muted"
+              onClick={() => setShowAdvanced(true)}
+            >
+              高级连接（多节点 / SNI）
+            </button>
+          </div>
+          <div className="field-control">
+            <input
+              aria-label="服务地址 URL"
+              className="mono"
+              required
+              value={urlText}
+              placeholder="http://10.0.2.10:8080 或 https://api.example.com"
+              onChange={(event) => {
+                const next = event.target.value;
+                setUrlText(next);
+                const result = parseBaseURL(next);
+                if (result.ok) {
+                  onChange(applyBaseURLToBackend(result, value));
+                }
+              }}
+            />
+            {urlText.trim() && (
+              <div className={'url-preview' + (parsed.ok ? '' : ' invalid')}>
+                {parsed.ok ? (
+                  <>
+                    <span>{parsed.tls ? 'HTTPS · 系统 CA' : 'HTTP'}</span>
+                    <span className="mono">
+                      {parsed.address}:{parsed.port}
+                    </span>
+                  </>
+                ) : (
+                  <span>{parsed.error}</span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="advanced-panel">
+          <div className="advanced-panel-head">
+            <strong>高级连接设置</strong>
+            {canReturnSimple && (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  if (value.endpoints?.[0]?.address) setUrlText(formatBaseURL(value));
+                  setShowAdvanced(false);
+                }}
+              >
+                切回单地址（URL）
+              </button>
+            )}
+          </div>
+          <BackendAdvancedFields
+            value={value}
+            onChange={(next) => {
+              onChange(next);
+              if ((next.endpoints?.length ?? 0) === 1 && next.endpoints?.[0]?.address) {
+                setUrlText(formatBaseURL(next));
+              }
+            }}
+          />
+        </div>
+      )}
     </Section>
   );
 }

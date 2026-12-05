@@ -1,25 +1,49 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { saveResource } from '../api/resources';
-import { saveBackendSecurityPolicy, saveCredential } from '../api/security';
+import { Link } from 'react-router-dom';
+import { getResource, saveResource } from '../api/resources';
+import {
+  deleteSecurityResource,
+  listSecurityResources,
+  saveBackendSecurityPolicy,
+  saveCredential,
+} from '../api/security';
 import { APIError, errorMessage } from '../api/client';
-import { CredentialPicker } from '../components/CredentialPicker';
+import { CredentialName, CredentialPicker } from '../components/CredentialPicker';
 import { ResourcePicker } from '../components/ResourcePicker';
-import { EditorSurface, Field, Section, type BreadcrumbItem } from '../components/ui';
-import { title, type AIBackend, type Backend, type Spec } from '../domain/resources';
-import type { BackendSecurityPolicy, Credential } from '../domain/security';
-import { BackendFields } from './forms/ServiceFields';
+import { Drawer, Field } from '../components/ui';
+import {
+  namespaceSearch,
+  resourceSpec,
+  title,
+  type AIBackend,
+  type Backend,
+  type Spec,
+} from '../domain/resources';
+import { policyState, type BackendSecurityPolicy, type Credential } from '../domain/security';
+import {
+  applyBaseURLToBackend,
+  formatBaseURL,
+  needsAdvancedBackend,
+  parseBaseURL,
+} from '../domain/url';
+import { BackendAdvancedFields } from './forms/ServiceFields';
 
 interface SavedResources {
   backend?: Backend;
   credential?: Credential;
   model?: AIBackend;
   policy?: BackendSecurityPolicy;
+  policyDeleted?: boolean;
 }
+
+const presetURLs: Record<string, string> = {
+  deepseek: 'https://api.deepseek.com/',
+  openai: 'https://api.openai.com/v1',
+};
 
 export function ModelServiceEditor({
   namespace,
-  mode = 'drawer',
-  breadcrumbs,
+  observed,
   active = true,
   returnLabel,
   configureAuthentication = true,
@@ -27,28 +51,37 @@ export function ModelServiceEditor({
   onSaved,
 }: {
   namespace: string;
-  mode?: 'page' | 'drawer';
-  breadcrumbs?: BreadcrumbItem[];
+  observed?: AIBackend;
   active?: boolean;
   returnLabel?: string;
   configureAuthentication?: boolean;
   onClose: () => void;
   onSaved: (resource: AIBackend) => void;
 }) {
-  const [displayName, setDisplayName] = useState('');
-  const [provider, setProvider] = useState('custom');
-  const [prefix, setPrefix] = useState('/v1');
-  const [showConnection, setShowConnection] = useState(true);
-  const [connection, setConnection] = useState<'existing' | 'new'>('existing');
-  const [backendName, setBackendName] = useState('');
+  const editing = Boolean(observed);
+  const [loadingObserved, setLoadingObserved] = useState(editing);
+  const [loadError, setLoadError] = useState('');
+  const [observedBackend, setObservedBackend] = useState<Backend>();
+  const [policies, setPolicies] = useState<BackendSecurityPolicy[]>([]);
+
+  const [displayName, setDisplayName] = useState(observed?.displayName ?? '');
+  const [preset, setPreset] = useState('custom');
+  const [baseURL, setBaseURL] = useState('');
+  const [prefix, setPrefix] = useState(observed?.schema?.prefix || '/v1');
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [connection, setConnection] = useState<'new' | 'existing'>('new');
+  const [backendName, setBackendName] = useState(observed?.backendRef?.name ?? '');
   const [backend, setBackend] = useState<Spec<Backend>>({
     displayName: '',
     endpoints: [{ address: '', port: 8080, weight: 1 }],
     tls: null,
   });
+
   const [authentication, setAuthentication] = useState<'none' | 'existing' | 'new'>('none');
   const [credentialName, setCredentialName] = useState('');
+  const [newCredentialName, setNewCredentialName] = useState('');
   const [apiKey, setAPIKey] = useState('');
+
   const [saved, setSaved] = useState<SavedResources>({});
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState('');
@@ -65,13 +98,107 @@ export function ModelServiceEditor({
     };
   }, []);
 
+  useEffect(() => {
+    if (!observed) return;
+    const controller = new AbortController();
+    setLoadingObserved(true);
+    setLoadError('');
+
+    const backendReq = observed.backendRef?.name
+      ? getResource(namespace, 'backends', observed.backendRef.name, controller.signal).catch(
+          () => undefined,
+        )
+      : Promise.resolve(undefined);
+    const policiesReq = configureAuthentication
+      ? listSecurityResources(namespace, 'backend-security-policies', 200, '', controller.signal)
+          .then((page) =>
+            page.items.filter((policy) =>
+              policy.spec.targetRefs.some((target) => target.name === observed.name),
+            ),
+          )
+          .catch(() => [] as BackendSecurityPolicy[])
+      : Promise.resolve([] as BackendSecurityPolicy[]);
+
+    Promise.all([backendReq, policiesReq])
+      .then(([foundBackend, foundPolicies]) => {
+        if (controller.signal.aborted) return;
+        setObservedBackend(foundBackend);
+        setPolicies(foundPolicies);
+
+        const initialPrefix = observed.schema?.prefix || '/v1';
+        setPrefix(initialPrefix);
+        if (foundBackend) {
+          const spec = resourceSpec('backends', foundBackend);
+          setBackend(spec);
+          setBackendName(foundBackend.name);
+          setConnection('new');
+          setBaseURL(formatBaseURL(foundBackend, initialPrefix));
+          if (needsAdvancedBackend(foundBackend)) setShowAdvanced(true);
+        } else if (observed.backendRef?.name) {
+          setConnection('existing');
+          setBackendName(observed.backendRef.name);
+          setShowAdvanced(true);
+        }
+
+        const dedicated =
+          foundPolicies.length === 1 && foundPolicies[0].spec.targetRefs.length === 1
+            ? foundPolicies[0]
+            : undefined;
+        if (dedicated) {
+          setAuthentication('existing');
+          setCredentialName(dedicated.spec.apiKey.secretRef.name);
+        } else {
+          setAuthentication('none');
+          setCredentialName('');
+        }
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted) setLoadError(errorMessage(cause));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingObserved(false);
+      });
+
+    return () => controller.abort();
+  }, [namespace, observed, configureAuthentication]);
+
+  const dedicatedPolicy =
+    policies.length === 1 && policies[0].spec.targetRefs.length === 1 ? policies[0] : undefined;
+  const complexPolicies = policies.length > 0 && !dedicatedPolicy;
+
+  const isMultiEndpoint = (backend.endpoints?.length ?? 0) > 1;
+  const canReturnSimple =
+    connection === 'new' && !isMultiEndpoint && !needsAdvancedBackend(backend);
+  const parsed = parseBaseURL(baseURL);
   const started = Boolean(saved.backend || saved.credential || saved.model);
   const savedEntries = [
-    { label: '后端服务', resource: saved.backend },
-    { label: '上游凭据', resource: saved.credential },
+    { label: '上游连接', resource: saved.backend },
+    { label: 'API Key 凭据', resource: saved.credential },
     { label: '模型服务', resource: saved.model },
-    { label: '认证策略', resource: saved.policy },
+    { label: '鉴权绑定', resource: saved.policy },
   ];
+
+  const handleURLChange = (nextRaw: string) => {
+    setBaseURL(nextRaw);
+    const result = parseBaseURL(nextRaw);
+    if (result.ok) {
+      setPrefix(result.prefix);
+      if (!isMultiEndpoint) {
+        setBackend((current) => applyBaseURLToBackend(result, current));
+      }
+    }
+  };
+
+  const applyPreset = (value: string) => {
+    setPreset(value);
+    const url = presetURLs[value];
+    if (!url) return;
+    setConnection('new');
+    handleURLChange(url);
+    if (configureAuthentication && !complexPolicies && authentication === 'none') {
+      setAuthentication('new');
+    }
+  };
 
   const close = () => {
     if (!saving.current) onClose();
@@ -79,33 +206,83 @@ export function ModelServiceEditor({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (saving.current || unconfirmed) return;
+    if (saving.current || unconfirmed || loadingObserved) return;
+
+    let nextBackendSpec = backend;
+    let nextPrefix = prefix.trim() || '/v1';
+    if (!showAdvanced) {
+      const result = parseBaseURL(baseURL);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      nextBackendSpec = applyBaseURLToBackend(result, backend);
+      nextPrefix = result.prefix;
+    }
+
+    if (showAdvanced && connection === 'existing' && !backendName) {
+      setError('请选择要复用的后端服务，或切换回独立连接。');
+      return;
+    }
+
+    if (
+      configureAuthentication &&
+      !complexPolicies &&
+      authentication === 'existing' &&
+      !credentialName
+    ) {
+      setError('请选择一个已有 API Key 凭据，或切换到「填新 Key / 不配置」。');
+      return;
+    }
 
     saving.current = true;
     setBusy(true);
     setError('');
 
-    // 成功响应中的身份是后续写入依据；后续步骤失败时不重建已保存对象。
     const completed = { ...saved };
     let currentPhase = '';
     try {
-      if (connection === 'new' && !completed.backend) {
-        currentPhase = '后端服务';
-        setPhase(currentPhase);
-        completed.backend = await saveResource(namespace, 'backends', {
-          ...backend,
-          displayName: backend.displayName || (displayName ? displayName + ' 后端' : '模型后端'),
-        });
-        if (!mounted.current) return;
-        setSaved({ ...completed });
+      let targetBackendRef = backendName;
+
+      if (!showAdvanced || connection === 'new') {
+        const backendPayload: Spec<Backend> = {
+          ...nextBackendSpec,
+          displayName:
+            nextBackendSpec.displayName || (displayName ? displayName + ' 连接' : '模型上游连接'),
+        };
+        const shouldSaveBackend =
+          !completed.backend &&
+          (!editing ||
+            !observedBackend ||
+            JSON.stringify(resourceSpec('backends', observedBackend)) !==
+              JSON.stringify(backendPayload));
+
+        if (shouldSaveBackend) {
+          currentPhase = '上游连接';
+          setPhase(currentPhase);
+          completed.backend = await saveResource(
+            namespace,
+            'backends',
+            backendPayload,
+            editing ? observedBackend : undefined,
+          );
+          if (!mounted.current) return;
+          setSaved({ ...completed });
+        }
+        targetBackendRef = completed.backend?.name || observedBackend?.name || backendName;
       }
 
-      if (configureAuthentication && authentication === 'new' && !completed.credential) {
-        currentPhase = '上游凭据';
+      if (
+        configureAuthentication &&
+        !complexPolicies &&
+        authentication === 'new' &&
+        !completed.credential
+      ) {
+        currentPhase = 'API Key 凭据';
         setPhase(currentPhase);
         completed.credential = await saveCredential(
           namespace,
-          displayName ? displayName + ' 凭据' : '模型凭据',
+          newCredentialName.trim() || (displayName ? displayName + ' 凭据' : '模型凭据'),
           apiKey,
         );
         if (!mounted.current) return;
@@ -113,38 +290,73 @@ export function ModelServiceEditor({
         setSaved({ ...completed });
       }
 
+      const modelSpec: Spec<AIBackend> = {
+        displayName,
+        backendRef: { name: targetBackendRef },
+        schema: { name: 'OpenAI', prefix: nextPrefix },
+      };
+      const modelChanged =
+        !editing ||
+        !observed ||
+        JSON.stringify(resourceSpec('ai-backends', observed)) !== JSON.stringify(modelSpec);
+
       if (!completed.model) {
-        currentPhase = '模型服务';
-        setPhase(currentPhase);
-        completed.model = await saveResource(namespace, 'ai-backends', {
-          displayName,
-          backendRef: { name: completed.backend?.name || backendName },
-          schema: { name: 'OpenAI', prefix },
-        });
-        if (!mounted.current) return;
-        setSaved({ ...completed });
+        if (modelChanged) {
+          currentPhase = '模型服务';
+          setPhase(currentPhase);
+          completed.model = await saveResource(namespace, 'ai-backends', modelSpec, observed);
+          if (!mounted.current) return;
+          setSaved({ ...completed });
+        } else if (observed) {
+          completed.model = observed;
+        }
       }
 
-      if (configureAuthentication && authentication !== 'none' && !completed.policy) {
-        currentPhase = '认证策略';
-        setPhase(currentPhase);
-        completed.policy = await saveBackendSecurityPolicy(namespace, {
-          type: 'APIKey',
-          targetRefs: [
-            { group: 'gateway.ingate.io', kind: 'AIBackend', name: completed.model.name },
-          ],
-          apiKey: { secretRef: { name: completed.credential?.name || credentialName } },
-        });
-        if (!mounted.current) return;
-        setSaved({ ...completed });
+      if (configureAuthentication && !complexPolicies && completed.model) {
+        const nextSecretName =
+          authentication === 'none' ? '' : completed.credential?.name || credentialName;
+        const prevSecretName = dedicatedPolicy?.spec.apiKey.secretRef.name ?? '';
+
+        if (authentication === 'none') {
+          if (dedicatedPolicy && !completed.policyDeleted) {
+            currentPhase = '移除鉴权绑定';
+            setPhase(currentPhase);
+            await deleteSecurityResource(
+              namespace,
+              'backend-security-policies',
+              dedicatedPolicy.name,
+            );
+            if (!mounted.current) return;
+            completed.policyDeleted = true;
+            setSaved({ ...completed });
+          }
+        } else if (
+          nextSecretName &&
+          (nextSecretName !== prevSecretName || !dedicatedPolicy) &&
+          !completed.policy
+        ) {
+          currentPhase = '鉴权绑定';
+          setPhase(currentPhase);
+          completed.policy = await saveBackendSecurityPolicy(
+            namespace,
+            {
+              type: 'APIKey',
+              targetRefs: [
+                { group: 'gateway.ingate.io', kind: 'AIBackend', name: completed.model.name },
+              ],
+              apiKey: { secretRef: { name: nextSecretName } },
+            },
+            dedicatedPolicy,
+          );
+          if (!mounted.current) return;
+          setSaved({ ...completed });
+        }
       }
 
-      onSaved(completed.model);
+      onSaved(completed.model!);
     } catch (cause) {
       if (!mounted.current) return;
-      setShowConnection(true);
       setError(currentPhase + '保存失败，' + errorMessage(cause));
-      // 网络中断、服务端故障或响应不可解析时，创建结果可能已生效，交由用户核对。
       setUnconfirmed(
         !(cause instanceof APIError) ||
           cause.status === 0 ||
@@ -162,223 +374,286 @@ export function ModelServiceEditor({
   };
 
   return (
-    <EditorSurface
-      mode={mode}
-      breadcrumbs={breadcrumbs}
+    <Drawer
       namespace={namespace}
-      title="接入模型服务"
-      subtitle="一次完成上游地址、API Key 凭据、模型服务与认证策略配置"
+      title={editing ? '编辑模型服务' : '新建模型服务'}
       active={active}
       onClose={close}
       footer={
         <>
-          <button className="button" disabled={busy} onClick={close}>
+          <button type="button" className="button" disabled={busy} onClick={close}>
             {returnLabel || '取消'}
           </button>
           <button
             className="button primary"
             form={formID}
             type="submit"
-            disabled={busy || unconfirmed}
+            disabled={busy || unconfirmed || loadingObserved}
           >
             {busy
               ? '正在保存' + phase + '…'
               : started
                 ? '继续保存'
-                : returnLabel
-                  ? '保存服务并继续'
-                  : '创建模型服务'}
+                : editing
+                  ? '保存修改'
+                  : returnLabel
+                    ? '保存并继续'
+                    : '创建模型服务'}
           </button>
         </>
       }
     >
       {returnLabel && (
         <div className="workflow-steps" aria-label="接入阶段">
-          <strong>连接服务</strong>
+          <strong>新建模型服务</strong>
           <span>→</span>
           <span>{returnLabel.replace(/^返回/, '')}</span>
         </div>
       )}
-      {started && (
-        <div className="saved-resources" role="status">
-          <p>以下资源已保存，结束当前流程后可继续复用。</p>
-          <ul>
-            {savedEntries.map(
-              ({ label, resource }) =>
-                resource && (
-                  <li key={label + resource.name}>
-                    {label} · {'displayName' in resource ? title(resource) : resource.name}
-                    <small className="mono">{resource.name}</small>
-                  </li>
-                ),
-            )}
-          </ul>
+      {loadingObserved ? (
+        <p className="muted">正在读取模型服务的连接与鉴权配置…</p>
+      ) : loadError ? (
+        <div className="notice error" role="alert">
+          读取配置失败：{loadError}
         </div>
-      )}
-      <form
-        id={formID}
-        autoComplete="off"
-        onSubmit={(event) => void submit(event)}
-        onInvalidCapture={(event) => {
-          const disclosure = (event.target as HTMLElement).closest<HTMLDetailsElement>(
-            '.model-connection',
-          );
-          if (disclosure) {
-            // 同步展开，使浏览器能聚焦折叠区域内的无效控件。
-            disclosure.open = true;
-            setShowConnection(true);
-          }
-        }}
-      >
-        {error && (
-          <div className="notice error" role="alert">
-            {error}
-          </div>
-        )}
-        {unconfirmed && (
-          <p className="notice warning" role="status">
-            当前步骤的创建结果待确认。请在对应列表核对资源，再继续配置已有对象。
-          </p>
-        )}
-        <fieldset className="editor-fields" disabled={busy || unconfirmed || Boolean(saved.model)}>
-          <Field label="名称">
-            <input
-              aria-label="资源名称"
-              value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
-              placeholder="便于辨认的展示名称"
-            />
-          </Field>
-          <Field label="接入预设">
-            <select
-              aria-label="接入预设"
-              value={provider}
-              disabled={started}
-              onChange={(event) => {
-                setProvider(event.target.value);
-                setAPIKey('');
-                setCredentialName('');
-                setShowConnection(event.target.value !== 'deepseek');
-                if (event.target.value === 'deepseek') {
-                  setConnection('new');
-                  setPrefix('/');
-                  if (configureAuthentication) setAuthentication('new');
-                  setBackend({
-                    displayName: '',
-                    endpoints: [{ address: 'api.deepseek.com', port: 443, weight: 1 }],
-                    tls: { sni: 'api.deepseek.com', wellKnownCaCertificates: 'System' },
-                  });
-                }
-              }}
-            >
-              <option value="custom">自定义 OpenAI 兼容服务</option>
-              <option value="deepseek">DeepSeek</option>
-            </select>
-          </Field>
-        </fieldset>
-        {configureAuthentication ? (
-          <fieldset
-            className="editor-fields"
-            disabled={busy || unconfirmed || Boolean(saved.credential || saved.model)}
-          >
-            <Section title="上游认证">
-              <Field label="认证方式">
+      ) : (
+        <form id={formID} autoComplete="off" onSubmit={(event) => void submit(event)}>
+          {started && (
+            <div className="saved-resources" role="status">
+              <p>以下内容已保存，重试将自动跳过已完成项：</p>
+              <ul>
+                {savedEntries.map(
+                  ({ label, resource }) =>
+                    resource && (
+                      <li key={label + resource.name}>
+                        {label} · {'displayName' in resource ? title(resource) : resource.name}
+                      </li>
+                    ),
+                )}
+              </ul>
+            </div>
+          )}
+          {error && (
+            <div className="notice error" role="alert">
+              {error}
+            </div>
+          )}
+          {unconfirmed && (
+            <p className="notice warning" role="status">
+              当前步骤写入结果待确认，请先刷新列表核对后再继续。
+            </p>
+          )}
+
+          <fieldset className="editor-fields" disabled={busy || unconfirmed}>
+            <Field label="服务名称">
+              <input
+                aria-label="资源名称"
+                value={displayName}
+                onChange={(event) => setDisplayName(event.target.value)}
+                placeholder="例如：DeepSeek 官方"
+              />
+            </Field>
+
+            {!editing && (
+              <Field label="接入预设">
                 <select
-                  aria-label="认证方式"
-                  value={authentication}
-                  onChange={(event) => {
-                    setAuthentication(event.target.value as 'none' | 'existing' | 'new');
-                    setAPIKey('');
-                  }}
+                  aria-label="接入预设"
+                  value={preset}
+                  disabled={started}
+                  onChange={(event) => applyPreset(event.target.value)}
                 >
-                  <option value="none">不配置 API Key</option>
-                  <option value="existing">使用已有凭据</option>
-                  <option value="new">新建 API Key 凭据</option>
+                  <option value="custom">自定义 OpenAI 兼容服务</option>
+                  <option value="deepseek">DeepSeek</option>
+                  <option value="openai">OpenAI 官方</option>
                 </select>
               </Field>
-              {saved.credential ? (
-                <div className="readonly-control">{title(saved.credential)}</div>
-              ) : authentication === 'existing' ? (
-                <Field label="上游凭据">
-                  <CredentialPicker
-                    namespace={namespace}
-                    value={credentialName}
-                    onChange={setCredentialName}
-                    onCreate={() => setAuthentication('new')}
-                  />
-                </Field>
-              ) : authentication === 'new' ? (
-                <Field label="API Key">
+            )}
+
+            {!showAdvanced ? (
+              <div className="field">
+                <div className="field-label mode-switch-row">
+                  <span>上游地址（Base URL）</span>
+                  <button
+                    type="button"
+                    className="text-button muted"
+                    onClick={() => setShowAdvanced(true)}
+                  >
+                    高级连接（多节点 / SNI / 复用后端）
+                  </button>
+                </div>
+                <div className="field-control">
                   <input
-                    aria-label="API Key"
-                    name="upstream-api-key"
-                    type="password"
-                    autoComplete="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
+                    aria-label="上游地址"
+                    className="mono"
                     required
-                    value={apiKey}
-                    onChange={(event) => setAPIKey(event.target.value)}
+                    value={baseURL}
+                    placeholder="https://api.deepseek.com 或 http://10.0.12.8:8000/v1"
+                    onChange={(event) => handleURLChange(event.target.value)}
+                  />
+                  {baseURL.trim() && (
+                    <div className={'url-preview' + (parsed.ok ? '' : ' invalid')}>
+                      {parsed.ok ? (
+                        <>
+                          <span>{parsed.tls ? 'HTTPS · 系统 CA' : 'HTTP'}</span>
+                          <span className="mono">
+                            {parsed.address}:{parsed.port}
+                          </span>
+                          <span className="mono">路径前缀 {parsed.prefix}</span>
+                        </>
+                      ) : (
+                        <span>{parsed.error}</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="advanced-panel">
+                <div className="advanced-panel-head">
+                  <strong>高级连接设置</strong>
+                  {canReturnSimple && (
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => {
+                        if (backend.endpoints?.[0]?.address) {
+                          setBaseURL(formatBaseURL(backend, prefix));
+                        }
+                        setShowAdvanced(false);
+                      }}
+                    >
+                      切回单地址（Base URL）
+                    </button>
+                  )}
+                </div>
+                <Field label="API 路径前缀">
+                  <input
+                    aria-label="API 路径前缀"
+                    className="mono"
+                    value={prefix}
+                    placeholder="/v1"
+                    onChange={(event) => setPrefix(event.target.value)}
                   />
                 </Field>
-              ) : null}
-            </Section>
-          </fieldset>
-        ) : (
-          <p className="notice">凭据将使用当前认证策略的设置。</p>
-        )}
-        <details
-          className="model-connection"
-          open={showConnection}
-          onToggle={(event) => setShowConnection(event.currentTarget.open)}
-        >
-          <summary>网络连接与 API 路径</summary>
-          <div className="model-connection-body">
-            <fieldset
-              className="editor-fields"
-              disabled={busy || unconfirmed || Boolean(saved.model)}
-            >
-              <Field label="API 路径前缀">
-                <input
-                  aria-label="API 路径前缀"
-                  value={prefix}
-                  placeholder="/v1"
-                  onChange={(event) => setPrefix(event.target.value)}
-                />
-              </Field>
-            </fieldset>
-            <fieldset
-              className="editor-fields"
-              disabled={busy || unconfirmed || Boolean(saved.backend || saved.model)}
-            >
-              <Field label="后端服务来源">
-                <select
-                  aria-label="后端服务来源"
-                  value={connection}
-                  onChange={(event) => setConnection(event.target.value as 'existing' | 'new')}
-                >
-                  <option value="existing">使用已有后端服务</option>
-                  <option value="new">新建后端服务</option>
-                </select>
-              </Field>
-              {connection === 'existing' ? (
-                <Field label="后端服务">
-                  <ResourcePicker
-                    namespace={namespace}
-                    kind="backends"
-                    label="后端服务"
-                    value={backendName}
-                    onChange={setBackendName}
-                    onCreate={() => setConnection('new')}
-                  />
+                <Field label="连接模式">
+                  <select
+                    aria-label="后端服务来源"
+                    value={connection}
+                    disabled={Boolean(saved.backend)}
+                    onChange={(event) => setConnection(event.target.value as 'new' | 'existing')}
+                  >
+                    <option value="new">独立上游地址（推荐）</option>
+                    <option value="existing">复用已有后端服务</option>
+                  </select>
                 </Field>
+                {connection === 'existing' ? (
+                  <Field label="后端服务">
+                    <ResourcePicker
+                      namespace={namespace}
+                      kind="backends"
+                      label="后端服务"
+                      value={backendName}
+                      onChange={setBackendName}
+                      onCreate={() => setConnection('new')}
+                    />
+                  </Field>
+                ) : (
+                  <BackendAdvancedFields
+                    value={backend}
+                    onChange={(next) => {
+                      setBackend(next);
+                      if ((next.endpoints?.length ?? 0) === 1 && next.endpoints?.[0]?.address) {
+                        setBaseURL(formatBaseURL(next, prefix));
+                      }
+                    }}
+                  />
+                )}
+              </div>
+            )}
+
+            {configureAuthentication ? (
+              complexPolicies ? (
+                <div className="notice warning" role="status">
+                  当前服务关联了共享或多条认证策略（
+                  {policies.map((policy) => (
+                    <span key={policy.name} className="inline-policy-chip">
+                      <CredentialName
+                        namespace={namespace}
+                        name={policy.spec.apiKey.secretRef.name}
+                      />
+                      （{policyState(policy).label}）
+                    </span>
+                  ))}
+                  ），为避免误影响其他模型，请前往{' '}
+                  <Link
+                    to={'/credentials' + namespaceSearch(namespace, { view: 'policies' })}
+                    onClick={close}
+                  >
+                    凭据 → 高级策略
+                  </Link>{' '}
+                  调整。
+                </div>
               ) : (
-                <BackendFields value={backend} onChange={setBackend} />
-              )}
-            </fieldset>
-          </div>
-        </details>
-      </form>
-    </EditorSurface>
+                <Field label="上游 API Key">
+                  <div className="segmented-control" role="radiogroup" aria-label="认证方式">
+                    {[
+                      { value: 'none', label: '不配置' },
+                      { value: 'existing', label: '已有凭据' },
+                      { value: 'new', label: '填新 Key' },
+                    ].map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        className={authentication === option.value ? 'active' : ''}
+                        disabled={Boolean(saved.credential)}
+                        onClick={() => {
+                          setAuthentication(option.value as 'none' | 'existing' | 'new');
+                          setAPIKey('');
+                        }}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                  {saved.credential ? (
+                    <div className="readonly-control">{title(saved.credential)}</div>
+                  ) : authentication === 'existing' ? (
+                    <CredentialPicker
+                      namespace={namespace}
+                      value={credentialName}
+                      onChange={setCredentialName}
+                      onCreate={() => setAuthentication('new')}
+                    />
+                  ) : authentication === 'new' ? (
+                    <div className="inline-key-fields">
+                      <input
+                        aria-label="凭据名称"
+                        value={newCredentialName}
+                        placeholder="凭据名称（可留空自动命名）"
+                        onChange={(event) => setNewCredentialName(event.target.value)}
+                      />
+                      <input
+                        aria-label="API Key"
+                        name="upstream-api-key"
+                        type="password"
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        required
+                        placeholder="sk-..."
+                        value={apiKey}
+                        onChange={(event) => setAPIKey(event.target.value)}
+                      />
+                    </div>
+                  ) : null}
+                </Field>
+              )
+            ) : (
+              <p className="notice">凭据由当前认证策略统一管理。</p>
+            )}
+          </fieldset>
+        </form>
+      )}
+    </Drawer>
   );
 }

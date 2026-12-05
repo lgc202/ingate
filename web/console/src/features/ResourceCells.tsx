@@ -1,3 +1,6 @@
+import { useEffect, useState } from 'react';
+import { getResource } from '../api/resources';
+import { CredentialName } from '../components/CredentialPicker';
 import { ResourceName } from '../components/ResourceName';
 import {
   timestamp,
@@ -11,16 +14,64 @@ import {
   type ModelRoute,
   type MCPRoute,
 } from '../domain/resources';
+import { policyState, type BackendSecurityPolicy } from '../domain/security';
+import { formatBaseURL } from '../domain/url';
+
+function ModelServiceURLCell({
+  namespace,
+  backendName,
+  prefix,
+}: {
+  namespace: string;
+  backendName: string;
+  prefix: string;
+}) {
+  const [backend, setBackend] = useState<Backend>();
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!backendName) return;
+    const controller = new AbortController();
+    setFailed(false);
+    getResource(namespace, 'backends', backendName, controller.signal).then(
+      (found) => {
+        if (!controller.signal.aborted) setBackend(found);
+      },
+      () => {
+        if (!controller.signal.aborted) setFailed(true);
+      },
+    );
+    return () => controller.abort();
+  }, [namespace, backendName]);
+
+  if (!backendName) return <span className="muted">未配置</span>;
+  if (backend) {
+    const url = formatBaseURL(backend, prefix);
+    const extra = (backend.endpoints?.length ?? 0) - 1;
+    return (
+      <span className="mono">
+        {url || backendName}
+        {extra > 0 && <span className="muted"> (+{extra} 节点)</span>}
+      </span>
+    );
+  }
+  if (failed) return <span className="mono muted">{backendName}</span>;
+  return <span className="muted">读取中…</span>;
+}
 
 export function ResourceCells({
   kind,
   resource,
   onDetail,
+  onViewGatewayRoutes,
+  policies = [],
   disabled = false,
 }: {
   kind: Kind;
   resource: AnyResource;
   onDetail: () => void;
+  onViewGatewayRoutes?: (gateway: Gateway) => void;
+  policies?: BackendSecurityPolicy[];
   disabled?: boolean;
 }) {
   const name = (
@@ -40,14 +91,29 @@ export function ResourceCells({
         <td className="mono">
           {gateway.listeners?.map((listener) => (
             <div key={listener.name}>
-              {listener.name} · HTTP :{listener.port}
+              HTTP :{listener.port}
+              {gateway.listeners && gateway.listeners.length > 1 ? ` · ${listener.name}` : ''}
             </div>
           ))}
         </td>
         <td className="mono muted">
           {gateway.listeners?.map((listener) => (
-            <div key={listener.name}>{listener.hostname || '全部主机名'}</div>
+            <div key={listener.name}>{listener.hostname || '全部域名'}</div>
           ))}
+        </td>
+        <td>
+          {onViewGatewayRoutes ? (
+            <button
+              type="button"
+              className="text-button"
+              disabled={disabled}
+              onClick={() => onViewGatewayRoutes(gateway)}
+            >
+              查看路由
+            </button>
+          ) : (
+            '—'
+          )}
         </td>
         {created}
       </>
@@ -56,16 +122,14 @@ export function ResourceCells({
 
   if (kind === 'backends') {
     const backend = resource as Backend;
+    const url = formatBaseURL(backend);
+    const extra = (backend.endpoints?.length ?? 0) - 1;
     return (
       <>
         {name}
         <td className="mono">
-          {backend.endpoints?.map((endpoint) => (
-            <div key={endpoint.address + ':' + endpoint.port}>
-              {endpoint.address}:{endpoint.port}
-              {backend.endpoints && backend.endpoints.length > 1 ? ` (w=${endpoint.weight})` : ''}
-            </div>
-          ))}
+          {url || '—'}
+          {extra > 0 && <span className="muted"> (+{extra} 节点)</span>}
         </td>
         <td>{backend.tls ? 'HTTPS · 系统 CA' : 'HTTP'}</td>
         {created}
@@ -74,20 +138,39 @@ export function ResourceCells({
   }
 
   if (kind === 'ai-backends') {
-    const backend = resource as AIBackend;
+    const ai = resource as AIBackend;
+    const matched = policies.filter((policy) =>
+      policy.spec.targetRefs.some((target) => target.name === ai.name),
+    );
+    const primary = matched[0];
+    const state = primary ? policyState(primary) : undefined;
+    const statusText =
+      state?.tone === 'success' ? '正常' : state?.tone === 'error' ? '异常' : state?.label;
+
     return (
       <>
         {name}
         <td>
-          <ResourceName
+          <ModelServiceURLCell
             namespace={resource.namespace}
-            kind="backends"
-            name={backend.backendRef?.name ?? ''}
-            link
+            backendName={ai.backendRef?.name ?? ''}
+            prefix={ai.schema?.prefix || '/v1'}
           />
         </td>
-        <td className="mono">
-          {backend.schema?.name || 'OpenAI'} · {backend.schema?.prefix || '/v1'}
+        <td>
+          {primary ? (
+            <div className="cell-auth">
+              <CredentialName
+                namespace={resource.namespace}
+                name={primary.spec.apiKey.secretRef.name}
+              />
+              {statusText && (
+                <span className={'status-dot ' + (state?.tone ?? 'neutral')}>{statusText}</span>
+              )}
+            </div>
+          ) : (
+            <span className="status-dot muted">未配置</span>
+          )}
         </td>
         {created}
       </>
@@ -99,12 +182,8 @@ export function ResourceCells({
     <td>
       {route.parentRefs?.map((parent) => (
         <div key={parent.name + ':' + (parent.sectionName ?? '')}>
-          <ResourceName namespace={resource.namespace} kind="gateways" name={parent.name} link />
-          {parent.sectionName ? (
-            <span className="muted"> · {parent.sectionName}</span>
-          ) : (
-            <span className="muted"> · 全部入口</span>
-          )}
+          <ResourceName namespace={resource.namespace} kind="gateways" name={parent.name} />
+          {parent.sectionName && <span className="muted"> · {parent.sectionName}</span>}
         </div>
       ))}
     </td>
@@ -139,7 +218,6 @@ export function ResourceCells({
                   namespace={resource.namespace}
                   kind="backends"
                   name={ref.name}
-                  link
                 />
               ))}
             </div>
@@ -168,6 +246,15 @@ export function ResourceCells({
                     )
                     .join(' / ')
                 : '所有模型'}
+              {rule.backendRefs?.some((ref) => ref.modelNameOverride) && (
+                <span className="muted">
+                  {' → '}
+                  {rule.backendRefs
+                    .map((ref) => ref.modelNameOverride)
+                    .filter(Boolean)
+                    .join(', ')}
+                </span>
+              )}
             </div>
           ))}
         </td>
@@ -175,17 +262,12 @@ export function ResourceCells({
           {model.rules?.map((rule, index) => (
             <div key={index}>
               {rule.backendRefs?.map((ref) => (
-                <div key={ref.name}>
-                  <ResourceName
-                    namespace={resource.namespace}
-                    kind="ai-backends"
-                    name={ref.name}
-                    link
-                  />
-                  {ref.modelNameOverride && (
-                    <span className="cell-sub mono">→ {ref.modelNameOverride}</span>
-                  )}
-                </div>
+                <ResourceName
+                  key={ref.name}
+                  namespace={resource.namespace}
+                  kind="ai-backends"
+                  name={ref.name}
+                />
               ))}
             </div>
           ))}
@@ -204,8 +286,8 @@ export function ResourceCells({
       <td>
         {mcp.backendRefs?.map((ref) => (
           <div key={ref.name}>
-            <ResourceName namespace={resource.namespace} kind="backends" name={ref.name} link />
-            <span className="muted mono"> · {ref.path ?? '/mcp'}</span>
+            <ResourceName namespace={resource.namespace} kind="backends" name={ref.name} />
+            <span className="mono muted"> · {ref.path ?? '/mcp'}</span>
           </div>
         ))}
       </td>

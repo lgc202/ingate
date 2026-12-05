@@ -1,12 +1,13 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { listResources } from '../../api/resources';
 import { Field, Section } from '../../components/ui';
 import {
   ListenerPicker,
   ResourcePicker,
   type CreateResource,
 } from '../../components/ResourcePicker';
-import type { ParentRef, Gateway } from '../../domain/resources';
+import { title, type ParentRef, type Gateway } from '../../domain/resources';
 
 export function ParentsFields({
   namespace,
@@ -20,12 +21,65 @@ export function ParentsFields({
   onCreate?: CreateResource;
 }) {
   const [createdGateways, setCreatedGateways] = useState(() => new Map<string, Gateway>());
+  const [autoGateway, setAutoGateway] = useState<Gateway>();
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    if (parents.length !== 1 || parents[0].name) return;
+    const controller = new AbortController();
+    listResources(namespace, 'gateways', { pageNum: 1, pageSize: 2 }, controller.signal)
+      .then((page) => {
+        if (controller.signal.aborted) return;
+        if (page.total === 1 && page.items.length === 1) {
+          const only = page.items[0];
+          setAutoGateway(only);
+          onChange([
+            {
+              name: only.name,
+              sectionName: only.listeners?.length === 1 ? only.listeners[0].name : '',
+            },
+          ]);
+        }
+      })
+      .catch(() => {
+        /* ignore auto-select errors; manual picker remains available */
+      });
+    return () => controller.abort();
+    // 仅在新建且尚未选择网关时探测一次唯一网关。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [namespace]);
+
   const update = (index: number, parent: ParentRef) =>
     onChange(parents.map((item, current) => (current === index ? parent : item)));
 
+  const showCompact =
+    !expanded && autoGateway && parents.length === 1 && parents[0].name === autoGateway.name;
+
+  if (showCompact) {
+    const listener = autoGateway.listeners?.find((item) => item.name === parents[0].sectionName);
+    const portLabel = listener
+      ? `HTTP :${listener.port}`
+      : autoGateway.listeners?.length
+        ? `${autoGateway.listeners.length} 个入口`
+        : '';
+
+    return (
+      <div className="auto-gateway-bar">
+        <span>
+          <span className="muted">入口网关：</span>
+          <strong>{title(autoGateway)}</strong>
+          {portLabel && <span className="mono muted"> · {portLabel}</span>}
+        </span>
+        <button type="button" className="text-button" onClick={() => setExpanded(true)}>
+          更改
+        </button>
+      </div>
+    );
+  }
+
   return (
     <Section
-      title="入口配置"
+      title="入口网关"
       action={
         <button
           type="button"
