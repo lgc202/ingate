@@ -1,6 +1,6 @@
 import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 import { Field, Section } from '../../components/ui';
-import { ResourcePicker } from '../../components/ResourcePicker';
+import { ResourcePicker, type CreateResource } from '../../components/ResourcePicker';
 import { ParentsFields } from './ParentsFields';
 import type { ModelRoute, ModelRule, Spec } from '../../domain/resources';
 
@@ -8,10 +8,12 @@ export function ModelRouteFields({
   namespace,
   value,
   onChange,
+  onCreate,
 }: {
   namespace: string;
   value: Spec<ModelRoute>;
   onChange: (value: Spec<ModelRoute>) => void;
+  onCreate?: CreateResource;
 }) {
   const rules = value.rules ?? [];
   const update = (index: number, rule: ModelRule) =>
@@ -28,6 +30,7 @@ export function ModelRouteFields({
   return (
     <>
       <ParentsFields
+        onCreate={onCreate}
         namespace={namespace}
         parents={value.parentRefs ?? []}
         onChange={(parentRefs) => onChange({ ...value, parentRefs })}
@@ -169,6 +172,7 @@ export function ModelRouteFields({
           )}
           <Field label="模型服务">
             <ResourcePicker
+              onCreate={onCreate}
               namespace={namespace}
               kind="ai-backends"
               label={`模型服务 ${index + 1}`}

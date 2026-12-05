@@ -1,4 +1,3 @@
-import { Layers3, Server, BrainCircuit, GitBranch } from 'lucide-react';
 import { ResourceName } from '../components/ResourceName';
 import {
   timestamp,
@@ -24,38 +23,28 @@ export function ResourceCells({
   onDetail: () => void;
   disabled?: boolean;
 }) {
-  const Icon =
-    kind === 'gateways'
-      ? Layers3
-      : kind === 'ai-backends'
-        ? BrainCircuit
-        : kind === 'backends'
-          ? Server
-          : GitBranch;
   const name = (
     <td>
-      <button className="name-button" disabled={disabled} onClick={onDetail}>
-        <Icon />
+      <button type="button" className="name-button" disabled={disabled} onClick={onDetail}>
         <span>{title(resource)}</span>
       </button>
     </td>
   );
   const created = <td className="timestamp">{timestamp(resource.createTime)}</td>;
+
   if (kind === 'gateways') {
     const gateway = resource as Gateway;
     return (
       <>
         {name}
-        <td>
+        <td className="mono">
           {gateway.listeners?.map((listener) => (
             <div key={listener.name}>
-              <span className="badge">
-                {listener.name} · HTTP :{listener.port}
-              </span>
+              {listener.name} · HTTP :{listener.port}
             </div>
           ))}
         </td>
-        <td className="mono">
+        <td className="mono muted">
           {gateway.listeners?.map((listener) => (
             <div key={listener.name}>{listener.hostname || '全部主机名'}</div>
           ))}
@@ -64,59 +53,63 @@ export function ResourceCells({
       </>
     );
   }
+
   if (kind === 'backends') {
     const backend = resource as Backend;
     return (
       <>
         {name}
-        <td>
-          <span className="badge">应用 / MCP</span>
-        </td>
         <td className="mono">
           {backend.endpoints?.map((endpoint) => (
             <div key={endpoint.address + ':' + endpoint.port}>
               {endpoint.address}:{endpoint.port}
+              {backend.endpoints && backend.endpoints.length > 1 ? ` (w=${endpoint.weight})` : ''}
             </div>
           ))}
         </td>
-        <td>{backend.tls ? 'HTTPS' : 'HTTP'}</td>
+        <td>{backend.tls ? 'HTTPS · 系统 CA' : 'HTTP'}</td>
         {created}
       </>
     );
   }
+
   if (kind === 'ai-backends') {
     const backend = resource as AIBackend;
     return (
       <>
         {name}
         <td>
-          <span className="badge model">模型服务</span>
-        </td>
-        <td>
           <ResourceName
             namespace={resource.namespace}
             kind="backends"
             name={backend.backendRef?.name ?? ''}
+            link
           />
         </td>
-        <td>
-          {backend.schema?.name} · {backend.schema?.prefix || '/v1'}
+        <td className="mono">
+          {backend.schema?.name || 'OpenAI'} · {backend.schema?.prefix || '/v1'}
         </td>
         {created}
       </>
     );
   }
+
   const route = resource as HTTPRoute | ModelRoute | MCPRoute;
   const parents = (
-    <td className="mono">
+    <td>
       {route.parentRefs?.map((parent) => (
         <div key={parent.name + ':' + (parent.sectionName ?? '')}>
-          <ResourceName namespace={resource.namespace} kind="gateways" name={parent.name} />
-          {parent.sectionName ? ' · ' + parent.sectionName : ' · 全部入口'}
+          <ResourceName namespace={resource.namespace} kind="gateways" name={parent.name} link />
+          {parent.sectionName ? (
+            <span className="muted"> · {parent.sectionName}</span>
+          ) : (
+            <span className="muted"> · 全部入口</span>
+          )}
         </div>
       ))}
     </td>
   );
+
   if (kind === 'http-routes') {
     const http = resource as HTTPRoute;
     return (
@@ -137,7 +130,7 @@ export function ResourceCells({
             </div>
           ))}
         </td>
-        <td className="mono">
+        <td>
           {http.rules?.map((rule, index) => (
             <div key={index}>
               {rule.backendRefs?.map((ref) => (
@@ -146,6 +139,7 @@ export function ResourceCells({
                   namespace={resource.namespace}
                   kind="backends"
                   name={ref.name}
+                  link
                 />
               ))}
             </div>
@@ -155,6 +149,7 @@ export function ResourceCells({
       </>
     );
   }
+
   if (kind === 'model-routes') {
     const model = resource as ModelRoute;
     return (
@@ -178,11 +173,18 @@ export function ResourceCells({
         </td>
         <td>
           {model.rules?.map((rule, index) => (
-            <div className="mono" key={index}>
+            <div key={index}>
               {rule.backendRefs?.map((ref) => (
                 <div key={ref.name}>
-                  <ResourceName namespace={resource.namespace} kind="ai-backends" name={ref.name} />
-                  {ref.modelNameOverride ? ' → ' + ref.modelNameOverride : ''}
+                  <ResourceName
+                    namespace={resource.namespace}
+                    kind="ai-backends"
+                    name={ref.name}
+                    link
+                  />
+                  {ref.modelNameOverride && (
+                    <span className="cell-sub mono">→ {ref.modelNameOverride}</span>
+                  )}
                 </div>
               ))}
             </div>
@@ -192,17 +194,18 @@ export function ResourceCells({
       </>
     );
   }
+
   const mcp = resource as MCPRoute;
   return (
     <>
       {name}
       {parents}
       <td className="mono">{mcp.path ?? '/mcp'}</td>
-      <td className="mono">
+      <td>
         {mcp.backendRefs?.map((ref) => (
           <div key={ref.name}>
-            <ResourceName namespace={resource.namespace} kind="backends" name={ref.name} /> ·{' '}
-            {ref.path ?? '/mcp'}
+            <ResourceName namespace={resource.namespace} kind="backends" name={ref.name} link />
+            <span className="muted mono"> · {ref.path ?? '/mcp'}</span>
           </div>
         ))}
       </td>

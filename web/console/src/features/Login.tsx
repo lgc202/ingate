@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { request, errorMessage } from '../api/client';
 
 export function Login({ onLogin }: { onLogin: (username: string) => void }) {
@@ -30,16 +31,20 @@ export function Login({ onLogin }: { onLogin: (username: string) => void }) {
     <main className="login-page">
       <form className="login-card" onSubmit={submit}>
         <div className="brand">
-          <span className="brand-mark">E</span>
+          <span className="brand-mark" aria-hidden="true">
+            <ArrowRight />
+          </span>
           <strong>Ingate</strong>
         </div>
-        <h1>登录管理控制台</h1>
+        <h1>登录控制台</h1>
+        <p className="login-subtitle">API 与 AI 网关管理平台</p>
         <label htmlFor="login-username">用户名</label>
         <input
           id="login-username"
           autoComplete="username"
           required
           maxLength={64}
+          placeholder="请输入管理员用户名"
           value={username}
           onChange={(event) => setUsername(event.target.value)}
           disabled={busy}
@@ -50,6 +55,7 @@ export function Login({ onLogin }: { onLogin: (username: string) => void }) {
           type="password"
           autoComplete="current-password"
           required
+          placeholder="请输入密码"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           disabled={busy}

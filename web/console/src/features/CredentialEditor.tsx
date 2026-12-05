@@ -9,11 +9,13 @@ export function CredentialEditor({
   observed,
   onClose,
   onSaved,
+  returnLabel,
 }: {
   namespace: string;
   observed?: Credential;
   onClose: () => void;
   onSaved: (credential: Credential) => void;
+  returnLabel?: string;
 }) {
   const [displayName, setDisplayName] = useState(observed?.displayName ?? '');
   const [replaceKey, setReplaceKey] = useState(!observed);
@@ -49,21 +51,22 @@ export function CredentialEditor({
 
   return (
     <Drawer
+      size="compact"
       namespace={namespace}
       title={observed ? '编辑凭据' : '创建凭据'}
       onClose={close}
       footer={
         <>
           <button className="button" disabled={busy} onClick={close}>
-            取消
+            {returnLabel || '取消'}
           </button>
           <button className="button primary" form={formID} type="submit" disabled={busy}>
-            {busy ? '保存中…' : observed ? '保存修改' : '创建凭据'}
+            {busy ? '保存中…' : observed ? '保存修改' : returnLabel ? '保存凭据并继续' : '创建凭据'}
           </button>
         </>
       }
     >
-      <form id={formID} onSubmit={(event) => void submit(event)}>
+      <form id={formID} autoComplete="off" onSubmit={(event) => void submit(event)}>
         <fieldset className="editor-fields" disabled={busy}>
           {error && (
             <div className="notice error" role="alert">
@@ -99,9 +102,12 @@ export function CredentialEditor({
               >
                 <input
                   aria-label="API Key"
+                  name="upstream-api-key"
                   type="password"
                   required
-                  autoComplete="new-password"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   value={apiKey}
                   placeholder="输入提供商 API Key"
                   onChange={(event) => setAPIKey(event.target.value)}

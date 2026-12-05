@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { KeyRound, Plus, RefreshCw } from 'lucide-react';
+import { Plus, RefreshCw } from 'lucide-react';
 import { errorMessage } from '../api/client';
 import { deleteSecurityResource, getSecurityResource } from '../api/security';
 import { useSecurityPage } from '../api/useSecurityPage';
-import { Confirm, StatePanel } from '../components/ui';
+import { Confirm, StatePanel, Tabs } from '../components/ui';
 import { RowActions } from '../components/RowActions';
 import { ResourceName } from '../components/ResourceName';
 import { CredentialName } from '../components/CredentialPicker';
@@ -140,10 +140,11 @@ function SecurityCollection({
   };
 
   return (
-    <>
+    <div className="list-page">
       <header className="page-heading">
         <h1>凭据</h1>
         <button
+          type="button"
           className="button primary"
           disabled={opening || deleting}
           onClick={() => {
@@ -152,46 +153,42 @@ function SecurityCollection({
           }}
         >
           <Plus />
-          创建{label}
+          新建{label}
         </button>
       </header>
-      <div className="security-tabs" role="tablist" aria-label="凭据管理">
-        {(['credentials', 'backend-security-policies'] as const).map((tab) => (
-          <button
-            key={tab}
-            id={'security-' + tab}
-            type="button"
-            role="tab"
-            aria-controls="security-content"
-            aria-selected={kind === tab}
-            tabIndex={kind === tab ? 0 : -1}
-            onClick={() => onKindChange(tab)}
-            onKeyDown={(event) => {
-              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-              event.preventDefault();
-              const next = tab === 'credentials' ? 'backend-security-policies' : 'credentials';
-              onKindChange(next);
-            }}
-          >
-            {tab === 'credentials' ? 'API Key' : '认证策略'}
-          </button>
-        ))}
-      </div>
-      <div id="security-content" role="tabpanel" aria-labelledby={'security-' + kind}>
+      <Tabs
+        label="凭据管理"
+        items={[
+          { value: 'credentials', label: 'API Key' },
+          { value: 'backend-security-policies', label: '认证策略' },
+        ]}
+        value={kind}
+        onChange={onKindChange}
+        panelId="security-content"
+        idPrefix="security"
+      />
+      <div
+        className="collection-body"
+        id="security-content"
+        role="tabpanel"
+        aria-labelledby={'security-' + kind}
+      >
         {notice && (
           <div
             className={'notice ' + noticeTone}
             role={noticeTone === 'error' ? 'alert' : 'status'}
           >
             {notice}
-            <button aria-label="关闭提示" onClick={() => setNotice('')}>
+            <button type="button" aria-label="关闭提示" onClick={() => setNotice('')}>
               ×
             </button>
           </div>
         )}
-        <section className="panel">
+        <section className="table-card">
           <header className="list-heading">
-            <strong>{label}列表</strong>
+            <span className="collection-count">
+              {result.page ? `本页 ${result.page.items.length} 项` : label}
+            </span>
             <div className="list-tools">
               {result.loading && result.page && (
                 <span className="refresh-status" role="status">
@@ -251,12 +248,12 @@ function SecurityCollection({
                       {kind === 'credentials' ? (
                         <td>
                           <button
+                            type="button"
                             className="name-button"
                             title={resource.name}
                             disabled={opening || deleting || result.loading}
                             onClick={() => void open(resource, false)}
                           >
-                            <KeyRound />
                             <span>{credentialTitle(resource as Credential)}</span>
                           </button>
                         </td>
@@ -383,7 +380,7 @@ function SecurityCollection({
           </Confirm>
         )}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -394,7 +391,7 @@ function PolicyCells({ namespace, policy }: { namespace: string; policy: Backend
       <td>
         {policy.spec.targetRefs.map((target) => (
           <div key={target.name}>
-            <ResourceName namespace={namespace} kind="ai-backends" name={target.name} />
+            <ResourceName namespace={namespace} kind="ai-backends" name={target.name} link />
           </div>
         ))}
       </td>

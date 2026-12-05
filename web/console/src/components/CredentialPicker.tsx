@@ -3,15 +3,18 @@ import { getSecurityResource } from '../api/security';
 import { useSecurityPage } from '../api/useSecurityPage';
 import { APIError, errorMessage } from '../api/client';
 import { credentialTitle, type Credential } from '../domain/security';
+import { ResourceSelect } from './ResourceSelect';
 
 export function CredentialPicker({
   namespace,
   value,
   onChange,
+  onCreate,
 }: {
   namespace: string;
   value: string;
   onChange: (value: string) => void;
+  onCreate?: (select: (credential: Credential) => void) => void;
 }) {
   const [tokens, setTokens] = useState(['']);
   const [pageIndex, setPageIndex] = useState(0);
@@ -22,7 +25,9 @@ export function CredentialPicker({
   const items = result.page?.items ?? [];
 
   useEffect(() => {
-    setSelected(undefined);
+    setSelected((current) =>
+      current?.name === value && current.namespace === namespace ? current : undefined,
+    );
     setSelectionError('');
     if (!value) return;
     const controller = new AbortController();
@@ -40,26 +45,44 @@ export function CredentialPicker({
     return () => controller.abort();
   }, [namespace, value, revision]);
 
+  const option = (credential: Credential) => ({
+    value: credential.name,
+    label: credentialTitle(credential),
+    detail:
+      items.filter((item) => credentialTitle(item) === credentialTitle(credential)).length > 1
+        ? credential.name
+        : 'API Key',
+  });
+
   return (
-    <div className="resource-picker">
-      <select
-        aria-label="上游凭据"
-        required
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        <option value="">{result.loading ? '正在加载…' : '请选择凭据'}</option>
-        {value && !items.some((item) => item.name === value) && (
-          <option value={value}>
-            {selected?.name === value ? credentialTitle(selected) : '当前凭据引用'} · {value}
-          </option>
-        )}
-        {items.map((credential) => (
-          <option key={credential.name} value={credential.name}>
-            {credentialTitle(credential)} · {credential.name}
-          </option>
-        ))}
-      </select>
+    <ResourceSelect
+      label="上游凭据"
+      value={value}
+      options={items.map(option)}
+      selected={selected?.name === value ? option(selected) : undefined}
+      loading={result.loading}
+      error={result.error === undefined ? selectionError : errorMessage(result.error)}
+      onChange={onChange}
+      onRetry={() => {
+        setTokens(['']);
+        setPageIndex(0);
+        setRevision((current) => current + 1);
+      }}
+      searchPlaceholder="搜索本页凭据…"
+      createLabel="新建凭据"
+      onCreate={
+        onCreate
+          ? () =>
+              onCreate((credential) => {
+                setSelected(credential);
+                setTokens(['']);
+                setPageIndex(0);
+                setRevision((current) => current + 1);
+                onChange(credential.name);
+              })
+          : undefined
+      }
+    >
       {(pageIndex > 0 || result.page?.nextPageToken) && (
         <div className="picker-pages">
           <button
@@ -85,30 +108,7 @@ export function CredentialPicker({
           </button>
         </div>
       )}
-      {result.error !== undefined && (
-        <div>
-          <p className="error" role="alert">
-            {errorMessage(result.error)}
-          </p>
-          <button
-            className="text-button"
-            type="button"
-            onClick={() => {
-              setTokens(['']);
-              setPageIndex(0);
-              setRevision((value) => value + 1);
-            }}
-          >
-            重新加载凭据
-          </button>
-        </div>
-      )}
-      {selectionError && (
-        <p className="error" role="alert">
-          {selectionError}
-        </p>
-      )}
-    </div>
+    </ResourceSelect>
   );
 }
 

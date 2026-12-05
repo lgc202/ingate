@@ -1,6 +1,6 @@
 import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 import { Field, Section } from '../../components/ui';
-import { ResourcePicker } from '../../components/ResourcePicker';
+import { ResourcePicker, type CreateResource } from '../../components/ResourcePicker';
 import { ParentsFields } from './ParentsFields';
 import type { HTTPRoute, HTTPRule, HTTPMatch, Spec } from '../../domain/resources';
 
@@ -8,10 +8,12 @@ export function HTTPRouteFields({
   namespace,
   value,
   onChange,
+  onCreate,
 }: {
   namespace: string;
   value: Spec<HTTPRoute>;
   onChange: (value: Spec<HTTPRoute>) => void;
+  onCreate?: CreateResource;
 }) {
   const rules = value.rules ?? [];
   const update = (index: number, rule: HTTPRule) =>
@@ -28,6 +30,7 @@ export function HTTPRouteFields({
   return (
     <>
       <ParentsFields
+        onCreate={onCreate}
         namespace={namespace}
         parents={value.parentRefs ?? []}
         onChange={(parentRefs) => onChange({ ...value, parentRefs })}
@@ -171,6 +174,7 @@ export function HTTPRouteFields({
           ))}
           <Field label="目标服务">
             <ResourcePicker
+              onCreate={onCreate}
               namespace={namespace}
               kind="backends"
               label={`目标服务 ${index + 1}`}

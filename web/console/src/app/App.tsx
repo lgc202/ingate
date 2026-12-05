@@ -1,11 +1,54 @@
-import { Component, useEffect, useState, type ReactNode, type FormEvent } from 'react';
+import { Component, useEffect, useRef, useState, type ReactNode, type FormEvent } from 'react';
 import { NavLink, Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
-import { Layers3, GitBranch, Server, Folder, CircleUserRound, KeyRound } from 'lucide-react';
+import {
+  Layers3,
+  GitBranch,
+  Server,
+  KeyRound,
+  ChevronDown,
+  LogOut,
+  Lock,
+  Moon,
+  Sun,
+  ArrowRight,
+} from 'lucide-react';
 import { ResourcePage } from '../features/ResourcePage';
+import { ResourceDetailPage } from '../features/ResourceDetailPage';
+import { ResourceEditorPage } from '../features/ResourceEditorPage';
 import { CredentialsPage } from '../features/CredentialsPage';
 import { APIError, errorMessage, request } from '../api/client';
 import { Login } from '../features/Login';
 import { StatePanel } from '../components/ui';
+import { ChangePasswordModal } from '../components/ChangePasswordModal';
+
+const RECENT_NS_KEY = 'ingate:recent-namespaces';
+const THEME_KEY = 'ingate:theme';
+
+function loadRecentNamespaces(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_NS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string' && item.length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentNamespace(namespace: string): string[] {
+  const next = [namespace, ...loadRecentNamespaces().filter((item) => item !== namespace)].slice(
+    0,
+    6,
+  );
+  try {
+    localStorage.setItem(RECENT_NS_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore storage errors */
+  }
+  return next;
+}
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -32,13 +75,59 @@ export function App() {
   const [params, setParams] = useSearchParams();
   const namespace = params.get('namespace') ?? '';
   const [draftNamespace, setDraftNamespace] = useState(namespace);
+  const [recentNamespaces, setRecentNamespaces] = useState<string[]>(loadRecentNamespaces);
+  const namespaceMenu = useRef<HTMLDetailsElement>(null);
   const [account, setAccount] = useState('');
   const [checkingAccount, setCheckingAccount] = useState(true);
   const [accountError, setAccountError] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordNotice, setPasswordNotice] = useState('');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'dark' || saved === 'light') return saved;
+    } catch {
+      /* ignore */
+    }
+    return 'light';
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      /* ignore */
+    }
+  }, [theme]);
 
   useEffect(() => {
     setDraftNamespace(namespace);
+    if (namespace) setRecentNamespaces(saveRecentNamespace(namespace));
   }, [namespace]);
+
+  useEffect(() => {
+    if (!passwordNotice) return;
+    const timer = setTimeout(() => setPasswordNotice(''), 4000);
+    return () => clearTimeout(timer);
+  }, [passwordNotice]);
+
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      const menu = namespaceMenu.current;
+      if (menu && !menu.contains(event.target as Node)) menu.open = false;
+    };
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && namespaceMenu.current) namespaceMenu.current.open = false;
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', keyboard);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', keyboard);
+    };
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     request<{ account: { username: string } }>('/accounts/me', {
@@ -78,105 +167,259 @@ export function App() {
     );
   if (!account) return <Login onLogin={setAccount} />;
 
+  const switchNamespace = (nextNamespace: string) => {
+    const trimmed = nextNamespace.trim();
+    if (!trimmed) return;
+    const next = new URLSearchParams(params);
+    next.set('namespace', trimmed);
+    setParams(next);
+    namespaceMenu.current?.removeAttribute('open');
+  };
+
   const selectNamespace = (event: FormEvent) => {
     event.preventDefault();
-    setParams({ namespace: draftNamespace.trim() });
+    switchNamespace(draftNamespace);
   };
+
   const navigation = [
     { path: '/gateways', label: '网关', icon: Layers3 },
     { path: '/routes', label: '路由', icon: GitBranch },
     { path: '/services', label: '服务', icon: Server },
     { path: '/credentials', label: '凭据', icon: KeyRound },
   ];
-  const search = params.toString() ? '?' + params.toString() : '';
+  const search = namespace ? '?' + new URLSearchParams({ namespace }) : '';
+
+  const requireNamespace = (element: ReactNode) =>
+    namespace ? (
+      element
+    ) : (
+      <StatePanel title="选择命名空间" message="在左侧顶部选择或输入要管理的命名空间。" />
+    );
 
   return (
     <ErrorBoundary>
       <div className="shell">
         <aside className="sidebar">
-          <div className="brand">
-            <span className="brand-mark">E</span>
-            <strong>Ingate</strong>
+          <div className="sidebar-top">
+            <div className="brand">
+              <span className="brand-mark" aria-hidden="true">
+                <ArrowRight />
+              </span>
+              <strong>Ingate</strong>
+            </div>
+
+            <details className="namespace-menu" ref={namespaceMenu}>
+              <summary>
+                <span className="ns-summary-text">
+                  <span className="ns-prefix">空间</span>
+                  <strong>{namespace || '请选择'}</strong>
+                </span>
+                <ChevronDown />
+              </summary>
+              <div className="namespace-popover">
+                {recentNamespaces.length > 0 && (
+                  <div className="ns-recent">
+                    <span className="ns-recent-label">最近使用</span>
+                    <div className="ns-recent-list">
+                      {recentNamespaces.map((item) => (
+                        <button
+                          key={item}
+                          type="button"
+                          className={item === namespace ? 'ns-chip active' : 'ns-chip'}
+                          onClick={() => switchNamespace(item)}
+                        >
+                          {item}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <form className="namespace-form" onSubmit={selectNamespace}>
+                  <label htmlFor="namespace">切换命名空间</label>
+                  <input
+                    id="namespace"
+                    value={draftNamespace}
+                    required
+                    maxLength={63}
+                    pattern="[a-z0-9](([a-z0-9]|-)*[a-z0-9])?"
+                    placeholder="输入命名空间名称"
+                    autoComplete="off"
+                    onChange={(event) => setDraftNamespace(event.target.value)}
+                  />
+                  <button className="button primary" type="submit">
+                    切换
+                  </button>
+                </form>
+              </div>
+            </details>
           </div>
-          <div className="nav-caption">流量配置</div>
-          <nav aria-label="流量配置">
+
+          <nav aria-label="主导航">
             {navigation.map((item) => (
-              <NavLink key={item.path} to={item.path + search} className="nav-item">
+              <NavLink
+                key={item.path}
+                to={item.path + search}
+                className="nav-item"
+                aria-label={item.label}
+                title={item.label}
+              >
                 <item.icon aria-hidden="true" />
                 <span>{item.label}</span>
               </NavLink>
             ))}
           </nav>
-          <div className="sidebar-bottom">
-            <CircleUserRound aria-hidden="true" />
-            <span>{account || '未登录'}</span>
-            <button
-              className="button"
-              onClick={async () => {
-                try {
-                  await request('/auth/logout', { method: 'POST', body: '{}' });
-                  setAccount('');
-                } catch (cause) {
-                  setAccountError(errorMessage(cause));
-                }
-              }}
-            >
-              退出
-            </button>
-          </div>
-        </aside>
-        <div className="workspace">
-          <header className="topbar">
-            <form className="namespace-form" onSubmit={selectNamespace}>
-              <Folder aria-hidden="true" />
-              <label htmlFor="namespace">Namespace</label>
-              <input
-                id="namespace"
-                value={draftNamespace}
-                required
-                maxLength={63}
-                pattern="[a-z0-9](([a-z0-9]|-)*[a-z0-9])?"
-                placeholder="输入已有 Namespace"
-                autoComplete="off"
-                onChange={(event) => setDraftNamespace(event.target.value)}
-              />
-              <button className="button" type="submit">
-                切换
+
+          <footer className="sidebar-footer">
+            <div className="account-info">
+              <span className="account-avatar" aria-hidden="true">
+                {(account[0] || 'A').toUpperCase()}
+              </span>
+              <span className="account-name" title={account}>
+                {account}
+              </span>
+            </div>
+            <div className="sidebar-footer-actions">
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
+                title={theme === 'light' ? '深色模式' : '浅色模式'}
+                onClick={() => setTheme((current) => (current === 'light' ? 'dark' : 'light'))}
+              >
+                {theme === 'light' ? <Moon /> : <Sun />}
               </button>
-            </form>
-            <span className="top-caption">管理控制台</span>
-          </header>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="修改密码"
+                title="修改密码"
+                onClick={() => setChangingPassword(true)}
+              >
+                <Lock />
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="退出登录"
+                title="退出登录"
+                onClick={async () => {
+                  try {
+                    await request('/auth/logout', { method: 'POST', body: '{}' });
+                    setAccount('');
+                  } catch (cause) {
+                    setAccountError(errorMessage(cause));
+                  }
+                }}
+              >
+                <LogOut />
+              </button>
+            </div>
+          </footer>
+        </aside>
+
+        <div className="workspace">
+          {passwordNotice && (
+            <div className="notice success" role="status">
+              {passwordNotice}
+              <button type="button" aria-label="关闭提示" onClick={() => setPasswordNotice('')}>
+                ×
+              </button>
+            </div>
+          )}
           <main className="content">
             <Routes>
-              {navigation.map((item) => (
-                <Route
-                  key={item.path}
-                  path={item.path}
-                  element={
-                    namespace ? (
-                      item.path === '/credentials' ? (
-                        <CredentialsPage namespace={namespace} key={namespace} />
-                      ) : (
-                        <ResourcePage
-                          key={namespace + item.path}
-                          namespace={namespace}
-                          page={item.path.slice(1) as 'gateways' | 'routes' | 'services'}
-                        />
-                      )
-                    ) : (
-                      <StatePanel
-                        title="请选择 Namespace"
-                        message="在上方输入已创建的 Namespace。当前管理 API 没有命名空间列表接口，控制台不会创建或伪造命名空间。"
-                      />
-                    )
-                  }
-                />
-              ))}
+              <Route
+                path="/gateways"
+                element={requireNamespace(
+                  <ResourcePage
+                    key={namespace + '/gateways'}
+                    namespace={namespace}
+                    page="gateways"
+                  />,
+                )}
+              />
+              <Route
+                path="/gateways/new"
+                element={requireNamespace(
+                  <ResourceEditorPage namespace={namespace} fixedKind="gateways" />,
+                )}
+              />
+              <Route
+                path="/gateways/:name"
+                element={requireNamespace(
+                  <ResourceDetailPage namespace={namespace} fixedKind="gateways" />,
+                )}
+              />
+              <Route
+                path="/gateways/:name/edit"
+                element={requireNamespace(
+                  <ResourceEditorPage namespace={namespace} fixedKind="gateways" />,
+                )}
+              />
+
+              <Route
+                path="/routes"
+                element={requireNamespace(
+                  <ResourcePage key={namespace + '/routes'} namespace={namespace} page="routes" />,
+                )}
+              />
+              <Route
+                path="/routes/:kind/new"
+                element={requireNamespace(<ResourceEditorPage namespace={namespace} />)}
+              />
+              <Route
+                path="/routes/:kind/:name"
+                element={requireNamespace(<ResourceDetailPage namespace={namespace} />)}
+              />
+              <Route
+                path="/routes/:kind/:name/edit"
+                element={requireNamespace(<ResourceEditorPage namespace={namespace} />)}
+              />
+
+              <Route
+                path="/services"
+                element={requireNamespace(
+                  <ResourcePage
+                    key={namespace + '/services'}
+                    namespace={namespace}
+                    page="services"
+                  />,
+                )}
+              />
+              <Route
+                path="/services/:kind/new"
+                element={requireNamespace(<ResourceEditorPage namespace={namespace} />)}
+              />
+              <Route
+                path="/services/:kind/:name"
+                element={requireNamespace(<ResourceDetailPage namespace={namespace} />)}
+              />
+              <Route
+                path="/services/:kind/:name/edit"
+                element={requireNamespace(<ResourceEditorPage namespace={namespace} />)}
+              />
+
+              <Route
+                path="/credentials"
+                element={requireNamespace(
+                  <CredentialsPage namespace={namespace} key={namespace} />,
+                )}
+              />
               <Route path="*" element={<Navigate replace to={'/gateways' + search} />} />
             </Routes>
           </main>
         </div>
       </div>
+
+      {changingPassword && (
+        <ChangePasswordModal
+          onClose={() => setChangingPassword(false)}
+          onChanged={() => {
+            setChangingPassword(false);
+            setPasswordNotice('密码已修改。');
+          }}
+        />
+      )}
     </ErrorBoundary>
   );
 }

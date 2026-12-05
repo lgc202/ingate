@@ -78,13 +78,7 @@ export function GatewayFields({
               />
             </Field>
             <Field label="协议">
-              <select
-                aria-label={`协议 ${index + 1}`}
-                value={listener.protocol}
-                onChange={() => {}}
-              >
-                <option value="LISTENER_PROTOCOL_HTTP">HTTP</option>
-              </select>
+              <div className="readonly-control">HTTP</div>
             </Field>
             <Field
               label="端口"

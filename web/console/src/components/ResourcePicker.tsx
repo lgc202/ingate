@@ -1,8 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { getResource } from '../api/resources';
-import { errorMessage } from '../api/client';
+import { APIError, errorMessage } from '../api/client';
 import { useResourcePage } from '../api/useResource';
-import { title, type Kind, type AnyResource, type Gateway } from '../domain/resources';
+import {
+  labels,
+  title,
+  type Kind,
+  type AnyResource,
+  type Gateway,
+  type Backend,
+  type AIBackend,
+} from '../domain/resources';
+import { ResourceSelect } from './ResourceSelect';
+
+export type CreateResource = (kind: Kind, onCreated: (resource: AnyResource) => void) => void;
 
 export function ResourcePicker({
   namespace,
@@ -11,6 +22,7 @@ export function ResourcePicker({
   value,
   required = true,
   onChange,
+  onCreate,
 }: {
   namespace: string;
   kind: Kind;
@@ -18,20 +30,28 @@ export function ResourcePicker({
   value: string;
   required?: boolean;
   onChange: (value: string) => void;
+  onCreate?: CreateResource;
 }) {
-  const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [pageNum, setPageNum] = useState(1);
+  const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<AnyResource>();
   const result = useResourcePage(
     namespace,
     kind,
     { pageNum, pageSize: 20, displayName: search },
-    0,
+    revision,
   );
+  const lookup = useCallback((query: string) => {
+    setSearch(query);
+    setPageNum(1);
+  }, []);
 
   useEffect(() => {
-    setSelected(undefined);
+    // 刚创建的资源可先使用写入响应展示，避免等待异步查询投影时丢失名称。
+    setSelected((current) =>
+      current?.name === value && current.namespace === namespace ? current : undefined,
+    );
     if (!value) return;
     const controller = new AbortController();
     getResource(namespace, kind, value, controller.signal)
@@ -39,87 +59,68 @@ export function ResourcePicker({
         if (!controller.signal.aborted) setSelected(resource);
       })
       .catch(() => {
-        /* 缺失引用仍保留原稳定标识，不能默默选成其他对象。 */
+        /* 保留缺失引用，交由资源状态报告，不能自动替换选择。 */
       });
-
     return () => controller.abort();
-  }, [namespace, kind, value]);
+  }, [namespace, kind, value, revision]);
 
   const items = result.page?.items ?? [];
+  const option = (resource: AnyResource) => ({
+    value: resource.name,
+    label: title(resource),
+    detail:
+      describeResource(kind, resource) +
+      (items.filter((item) => title(item) === title(resource)).length > 1
+        ? ' · ' + resource.name.slice(-8)
+        : ''),
+  });
 
   return (
-    <div className="resource-picker">
-      <details className="picker-lookup">
-        <summary>按名称查找</summary>
-        <div className="picker-search">
-          <input
-            aria-label={label + '名称查询'}
-            placeholder="按名称查找"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
+    <ResourceSelect
+      label={label}
+      value={value}
+      required={required}
+      options={items.map(option)}
+      selected={selected?.name === value ? option(selected) : undefined}
+      loading={result.loading}
+      error={result.error === undefined ? undefined : errorMessage(result.error)}
+      onSearch={lookup}
+      onChange={onChange}
+      onRetry={() => setRevision((current) => current + 1)}
+      createLabel={'新建' + labels[kind]}
+      onCreate={
+        onCreate
+          ? () =>
+              onCreate(kind, (resource) => {
+                setSelected(resource);
+                setSearch('');
                 setPageNum(1);
-                setSearch(query.trim());
-              }
-            }}
-          />
+                setRevision((current) => current + 1);
+                onChange(resource.name);
+              })
+          : undefined
+      }
+    >
+      {(pageNum > 1 || (result.page?.total ?? 0) > 20) && (
+        <div className="picker-pages">
           <button
             type="button"
-            className="button"
-            onClick={() => {
-              setPageNum(1);
-              setSearch(query.trim());
-            }}
+            disabled={result.loading || pageNum <= 1}
+            onClick={() => setPageNum((current) => current - 1)}
           >
-            查找
+            上一页
+          </button>
+          <span>第 {pageNum} 页</span>
+          <button
+            type="button"
+            disabled={result.loading || pageNum * 20 >= (result.page?.total ?? 0)}
+            onClick={() => setPageNum((current) => current + 1)}
+          >
+            下一页
           </button>
         </div>
-        {(pageNum > 1 || (result.page?.total ?? 0) > 20) && (
-          <div className="picker-pages">
-            <button
-              type="button"
-              disabled={result.loading || pageNum <= 1}
-              onClick={() => setPageNum((value) => value - 1)}
-            >
-              上一页
-            </button>
-            <span>第 {pageNum} 页</span>
-            <button
-              type="button"
-              disabled={result.loading || pageNum * 20 >= (result.page?.total ?? 0)}
-              onClick={() => setPageNum((value) => value + 1)}
-            >
-              下一页
-            </button>
-          </div>
-        )}
-      </details>
-      <select
-        aria-label={label}
-        required={required}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        <option value="">{result.loading ? '正在加载…' : '请选择'}</option>
-        {value && !items.some((item) => item.name === value) && (
-          <option value={value}>
-            {selected ? title(selected) : '引用资源不在当前列表'} · {value}
-          </option>
-        )}
-        {items.map((item) => (
-          <option key={item.name} value={item.name}>
-            {title(item)} · {item.name}
-          </option>
-        ))}
-      </select>
-      {result.error !== undefined && (
-        <p className="error" role="alert">
-          {errorMessage(result.error)}
-        </p>
       )}
-    </div>
+    </ResourceSelect>
   );
 }
 
@@ -128,17 +129,19 @@ export function ListenerPicker({
   gatewayName,
   value,
   onChange,
+  created,
 }: {
   namespace: string;
   gatewayName: string;
+  created?: Gateway;
   value: string;
   onChange: (value: string) => void;
 }) {
   const [gateway, setGateway] = useState<Gateway>();
   const [error, setError] = useState<unknown>();
-
   useEffect(() => {
-    setGateway(undefined);
+    // 新建响应已经包含有效 Listener，查询投影尚未出现时先据此展示。
+    setGateway(created);
     setError(undefined);
     if (!gatewayName) return;
     const controller = new AbortController();
@@ -147,21 +150,22 @@ export function ListenerPicker({
         if (!controller.signal.aborted) setGateway(resource);
       },
       (cause) => {
+        if (created && cause instanceof APIError && cause.status === 404) return;
         if (!controller.signal.aborted) setError(cause);
       },
     );
-
     return () => controller.abort();
-  }, [namespace, gatewayName]);
+  }, [namespace, gatewayName, created]);
 
   return (
     <div>
       <select
         aria-label="监听入口"
         value={value}
+        disabled={!gatewayName}
         onChange={(event) => onChange(event.target.value)}
       >
-        <option value="">全部合格入口</option>
+        <option value="">{gatewayName ? '全部合格入口' : '请先选择网关'}</option>
         {value && !gateway?.listeners?.some((listener) => listener.name === value) && (
           <option value={value}>{value} · 未在当前网关中找到</option>
         )}
@@ -174,4 +178,25 @@ export function ListenerPicker({
       {error !== undefined && <p className="error">{errorMessage(error)}</p>}
     </div>
   );
+}
+
+function describeResource(kind: Kind, resource: AnyResource): string {
+  if (kind === 'gateways')
+    return (
+      (resource as Gateway).listeners
+        ?.map((listener) => ':' + listener.port + ' · ' + (listener.hostname || '全部主机名'))
+        .join(' / ') || '尚无监听入口'
+    );
+  if (kind === 'backends') {
+    const backend = resource as Backend;
+    return (
+      (backend.tls ? 'HTTPS' : 'HTTP') +
+      ' · ' +
+      (backend.endpoints?.map((endpoint) => endpoint.address + ':' + endpoint.port).join(', ') ||
+        '尚无服务地址')
+    );
+  }
+  if (kind === 'ai-backends')
+    return 'OpenAI · ' + ((resource as AIBackend).schema?.prefix || '/v1');
+  return resource.name.slice(-8);
 }

@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { getResource } from '../api/resources';
-import { title, type Kind } from '../domain/resources';
+import { detailRoute, title, type Kind } from '../domain/resources';
 
 export function ResourceName({
   namespace,
   kind,
   name,
+  link = false,
 }: {
   namespace: string;
   kind: Kind;
   name: string;
+  link?: boolean;
 }) {
   const key = JSON.stringify([namespace, kind, name]);
   const [resolved, setResolved] = useState<{ key: string; label: string }>();
@@ -30,5 +33,15 @@ export function ResourceName({
     return () => controller.abort();
   }, [namespace, kind, name, key]);
 
-  return <span title={name}>{resolved?.key === key ? resolved.label : name || '未配置引用'}</span>;
+  const text = resolved?.key === key ? resolved.label : name || '未配置引用';
+
+  if (link && name) {
+    return (
+      <Link className="resource-link" to={detailRoute(namespace, kind, name)} title={name}>
+        {text}
+      </Link>
+    );
+  }
+
+  return <span title={name}>{text}</span>;
 }

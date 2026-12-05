@@ -1,5 +1,5 @@
 import { Field, Section } from '../../components/ui';
-import { ResourcePicker } from '../../components/ResourcePicker';
+import { ResourcePicker, type CreateResource } from '../../components/ResourcePicker';
 import { ParentsFields } from './ParentsFields';
 import type { MCPRoute, Spec } from '../../domain/resources';
 
@@ -7,14 +7,17 @@ export function MCPRouteFields({
   namespace,
   value,
   onChange,
+  onCreate,
 }: {
   namespace: string;
   value: Spec<MCPRoute>;
   onChange: (value: Spec<MCPRoute>) => void;
+  onCreate?: CreateResource;
 }) {
   return (
     <>
       <ParentsFields
+        onCreate={onCreate}
         namespace={namespace}
         parents={value.parentRefs ?? []}
         onChange={(parentRefs) => onChange({ ...value, parentRefs })}
@@ -32,6 +35,7 @@ export function MCPRouteFields({
       <Section title="转发目标">
         <Field label="目标服务">
           <ResourcePicker
+            onCreate={onCreate}
             namespace={namespace}
             kind="backends"
             label="MCP 目标服务"

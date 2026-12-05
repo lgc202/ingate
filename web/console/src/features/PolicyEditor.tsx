@@ -5,7 +5,14 @@ import { errorMessage } from '../api/client';
 import { Drawer, Field, Section } from '../components/ui';
 import { ResourcePicker } from '../components/ResourcePicker';
 import { CredentialPicker } from '../components/CredentialPicker';
-import type { BackendSecurityPolicy, BackendSecurityPolicySpec } from '../domain/security';
+import { CredentialEditor } from './CredentialEditor';
+import { ResourceEditor } from './ResourceEditor';
+import { title, type AnyResource } from '../domain/resources';
+import type {
+  Credential,
+  BackendSecurityPolicy,
+  BackendSecurityPolicySpec,
+} from '../domain/security';
 
 export function PolicyEditor({
   namespace,
@@ -26,6 +33,11 @@ export function PolicyEditor({
         apiKey: { secretRef: { name: '' } },
       },
   );
+  const [createCredential, setCreateCredential] = useState<{
+    select: (credential: Credential) => void;
+  }>();
+  const [createModel, setCreateModel] = useState<{ select: (resource: AnyResource) => void }>();
+  const [savedRelated, setSavedRelated] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const formID = useId();
@@ -54,98 +66,134 @@ export function PolicyEditor({
   };
 
   return (
-    <Drawer
-      namespace={namespace}
-      title={observed ? '编辑认证策略' : '创建认证策略'}
-      onClose={close}
-      footer={
-        <>
-          <button className="button" disabled={busy} onClick={close}>
-            取消
-          </button>
-          <button className="button primary" disabled={busy} form={formID} type="submit">
-            {busy ? '保存中…' : observed ? '保存修改' : '创建认证策略'}
-          </button>
-        </>
-      }
-    >
-      <form id={formID} onSubmit={(event) => void submit(event)}>
-        <fieldset className="editor-fields" disabled={busy}>
-          {error && (
-            <div className="notice error" role="alert">
-              {error}
-            </div>
-          )}
-          <Section title="上游凭据">
-            <Field
-              label="API Key"
-              help="策略与模型服务、凭据位于同一 Namespace。多个策略绑定同一模型服务时，Controller 将报告冲突。"
-            >
-              <CredentialPicker
-                namespace={namespace}
-                value={draft.apiKey.secretRef.name}
-                onChange={(name) => setDraft({ ...draft, apiKey: { secretRef: { name } } })}
-              />
-            </Field>
-          </Section>
-          <Section
-            title="模型服务"
-            action={
-              <button
-                className="button"
-                type="button"
-                onClick={() =>
-                  setDraft({
-                    ...draft,
-                    targetRefs: [
-                      ...draft.targetRefs,
-                      { group: 'gateway.ingate.io', kind: 'AIBackend', name: '' },
-                    ],
-                  })
-                }
+    <>
+      <Drawer
+        active={!createCredential && !createModel}
+        namespace={namespace}
+        title={observed ? '编辑认证策略' : '创建认证策略'}
+        onClose={close}
+        footer={
+          <>
+            <button className="button" disabled={busy} onClick={close}>
+              取消
+            </button>
+            <button className="button primary" disabled={busy} form={formID} type="submit">
+              {busy ? '保存中…' : observed ? '保存修改' : '创建认证策略'}
+            </button>
+          </>
+        }
+      >
+        {savedRelated.length > 0 && (
+          <div className="saved-resources" role="status">
+            <p>{savedRelated.join('、')}已保存，结束当前策略配置后可继续复用。</p>
+          </div>
+        )}
+        <form id={formID} onSubmit={(event) => void submit(event)}>
+          <fieldset className="editor-fields" disabled={busy}>
+            {error && (
+              <div className="notice error" role="alert">
+                {error}
+              </div>
+            )}
+            <Section title="上游凭据">
+              <Field
+                label="API Key"
+                help="策略与模型服务、凭据位于同一 Namespace。多个策略绑定同一模型服务时，Controller 将报告冲突。"
               >
-                <Plus />
-                添加模型服务
-              </button>
-            }
-          >
-            {draft.targetRefs.map((target, index) => (
-              <div className="policy-target" key={index}>
-                <Field label={'模型服务 ' + (index + 1)}>
-                  <ResourcePicker
-                    namespace={namespace}
-                    kind="ai-backends"
-                    label={'模型服务 ' + (index + 1)}
-                    value={target.name}
-                    onChange={(name) =>
-                      setDraft({
-                        ...draft,
-                        targetRefs: draft.targetRefs.map((current, position) =>
-                          position === index ? { ...current, name } : current,
-                        ),
-                      })
-                    }
-                  />
-                </Field>
+                <CredentialPicker
+                  onCreate={(select) => setCreateCredential({ select })}
+                  namespace={namespace}
+                  value={draft.apiKey.secretRef.name}
+                  onChange={(name) => setDraft({ ...draft, apiKey: { secretRef: { name } } })}
+                />
+              </Field>
+            </Section>
+            <Section
+              title="模型服务"
+              action={
                 <button
-                  className="icon-button"
+                  className="button"
                   type="button"
-                  aria-label={'移除模型服务 ' + (index + 1)}
-                  disabled={draft.targetRefs.length <= 1}
                   onClick={() =>
                     setDraft({
                       ...draft,
-                      targetRefs: draft.targetRefs.filter((_, position) => position !== index),
+                      targetRefs: [
+                        ...draft.targetRefs,
+                        { group: 'gateway.ingate.io', kind: 'AIBackend', name: '' },
+                      ],
                     })
                   }
                 >
-                  <Trash2 />
+                  <Plus />
+                  添加模型服务
                 </button>
-              </div>
-            ))}
-          </Section>
-        </fieldset>
-      </form>
-    </Drawer>
+              }
+            >
+              {draft.targetRefs.map((target, index) => (
+                <div className="policy-target" key={index}>
+                  <Field label={'模型服务 ' + (index + 1)}>
+                    <ResourcePicker
+                      onCreate={(_, select) => setCreateModel({ select })}
+                      namespace={namespace}
+                      kind="ai-backends"
+                      label={'模型服务 ' + (index + 1)}
+                      value={target.name}
+                      onChange={(name) =>
+                        setDraft({
+                          ...draft,
+                          targetRefs: draft.targetRefs.map((current, position) =>
+                            position === index ? { ...current, name } : current,
+                          ),
+                        })
+                      }
+                    />
+                  </Field>
+                  <button
+                    className="icon-button"
+                    type="button"
+                    aria-label={'移除模型服务 ' + (index + 1)}
+                    disabled={draft.targetRefs.length <= 1}
+                    onClick={() =>
+                      setDraft({
+                        ...draft,
+                        targetRefs: draft.targetRefs.filter((_, position) => position !== index),
+                      })
+                    }
+                  >
+                    <Trash2 />
+                  </button>
+                </div>
+              ))}
+            </Section>
+          </fieldset>
+        </form>
+      </Drawer>
+      {createCredential && (
+        <CredentialEditor
+          namespace={namespace}
+          returnLabel="返回认证策略配置"
+          onClose={() => setCreateCredential(undefined)}
+          onSaved={(credential) => {
+            createCredential.select(credential);
+            setSavedRelated((current) => [...current, '凭据「' + title(credential) + '」']);
+            setCreateCredential(undefined);
+          }}
+        />
+      )}
+      {createModel && (
+        <ResourceEditor
+          namespace={namespace}
+          kind="ai-backends"
+          configureAuthentication={false}
+          returnLabel="返回认证策略配置"
+          onClose={() => setCreateModel(undefined)}
+          onSaved={(resource) => {
+            createModel.select(resource);
+            setSavedRelated((current) => [...current, '模型服务「' + title(resource) + '」']);
+            setCreateModel(undefined);
+          }}
+        />
+      )}
+    </>
   );
 }

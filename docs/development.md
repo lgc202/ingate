@@ -213,6 +213,57 @@ make dev-start COMPONENT=data-plane
 证书在启动时读取，更新后需重启对应组件。模拟模型服务已验证密钥注入、轮转、删除及恢复，
 包含两个模型创建接口的普通响应和 SSE；真实厂商调用仍待验收。
 
+## DeepSeek 控制台联调
+
+在控制台选择同一个 Namespace，使用网关详情中的连续接入入口。名称为示例展示名称，资源引用通过选择器选择。
+DeepSeek 当前官方文档列出的模型包括 deepseek-flash 与 deepseek-v4-pro，
+本例使用 deepseek-flash，采用 OpenAI 兼容接口和根路径。核对日期为 2026-11-16。
+[DeepSeek 接入说明](https://api-docs.deepseek.com/)、[模型列表](https://api-docs.deepseek.com/quick_start/pricing/)。
+
+| 页面与操作 | 填写内容 |
+| --- | --- |
+| 网关 → 详情 → 添加模型路由 | 网关自动带入，选择 HTTP 入口，名称填 `DeepSeek 测试路由`，客户端模型名填 `deepseek-test` |
+| 模型服务选择器 → 新建模型服务 | 名称填 `DeepSeek 模型`，接入预设选 DeepSeek，API Key 填厂商测试密钥；已有凭据可通过认证方式选择 |
+| 保存服务并继续 → 创建模型路由 | 服务保存后自动选中，上游模型名填 `deepseek-flash`，再创建路由 |
+
+DeepSeek 预设使用 OpenAI 兼容接口、路径前缀 `/`、`api.deepseek.com:443`、系统 CA 及显式 SNI。
+展开“网络连接与 API 路径”可调整连接、端点和权重，凭据与认证策略按成功响应逐项保存。
+服务或凭据页也可独立创建和维护这些对象，网关与服务详情均提供添加路由入口。
+
+本地 Compose 将 Gateway 端口 8080 映射到宿主 18088；优先复用已有的合格 8080 入口。
+选择器遇到同名网关时，核对稳定标识及入口端口。网关配置了主机名时，请求 Host 须匹配该主机名。
+认证策略刷新后应显示“引用已解析”，这一状态表示资源引用有效，实际调用结果继续通过网关请求验证。
+
+客户端使用下面的请求体，向本地网关的 `/v1/chat/completions` 发送 POST。
+
+```json
+{
+  "model": "deepseek-test",
+  "messages": [
+    {"role": "user", "content": "请只回复 OK"}
+  ],
+  "thinking": {"type": "disabled"},
+  "max_tokens": 32,
+  "stream": false
+}
+```
+
+客户端入口保留 `/v1`，上游前缀 `/` 使转发路径为 `/chat/completions`；
+请求 model 由 deepseek-test 映射为 deepseek-flash，API Key 由代理注入。
+普通响应通过后再将 stream 改为 true 验证 SSE。
+Responses 创建接口使用相同配置，客户端路径为 `/v1/responses`，请求体如下。
+
+```json
+{
+  "model": "deepseek-test",
+  "input": "请只回复 OK",
+  "reasoning": {"effort": "none"},
+  "max_output_tokens": 32
+}
+```
+
+响应事件按提供商原样转发，具体支持范围见官方说明。[DeepSeek Responses 接口](https://api-docs.deepseek.com/guides/responses_api/)。
+
 ## 停止、恢复与数据保留
 
 托管运行执行 `make dev-down`。手工前台运行则先 Ctrl+C 停止各进程，再执行：

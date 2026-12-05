@@ -1,17 +1,25 @@
 import { Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { Field, Section } from '../../components/ui';
-import { ListenerPicker, ResourcePicker } from '../../components/ResourcePicker';
-import type { ParentRef } from '../../domain/resources';
+import {
+  ListenerPicker,
+  ResourcePicker,
+  type CreateResource,
+} from '../../components/ResourcePicker';
+import type { ParentRef, Gateway } from '../../domain/resources';
 
 export function ParentsFields({
   namespace,
   parents,
   onChange,
+  onCreate,
 }: {
   namespace: string;
   parents: ParentRef[];
   onChange: (parents: ParentRef[]) => void;
+  onCreate?: CreateResource;
 }) {
+  const [createdGateways, setCreatedGateways] = useState(() => new Map<string, Gateway>());
   const update = (index: number, parent: ParentRef) =>
     onChange(parents.map((item, current) => (current === index ? parent : item)));
 
@@ -34,6 +42,17 @@ export function ParentsFields({
         <div className="parent" key={index}>
           <Field label="网关">
             <ResourcePicker
+              onCreate={
+                onCreate
+                  ? (kind, select) =>
+                      onCreate(kind, (resource) => {
+                        setCreatedGateways((current) =>
+                          new Map(current).set(resource.name, resource as Gateway),
+                        );
+                        select(resource);
+                      })
+                  : undefined
+              }
               namespace={namespace}
               kind="gateways"
               label={`入口网关 ${index + 1}`}
@@ -47,6 +66,7 @@ export function ParentsFields({
           >
             <ListenerPicker
               namespace={namespace}
+              created={createdGateways.get(parent.name)}
               gatewayName={parent.name}
               value={parent.sectionName ?? ''}
               onChange={(sectionName) => update(index, { ...parent, sectionName })}

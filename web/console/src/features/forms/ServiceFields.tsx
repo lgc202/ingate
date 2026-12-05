@@ -1,7 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { Field, Section } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
-import { ResourcePicker } from '../../components/ResourcePicker';
+import { ResourcePicker, type CreateResource } from '../../components/ResourcePicker';
 import type { AIBackend, Backend, Endpoint, Spec } from '../../domain/resources';
 
 export function BackendFields({
@@ -67,10 +67,7 @@ export function BackendFields({
       <div className="section-title">
         <h3>
           服务地址{' '}
-          <Tooltip label="服务地址">
-            应用路由和 MCP 路由都引用网络服务。这里只配置连接地址，MCP
-            入口路径和上游路径在路由中设置。
-          </Tooltip>
+          <Tooltip label="服务地址">填写主机名或 IP，协议在连接方式中选择，端口单独填写。</Tooltip>
         </h3>
         <button
           type="button"
@@ -145,23 +142,23 @@ export function AIBackendFields({
   namespace,
   value,
   onChange,
+  onCreate,
 }: {
   namespace: string;
   value: Spec<AIBackend>;
   onChange: (value: Spec<AIBackend>) => void;
+  onCreate?: CreateResource;
 }) {
   return (
     <>
       <Section title="模型接入">
         <div className="grid-two">
           <Field label="接口协议">
-            <select aria-label="接口协议" value="OpenAI" onChange={() => {}}>
-              <option>OpenAI</option>
-            </select>
+            <div className="readonly-control">OpenAI 兼容</div>
           </Field>
           <Field
             label="API 路径前缀"
-            help="上游模型 API 的基础路径；留空由 API Server 默认 /v1。模型名称映射在模型路由中配置。"
+            help="上游接口的路径前缀，例如 /v1 或 /。留空使用 /v1，具体按厂商地址填写。"
           >
             <input
               aria-label="API 路径前缀"
@@ -177,15 +174,13 @@ export function AIBackendFields({
           </Field>
         </div>
       </Section>
-      <Section title="网络连接">
-        <Field
-          label="网络服务"
-          help="当前接口通过已有网络服务引用地址、端口和 TLS。此处不串联创建两个资源，修改也不会隐式改变被其他模型共享的网络服务。"
-        >
+      <Section title="后端连接">
+        <Field label="后端服务" help="选择可复用的后端服务，或在此新建。每个资源独立保存。">
           <ResourcePicker
+            onCreate={onCreate}
             namespace={namespace}
             kind="backends"
-            label="网络服务"
+            label="后端服务"
             value={value.backendRef?.name ?? ''}
             onChange={(name) => onChange({ ...value, backendRef: { name } })}
           />

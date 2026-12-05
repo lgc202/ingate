@@ -102,12 +102,65 @@ export type ResourceSpec = Spec<AnyResource>;
 
 export const labels: Record<Kind, string> = {
   gateways: '网关',
-  backends: '网络服务',
+  backends: '后端服务',
   'ai-backends': '模型服务',
-  'http-routes': 'HTTP 路由',
+  'http-routes': 'API 路由',
   'model-routes': '模型路由',
   'mcp-routes': 'MCP 路由',
 };
+
+export const shortTabLabels: Record<Kind, string> = {
+  gateways: '网关',
+  backends: '后端服务',
+  'ai-backends': '模型服务',
+  'http-routes': 'API',
+  'model-routes': '模型',
+  'mcp-routes': 'MCP',
+};
+
+export function isRouteKind(kind: string): kind is RouteKind {
+  return kind === 'http-routes' || kind === 'model-routes' || kind === 'mcp-routes';
+}
+
+export function isServiceKind(kind: string): kind is ServiceKind {
+  return kind === 'backends' || kind === 'ai-backends';
+}
+
+export function isResourceKind(kind: string): kind is Kind {
+  return kind === 'gateways' || isRouteKind(kind) || isServiceKind(kind);
+}
+
+export function namespaceSearch(namespace: string, extra?: Record<string, string | undefined>) {
+  const params = new URLSearchParams();
+  if (namespace) params.set('namespace', namespace);
+  if (extra) {
+    for (const [key, value] of Object.entries(extra)) {
+      if (value) params.set(key, value);
+    }
+  }
+  const query = params.toString();
+  return query ? '?' + query : '';
+}
+
+export function collectionRoute(namespace: string, kind: Kind): string {
+  if (kind === 'gateways') return '/gateways' + namespaceSearch(namespace);
+  if (isRouteKind(kind)) return '/routes' + namespaceSearch(namespace, { kind });
+  return '/services' + namespaceSearch(namespace, { kind });
+}
+
+export function detailRoute(namespace: string, kind: Kind, name: string): string {
+  const encoded = encodeURIComponent(name);
+  if (kind === 'gateways') return `/gateways/${encoded}` + namespaceSearch(namespace);
+  if (isRouteKind(kind)) return `/routes/${kind}/${encoded}` + namespaceSearch(namespace);
+  return `/services/${kind}/${encoded}` + namespaceSearch(namespace);
+}
+
+export function editRoute(namespace: string, kind: Kind, name?: string): string {
+  const suffix = name ? `${encodeURIComponent(name)}/edit` : 'new';
+  if (kind === 'gateways') return `/gateways/${suffix}` + namespaceSearch(namespace);
+  if (isRouteKind(kind)) return `/routes/${kind}/${suffix}` + namespaceSearch(namespace);
+  return `/services/${kind}/${suffix}` + namespaceSearch(namespace);
+}
 
 export function title(resource: Resource): string {
   return resource.displayName || resource.name;
