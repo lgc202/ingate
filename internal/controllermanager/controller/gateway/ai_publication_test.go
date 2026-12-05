@@ -55,7 +55,7 @@ func TestGatewayDeletionTransfersPublicAIEntries(t *testing.T) {
 			name:       "deleting owner releases public model and MCP entries",
 			deleting:   true,
 			gateway:    "public",
-			entryPaths: []string{aidataplane.ModelChatCompletionsPath, aidataplane.ModelResponsesPath, "/mcp"},
+			entryPaths: []string{aidataplane.ModelChatCompletionsPath, aidataplane.ModelResponsesPath, aidataplane.ModelListPath, "/mcp"},
 		},
 	} {
 		t.Run(phase.name, func(t *testing.T) {

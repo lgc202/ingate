@@ -27,6 +27,7 @@ Ingate 已确认将两者统一为 Go HTTP Proxy。上游版本、源码与采�
 | 项目 | 当前契约 |
 | --- | --- |
 | 创建入口 | POST /v1/chat/completions、POST /v1/responses |
+| 列表入口 | GET /v1/models |
 | 协议 | OpenAI 同协议转发，不做 Chat/Responses 或跨提供商转换 |
 | 选路字段 | 请求 JSON 顶层非空字符串 model，按原值匹配，不修剪或改变大小写 |
 | 模型覆盖 | modelNameOverride 非空时覆盖顶层 model；空值保留原模型 |
@@ -40,6 +41,19 @@ schema.name 表示格式，不证明后端实现了所有操作；接入方须�
 
 Responses 的 background=true 在转发前拒绝；省略、null、false 保留原始字段。
 previous_response_id、conversation 等状态引用原样交给后端，不承诺跨目标、账号或配置变更的亲和性。
+
+### 模型列表
+
+Envoy 只在有模型规则的 Listener/Host 上将 `GET /v1/models` 交给 AI Proxy。
+AI Proxy 从该入口当前生效的 ADS 配置读取列表，一次请求只使用一份配置视图。
+列表只包含显式配置的对外模型名。若 `coding` 转发到提供商的 `code-v2`，
+列表的 `id` 为 `coding`。通配规则可处理请求，但无法从规则枚举模型名。
+
+同名模型沿用调用时的路由优先级。命中的规则缺少可用的后端绑定或调用方无权访问时，
+该名称从列表省略。匿名请求只看到公开模型。有效调用密钥还可看到该调用方获准访问的模型，
+提供无效密钥返回 401。列表按 `id` 排序，空列表返回 `data: []`。
+每个模型的 `created` 是命中路由的创建时间（Unix 秒），`owned_by` 为 `ingate`。
+列表响应禁止缓存，生成列表期间不探测上游服务。
 
 ### 模型名映射示例
 
@@ -76,10 +90,10 @@ DELETE 终止或会话亲和存储；不能称为任意 MCP 客户端的兼容�
 再从固定出站 UDS 交给 Envoy。路径匹配保留尾斜杠，客户端查询参数不参与选路也不转发。
 上游路径只使用所选 Backend 引用中已经默认化的固定路径。
 
-Envoy 为 MCP 精确路径接管所有方法；Go 只转发 POST，其他方法返回 405 和 Allow: POST，
-不落普通 HTTP 兜底。同路径候选按来源确定顺序，首个失效目标拒绝，不尝试后续候选。
-同一个 Listener/Host 已启用模型路由时，MCP 路径与两个模型操作路径完全重叠会阻止该批 AI 编译；
-MCP-only 入口可以使用这些路径。
+Envoy 先匹配已注册的模型方法和路径，再匹配 MCP 精确路径。Go 只转发 MCP POST，
+其他方法返回 405 和 Allow: POST。同路径候选按来源确定顺序，首个失效目标拒绝。
+同一个 Listener/Host 已启用模型路由时，MCP 路径与两个模型创建路径完全重叠会阻止该批 AI 编译。
+若共用 `/v1/models`，GET 返回模型列表，POST 交给 MCP。仅启用 MCP 的入口可使用上述三个路径。
 
 ### 信封与 Origin
 
@@ -144,11 +158,12 @@ SSE 和未知长度响应先刷新响应头，再逐段刷新，不缓存完整�
 
 ## 模型访问日志
 
-AI Proxy 在 Chat Completions 和 Responses 请求处理结束时写一条 `model request` 结构化日志。
+AI Proxy 在模型请求处理结束时写一条 `model request` 结构化日志。
 `operation` 是注册的 API 路径，`listener_port` 和 `entry` 来自可信入口，
 `latency` 是包含正文读取、代理和响应写回的耗时，单位是秒。
 收到上游响应后，`route` 记录命中的编译规则标识，`consumer` 记录通过授权的调用方标识。
-匿名请求的 `consumer` 为空。入口校验失败时，`listener_port` 为 0，`entry` 为空。
+匿名请求的 `consumer` 为空。模型列表涉及多条路由，`route` 和 `consumer` 为空。
+入口校验失败时，`listener_port` 为 0，`entry` 为空。
 
 `code` 记录准备写出的 HTTP 状态，`reason` 记录本地错误原因。
 如果 SSE 已开始后断开，日志可以是 `code=200`、`interrupted=true`、`reason=RESPONSE_INTERRUPTED`。

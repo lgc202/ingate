@@ -17,7 +17,7 @@ import (
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
-// modelOperation 是两个已注册模型操作的 Service 方法，不是可动态注册的处理链。
+// modelOperation 是模型创建操作共用的 Service 方法签名。
 type modelOperation func(context.Context, modelproxy.RequestParams) (*modelproxy.Response, error)
 
 // ModelProxyHandler 读取模型请求并调用完整 Service 用例，将上游响应流式写回客户端。
@@ -29,7 +29,7 @@ type ModelProxyHandler struct {
 }
 
 // NewModelProxy 保存已构造的模型用例和明确的请求体字节上限，不设置猜测性的默认值。
-// Server 注册 Chat Completions 和 Responses 创建路径，并负责 ErrorEncoder。
+// Server 注册模型操作路径，并负责 ErrorEncoder。
 // 响应清理使用注入的组件 Logger，不修改或依赖全局 Logger。
 func NewModelProxy(
 	service *modelproxy.Service,
@@ -53,6 +53,47 @@ func (h *ModelProxyHandler) ChatCompletion(ctx kratoshttp.Context) error {
 // CreateResponse 使用相同的可信入口、中间件与有界读取，响应保持 Responses 的原始格式。
 func (h *ModelProxyHandler) CreateResponse(ctx kratoshttp.Context) error {
 	return h.proxy(ctx, h.service.CreateResponse)
+}
+
+// ListModels 通过同一可信入口和中间件返回调用方可访问的对外模型。
+func (h *ModelProxyHandler) ListModels(ctx kratoshttp.Context) error {
+	ctx.Response().Header().Set("Cache-Control", "private, no-store")
+	list := ctx.Middleware(func(requestContext context.Context, _ any) (any, error) {
+		entry, ok := entryFromContext(requestContext)
+		if !ok {
+			return nil, errno.ErrModelEntryUnavailable
+		}
+
+		authorization := ctx.Request().Header.Values("Authorization")
+		models, err := h.service.ListModels(requestContext, entry.port, entry.hostName, authorization)
+		if err != nil {
+			return nil, toModelTransportError(err)
+		}
+
+		result := openai.ModelList{Object: "list", Data: make([]openai.Model, 0, len(models))}
+		for _, model := range models {
+			result.Data = append(result.Data, openai.Model{
+				ID:      model.ID,
+				Object:  "model",
+				Created: model.CreatedAt,
+				OwnedBy: "ingate",
+			})
+		}
+
+		if record := ModelRequestLogFromContext(requestContext); record != nil {
+			record.StatusCode = http.StatusOK
+		}
+
+		if err := ctx.JSON(http.StatusOK, result); err != nil {
+			// 响应已经开始，由 net/http 终止本次响应。
+			panic(http.ErrAbortHandler)
+		}
+
+		return nil, nil
+	})
+	_, err := list(ctx, nil)
+
+	return err
 }
 
 func (h *ModelProxyHandler) proxy(ctx kratoshttp.Context, operation modelOperation) error {

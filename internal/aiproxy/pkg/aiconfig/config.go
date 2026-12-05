@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,6 +53,12 @@ type ModelBackend struct {
 	TargetName string
 	// apiKey 借用不可变资源的字符串，随请求捕获的视图固定；查询与日志不能输出它。
 	apiKey string
+}
+
+// Model 是当前入口可列出的模型。ID 是对外模型名，CreatedAt 是路由创建时间的 Unix 秒数。
+type Model struct {
+	ID        string
+	CreatedAt int64
 }
 
 // MCPBackend 是一次 MCP 精确路径匹配的网络与上游路径绑定，不包含会话或工具状态。
@@ -129,6 +136,72 @@ func (c *Config) ResolveModelForRequest(
 	return ModelBackend{}, fmt.Errorf("port %d host %q: %w", port, hostName, ErrModelRouteNotFound)
 }
 
+// ListModels 返回指定入口下调用方可访问的显式模型名，按名称排序。
+// 通配规则没有可枚举的名称。同名规则只考虑与调用时一致的首个候选，
+// 即使它的后端不可用或调用方无权访问，也不会用后续规则补上。
+func (c *Config) ListModels(
+	port int32,
+	hostName string,
+	authorization []string,
+	now time.Time,
+) ([]Model, error) {
+	entry := c.entries[hostKey{port: port, name: hostName}]
+	if entry == nil || len(entry.models) == 0 {
+		return nil, fmt.Errorf("port %d host %q: %w", port, hostName, ErrModelRouteNotFound)
+	}
+
+	hasKey := len(authorization) != 0
+	var digest [32]byte
+	if hasKey {
+		token, ok := parseBearerToken(authorization)
+		if !ok {
+			return nil, ErrConsumerUnauthorized
+		}
+
+		digest = sha256.Sum256([]byte(token))
+	}
+
+	models := make([]Model, 0)
+	seen := make(map[string]struct{})
+	validKey := false
+	for _, candidate := range entry.models {
+		// 通配规则也可确定密钥所属命名空间是否服务于当前入口。
+		var key consumerKey
+		var valid bool
+		if hasKey {
+			key, valid = c.lookupActiveConsumerKey(candidate.origin.Namespace, digest, now)
+			validKey = validKey || valid
+		}
+
+		if candidate.all {
+			continue
+		}
+
+		if _, exists := seen[candidate.model]; exists {
+			continue
+		}
+
+		seen[candidate.model] = struct{}{}
+		if candidate.unavailable {
+			continue
+		}
+
+		if candidate.requireConsumerAuth && (!valid || !c.modelAuthorized(candidate, key.consumerName, candidate.model)) {
+			continue
+		}
+
+		models = append(models, Model{ID: candidate.model, CreatedAt: candidate.origin.CreationTime.GetSeconds()})
+	}
+
+	if hasKey && !validKey {
+		return nil, ErrConsumerUnauthorized
+	}
+
+	slices.SortFunc(models, func(a, b Model) int { return strings.Compare(a.ID, b.ID) })
+
+	return models, nil
+}
+
 // ResolveMCP 根据可信入口和请求路径，查出应使用的网络后端标识与固定上游路径。
 //
 // 调用方须先确定可信的入口（port、hostName）与请求路径；path 是 HTTP 请求 URL 的
@@ -172,8 +245,8 @@ func (c *Config) authorizeConsumer(
 	}
 
 	digest := sha256.Sum256([]byte(token))
-	key, found := c.lookupConsumerKey(candidate.origin.Namespace, digest)
-	if !found || (key.hasExpiry && !now.Before(key.expiresAt)) {
+	key, found := c.lookupActiveConsumerKey(candidate.origin.Namespace, digest, now)
+	if !found {
 		return "", fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerUnauthorized)
 	}
 
@@ -195,19 +268,17 @@ func (c *Config) modelAuthorized(candidate modelCandidate, consumerName, modelNa
 	return found && (len(models) == 0 || models[modelName])
 }
 
-func (c *Config) lookupConsumerKey(namespace string, digest [32]byte) (consumerKey, bool) {
+func (c *Config) lookupActiveConsumerKey(namespace string, digest [32]byte, now time.Time) (consumerKey, bool) {
 	if c.consumerKeys == nil {
 		return consumerKey{}, false
 	}
 
-	nsKeys := c.consumerKeys.byNamespace[namespace]
-	if nsKeys == nil {
+	key, ok := c.consumerKeys.byNamespace[namespace][digest]
+	if !ok || (key.hasExpiry && !now.Before(key.expiresAt)) {
 		return consumerKey{}, false
 	}
 
-	key, ok := nsKeys[digest]
-
-	return key, ok
+	return key, true
 }
 
 func parseBearerToken(headers []string) (string, bool) {

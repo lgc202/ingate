@@ -3,6 +3,7 @@ package envoy
 import (
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"time"
@@ -89,15 +90,22 @@ func newAIIngressCluster(socket string) (*clusterv3.Cluster, error) {
 }
 
 // newAIIngressRoute 为模型或 MCP 生成转到 AI Proxy 的精确路径路由。
-// MCP 接管所有方法，由 AI Proxy 返回非 POST 的 405；模型只注册已实现的 POST 操作。
+// 模型列表匹配 GET，模型创建匹配 POST。MCP 接管其余匹配方法，由 AI Proxy 返回非 POST 的 405。
 func newAIIngressRoute(port int32, hostName, entryPath, protocol string) *routev3.Route {
 	match := &routev3.RouteMatch{PathSpecifier: &routev3.RouteMatch_Path{Path: entryPath}}
+	name := aiIngressName + "/" + hostName + entryPath
 	if protocol == "model" {
-		match.Headers = []*routev3.HeaderMatcher{exactAIHeader(":method", "POST")}
+		method := http.MethodPost
+		if entryPath == aidataplane.ModelListPath {
+			method = http.MethodGet
+			name = aiIngressName + "/model-list/" + hostName
+		}
+
+		match.Headers = []*routev3.HeaderMatcher{exactAIHeader(":method", method)}
 	}
 
 	return &routev3.Route{
-		Name:  aiIngressName + "/" + hostName + entryPath,
+		Name:  name,
 		Match: match,
 		Action: &routev3.Route_Route{Route: &routev3.RouteAction{
 			ClusterSpecifier: &routev3.RouteAction_Cluster{Cluster: aiIngressName},

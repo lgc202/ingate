@@ -229,6 +229,7 @@ func (t aiEntryTranslation) compile(port int32, host aidataplane.Host) (aiEntryT
 		next.routes = append(next.routes,
 			newAIIngressRoute(port, host.Name, aidataplane.ModelChatCompletionsPath, "model"),
 			newAIIngressRoute(port, host.Name, aidataplane.ModelResponsesPath, "model"),
+			newAIIngressRoute(port, host.Name, aidataplane.ModelListPath, "model"),
 		)
 	}
 

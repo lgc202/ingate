@@ -1,6 +1,7 @@
 package envoy
 
 import (
+	"net/http"
 	"slices"
 	"testing"
 
@@ -19,7 +20,9 @@ func TestAIIngressSharesHTTPListener(t *testing.T) {
 		t.Run(order, func(t *testing.T) {
 			publisher := NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock")
 			ai := aiFixture(t)
-			hostName := ai.Listeners[0].Hosts[0].Name
+			aiHost := &ai.Listeners[0].Hosts[0]
+			aiHost.MCPRoutes[0].Path = aidataplane.ModelListPath
+			hostName := aiHost.Name
 			httpConfig := dataplane.Config{Listeners: []dataplane.Listener{{Port: 8080, Hosts: []dataplane.Host{
 				{Name: hostName, Hostname: "gateway.example.com", Routes: []dataplane.Route{
 					{Name: "ordinary exact", PathType: dataplane.PathMatchExact, Path: "/v1/chat/completions"},
@@ -64,40 +67,44 @@ func TestAIIngressSharesHTTPListener(t *testing.T) {
 			}
 
 			host := routes.VirtualHosts[0]
-			if len(host.Routes) != 6 || len(routes.VirtualHosts[1].Routes) != 0 {
-				t.Fatalf("Publish(%s) host route counts = %d/%d, want 6/0 without cross-host entry", order, len(host.Routes), len(routes.VirtualHosts[1].Routes))
+			if len(host.Routes) != 7 || len(routes.VirtualHosts[1].Routes) != 0 {
+				t.Fatalf("Publish(%s) host route counts = %d/%d, want 7/0 without cross-host entry", order, len(host.Routes), len(routes.VirtualHosts[1].Routes))
 			}
 
-			for i, operationPath := range []string{"/v1/chat/completions", "/v1/responses"} {
+			for i, operation := range []struct{ path, method string }{
+				{aidataplane.ModelChatCompletionsPath, http.MethodPost},
+				{aidataplane.ModelResponsesPath, http.MethodPost},
+				{aidataplane.ModelListPath, http.MethodGet},
+			} {
 				entry := host.Routes[i]
-				if entry.Match.GetPath() != operationPath || len(entry.Match.Headers) != 1 || entry.Match.Headers[0].Name != ":method" || entry.Match.Headers[0].GetStringMatch().GetExact() != "POST" {
-					t.Errorf("model entry match = %v, want only exact %s POST", entry.Match, operationPath)
+				if entry.Match.GetPath() != operation.path || len(entry.Match.Headers) != 1 || entry.Match.Headers[0].Name != ":method" || entry.Match.Headers[0].GetStringMatch().GetExact() != operation.method {
+					t.Errorf("model entry match = %v, want only exact %s %s", entry.Match, operation.method, operation.path)
 				}
 
 				if entry.GetRoute().GetCluster() != aiIngressName || entry.GetRoute().Timeout == nil || entry.GetRoute().Timeout.AsDuration() != 0 || entry.GetRoute().RetryPolicy != nil {
-					t.Errorf("model entry(%s) action = %v, want fixed AI Proxy cluster without total timeout or retries", operationPath, entry.GetRoute())
+					t.Errorf("model entry(%s) action = %v, want fixed AI Proxy cluster without total timeout or retries", operation.path, entry.GetRoute())
 				}
 
 				wantHeaders := map[string]string{aidataplane.ListenerPortHeader: "8080", aidataplane.HostNameHeader: hostName, aidataplane.EntryProtocolHeader: "model"}
 				if len(entry.RequestHeadersToAdd) != len(wantHeaders) {
-					t.Fatalf("model entry(%s) headers = %v, want exactly protocol, port and host", operationPath, entry.RequestHeadersToAdd)
+					t.Fatalf("model entry(%s) headers = %v, want exactly protocol, port and host", operation.path, entry.RequestHeadersToAdd)
 				}
 
 				for _, header := range entry.RequestHeadersToAdd {
 					want, exists := wantHeaders[header.Header.Key]
 					if !exists || header.Header.Value != want || header.AppendAction != corev3.HeaderValueOption_OVERWRITE_IF_EXISTS_OR_ADD {
-						t.Errorf("model entry(%s) header = %v, want literal overwrite from %v", operationPath, header, wantHeaders)
+						t.Errorf("model entry(%s) header = %v, want literal overwrite from %v", operation.path, header, wantHeaders)
 					}
 				}
 
 				if !slices.Equal(entry.RequestHeadersToRemove, []string{aidataplane.TargetHeader}) {
-					t.Errorf("model entry(%s) removed headers = %v, want client target removed", operationPath, entry.RequestHeadersToRemove)
+					t.Errorf("model entry(%s) removed headers = %v, want client target removed", operation.path, entry.RequestHeadersToRemove)
 				}
 			}
 
-			mcpEntry := host.Routes[2]
-			if mcpEntry.Match.GetPath() != "/mcp" || len(mcpEntry.Match.Headers) != 0 {
-				t.Errorf("MCP entry match = %v, want exact /mcp without a method restriction", mcpEntry.Match)
+			mcpEntry := host.Routes[3]
+			if mcpEntry.Match.GetPath() != aidataplane.ModelListPath || len(mcpEntry.Match.Headers) != 0 || mcpEntry.Name == host.Routes[2].Name {
+				t.Errorf("MCP entry = %v, want separate exact %s after the model GET", mcpEntry, aidataplane.ModelListPath)
 			}
 
 			if mcpEntry.GetRoute().GetCluster() != aiIngressName || mcpEntry.GetRoute().Timeout == nil || mcpEntry.GetRoute().Timeout.AsDuration() != 0 {
@@ -108,7 +115,7 @@ func TestAIIngressSharesHTTPListener(t *testing.T) {
 				t.Errorf("MCP entry removed headers = %v, want client target removed", mcpEntry.RequestHeadersToRemove)
 			}
 
-			if host.Routes[3].Name != "ordinary exact" || host.Routes[4].Name != "ordinary Responses" || host.Routes[5].Name != "ordinary prefix" {
+			if host.Routes[4].Name != "ordinary exact" || host.Routes[5].Name != "ordinary Responses" || host.Routes[6].Name != "ordinary prefix" {
 				t.Errorf("model entry changed ordinary route order: %v", host.Routes)
 			}
 
@@ -145,7 +152,7 @@ func TestAIIngressSharesHTTPListener(t *testing.T) {
 			}
 
 			ordinary := revoked.GetResources(resourcev3.RouteType)[routeName(8080)].(*routev3.RouteConfiguration)
-			if len(ordinary.VirtualHosts[0].Routes) != 4 || ordinary.VirtualHosts[0].Routes[0].Match.GetPath() != "/mcp" || len(revoked.GetResources(resourcev3.ClusterType)) != 2 {
+			if len(ordinary.VirtualHosts[0].Routes) != 4 || ordinary.VirtualHosts[0].Routes[0].Name != mcpEntry.Name || len(revoked.GetResources(resourcev3.ClusterType)) != 2 {
 				t.Errorf("PublishAI(MCP only) retained model ingress or lost HTTP routes: %v", ordinary)
 			}
 

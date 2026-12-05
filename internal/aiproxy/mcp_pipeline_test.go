@@ -299,7 +299,7 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 		route := host.MCPRoutes[0]
 		route.BackendPath = "/stream/"
 		host.MCPRoutes = []aidataplane.MCPRoute{}
-		for i, path := range []string{"/mcp/", aidataplane.ModelResponsesPath, aidataplane.ModelChatCompletionsPath} {
+		for i, path := range []string{"/mcp/", aidataplane.ModelResponsesPath, aidataplane.ModelChatCompletionsPath, aidataplane.ModelListPath} {
 			candidate := route
 			candidate.Name = fmt.Sprintf("team-a/tools-%d", i)
 			candidate.Path = path
@@ -346,6 +346,8 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 			{name: "trailing slash", method: "POST", path: "/mcp/?ignored=yes", body: body, status: 200, forward: true},
 			{name: "MCP-only responses path", method: "POST", path: aidataplane.ModelResponsesPath, body: body, status: 200, forward: true},
 			{name: "MCP-only chat path", method: "POST", path: aidataplane.ModelChatCompletionsPath, body: body, status: 200, forward: true},
+			{name: "MCP-only models POST", method: "POST", path: aidataplane.ModelListPath, body: body, status: 200, forward: true},
+			{name: "MCP-only models GET", method: "GET", path: aidataplane.ModelListPath, status: 405},
 			{name: "notification", method: "POST", path: "/mcp/", body: `{"jsonrpc":"2.0","method":"custom/notification"}`, status: 202, forward: true},
 			{name: "upstream rejection", method: "POST", path: "/mcp/", body: body, reply: "error", status: 429, forward: true},
 			{name: "GET", method: "GET", path: "/mcp/", status: 405},

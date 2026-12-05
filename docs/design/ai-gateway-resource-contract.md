@@ -333,7 +333,11 @@ backendRefs:
 
 普通 HTTP 按 Gateway API 已实现匹配条件确定优先级：Exact 优先，PathPrefix 越长越优先；跨同类路由平局用创建时间、Namespace、name；同一路由最终用规则列表顺序，不按可选规则名排序。具有相同 match 的 HTTPRoute 不因重叠而整体删除，较低优先级规则保留为候选，优先规则删除后可重新选择。原 Ingate 将完全重复路径标为冲突；本次设计 review 已确认改变这一行为。
 
-2026-10-15 接通模型入口时，按简单路由顺序处理重叠，不增加跨种类冲突检测或发布阻断：同一 Listener/Host 配置了 ModelRoute 后，`POST /v1/chat/completions` 先进入 Go，包括普通 HTTPRoute 也精确匹配该路径的情况；其他方法或路径继续按普通 HTTPRoute 匹配。模型未命中或目标失效在 Go 内拒绝，不回退到普通 HTTP。删除该入口全部 ModelRoute 后，才恢复纯 HTTP 路由表。2026-10-16 用户批准的 Responses 创建扩展对 `POST /v1/responses` 使用相同顺序，不增加操作字段或新的冲突规则；已通过 review 并获准本地提交，具体范围见[模型操作](ai-model-operations-and-deployment.md#模型操作)。MCP 精确路径同样优先普通 HTTP；与已启用模型入口完全重叠时按文末的 MCP 边界处理。此顺序是统一 Go Proxy 的本项目选择，不声称是官方模型 ExtProc 的实现方式。
+同一 Listener/Host 配置 ModelRoute 后，Envoy 优先匹配 `POST /v1/chat/completions`、
+`POST /v1/responses` 和 `GET /v1/models`，命中后进入 Go AI Proxy。未命中这些方法与路径
+组合的请求继续匹配 MCP 和普通 HTTP。模型创建请求未匹配到规则或目标失效时由 Go 返回错误。
+删除该入口的全部 ModelRoute 后，三个固定入口一并撤下。列表与 MCP 共用 `/v1/models` 时按方法分流。
+模型创建与 MCP 的重叠校验见文末的 MCP 边界。具体行为见[模型操作](ai-model-operations-and-deployment.md#模型操作)。
 
 有模型条件的规则之间按创建时间、名称、声明顺序选择，后端引用有效性不改变匹配优先级，失效不能使同名模型自动改由其他账号。
 
@@ -440,9 +444,9 @@ MySQL 事务、Namespace 自动清理、真实 Envoy 转发与 TLS、跨进程�
 
 MCPRoute 已接入资源编译、Delta ADS Loader、单次配置消费、受保护 UDS 与 Envoy 静态出口。
 资源保持单 Backend，path 与 backendPath 保留显式尾斜杠，不新增会话或工具配置字段。
-采用 2026-07-28 Streamable HTTP，只转发 POST；精确 MCP 路径的其他方法返回 405/Allow: POST，
-优先普通 HTTP。同一 Listener/Host 已启用模型路由且入口路径与模型固定操作完全重叠时显式编译失败，
-保留有效配置；没有模型路由的入口允许这些路径。同路径 MCP 候选沿原有排序，失效首选不回退。
+采用 2026-07-28 Streamable HTTP，只转发 POST。命中 MCP 精确路径后，其他方法返回
+405/Allow: POST。已启用模型路由的 Listener/Host 内，MCP 与模型创建路径重叠会使编译失败并保留有效配置。
+模型列表的 GET 与 MCP 的 POST 可共用 `/v1/models`。同路径 MCP 候选沿原有排序，失效首选不回退。
 协议校验、Origin、通知/SSE、源码依据及实际验证边界见
 [模型与 MCP 部署设计](ai-model-operations-and-deployment.md#首版-mcpstreamable-http2026-07-28)。
 旧稿未实现状态属于相应历史切片，当前不包含 legacy 会话、stdio、聚合、工具执行或凭据；上游 TLS 的本地实现见下一节。

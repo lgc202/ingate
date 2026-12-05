@@ -17,4 +17,6 @@ const (
 	// ModelResponsesPath 是 Go 入口固定注册的 Responses 创建路径。
 	// Envoy 必须为两者生成同一精确路径；同一 Host 启用模型路由时，MCPRoute 不得与它们冲突。
 	ModelResponsesPath = "/v1/responses"
+	// ModelListPath 是模型入口列出对外模型的固定路径。
+	ModelListPath = "/v1/models"
 )

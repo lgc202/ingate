@@ -139,7 +139,7 @@ func TestAITranslationWithdrawsUnusedResources(t *testing.T) {
 	key := entryKey{routeName: "route/8080", hostName: config.Listeners[0].Hosts[0].Name}
 	mcp := first.egressTargets[1]
 
-	if len(first.entries[key].routes) != 3 || len(first.targets) != 2 {
+	if len(first.entries[key].routes) != 4 || len(first.targets) != 2 {
 		t.Fatal("compile(duplicate MCP path and backend) did not deduplicate ingress and target")
 	}
 

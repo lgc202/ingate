@@ -31,6 +31,7 @@ func buildAIResourcesReference(config aidataplane.Config, ingressSocket, egressS
 				resources.ingressRoutes[key] = append(resources.ingressRoutes[key],
 					newAIIngressRoute(listener.Port, host.Name, aidataplane.ModelChatCompletionsPath, "model"),
 					newAIIngressRoute(listener.Port, host.Name, aidataplane.ModelResponsesPath, "model"),
+					newAIIngressRoute(listener.Port, host.Name, aidataplane.ModelListPath, "model"),
 				)
 			}
 

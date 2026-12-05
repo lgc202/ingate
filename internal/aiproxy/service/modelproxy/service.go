@@ -107,6 +107,26 @@ func (s *Service) CreateResponse(ctx context.Context, params RequestParams) (*Re
 	return s.forward(ctx, config, params, request.Model, "responses")
 }
 
+// ListModels 从一次捕获的配置中查询当前入口可供调用方使用的模型。
+func (s *Service) ListModels(
+	ctx context.Context,
+	listenerPort int32,
+	hostName string,
+	authorization []string,
+) ([]aiconfig.Model, error) {
+	config, err := s.captureConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	models, err := config.ListModels(listenerPort, hostName, authorization, s.currentTime())
+	if err != nil {
+		return nil, modelRouteError(err)
+	}
+
+	return models, nil
+}
+
 func (s *Service) captureConfig(ctx context.Context) (*aiconfig.Config, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -135,18 +155,7 @@ func (s *Service) forward(
 		s.currentTime(),
 	)
 	if err != nil {
-		switch {
-		case errors.Is(err, aiconfig.ErrConsumerUnauthorized):
-			return nil, fmt.Errorf("%w: %w", ErrUnauthorized, err)
-		case errors.Is(err, aiconfig.ErrConsumerForbidden):
-			return nil, fmt.Errorf("%w: %w", ErrForbidden, err)
-		case errors.Is(err, aiconfig.ErrModelRouteNotFound):
-			return nil, fmt.Errorf("%w: %w", ErrModelNotFound, err)
-		case errors.Is(err, aiconfig.ErrModelBackendUnavailable):
-			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
-		default:
-			return nil, err
-		}
+		return nil, modelRouteError(err)
 	}
 
 	body, err := translator.TranslateOpenAIToOpenAI(params.Body, backend.ModelNameOverride)
@@ -183,6 +192,21 @@ func (s *Service) currentTime() time.Time {
 	}
 
 	return time.Now().UTC()
+}
+
+func modelRouteError(err error) error {
+	switch {
+	case errors.Is(err, aiconfig.ErrConsumerUnauthorized):
+		return fmt.Errorf("%w: %w", ErrUnauthorized, err)
+	case errors.Is(err, aiconfig.ErrConsumerForbidden):
+		return fmt.Errorf("%w: %w", ErrForbidden, err)
+	case errors.Is(err, aiconfig.ErrModelRouteNotFound):
+		return fmt.Errorf("%w: %w", ErrModelNotFound, err)
+	case errors.Is(err, aiconfig.ErrModelBackendUnavailable):
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	default:
+		return err
+	}
 }
 
 func newModelRequest(

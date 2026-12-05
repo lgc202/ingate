@@ -35,6 +35,11 @@ func New(listener *net.UnixListener, handlers Handlers, logger *slog.Logger) *kr
 		dispatchModel(handlers.ModelProxy.CreateResponse, handlers.MCPProxy),
 		modelEntry(logger, aidataplane.ModelResponsesPath),
 	)
+	routes.GET(
+		aidataplane.ModelListPath,
+		dispatchModel(handlers.ModelProxy.ListModels, handlers.MCPProxy),
+		modelEntry(logger, aidataplane.ModelListPath),
+	)
 	// MCP 入口路径由配置决定；固定模型路径也依赖 Envoy 已选择的协议，避免遮蔽 MCP-only 入口。
 	// 不限定方法，让精确路径整体接管：非 POST 由 Handler 返回 405，不落普通 HTTP 兜底。
 	routes.Handle("*", "/{path:.*}", dispatchMCP(handlers.MCPProxy), trustedEntry(errno.ErrInvalidMCPEntry, encodeMCPError))
