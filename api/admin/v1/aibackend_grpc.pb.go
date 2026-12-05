@@ -19,11 +19,12 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AIBackendService_CreateAIBackend_FullMethodName = "/admin.v1.AIBackendService/CreateAIBackend"
-	AIBackendService_GetAIBackend_FullMethodName    = "/admin.v1.AIBackendService/GetAIBackend"
-	AIBackendService_ListAIBackends_FullMethodName  = "/admin.v1.AIBackendService/ListAIBackends"
-	AIBackendService_UpdateAIBackend_FullMethodName = "/admin.v1.AIBackendService/UpdateAIBackend"
-	AIBackendService_DeleteAIBackend_FullMethodName = "/admin.v1.AIBackendService/DeleteAIBackend"
+	AIBackendService_CreateAIBackend_FullMethodName         = "/admin.v1.AIBackendService/CreateAIBackend"
+	AIBackendService_GetAIBackend_FullMethodName            = "/admin.v1.AIBackendService/GetAIBackend"
+	AIBackendService_ListAIBackends_FullMethodName          = "/admin.v1.AIBackendService/ListAIBackends"
+	AIBackendService_UpdateAIBackend_FullMethodName         = "/admin.v1.AIBackendService/UpdateAIBackend"
+	AIBackendService_DeleteAIBackend_FullMethodName         = "/admin.v1.AIBackendService/DeleteAIBackend"
+	AIBackendService_DiscoverAIBackendModels_FullMethodName = "/admin.v1.AIBackendService/DiscoverAIBackendModels"
 )
 
 // AIBackendServiceClient is the client API for AIBackendService service.
@@ -42,6 +43,8 @@ type AIBackendServiceClient interface {
 	UpdateAIBackend(ctx context.Context, in *UpdateAIBackendRequest, opts ...grpc.CallOption) (*UpdateAIBackendReply, error)
 	// DeleteAIBackend 删除指定模型服务。
 	DeleteAIBackend(ctx context.Context, in *DeleteAIBackendRequest, opts ...grpc.CallOption) (*DeleteAIBackendReply, error)
+	// DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 OpenAI /models 列表。
+	DiscoverAIBackendModels(ctx context.Context, in *DiscoverAIBackendModelsRequest, opts ...grpc.CallOption) (*DiscoverAIBackendModelsReply, error)
 }
 
 type aIBackendServiceClient struct {
@@ -102,6 +105,16 @@ func (c *aIBackendServiceClient) DeleteAIBackend(ctx context.Context, in *Delete
 	return out, nil
 }
 
+func (c *aIBackendServiceClient) DiscoverAIBackendModels(ctx context.Context, in *DiscoverAIBackendModelsRequest, opts ...grpc.CallOption) (*DiscoverAIBackendModelsReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DiscoverAIBackendModelsReply)
+	err := c.cc.Invoke(ctx, AIBackendService_DiscoverAIBackendModels_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AIBackendServiceServer is the server API for AIBackendService service.
 // All implementations must embed UnimplementedAIBackendServiceServer
 // for forward compatibility.
@@ -118,6 +131,8 @@ type AIBackendServiceServer interface {
 	UpdateAIBackend(context.Context, *UpdateAIBackendRequest) (*UpdateAIBackendReply, error)
 	// DeleteAIBackend 删除指定模型服务。
 	DeleteAIBackend(context.Context, *DeleteAIBackendRequest) (*DeleteAIBackendReply, error)
+	// DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 OpenAI /models 列表。
+	DiscoverAIBackendModels(context.Context, *DiscoverAIBackendModelsRequest) (*DiscoverAIBackendModelsReply, error)
 	mustEmbedUnimplementedAIBackendServiceServer()
 }
 
@@ -142,6 +157,9 @@ func (UnimplementedAIBackendServiceServer) UpdateAIBackend(context.Context, *Upd
 }
 func (UnimplementedAIBackendServiceServer) DeleteAIBackend(context.Context, *DeleteAIBackendRequest) (*DeleteAIBackendReply, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteAIBackend not implemented")
+}
+func (UnimplementedAIBackendServiceServer) DiscoverAIBackendModels(context.Context, *DiscoverAIBackendModelsRequest) (*DiscoverAIBackendModelsReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method DiscoverAIBackendModels not implemented")
 }
 func (UnimplementedAIBackendServiceServer) mustEmbedUnimplementedAIBackendServiceServer() {}
 func (UnimplementedAIBackendServiceServer) testEmbeddedByValue()                          {}
@@ -254,6 +272,24 @@ func _AIBackendService_DeleteAIBackend_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AIBackendService_DiscoverAIBackendModels_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DiscoverAIBackendModelsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AIBackendServiceServer).DiscoverAIBackendModels(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AIBackendService_DiscoverAIBackendModels_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AIBackendServiceServer).DiscoverAIBackendModels(ctx, req.(*DiscoverAIBackendModelsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AIBackendService_ServiceDesc is the grpc.ServiceDesc for AIBackendService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -280,6 +316,10 @@ var AIBackendService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteAIBackend",
 			Handler:    _AIBackendService_DeleteAIBackend_Handler,
+		},
+		{
+			MethodName: "DiscoverAIBackendModels",
+			Handler:    _AIBackendService_DiscoverAIBackendModels_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

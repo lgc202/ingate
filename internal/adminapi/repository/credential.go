@@ -87,6 +87,25 @@ func (r *Credential) Get(ctx context.Context, namespace, name string) (Credentia
 	return credentialFromMetadata(current.ObjectMeta), nil
 }
 
+// ReadAPIKey 读取已纳入凭据管理的 API Key 原文，仅限服务端向上游探测时放入出站请求头，严禁返回或写入日志。
+func (r *Credential) ReadAPIKey(ctx context.Context, namespace, name string) (string, error) {
+	secret, err := r.client.Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return "", translateCredentialError(err)
+	}
+
+	if secret.Labels[CredentialTypeLabel] != CredentialTypeAPIKey {
+		return "", ErrNotFound
+	}
+
+	apiKey := string(secret.Data["apiKey"])
+	if apiKey == "" {
+		return "", ErrInvalid
+	}
+
+	return apiKey, nil
+}
+
 // List 使用原生标签筛选、Limit 和 Continue，不读取 Secret.data。
 func (r *Credential) List(ctx context.Context, params CredentialListParams) (CredentialPage, error) {
 	list, err := r.metadata.Resource(secretResource).Namespace(params.Namespace).List(ctx, metav1.ListOptions{

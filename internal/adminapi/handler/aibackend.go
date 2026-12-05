@@ -117,6 +117,27 @@ func (h *AIBackendHandler) DeleteAIBackend(
 	return &adminv1.DeleteAIBackendReply{}, nil
 }
 
+// DiscoverAIBackendModels 实时探测模型服务上游 OpenAI /models 列表。
+func (h *AIBackendHandler) DiscoverAIBackendModels(
+	ctx context.Context,
+	req *adminv1.DiscoverAIBackendModelsRequest,
+) (*adminv1.DiscoverAIBackendModelsReply, error) {
+	discovered, err := h.service.DiscoverModels(ctx, req.GetNamespace(), req.GetName())
+	if err != nil {
+		return nil, toAIBackendError(err)
+	}
+
+	models := make([]*adminv1.DiscoveredModel, len(discovered))
+	for i, item := range discovered {
+		models[i] = &adminv1.DiscoveredModel{
+			Id:      item.ID,
+			OwnedBy: item.OwnedBy,
+		}
+	}
+
+	return &adminv1.DiscoverAIBackendModelsReply{Models: models}, nil
+}
+
 func aiBackendSchemaFromProto(schema *adminv1.APISchema) gatewayv1alpha1.APISchema {
 	return gatewayv1alpha1.APISchema{
 		Name:   gatewayv1alpha1.APISchemaName(schema.GetName()),
@@ -160,6 +181,12 @@ func toAIBackendError(err error) error {
 		return errno.ErrAIBackendNotFound.WithCause(err)
 	case errors.Is(err, aibackendservice.ErrConflict):
 		return errno.ErrAIBackendConflict.WithCause(err)
+	case errors.Is(err, aibackendservice.ErrDiscoveryUnavailable):
+		return errno.ErrAIBackendDiscoveryUnavailable.WithCause(err)
+	case errors.Is(err, aibackendservice.ErrDiscoveryAuthFailed):
+		return errno.ErrAIBackendDiscoveryAuthFailed.WithCause(err)
+	case errors.Is(err, aibackendservice.ErrDiscoveryFailed):
+		return errno.ErrAIBackendDiscoveryFailed.WithCause(err)
 	default:
 		return errno.Fallback(err)
 	}

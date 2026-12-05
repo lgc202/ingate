@@ -619,6 +619,159 @@ func (*DeleteAIBackendReply) Descriptor() ([]byte, []int) {
 	return file_admin_v1_aibackend_proto_rawDescGZIP(), []int{9}
 }
 
+// DiscoverAIBackendModelsRequest 指定要探测上游模型列表的模型服务。
+type DiscoverAIBackendModelsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// namespace 是本次操作的目标命名空间，必须显式指定。
+	Namespace string `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// name 是目标模型服务在命名空间内的稳定名称。
+	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscoverAIBackendModelsRequest) Reset() {
+	*x = DiscoverAIBackendModelsRequest{}
+	mi := &file_admin_v1_aibackend_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscoverAIBackendModelsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscoverAIBackendModelsRequest) ProtoMessage() {}
+
+func (x *DiscoverAIBackendModelsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_aibackend_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscoverAIBackendModelsRequest.ProtoReflect.Descriptor instead.
+func (*DiscoverAIBackendModelsRequest) Descriptor() ([]byte, []int) {
+	return file_admin_v1_aibackend_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *DiscoverAIBackendModelsRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *DiscoverAIBackendModelsRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+// DiscoverAIBackendModelsReply 返回从上游 /models 解析并去重排序后的模型目录。
+type DiscoverAIBackendModelsReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Models        []*DiscoveredModel     `protobuf:"bytes,1,rep,name=models,proto3" json:"models,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscoverAIBackendModelsReply) Reset() {
+	*x = DiscoverAIBackendModelsReply{}
+	mi := &file_admin_v1_aibackend_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscoverAIBackendModelsReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscoverAIBackendModelsReply) ProtoMessage() {}
+
+func (x *DiscoverAIBackendModelsReply) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_aibackend_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscoverAIBackendModelsReply.ProtoReflect.Descriptor instead.
+func (*DiscoverAIBackendModelsReply) Descriptor() ([]byte, []int) {
+	return file_admin_v1_aibackend_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *DiscoverAIBackendModelsReply) GetModels() []*DiscoveredModel {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
+// DiscoveredModel 表示上游 OpenAI /models 接口返回的一条模型摘要。
+type DiscoveredModel struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	OwnedBy       string                 `protobuf:"bytes,2,opt,name=owned_by,json=ownedBy,proto3" json:"owned_by,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscoveredModel) Reset() {
+	*x = DiscoveredModel{}
+	mi := &file_admin_v1_aibackend_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscoveredModel) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscoveredModel) ProtoMessage() {}
+
+func (x *DiscoveredModel) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_aibackend_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscoveredModel.ProtoReflect.Descriptor instead.
+func (*DiscoveredModel) Descriptor() ([]byte, []int) {
+	return file_admin_v1_aibackend_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *DiscoveredModel) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DiscoveredModel) GetOwnedBy() string {
+	if x != nil {
+		return x.OwnedBy
+	}
+	return ""
+}
+
 // AIBackend 表示面向产品调用方的模型服务。
 type AIBackend struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -646,7 +799,7 @@ type AIBackend struct {
 
 func (x *AIBackend) Reset() {
 	*x = AIBackend{}
-	mi := &file_admin_v1_aibackend_proto_msgTypes[10]
+	mi := &file_admin_v1_aibackend_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -658,7 +811,7 @@ func (x *AIBackend) String() string {
 func (*AIBackend) ProtoMessage() {}
 
 func (x *AIBackend) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_aibackend_proto_msgTypes[10]
+	mi := &file_admin_v1_aibackend_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -671,7 +824,7 @@ func (x *AIBackend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIBackend.ProtoReflect.Descriptor instead.
 func (*AIBackend) Descriptor() ([]byte, []int) {
-	return file_admin_v1_aibackend_proto_rawDescGZIP(), []int{10}
+	return file_admin_v1_aibackend_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AIBackend) GetName() string {
@@ -754,7 +907,7 @@ type AIBackendCredentialSummary struct {
 
 func (x *AIBackendCredentialSummary) Reset() {
 	*x = AIBackendCredentialSummary{}
-	mi := &file_admin_v1_aibackend_proto_msgTypes[11]
+	mi := &file_admin_v1_aibackend_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -766,7 +919,7 @@ func (x *AIBackendCredentialSummary) String() string {
 func (*AIBackendCredentialSummary) ProtoMessage() {}
 
 func (x *AIBackendCredentialSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_aibackend_proto_msgTypes[11]
+	mi := &file_admin_v1_aibackend_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -779,7 +932,7 @@ func (x *AIBackendCredentialSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIBackendCredentialSummary.ProtoReflect.Descriptor instead.
 func (*AIBackendCredentialSummary) Descriptor() ([]byte, []int) {
-	return file_admin_v1_aibackend_proto_rawDescGZIP(), []int{11}
+	return file_admin_v1_aibackend_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AIBackendCredentialSummary) GetPolicyName() string {
@@ -823,7 +976,7 @@ type APISchema struct {
 
 func (x *APISchema) Reset() {
 	*x = APISchema{}
-	mi := &file_admin_v1_aibackend_proto_msgTypes[12]
+	mi := &file_admin_v1_aibackend_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -835,7 +988,7 @@ func (x *APISchema) String() string {
 func (*APISchema) ProtoMessage() {}
 
 func (x *APISchema) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_aibackend_proto_msgTypes[12]
+	mi := &file_admin_v1_aibackend_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -848,7 +1001,7 @@ func (x *APISchema) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APISchema.ProtoReflect.Descriptor instead.
 func (*APISchema) Descriptor() ([]byte, []int) {
-	return file_admin_v1_aibackend_proto_rawDescGZIP(), []int{12}
+	return file_admin_v1_aibackend_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *APISchema) GetName() string {
@@ -908,7 +1061,15 @@ const file_admin_v1_aibackend_proto_rawDesc = "" +
 	"\x16DeleteAIBackendRequest\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12H\n" +
 	"\tnamespace\x18\x02 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\"\x16\n" +
-	"\x14DeleteAIBackendReply\"\xa3\x03\n" +
+	"\x14DeleteAIBackendReply\"\x87\x01\n" +
+	"\x1eDiscoverAIBackendModelsRequest\x12H\n" +
+	"\tnamespace\x18\x01 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12\x1b\n" +
+	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\"Q\n" +
+	"\x1cDiscoverAIBackendModelsReply\x121\n" +
+	"\x06models\x18\x01 \x03(\v2\x19.admin.v1.DiscoveredModelR\x06models\"<\n" +
+	"\x0fDiscoveredModel\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
+	"\bowned_by\x18\x02 \x01(\tR\aownedBy\"\xa3\x03\n" +
 	"\tAIBackend\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12;\n" +
@@ -931,13 +1092,14 @@ const file_admin_v1_aibackend_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tB\r\xbaH\n" +
 	"r\b\n" +
 	"\x06OpenAIR\x04name\x12\x16\n" +
-	"\x06prefix\x18\x02 \x01(\tR\x06prefix2\xf1\x05\n" +
+	"\x06prefix\x18\x02 \x01(\tR\x06prefix2\xb2\a\n" +
 	"\x10AIBackendService\x12\x90\x01\n" +
 	"\x0fCreateAIBackend\x12 .admin.v1.CreateAIBackendRequest\x1a\x1e.admin.v1.CreateAIBackendReply\";\x82\xd3\xe4\x93\x025:\x01*\"0/api/admin/v1/namespaces/{namespace}/ai-backends\x12\x8b\x01\n" +
 	"\fGetAIBackend\x12\x1d.admin.v1.GetAIBackendRequest\x1a\x1b.admin.v1.GetAIBackendReply\"?\x82\xd3\xe4\x93\x029\x127/api/admin/v1/namespaces/{namespace}/ai-backends/{name}\x12\x8a\x01\n" +
 	"\x0eListAIBackends\x12\x1f.admin.v1.ListAIBackendsRequest\x1a\x1d.admin.v1.ListAIBackendsReply\"8\x82\xd3\xe4\x93\x022\x120/api/admin/v1/namespaces/{namespace}/ai-backends\x12\x97\x01\n" +
 	"\x0fUpdateAIBackend\x12 .admin.v1.UpdateAIBackendRequest\x1a\x1e.admin.v1.UpdateAIBackendReply\"B\x82\xd3\xe4\x93\x02<:\x01*\x1a7/api/admin/v1/namespaces/{namespace}/ai-backends/{name}\x12\x94\x01\n" +
-	"\x0fDeleteAIBackend\x12 .admin.v1.DeleteAIBackendRequest\x1a\x1e.admin.v1.DeleteAIBackendReply\"?\x82\xd3\xe4\x93\x029*7/api/admin/v1/namespaces/{namespace}/ai-backends/{name}B*Z(github.com/lgc202/ingate/api/admin/v1;v1b\x06proto3"
+	"\x0fDeleteAIBackend\x12 .admin.v1.DeleteAIBackendRequest\x1a\x1e.admin.v1.DeleteAIBackendReply\"?\x82\xd3\xe4\x93\x029*7/api/admin/v1/namespaces/{namespace}/ai-backends/{name}\x12\xbe\x01\n" +
+	"\x17DiscoverAIBackendModels\x12(.admin.v1.DiscoverAIBackendModelsRequest\x1a&.admin.v1.DiscoverAIBackendModelsReply\"Q\x82\xd3\xe4\x93\x02K:\x01*\"F/api/admin/v1/namespaces/{namespace}/ai-backends/{name}:discoverModelsB*Z(github.com/lgc202/ingate/api/admin/v1;v1b\x06proto3"
 
 var (
 	file_admin_v1_aibackend_proto_rawDescOnce sync.Once
@@ -951,54 +1113,60 @@ func file_admin_v1_aibackend_proto_rawDescGZIP() []byte {
 	return file_admin_v1_aibackend_proto_rawDescData
 }
 
-var file_admin_v1_aibackend_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_admin_v1_aibackend_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_admin_v1_aibackend_proto_goTypes = []any{
-	(*CreateAIBackendRequest)(nil),     // 0: admin.v1.CreateAIBackendRequest
-	(*CreateAIBackendReply)(nil),       // 1: admin.v1.CreateAIBackendReply
-	(*GetAIBackendRequest)(nil),        // 2: admin.v1.GetAIBackendRequest
-	(*GetAIBackendReply)(nil),          // 3: admin.v1.GetAIBackendReply
-	(*ListAIBackendsRequest)(nil),      // 4: admin.v1.ListAIBackendsRequest
-	(*ListAIBackendsReply)(nil),        // 5: admin.v1.ListAIBackendsReply
-	(*UpdateAIBackendRequest)(nil),     // 6: admin.v1.UpdateAIBackendRequest
-	(*UpdateAIBackendReply)(nil),       // 7: admin.v1.UpdateAIBackendReply
-	(*DeleteAIBackendRequest)(nil),     // 8: admin.v1.DeleteAIBackendRequest
-	(*DeleteAIBackendReply)(nil),       // 9: admin.v1.DeleteAIBackendReply
-	(*AIBackend)(nil),                  // 10: admin.v1.AIBackend
-	(*AIBackendCredentialSummary)(nil), // 11: admin.v1.AIBackendCredentialSummary
-	(*APISchema)(nil),                  // 12: admin.v1.APISchema
-	(*BackendReference)(nil),           // 13: admin.v1.BackendReference
-	(*timestamppb.Timestamp)(nil),      // 14: google.protobuf.Timestamp
-	(*Backend)(nil),                    // 15: admin.v1.Backend
+	(*CreateAIBackendRequest)(nil),         // 0: admin.v1.CreateAIBackendRequest
+	(*CreateAIBackendReply)(nil),           // 1: admin.v1.CreateAIBackendReply
+	(*GetAIBackendRequest)(nil),            // 2: admin.v1.GetAIBackendRequest
+	(*GetAIBackendReply)(nil),              // 3: admin.v1.GetAIBackendReply
+	(*ListAIBackendsRequest)(nil),          // 4: admin.v1.ListAIBackendsRequest
+	(*ListAIBackendsReply)(nil),            // 5: admin.v1.ListAIBackendsReply
+	(*UpdateAIBackendRequest)(nil),         // 6: admin.v1.UpdateAIBackendRequest
+	(*UpdateAIBackendReply)(nil),           // 7: admin.v1.UpdateAIBackendReply
+	(*DeleteAIBackendRequest)(nil),         // 8: admin.v1.DeleteAIBackendRequest
+	(*DeleteAIBackendReply)(nil),           // 9: admin.v1.DeleteAIBackendReply
+	(*DiscoverAIBackendModelsRequest)(nil), // 10: admin.v1.DiscoverAIBackendModelsRequest
+	(*DiscoverAIBackendModelsReply)(nil),   // 11: admin.v1.DiscoverAIBackendModelsReply
+	(*DiscoveredModel)(nil),                // 12: admin.v1.DiscoveredModel
+	(*AIBackend)(nil),                      // 13: admin.v1.AIBackend
+	(*AIBackendCredentialSummary)(nil),     // 14: admin.v1.AIBackendCredentialSummary
+	(*APISchema)(nil),                      // 15: admin.v1.APISchema
+	(*BackendReference)(nil),               // 16: admin.v1.BackendReference
+	(*timestamppb.Timestamp)(nil),          // 17: google.protobuf.Timestamp
+	(*Backend)(nil),                        // 18: admin.v1.Backend
 }
 var file_admin_v1_aibackend_proto_depIdxs = []int32{
-	13, // 0: admin.v1.CreateAIBackendRequest.backend_ref:type_name -> admin.v1.BackendReference
-	12, // 1: admin.v1.CreateAIBackendRequest.schema:type_name -> admin.v1.APISchema
-	10, // 2: admin.v1.CreateAIBackendReply.backend:type_name -> admin.v1.AIBackend
-	10, // 3: admin.v1.GetAIBackendReply.backend:type_name -> admin.v1.AIBackend
-	10, // 4: admin.v1.ListAIBackendsReply.backends:type_name -> admin.v1.AIBackend
-	13, // 5: admin.v1.UpdateAIBackendRequest.backend_ref:type_name -> admin.v1.BackendReference
-	12, // 6: admin.v1.UpdateAIBackendRequest.schema:type_name -> admin.v1.APISchema
-	10, // 7: admin.v1.UpdateAIBackendReply.backend:type_name -> admin.v1.AIBackend
-	13, // 8: admin.v1.AIBackend.backend_ref:type_name -> admin.v1.BackendReference
-	12, // 9: admin.v1.AIBackend.schema:type_name -> admin.v1.APISchema
-	14, // 10: admin.v1.AIBackend.create_time:type_name -> google.protobuf.Timestamp
-	15, // 11: admin.v1.AIBackend.backend:type_name -> admin.v1.Backend
-	11, // 12: admin.v1.AIBackend.credential_summary:type_name -> admin.v1.AIBackendCredentialSummary
-	0,  // 13: admin.v1.AIBackendService.CreateAIBackend:input_type -> admin.v1.CreateAIBackendRequest
-	2,  // 14: admin.v1.AIBackendService.GetAIBackend:input_type -> admin.v1.GetAIBackendRequest
-	4,  // 15: admin.v1.AIBackendService.ListAIBackends:input_type -> admin.v1.ListAIBackendsRequest
-	6,  // 16: admin.v1.AIBackendService.UpdateAIBackend:input_type -> admin.v1.UpdateAIBackendRequest
-	8,  // 17: admin.v1.AIBackendService.DeleteAIBackend:input_type -> admin.v1.DeleteAIBackendRequest
-	1,  // 18: admin.v1.AIBackendService.CreateAIBackend:output_type -> admin.v1.CreateAIBackendReply
-	3,  // 19: admin.v1.AIBackendService.GetAIBackend:output_type -> admin.v1.GetAIBackendReply
-	5,  // 20: admin.v1.AIBackendService.ListAIBackends:output_type -> admin.v1.ListAIBackendsReply
-	7,  // 21: admin.v1.AIBackendService.UpdateAIBackend:output_type -> admin.v1.UpdateAIBackendReply
-	9,  // 22: admin.v1.AIBackendService.DeleteAIBackend:output_type -> admin.v1.DeleteAIBackendReply
-	18, // [18:23] is the sub-list for method output_type
-	13, // [13:18] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	16, // 0: admin.v1.CreateAIBackendRequest.backend_ref:type_name -> admin.v1.BackendReference
+	15, // 1: admin.v1.CreateAIBackendRequest.schema:type_name -> admin.v1.APISchema
+	13, // 2: admin.v1.CreateAIBackendReply.backend:type_name -> admin.v1.AIBackend
+	13, // 3: admin.v1.GetAIBackendReply.backend:type_name -> admin.v1.AIBackend
+	13, // 4: admin.v1.ListAIBackendsReply.backends:type_name -> admin.v1.AIBackend
+	16, // 5: admin.v1.UpdateAIBackendRequest.backend_ref:type_name -> admin.v1.BackendReference
+	15, // 6: admin.v1.UpdateAIBackendRequest.schema:type_name -> admin.v1.APISchema
+	13, // 7: admin.v1.UpdateAIBackendReply.backend:type_name -> admin.v1.AIBackend
+	12, // 8: admin.v1.DiscoverAIBackendModelsReply.models:type_name -> admin.v1.DiscoveredModel
+	16, // 9: admin.v1.AIBackend.backend_ref:type_name -> admin.v1.BackendReference
+	15, // 10: admin.v1.AIBackend.schema:type_name -> admin.v1.APISchema
+	17, // 11: admin.v1.AIBackend.create_time:type_name -> google.protobuf.Timestamp
+	18, // 12: admin.v1.AIBackend.backend:type_name -> admin.v1.Backend
+	14, // 13: admin.v1.AIBackend.credential_summary:type_name -> admin.v1.AIBackendCredentialSummary
+	0,  // 14: admin.v1.AIBackendService.CreateAIBackend:input_type -> admin.v1.CreateAIBackendRequest
+	2,  // 15: admin.v1.AIBackendService.GetAIBackend:input_type -> admin.v1.GetAIBackendRequest
+	4,  // 16: admin.v1.AIBackendService.ListAIBackends:input_type -> admin.v1.ListAIBackendsRequest
+	6,  // 17: admin.v1.AIBackendService.UpdateAIBackend:input_type -> admin.v1.UpdateAIBackendRequest
+	8,  // 18: admin.v1.AIBackendService.DeleteAIBackend:input_type -> admin.v1.DeleteAIBackendRequest
+	10, // 19: admin.v1.AIBackendService.DiscoverAIBackendModels:input_type -> admin.v1.DiscoverAIBackendModelsRequest
+	1,  // 20: admin.v1.AIBackendService.CreateAIBackend:output_type -> admin.v1.CreateAIBackendReply
+	3,  // 21: admin.v1.AIBackendService.GetAIBackend:output_type -> admin.v1.GetAIBackendReply
+	5,  // 22: admin.v1.AIBackendService.ListAIBackends:output_type -> admin.v1.ListAIBackendsReply
+	7,  // 23: admin.v1.AIBackendService.UpdateAIBackend:output_type -> admin.v1.UpdateAIBackendReply
+	9,  // 24: admin.v1.AIBackendService.DeleteAIBackend:output_type -> admin.v1.DeleteAIBackendReply
+	11, // 25: admin.v1.AIBackendService.DiscoverAIBackendModels:output_type -> admin.v1.DiscoverAIBackendModelsReply
+	20, // [20:26] is the sub-list for method output_type
+	14, // [14:20] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_admin_v1_aibackend_proto_init() }
@@ -1013,7 +1181,7 @@ func file_admin_v1_aibackend_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_admin_v1_aibackend_proto_rawDesc), len(file_admin_v1_aibackend_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

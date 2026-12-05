@@ -220,6 +220,47 @@ func TestCredentialErrorsHideTextAndRetainCauses(t *testing.T) {
 	}
 }
 
+func TestCredentialReadAPIKeyRequiresManagedLabel(t *testing.T) {
+	core := corefake.NewSimpleClientset(
+		&corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: "team-a",
+				Name:      "managed",
+				Labels:    map[string]string{CredentialTypeLabel: CredentialTypeAPIKey},
+			},
+			Data: map[string][]byte{"apiKey": []byte("sk-valid")},
+		},
+		&corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: "team-a",
+				Name:      "foreign",
+			},
+			Data: map[string][]byte{"apiKey": []byte("sk-foreign")},
+		},
+		&corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: "team-a",
+				Name:      "empty",
+				Labels:    map[string]string{CredentialTypeLabel: CredentialTypeAPIKey},
+			},
+		},
+	)
+	r := NewCredential(core.CoreV1(), nil)
+
+	got, err := r.ReadAPIKey(t.Context(), "team-a", "managed")
+	if err != nil || got != "sk-valid" {
+		t.Fatalf("ReadAPIKey(managed) = (%q, %v), want (sk-valid, nil)", got, err)
+	}
+
+	if _, err := r.ReadAPIKey(t.Context(), "team-a", "foreign"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("ReadAPIKey(foreign) error = %v, want ErrNotFound", err)
+	}
+
+	if _, err := r.ReadAPIKey(t.Context(), "team-a", "empty"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("ReadAPIKey(empty) error = %v, want ErrInvalid", err)
+	}
+}
+
 func credentialMetadata() *metav1.PartialObjectMetadata {
 	return &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{
 		Namespace:       "team-a",

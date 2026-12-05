@@ -41,6 +41,14 @@ service AIBackendService {
   rpc DeleteAIBackend(DeleteAIBackendRequest) returns (DeleteAIBackendReply) {
     option (google.api.http) = {delete: "/api/admin/v1/namespaces/{namespace}/ai-backends/{name}"};
   }
+
+  // DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 OpenAI /models 列表。
+  rpc DiscoverAIBackendModels(DiscoverAIBackendModelsRequest) returns (DiscoverAIBackendModelsReply) {
+    option (google.api.http) = {
+      post: "/api/admin/v1/namespaces/{namespace}/ai-backends/{name}:discoverModels"
+      body: "*"
+    };
+  }
 }
 
 // CreateAIBackendRequest 表示创建模型服务的请求。
@@ -151,6 +159,29 @@ message DeleteAIBackendRequest {
 
 // DeleteAIBackendReply 表示 API Server 已接受删除请求。
 message DeleteAIBackendReply {}
+
+// DiscoverAIBackendModelsRequest 指定要探测上游模型列表的模型服务。
+message DiscoverAIBackendModelsRequest {
+  // namespace 是本次操作的目标命名空间，必须显式指定。
+  string namespace = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 63
+    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+  }];
+  // name 是目标模型服务在命名空间内的稳定名称。
+  string name = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+// DiscoverAIBackendModelsReply 返回从上游 /models 解析并去重排序后的模型目录。
+message DiscoverAIBackendModelsReply {
+  repeated DiscoveredModel models = 1;
+}
+
+// DiscoveredModel 表示上游 OpenAI /models 接口返回的一条模型摘要。
+message DiscoveredModel {
+  string id = 1;
+  string owned_by = 2;
+}
 
 // AIBackend 表示面向产品调用方的模型服务。
 message AIBackend {

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -34,6 +35,12 @@ var (
 	ErrNotFound = errors.New("AIBackend not found")
 	// ErrConflict 表示模型服务版本已发生变化。
 	ErrConflict = errors.New("AIBackend version conflict")
+	// ErrDiscoveryUnavailable 表示模型服务缺少关联的网络后端或上游节点，无法发起探测。
+	ErrDiscoveryUnavailable = errors.New("AIBackend model discovery unavailable")
+	// ErrDiscoveryAuthFailed 表示上游拒绝了绑定的 API Key 凭据。
+	ErrDiscoveryAuthFailed = errors.New("AIBackend upstream authentication failed")
+	// ErrDiscoveryFailed 表示探测上游 /models 接口失败或返回了无法解析的响应。
+	ErrDiscoveryFailed = errors.New("AIBackend upstream model discovery failed")
 )
 
 // CreateParams 保存创建 AIBackend 所需的参数。
@@ -69,6 +76,7 @@ type Service struct {
 	backends    *repository.Backend
 	policies    *repository.BackendSecurityPolicy
 	credentials *repository.Credential
+	probeClient func(tlsServerName string) *http.Client
 }
 
 // New 创建 AIBackend Service。

@@ -19,6 +19,7 @@ const _ = http.SupportPackageIsVersion3
 
 const OperationAIBackendServiceCreateAIBackend = "/admin.v1.AIBackendService/CreateAIBackend"
 const OperationAIBackendServiceDeleteAIBackend = "/admin.v1.AIBackendService/DeleteAIBackend"
+const OperationAIBackendServiceDiscoverAIBackendModels = "/admin.v1.AIBackendService/DiscoverAIBackendModels"
 const OperationAIBackendServiceGetAIBackend = "/admin.v1.AIBackendService/GetAIBackend"
 const OperationAIBackendServiceListAIBackends = "/admin.v1.AIBackendService/ListAIBackends"
 const OperationAIBackendServiceUpdateAIBackend = "/admin.v1.AIBackendService/UpdateAIBackend"
@@ -28,6 +29,8 @@ type AIBackendServiceHTTPServer interface {
 	CreateAIBackend(context.Context, *CreateAIBackendRequest) (*CreateAIBackendReply, error)
 	// DeleteAIBackend DeleteAIBackend 删除指定模型服务。
 	DeleteAIBackend(context.Context, *DeleteAIBackendRequest) (*DeleteAIBackendReply, error)
+	// DiscoverAIBackendModels DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 OpenAI /models 列表。
+	DiscoverAIBackendModels(context.Context, *DiscoverAIBackendModelsRequest) (*DiscoverAIBackendModelsReply, error)
 	// GetAIBackend GetAIBackend 读取指定模型服务。
 	GetAIBackend(context.Context, *GetAIBackendRequest) (*GetAIBackendReply, error)
 	// ListAIBackends ListAIBackends 分页列出模型服务。
@@ -43,6 +46,7 @@ func RegisterAIBackendServiceHTTPServer(s *http.Server, srv AIBackendServiceHTTP
 	r.Handle("GET", "/api/admin/v1/namespaces/{namespace}/ai-backends", _AIBackendService_ListAIBackends0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/admin/v1/namespaces/{namespace}/ai-backends/{name}", _AIBackendService_UpdateAIBackend0_HTTP_Handler(srv))
 	r.Handle("DELETE", "/api/admin/v1/namespaces/{namespace}/ai-backends/{name}", _AIBackendService_DeleteAIBackend0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/admin/v1/namespaces/{namespace}/ai-backends/{name}:discoverModels", _AIBackendService_DiscoverAIBackendModels0_HTTP_Handler(srv))
 }
 
 func _AIBackendService_CreateAIBackend0_HTTP_Handler(srv AIBackendServiceHTTPServer) func(ctx http.Context) error {
@@ -155,11 +159,35 @@ func _AIBackendService_DeleteAIBackend0_HTTP_Handler(srv AIBackendServiceHTTPSer
 	}
 }
 
+func _AIBackendService_DiscoverAIBackendModels0_HTTP_Handler(srv AIBackendServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in DiscoverAIBackendModelsRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAIBackendServiceDiscoverAIBackendModels)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.DiscoverAIBackendModels(ctx, req.(*DiscoverAIBackendModelsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*DiscoverAIBackendModelsReply)
+		return ctx.Result(200, reply)
+	}
+}
+
 type AIBackendServiceHTTPClient interface {
 	// CreateAIBackend CreateAIBackend 创建模型服务。
 	CreateAIBackend(ctx context.Context, req *CreateAIBackendRequest, opts ...http.CallOption) (rsp *CreateAIBackendReply, err error)
 	// DeleteAIBackend DeleteAIBackend 删除指定模型服务。
 	DeleteAIBackend(ctx context.Context, req *DeleteAIBackendRequest, opts ...http.CallOption) (rsp *DeleteAIBackendReply, err error)
+	// DiscoverAIBackendModels DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 OpenAI /models 列表。
+	DiscoverAIBackendModels(ctx context.Context, req *DiscoverAIBackendModelsRequest, opts ...http.CallOption) (rsp *DiscoverAIBackendModelsReply, err error)
 	// GetAIBackend GetAIBackend 读取指定模型服务。
 	GetAIBackend(ctx context.Context, req *GetAIBackendRequest, opts ...http.CallOption) (rsp *GetAIBackendReply, err error)
 	// ListAIBackends ListAIBackends 分页列出模型服务。
@@ -205,6 +233,24 @@ func (c *AIBackendServiceHTTPClientImpl) DeleteAIBackend(ctx context.Context, in
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DiscoverAIBackendModels DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 OpenAI /models 列表。
+func (c *AIBackendServiceHTTPClientImpl) DiscoverAIBackendModels(ctx context.Context, in *DiscoverAIBackendModelsRequest, opts ...http.CallOption) (*DiscoverAIBackendModelsReply, error) {
+	var out DiscoverAIBackendModelsReply
+	pattern := "/api/admin/v1/namespaces/{namespace}/ai-backends/{name}:discoverModels"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationAIBackendServiceDiscoverAIBackendModels),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}
