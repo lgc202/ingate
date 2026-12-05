@@ -187,7 +187,10 @@ func newCluster(backend dataplane.Backend) (*clusterv3.Cluster, *endpointv3.Clus
 	}
 	if hasDNSName {
 		// EDS 不负责普通 DNS 解析；含域名的后端交由 Envoy 的 DNS Cluster 解析。
+		// Envoy 默认 AUTO 会优先选择 IPv6 并丢弃 IPv4，在无 IPv6 出口的容器环境中访问双栈域名会失败；
+		// V4_PREFERRED 优先使用 IPv4，同时保留纯 IPv6 服务的回落能力。
 		cluster.ClusterDiscoveryType = &clusterv3.Cluster_Type{Type: clusterv3.Cluster_STRICT_DNS}
+		cluster.DnsLookupFamily = clusterv3.Cluster_V4_PREFERRED
 		cluster.LoadAssignment = assignment
 	} else {
 		cluster.ClusterDiscoveryType = &clusterv3.Cluster_Type{Type: clusterv3.Cluster_EDS}

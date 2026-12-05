@@ -89,6 +89,10 @@ func TestNewClusterEndpointAssignment(t *testing.T) {
 				if cluster.LoadAssignment != assignment || cluster.EdsClusterConfig != nil {
 					t.Errorf("newCluster(%v) did not embed DNS assignment or unexpectedly configured EDS", tt.endpoints)
 				}
+
+				if cluster.DnsLookupFamily != clusterv3.Cluster_V4_PREFERRED {
+					t.Errorf("newCluster(%v) DnsLookupFamily = %v, want V4_PREFERRED", tt.endpoints, cluster.DnsLookupFamily)
+				}
 			} else if cluster.LoadAssignment != nil || cluster.GetEdsClusterConfig().GetServiceName() != "backend/backend" {
 				t.Errorf("newCluster(%v) did not configure EDS service or unexpectedly embedded assignment", tt.endpoints)
 			}
