@@ -6,11 +6,11 @@ import { ResourceName } from '../components/ResourceName';
 import { Drawer } from '../components/ui';
 import {
   buildModelCurlCommand,
-  extractRouteModels,
   resolveGatewayAddress,
   type ModelEndpointKind,
 } from '../domain/curl';
 import {
+  extractRouteModels,
   isModelRouteAuthRequired,
   labels,
   timestamp,
@@ -26,6 +26,8 @@ import {
 } from '../domain/resources';
 import { credentialSummaryState } from '../domain/security';
 import { formatBaseURL } from '../domain/url';
+import { RouteConsumerKeyEditor } from './ConsumerKeyEditor';
+import { ModelRouteAccess } from './ModelRouteAccess';
 
 export function ResourceDetailDrawer({
   namespace,
@@ -46,66 +48,91 @@ export function ResourceDetailDrawer({
   onViewAIBackendRoutes?: (model: AIBackend) => void;
   onViewBackendRoutes?: (backend: Backend, targetKind: 'http-routes' | 'mcp-routes') => void;
 }) {
+  const modelRoute = kind === 'model-routes' ? (resource as ModelRoute) : undefined;
+  const [creatingKey, setCreatingKey] = useState(false);
+  const [keyRevision, setKeyRevision] = useState(0);
+
   return (
-    <Drawer
-      namespace={namespace}
-      title={title(resource)}
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" className="button" onClick={onClose}>
-            关闭
-          </button>
-          <button type="button" className="button primary" onClick={onEdit}>
-            编辑{labels[kind]}
-          </button>
-        </>
-      }
-    >
-      <div className="drawer-detail">
-        <div className="kv-list">
-          <div className="kv-row">
-            <span>类型</span>
-            <strong>{labels[kind]}</strong>
+    <>
+      <Drawer
+        namespace={namespace}
+        title={title(resource)}
+        active={!creatingKey}
+        onClose={onClose}
+        footer={
+          <>
+            <button type="button" className="button" onClick={onClose}>
+              关闭
+            </button>
+            <button type="button" className="button primary" onClick={onEdit}>
+              编辑{labels[kind]}
+            </button>
+          </>
+        }
+      >
+        <div className="drawer-detail">
+          <div className="kv-list">
+            <div className="kv-row">
+              <span>类型</span>
+              <strong>{labels[kind]}</strong>
+            </div>
+            <div className="kv-row">
+              <span>创建时间</span>
+              <strong className="mono">{timestamp(resource.createTime)}</strong>
+            </div>
           </div>
-          <div className="kv-row">
-            <span>创建时间</span>
-            <strong className="mono">{timestamp(resource.createTime)}</strong>
-          </div>
+
+          {kind === 'gateways' && (
+            <GatewayDrawerBody gateway={resource as Gateway} onViewRoutes={onViewGatewayRoutes} />
+          )}
+          {kind === 'backends' && (
+            <BackendDrawerBody backend={resource as Backend} onViewRoutes={onViewBackendRoutes} />
+          )}
+          {kind === 'ai-backends' && (
+            <AIBackendDrawerBody
+              model={resource as AIBackend}
+              onViewRoutes={onViewAIBackendRoutes}
+            />
+          )}
+          {modelRoute && (
+            <>
+              <ModelRouteAccess
+                route={modelRoute}
+                revision={keyRevision}
+                onCreateKey={() => setCreatingKey(true)}
+              />
+              <ModelRouteDrawerBody namespace={namespace} route={modelRoute} />
+            </>
+          )}
+          {kind === 'http-routes' && (
+            <HTTPRouteDrawerBody namespace={namespace} route={resource as HTTPRoute} />
+          )}
+          {kind === 'mcp-routes' && (
+            <MCPRouteDrawerBody namespace={namespace} route={resource as MCPRoute} />
+          )}
+
+          <details className="technical">
+            <summary>技术标识</summary>
+            <dl>
+              <dt>命名空间</dt>
+              <dd>{resource.namespace}</dd>
+              <dt>稳定标识</dt>
+              <dd>{resource.name}</dd>
+              <dt>版本</dt>
+              <dd>{resource.version}</dd>
+            </dl>
+          </details>
         </div>
-
-        {kind === 'gateways' && (
-          <GatewayDrawerBody gateway={resource as Gateway} onViewRoutes={onViewGatewayRoutes} />
-        )}
-        {kind === 'backends' && (
-          <BackendDrawerBody backend={resource as Backend} onViewRoutes={onViewBackendRoutes} />
-        )}
-        {kind === 'ai-backends' && (
-          <AIBackendDrawerBody model={resource as AIBackend} onViewRoutes={onViewAIBackendRoutes} />
-        )}
-        {kind === 'model-routes' && (
-          <ModelRouteDrawerBody namespace={namespace} route={resource as ModelRoute} />
-        )}
-        {kind === 'http-routes' && (
-          <HTTPRouteDrawerBody namespace={namespace} route={resource as HTTPRoute} />
-        )}
-        {kind === 'mcp-routes' && (
-          <MCPRouteDrawerBody namespace={namespace} route={resource as MCPRoute} />
-        )}
-
-        <details className="technical">
-          <summary>技术标识</summary>
-          <dl>
-            <dt>命名空间</dt>
-            <dd>{resource.namespace}</dd>
-            <dt>稳定标识</dt>
-            <dd>{resource.name}</dd>
-            <dt>版本</dt>
-            <dd>{resource.version}</dd>
-          </dl>
-        </details>
-      </div>
-    </Drawer>
+      </Drawer>
+      {modelRoute && creatingKey && (
+        <RouteConsumerKeyEditor
+          route={modelRoute}
+          returnLabel="返回路由详情"
+          onClose={() => setCreatingKey(false)}
+          onCreated={() => setKeyRevision((current) => current + 1)}
+        />
+      )}
+    </>
   );
 }
 
@@ -417,21 +444,6 @@ function ModelRouteDrawerBody({ namespace, route }: { namespace: string; route: 
   return (
     <>
       <ParentRefsList namespace={namespace} parents={route.parentRefs} />
-      <section className="drawer-section">
-        <h3>下游访问鉴权</h3>
-        <div className="kv-list">
-          <div className="kv-row">
-            <span>鉴权模式</span>
-            <strong>
-              {requireAuth ? (
-                <span className="badge success">需调用密钥（Bearer）</span>
-              ) : (
-                <span className="muted">公开访问（无需密钥）</span>
-              )}
-            </strong>
-          </div>
-        </div>
-      </section>
       <section className="drawer-section">
         <h3>模型规则</h3>
         <div className="kv-list">

@@ -5,6 +5,7 @@ import {
   createConsumerKey,
   deleteSecurityResource,
   getSecurityResource,
+  grantConsumerKeyModels,
   listSecurityResources,
   saveBackendSecurityPolicy,
   saveCredential,
@@ -178,4 +179,54 @@ test('调用密钥创建返回一次性明文，更新提交完整策略与版�
   });
   assert.equal(updated.disabled, true);
   assert.equal(updated.version, '5');
+});
+
+test('追加对外模型时使用最新版本并保留其他模型、启停和有效期', async (t) => {
+  const current = {
+    ...credential,
+    keyPrefix: 'test-prefix',
+    allowedModels: ['chat', 'rerank'],
+    disabled: true,
+    expiresAt: '2027-01-01T00:00:00Z',
+  };
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    assert.equal(url, '/api/admin/v1/namespaces/team-a/consumer-keys/key');
+    calls.push(options.method ?? 'GET');
+    if (options.method !== 'PUT') return Response.json({ consumerKey: current });
+
+    assert.deepEqual(JSON.parse(options.body as string), {
+      version: current.version,
+      displayName: current.displayName,
+      disabled: current.disabled,
+      expiresAt: current.expiresAt,
+      allowedModels: ['chat', 'rerank', 'embedding'],
+    });
+    return Response.json({
+      consumerKey: { ...current, allowedModels: ['chat', 'rerank', 'embedding'] },
+    });
+  });
+
+  const result = await grantConsumerKeyModels('team-a', 'key', ['chat', 'embedding']);
+
+  assert.deepEqual(calls, ['GET', 'PUT']);
+  assert.deepEqual(result.allowedModels, ['chat', 'rerank', 'embedding']);
+});
+
+test('已有全量授权或已包含所选模型时跳过写入', async (t) => {
+  const versions = [[], ['embedding']];
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    assert.equal(options.method, undefined);
+    return Response.json({
+      consumerKey: { ...credential, keyPrefix: 'test-prefix', allowedModels: versions[calls++] },
+    });
+  });
+
+  const unrestricted = await grantConsumerKeyModels('team-a', 'key', ['embedding']);
+  const covered = await grantConsumerKeyModels('team-a', 'key', ['embedding']);
+
+  assert.equal(calls, 2);
+  assert.deepEqual(unrestricted.allowedModels, []);
+  assert.deepEqual(covered.allowedModels, ['embedding']);
 });

@@ -15,11 +15,15 @@ import {
   type AIBackend,
   type HTTPRoute,
   type ModelRoute,
+  type ModelRouteAccessScope,
   type MCPRoute,
   type Spec,
   type ResourceSpec,
 } from '../domain/resources';
+import { consumerKeyTitle, type ConsumerKey } from '../domain/security';
 import { ModelServiceEditor } from './ModelServiceEditor';
+import { RouteConsumerKeyEditor } from './ConsumerKeyEditor';
+import { ConsumerKeyGrantEditor } from './ConsumerKeyGrantEditor';
 import { GatewayFields } from './forms/GatewayFields';
 import { BackendFields } from './forms/ServiceFields';
 import { HTTPRouteFields } from './forms/HTTPRouteFields';
@@ -71,19 +75,35 @@ function ResourceForm({
   );
   const [related, setRelated] = useState<{ kind: Kind; select: (resource: AnyResource) => void }>();
   const [savedRelated, setSavedRelated] = useState<string[]>([]);
+  const [keyEditor, setKeyEditor] = useState<{
+    route: ModelRouteAccessScope;
+    keys?: ConsumerKey[];
+  }>();
+  const [keyRevision, setKeyRevision] = useState(0);
+  const [keyNotice, setKeyNotice] = useState('');
+  const [saved, setSaved] = useState(false);
   const createRelated: CreateResource = (targetKind, select) =>
     setRelated({ kind: targetKind, select });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const formID = useId();
 
+  const updateDraft = (resource: ResourceSpec) => {
+    setDraft(resource);
+    setSaved(false);
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || saved) return;
     setBusy(true);
     setError('');
     try {
       const resource = await saveResource(namespace, kind, draft, observed);
+      if (kind === 'model-routes') {
+        setDraft(resourceSpec(kind, resource as ModelRoute));
+        setSaved(true);
+      }
       onSaved(resource);
     } catch (cause) {
       setError(errorMessage(cause));
@@ -120,7 +140,17 @@ function ResourceForm({
           onCreate={createRelated}
           namespace={namespace}
           value={draft as Spec<ModelRoute>}
-          onChange={setDraft}
+          savedRoute={observed as ModelRoute | undefined}
+          keyRevision={keyRevision}
+          onChange={updateDraft}
+          onCreateKey={(route) => {
+            setKeyNotice('');
+            setKeyEditor({ route });
+          }}
+          onGrantKey={(route, keys) => {
+            setKeyNotice('');
+            setKeyEditor({ route, keys });
+          }}
         />
       );
       break;
@@ -139,30 +169,35 @@ function ResourceForm({
   return (
     <>
       <Drawer
-        active={active && !related}
+        active={active && !related && !keyEditor}
         namespace={namespace}
         title={(observed ? '编辑' : '新建') + labels[kind]}
         onClose={close}
         footer={
           <>
             <button type="button" className="button" disabled={busy} onClick={close}>
-              {returnLabel || '取消'}
+              {returnLabel || (saved ? '关闭' : '取消')}
             </button>
-            <button className="button primary" form={formID} disabled={busy} type="submit">
+            <button className="button primary" form={formID} disabled={busy || saved} type="submit">
               {busy
                 ? '保存中…'
-                : observed
-                  ? '保存修改'
-                  : returnLabel
-                    ? '保存并继续'
-                    : '创建' + labels[kind]}
+                : saved
+                  ? '已保存'
+                  : observed
+                    ? '保存修改'
+                    : returnLabel
+                      ? '保存并继续'
+                      : '创建' + labels[kind]}
             </button>
           </>
         }
       >
-        {savedRelated.length > 0 && (
+        {(savedRelated.length > 0 || keyNotice) && (
           <div className="saved-resources" role="status">
-            <p>{savedRelated.join('、')}已保存，结束当前配置后可继续复用。</p>
+            {savedRelated.length > 0 && (
+              <p>{savedRelated.join('、')}已保存，结束当前配置后可继续复用。</p>
+            )}
+            {keyNotice && <p>{keyNotice}</p>}
           </div>
         )}
         <form id={formID} onSubmit={(event) => void submit(event)}>
@@ -176,7 +211,7 @@ function ResourceForm({
               <input
                 aria-label="资源名称"
                 value={draft.displayName}
-                onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
+                onChange={(event) => updateDraft({ ...draft, displayName: event.target.value })}
                 placeholder="便于辨认的展示名称"
               />
             </Field>
@@ -201,6 +236,26 @@ function ResourceForm({
           }}
         />
       )}
+      {keyEditor &&
+        (keyEditor.keys ? (
+          <ConsumerKeyGrantEditor
+            route={keyEditor.route}
+            keys={keyEditor.keys}
+            onClose={() => setKeyEditor(undefined)}
+            onGranted={(key) => {
+              setKeyEditor(undefined);
+              setKeyNotice(`已保存「${consumerKeyTitle(key)}」的模型授权。`);
+              setKeyRevision((current) => current + 1);
+            }}
+          />
+        ) : (
+          <RouteConsumerKeyEditor
+            route={keyEditor.route}
+            returnLabel="返回路由编辑"
+            onClose={() => setKeyEditor(undefined)}
+            onCreated={() => setKeyRevision((current) => current + 1)}
+          />
+        ))}
     </>
   );
 }

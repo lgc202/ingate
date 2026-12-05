@@ -1,4 +1,10 @@
-import type { Resource } from './resources.ts';
+import {
+  extractRouteModels,
+  isModelRouteAuthRequired,
+  modelRouteMatchesAll,
+  type ModelRoute,
+  type Resource,
+} from './resources.ts';
 
 // 凭据查询只包含元数据，原始密钥只作为写入参数传递。
 export type Credential = Resource;
@@ -10,6 +16,8 @@ export interface ConsumerKey extends Resource {
   allowedModels?: string[];
   expiresAt?: string | null;
 }
+
+export const maxConsumerKeyModels = 128;
 
 export interface BackendSecurityPolicySpec {
   targetRefs: { group: 'gateway.ingate.io'; kind: 'AIBackend'; name: string }[];
@@ -46,7 +54,7 @@ export function credentialTitle(credential: Credential): string {
 }
 
 export function consumerKeyTitle(key: ConsumerKey): string {
-  return key.displayName || key.keyPrefix || '未命名调用密钥';
+  return key.displayName || '未命名调用密钥';
 }
 
 export function consumerKeyState(
@@ -65,6 +73,45 @@ export function consumerKeyState(
   }
 
   return { label: '启用中', tone: 'success' };
+}
+
+export function modelRouteKeyGrants(
+  route: Pick<ModelRoute, 'namespace' | 'rules'>,
+  keys: ConsumerKey[],
+  now = new Date(),
+) {
+  const matchesAll = modelRouteMatchesAll(route);
+  const all: ConsumerKey[] = [];
+  const byModel = new Map<string, ConsumerKey[]>(
+    extractRouteModels(route).map((model) => [model, []]),
+  );
+
+  for (const key of keys) {
+    if (key.namespace !== route.namespace || consumerKeyState(key, now).tone !== 'success')
+      continue;
+    if (!key.allowedModels?.length) {
+      all.push(key);
+      continue;
+    }
+
+    for (const model of key.allowedModels) {
+      const scoped = byModel.get(model);
+      if (scoped) scoped.push(key);
+      else if (matchesAll) byModel.set(model, [key]);
+    }
+  }
+
+  return { all, byModel, matchesAll };
+}
+
+// 反查配置涉及的路由。密钥是否启用或过期仍由详情中的状态说明。
+export function consumerKeyCoversRoute(key: ConsumerKey, route: ModelRoute): boolean {
+  if (key.namespace !== route.namespace || !isModelRouteAuthRequired(route)) return false;
+
+  const models = key.allowedModels;
+  if (!models?.length || modelRouteMatchesAll(route)) return true;
+
+  return extractRouteModels(route).some((model) => models.includes(model));
 }
 
 export function policyState(policy: BackendSecurityPolicy): {

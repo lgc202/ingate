@@ -1,13 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { discoverAIBackendModels, type DiscoveredModel } from '../../api/resources';
+import {
+  discoverAIBackendModels,
+  listModelRoutes,
+  type DiscoveredModel,
+} from '../../api/resources';
 import { errorMessage } from '../../api/client';
 import { Section } from '../../components/ui';
 import { ModelCombobox } from '../../components/ModelCombobox';
 import { ResourcePicker, type CreateResource } from '../../components/ResourcePicker';
 import { ParentsFields } from './ParentsFields';
-import { modelRowsToRules, rulesToModelRows, type FlatModelRow } from '../../domain/modelRows';
-import { isModelRouteAuthRequired, type ModelRoute, type Spec } from '../../domain/resources';
+import { ModelRouteAccess } from '../ModelRouteAccess';
+import {
+  findModelRouteConflicts,
+  modelRowsToRules,
+  rulesToModelRows,
+  type FlatModelRow,
+} from '../../domain/modelRows';
+import {
+  extractRouteModels,
+  isModelRouteAuthRequired,
+  modelRouteMatchesAll,
+  title,
+  type ModelRoute,
+  type ModelRouteAccessScope,
+  type Spec,
+} from '../../domain/resources';
+import type { ConsumerKey } from '../../domain/security';
 
 interface DiscoveryState {
   loading: boolean;
@@ -18,18 +37,50 @@ interface DiscoveryState {
 export function ModelRouteFields({
   namespace,
   value,
+  savedRoute,
+  keyRevision,
   onChange,
   onCreate,
+  onCreateKey,
+  onGrantKey,
 }: {
   namespace: string;
   value: Spec<ModelRoute>;
+  savedRoute?: ModelRoute;
+  keyRevision: number;
   onChange: (value: Spec<ModelRoute>) => void;
   onCreate?: CreateResource;
+  onCreateKey: (route: ModelRouteAccessScope) => void;
+  onGrantKey: (route: ModelRouteAccessScope, keys: ConsumerKey[]) => void;
 }) {
   const [rows, setRows] = useState<FlatModelRow[]>(() => rulesToModelRows(value.rules ?? []));
   const [discoveries, setDiscoveries] = useState<Record<string, DiscoveryState>>({});
+  const [routes, setRoutes] = useState<ModelRoute[]>([]);
+  const [routeCheckFailed, setRouteCheckFailed] = useState(false);
   const requestedBackends = useRef(new Set<string>());
+  const draft = { ...value, namespace, name: savedRoute?.name };
   const requireAuth = isModelRouteAuthRequired(value);
+  const authHint = requireAuth
+    ? isModelRouteAuthRequired(savedRoute)
+      ? '客户端调用时需要携带有效密钥。'
+      : '保存路由后启用鉴权。'
+    : '公开访问。开启后可配置调用密钥。';
+  const canConfigureKeys = extractRouteModels(value).length > 0 || modelRouteMatchesAll(value);
+  const conflicts = findModelRouteConflicts(draft, routes);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    listModelRoutes(namespace, controller.signal).then(
+      (list) => {
+        if (!controller.signal.aborted) setRoutes(list);
+      },
+      () => {
+        if (!controller.signal.aborted) setRouteCheckFailed(true);
+      },
+    );
+
+    return () => controller.abort();
+  }, [namespace]);
 
   const commitRows = (nextRows: FlatModelRow[]) => {
     setRows(nextRows);
@@ -87,29 +138,43 @@ export function ModelRouteFields({
         onChange={(parentRefs) => onChange({ ...value, parentRefs })}
       />
 
-      <div className="setting-toggle-row">
-        <div className="setting-toggle-copy">
-          <strong>要求调用密钥（Bearer）</strong>
-          <span>开启后，客户端调用模型时必须携带同命名空间有效的调用密钥。</span>
+      <Section title="访问权限">
+        <div className="setting-toggle-row">
+          <div className="setting-toggle-copy">
+            <strong>要求调用密钥</strong>
+            <span>{authHint}</span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={requireAuth}
+            aria-label="要求调用密钥"
+            className={requireAuth ? 'switch on' : 'switch'}
+            onClick={() =>
+              onChange({
+                ...value,
+                authentication: {
+                  mode: requireAuth ? 'CLIENT_AUTH_MODE_NONE' : 'CLIENT_AUTH_MODE_REQUIRED',
+                },
+              })
+            }
+          >
+            <span className="switch-thumb" />
+          </button>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={requireAuth}
-          aria-label="要求调用密钥"
-          className={requireAuth ? 'switch on' : 'switch'}
-          onClick={() =>
-            onChange({
-              ...value,
-              authentication: {
-                mode: requireAuth ? 'CLIENT_AUTH_MODE_NONE' : 'CLIENT_AUTH_MODE_REQUIRED',
-              },
-            })
-          }
-        >
-          <span className="switch-thumb" />
-        </button>
-      </div>
+        {requireAuth && canConfigureKeys && (
+          <ModelRouteAccess
+            route={draft}
+            revision={keyRevision}
+            onCreateKey={() => onCreateKey(draft)}
+            onGrantKey={(keys) => onGrantKey(draft, keys)}
+            inEditor
+          />
+        )}
+        {requireAuth && !canConfigureKeys && (
+          <p className="key-scope-hint">填写对外模型名后可为它配置调用密钥。</p>
+        )}
+      </Section>
 
       <Section
         title="模型映射"
@@ -133,6 +198,26 @@ export function ModelRouteFields({
           </button>
         }
       >
+        {conflicts.length > 0 && (
+          <div className="notice warning model-route-conflict" role="status">
+            <div>
+              <ul>
+                {conflicts.map(({ route, models }) => (
+                  <li key={route.name} title={route.name}>
+                    当前入口的对外模型名 <code className="mono">{models.join('、')}</code> 已被「
+                    {title(route)}」使用。
+                  </li>
+                ))}
+              </ul>
+              <span>请求这些模型时，网关会选先创建的路由。</span>
+            </div>
+          </div>
+        )}
+        {routeCheckFailed && (
+          <p className="key-scope-hint" role="status">
+            暂时无法检查当前入口的对外模型名是否已被其他路由使用。
+          </p>
+        )}
         <div className="model-table-head">
           <span>对外模型名</span>
           <span>模型服务</span>

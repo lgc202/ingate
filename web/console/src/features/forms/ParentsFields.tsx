@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { getResource, listResources } from '../../api/resources';
 import { Field, Section } from '../../components/ui';
 import {
@@ -24,6 +24,19 @@ export function ParentsFields({
   const [autoGateway, setAutoGateway] = useState<Gateway>();
   const [expanded, setExpanded] = useState(false);
 
+  // 查询返回时只补齐仍为空的网关引用，使用最新表单的回调保留在途编辑。
+  const selectOnlyGateway = useEffectEvent((gateway: Gateway) => {
+    if (parents.length !== 1 || parents[0].name) return;
+
+    setAutoGateway(gateway);
+    onChange([
+      {
+        name: gateway.name,
+        sectionName: gateway.listeners?.length === 1 ? gateway.listeners[0].name : '',
+      },
+    ]);
+  });
+
   useEffect(() => {
     if (parents.length !== 1) return;
     const controller = new AbortController();
@@ -34,16 +47,7 @@ export function ParentsFields({
       listResources(namespace, 'gateways', { pageNum: 1, pageSize: 2 }, controller.signal)
         .then((page) => {
           if (controller.signal.aborted) return;
-          if (page.total === 1 && page.items.length === 1) {
-            const only = page.items[0];
-            setAutoGateway(only);
-            onChange([
-              {
-                name: only.name,
-                sectionName: only.listeners?.length === 1 ? only.listeners[0].name : '',
-              },
-            ]);
-          }
+          if (page.total === 1 && page.items.length === 1) selectOnlyGateway(page.items[0]);
         })
         .catch(() => {
           /* ignore auto-select errors; manual picker remains available */
@@ -60,7 +64,6 @@ export function ParentsFields({
         /* ignore lookup failure; falls back to full selector */
       });
     return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [namespace, parents.length, parents[0]?.name]);
 
   const update = (index: number, parent: ParentRef) =>

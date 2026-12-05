@@ -1,30 +1,10 @@
-import type { Gateway, ModelRoute } from './resources.ts';
+import type { Gateway } from './resources.ts';
 
 export type ModelEndpointKind = 'chat-completions' | 'responses';
 
 export interface GatewayEndpoint {
   baseURL: string;
   hostHeader?: string;
-}
-
-export function extractRouteModels(route: ModelRoute): string[] {
-  const models: string[] = [];
-  const seen = new Set<string>();
-
-  for (const rule of route.rules ?? []) {
-    for (const match of rule.matches ?? []) {
-      for (const header of match.headers ?? []) {
-        const value = header.value.trim();
-        if (!value || seen.has(value)) continue;
-        if (!header.name || header.name.toLowerCase() === 'x-ai-eg-model') {
-          seen.add(value);
-          models.push(value);
-        }
-      }
-    }
-  }
-
-  return models;
 }
 
 export function resolveGatewayAddress(

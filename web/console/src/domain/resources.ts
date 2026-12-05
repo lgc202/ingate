@@ -100,11 +100,41 @@ export interface ModelRoute extends Resource {
   authentication?: ModelRouteAuthentication | null;
 }
 
+export type ModelRouteAccessScope = Pick<
+  ModelRoute,
+  'namespace' | 'displayName' | 'rules' | 'authentication'
+> & { name?: string };
+
 export function isModelRouteAuthRequired(route?: {
   authentication?: ModelRouteAuthentication | null;
 }): boolean {
   return route?.authentication?.mode === 'CLIENT_AUTH_MODE_REQUIRED';
 }
+
+export function modelRouteMatchesAll(route: Pick<ModelRoute, 'rules'>): boolean {
+  return (route.rules ?? []).some(
+    (rule) => !rule.matches?.length || rule.matches.some((match) => !match.headers?.length),
+  );
+}
+
+export function extractRouteModels(route: Pick<ModelRoute, 'rules'>): string[] {
+  const models = new Set<string>();
+  for (const rule of route.rules ?? []) {
+    for (const match of rule.matches ?? []) {
+      for (const header of match.headers ?? []) {
+        if (
+          header.value.trim() &&
+          (!header.name || header.name.toLowerCase() === 'x-ai-eg-model')
+        ) {
+          models.add(header.value);
+        }
+      }
+    }
+  }
+
+  return [...models];
+}
+
 export interface MCPBackendRef {
   name: string;
   path?: string;

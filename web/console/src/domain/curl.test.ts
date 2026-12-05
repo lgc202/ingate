@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildModelCurlCommand, extractRouteModels, resolveGatewayAddress } from './curl.ts';
-import type { Gateway, ModelRoute } from './resources.ts';
+import { buildModelCurlCommand, resolveGatewayAddress } from './curl.ts';
+import { extractRouteModels, type Gateway, type ModelRoute } from './resources.ts';
 
 test('extractRouteModels 提取去重后的模型名称', () => {
   const route: ModelRoute = {

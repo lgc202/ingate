@@ -1,5 +1,5 @@
 import { request } from './client.ts';
-import type { Kind, Resources, Spec } from '../domain/resources.ts';
+import type { Kind, ModelRoute, Resources, Spec } from '../domain/resources.ts';
 
 export interface ListQuery {
   pageNum: number;
@@ -65,6 +65,22 @@ export async function listResources<K extends Kind>(
     throw new Error('管理 API 返回了无效的分页数据。');
 
   return { items: items as Resources[K][], total };
+}
+
+export async function listModelRoutes(
+  namespace: string,
+  signal: AbortSignal,
+): Promise<ModelRoute[]> {
+  const pageSize = 200;
+  const first = await listResources(namespace, 'model-routes', { pageNum: 1, pageSize }, signal);
+  const routes = [...first.items];
+
+  for (let pageNum = 2; (pageNum - 1) * pageSize < first.total; pageNum += 1) {
+    const page = await listResources(namespace, 'model-routes', { pageNum, pageSize }, signal);
+    routes.push(...page.items);
+  }
+
+  return routes;
 }
 
 export async function getResource<K extends Kind>(

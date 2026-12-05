@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { ModelRoute } from './resources.ts';
 import {
+  consumerKeyCoversRoute,
   consumerKeyState,
+  modelRouteKeyGrants,
   policyState,
   type BackendSecurityPolicy,
   type ConsumerKey,
@@ -99,4 +102,75 @@ test('调用密钥按停用与过期时间区分状态', () => {
     label: '启用中',
     tone: 'success',
   });
+});
+
+const route: ModelRoute = {
+  name: 'model-route',
+  namespace: 'dev',
+  version: '1',
+  displayName: '研发模型',
+  authentication: { mode: 'CLIENT_AUTH_MODE_REQUIRED' },
+  rules: [
+    {
+      matches: [{ headers: [{ name: 'x-ai-eg-model', value: 'coding' }] }],
+      backendRefs: [{ name: 'backend', modelNameOverride: 'upstream-model' }],
+    },
+  ],
+};
+
+function makeKey(name: string, fields: Partial<ConsumerKey> = {}): ConsumerKey {
+  return {
+    name,
+    namespace: 'dev',
+    version: '1',
+    displayName: name,
+    keyPrefix: 'key-prefix',
+    ...fields,
+  };
+}
+
+test('路由只展示同空间有效密钥，并按原始对外模型名分组', () => {
+  const now = new Date('2026-12-05T00:00:00Z');
+  const global = makeKey('global');
+  const coding = makeKey('coding', { allowedModels: ['coding'] });
+  const keys = [
+    global,
+    coding,
+    makeKey('upstream', { allowedModels: ['upstream-model'] }),
+    makeKey('case-mismatch', { allowedModels: ['Coding'] }),
+    makeKey('expired', { expiresAt: now.toISOString() }),
+    makeKey('disabled', { disabled: true }),
+    makeKey('other-namespace', { namespace: 'other' }),
+  ];
+
+  const grants = modelRouteKeyGrants(route, keys, now);
+
+  assert.equal(grants.matchesAll, false);
+  assert.deepEqual(grants.all, [global]);
+  assert.deepEqual([...grants.byModel], [['coding', [coding]]]);
+});
+
+test('同名受保护路由都匹配授权，通配路由展示密钥指定的模型名', () => {
+  const key = makeKey('limited', { allowedModels: ['coding', 'embedding'] });
+  const wildcard: ModelRoute = {
+    ...route,
+    rules: [{ matches: [{ headers: [] }], backendRefs: [{ name: 'backend' }] }],
+  };
+
+  assert.equal(consumerKeyCoversRoute(key, route), true);
+  assert.equal(consumerKeyCoversRoute(key, { ...route, name: 'same-alias' }), true);
+  assert.equal(consumerKeyCoversRoute(key, { ...route, authentication: null }), false);
+  assert.equal(consumerKeyCoversRoute(key, { ...route, namespace: 'other' }), false);
+  assert.equal(
+    consumerKeyCoversRoute(makeKey('unknown', { allowedModels: ['Coding'] }), route),
+    false,
+  );
+  assert.equal(consumerKeyCoversRoute(key, wildcard), true);
+  assert.deepEqual(
+    [...modelRouteKeyGrants(wildcard, [key]).byModel],
+    [
+      ['coding', [key]],
+      ['embedding', [key]],
+    ],
+  );
 });

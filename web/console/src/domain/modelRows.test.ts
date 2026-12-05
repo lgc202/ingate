@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { modelRowsToRules, rulesToModelRows } from './modelRows.ts';
+import { findModelRouteConflicts, modelRowsToRules, rulesToModelRows } from './modelRows.ts';
+import type { ModelRoute } from './resources.ts';
 
 test('rulesToModelRows 与 modelRowsToRules 往返保留同名透传、别名映射与通配符', () => {
   const rows = [
@@ -33,4 +34,44 @@ test('rulesToModelRows 与 modelRowsToRules 往返保留同名透传、别名映
 
   // 反向还原为完全等价的扁平表格行
   assert.deepEqual(rulesToModelRows(rules), rows);
+});
+
+test('同名提示只匹配共享网关监听入口的其他路由', () => {
+  const draft: ModelRoute = {
+    name: 'editing',
+    namespace: 'dev',
+    displayName: '编辑中的路由',
+    version: '1',
+    parentRefs: [{ name: 'edge', sectionName: 'http' }],
+    rules: modelRowsToRules([{ clientModel: 'coding', backendName: 'ai', upstreamModel: 'v4' }]),
+  };
+  const sharedEntrance = { ...draft, name: 'covers-all', parentRefs: [{ name: 'edge' }] };
+  const routes = [
+    { ...draft, name: 'same-entrance' },
+    sharedEntrance,
+    draft,
+    { ...draft, name: 'other-listener', parentRefs: [{ name: 'edge', sectionName: 'other' }] },
+    { ...draft, name: 'other-namespace', namespace: 'other' },
+    { ...draft, name: 'other-gateway', parentRefs: [{ name: 'other' }] },
+    {
+      ...draft,
+      name: 'same-upstream',
+      rules: modelRowsToRules([{ clientModel: 'review', backendName: 'ai', upstreamModel: 'v4' }]),
+    },
+    {
+      ...draft,
+      name: 'fallback',
+      rules: modelRowsToRules([{ clientModel: '*', backendName: 'ai', upstreamModel: 'v4' }]),
+    },
+  ];
+
+  const conflicts = findModelRouteConflicts(draft, routes);
+
+  assert.deepEqual(
+    conflicts.map(({ route, models }) => [route.name, models]),
+    [
+      ['same-entrance', ['coding']],
+      ['covers-all', ['coding']],
+    ],
+  );
 });

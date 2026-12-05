@@ -1,4 +1,4 @@
-import type { ModelRule } from './resources.ts';
+import { extractRouteModels, type ModelRoute, type ModelRule } from './resources.ts';
 
 export interface FlatModelRow {
   // 对外模型名；填 "*" 表示匹配任意模型（catch-all）。
@@ -78,4 +78,29 @@ export function modelRowsToRules(rows: FlatModelRow[]): ModelRule[] {
   }
 
   return rules;
+}
+
+export function findModelRouteConflicts(
+  draft: Pick<ModelRoute, 'namespace' | 'rules' | 'parentRefs'> & { name?: string },
+  routes: ModelRoute[],
+) {
+  const models = new Set(extractRouteModels(draft));
+  const parents = (draft.parentRefs ?? []).filter((parent) => parent.name);
+  if (!parents.length || !models.size) return [];
+
+  return routes.flatMap((route) => {
+    if (route.name === draft.name || route.namespace !== draft.namespace) return [];
+    // 省略监听名表示附着到网关的全部合格入口。
+    const overlaps = parents.some((parent) =>
+      route.parentRefs?.some(
+        (other) =>
+          parent.name === other.name &&
+          (!parent.sectionName || !other.sectionName || parent.sectionName === other.sectionName),
+      ),
+    );
+    if (!overlaps) return [];
+
+    const shared = extractRouteModels(route).filter((model) => models.has(model));
+    return shared.length ? [{ route, models: shared }] : [];
+  });
 }

@@ -1,8 +1,13 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { errorMessage } from '../api/client';
+import { listModelRoutes } from '../api/resources';
 import { Drawer } from '../components/ui';
 import { ResourceName } from '../components/ResourceName';
 import { CredentialName } from '../components/CredentialPicker';
-import { timestamp } from '../domain/resources';
+import { namespaceSearch, timestamp, title, type ModelRoute } from '../domain/resources';
 import {
+  consumerKeyCoversRoute,
   consumerKeyState,
   consumerKeyTitle,
   credentialTitle,
@@ -144,20 +149,21 @@ export function SecurityDetail({
               </div>
             </div>
             <section className="drawer-section">
-              <h3>允许调用的模型</h3>
+              <h3>对外模型权限</h3>
               {consumerKey.allowedModels && consumerKey.allowedModels.length > 0 ? (
                 <div className="kv-list">
                   {consumerKey.allowedModels.map((model) => (
                     <div className="kv-row" key={model}>
-                      <span>模型名</span>
+                      <span>对外模型名</span>
                       <strong className="mono">{model}</strong>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="muted">不限制模型，可访问同命名空间内所有开启鉴权的模型路由。</p>
+                <p className="muted">当前命名空间内的全部受保护模型。</p>
               )}
             </section>
+            <ConsumerKeyRouteLinks consumerKey={consumerKey} />
           </>
         ) : (
           <>
@@ -208,5 +214,63 @@ export function SecurityDetail({
         </details>
       </div>
     </Drawer>
+  );
+}
+
+function ConsumerKeyRouteLinks({ consumerKey }: { consumerKey: ConsumerKey }) {
+  const [result, setResult] = useState<{ routes: ModelRoute[] } | { error: string }>();
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setResult(undefined);
+    listModelRoutes(consumerKey.namespace, controller.signal).then(
+      (routes) => {
+        if (!controller.signal.aborted) setResult({ routes });
+      },
+      (cause) => {
+        if (!controller.signal.aborted) setResult({ error: errorMessage(cause) });
+      },
+    );
+
+    return () => controller.abort();
+  }, [consumerKey.namespace, retry]);
+
+  const routes =
+    result && 'routes' in result
+      ? result.routes.filter((route) => consumerKeyCoversRoute(consumerKey, route))
+      : undefined;
+
+  return (
+    <section className="drawer-section" aria-label="授权涉及的路由">
+      <h3>授权涉及的路由</h3>
+      {!result && <span role="status">正在加载路由…</span>}
+      {result && 'error' in result && (
+        <div className="drawer-section-head">
+          <span role="alert">加载路由失败。{result.error}</span>
+          <button type="button" className="text-button" onClick={() => setRetry(retry + 1)}>
+            重试
+          </button>
+        </div>
+      )}
+      {routes &&
+        (routes.length ? (
+          <ul className="model-route-links">
+            {routes.map((route) => (
+              <li key={route.name}>
+                <Link
+                  className="resource-link"
+                  title={route.name}
+                  to={'/routes' + namespaceSearch(route.namespace, { modelRoute: route.name })}
+                >
+                  {title(route)}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <span className="muted">当前没有符合授权范围的受保护路由。</span>
+        ))}
+    </section>
   );
 }

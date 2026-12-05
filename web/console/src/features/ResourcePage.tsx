@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, RefreshCw } from 'lucide-react';
 import { deleteResource, getResource, type ListQuery } from '../api/resources';
@@ -54,6 +54,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
   const kind: Kind = urlKind && kinds.includes(urlKind) ? urlKind : kinds[0];
   const urlGateway = page === 'routes' ? (params.get('gatewayName') ?? '') : '';
   const urlBackend = page === 'routes' ? (params.get('backendName') ?? '') : '';
+  const urlModelRoute = kind === 'model-routes' ? params.get('modelRoute') : null;
 
   const [query, setQuery] = useState<ListQuery>({
     pageNum: 1,
@@ -72,7 +73,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
   const [syncing, setSyncing] = useState(false);
 
   const [detail, setDetail] = useState<AnyResource>();
-  const [editor, setEditor] = useState<{ observed?: AnyResource }>();
+  const [editor, setEditor] = useState<{ observed?: AnyResource; fromDetail?: boolean }>();
   const [opening, setOpening] = useState(false);
 
   const [candidate, setCandidate] = useState<AnyResource>();
@@ -203,41 +204,62 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
     }
   };
 
-  const openResource = async (resource: AnyResource, forEdit: boolean) => {
-    openController.current?.abort();
-    const controller = new AbortController();
-    openController.current = controller;
-    setOpening(true);
-    setNotice('');
-    try {
-      const fresh = await getResource(
-        namespace,
-        kind,
-        resource.name,
-        controller.signal,
-        kind === 'ai-backends' && !forEdit,
-      );
-      if (controller.signal.aborted) return;
-      if (forEdit) {
-        setDetail(undefined);
-        setEditor({ observed: fresh });
-      } else {
-        setEditor(undefined);
-        setDetail(fresh);
+  const openResource = useCallback(
+    async (name: string, forEdit: boolean) => {
+      openController.current?.abort();
+      const controller = new AbortController();
+      openController.current = controller;
+      setOpening(true);
+      setNotice('');
+      try {
+        const fresh = await getResource(
+          namespace,
+          kind,
+          name,
+          controller.signal,
+          kind === 'ai-backends' && !forEdit,
+        );
+        if (controller.signal.aborted) return;
+        if (forEdit) {
+          setDetail(undefined);
+          setEditor({ observed: fresh });
+        } else {
+          setEditor(undefined);
+          setDetail(fresh);
+        }
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          setNoticeTone('error');
+          setNotice(errorMessage(cause));
+        }
+      } finally {
+        if (!controller.signal.aborted) setOpening(false);
       }
-    } catch (cause) {
-      if (!controller.signal.aborted) {
-        setNoticeTone('error');
-        setNotice(errorMessage(cause));
-      }
-    } finally {
-      if (!controller.signal.aborted) setOpening(false);
+    },
+    [namespace, kind],
+  );
+
+  useEffect(() => {
+    if (urlModelRoute) void openResource(urlModelRoute, false);
+  }, [urlModelRoute, openResource]);
+
+  const closeDetail = () => {
+    setDetail(undefined);
+    if (urlModelRoute) {
+      const next = new URLSearchParams(params);
+      next.delete('modelRoute');
+      setParams(next, { replace: true });
     }
   };
 
   const handleSaved = (resource: AnyResource) => {
     const isCreate = !editor?.observed;
-    setEditor(undefined);
+    if (kind === 'model-routes') {
+      setEditor({ ...editor, observed: resource });
+    } else {
+      setEditor(undefined);
+    }
+
     void syncAfterChange(
       { saved: resource },
       (isCreate ? '已创建' : '已保存') + labels[kind] + '「' + title(resource) + '」',
@@ -437,7 +459,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
                         kind={kind}
                         resource={resource}
                         disabled={busy}
-                        onDetail={() => void openResource(resource, false)}
+                        onDetail={() => void openResource(resource.name, false)}
                         onViewGatewayRoutes={kind === 'gateways' ? goGatewayRoutes : undefined}
                         onViewAIBackendRoutes={
                           kind === 'ai-backends' ? goAIBackendRoutes : undefined
@@ -447,8 +469,8 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
                       <td>
                         <RowActions
                           disabled={busy}
-                          onDetail={() => void openResource(resource, false)}
-                          onEdit={() => void openResource(resource, true)}
+                          onDetail={() => void openResource(resource.name, false)}
+                          onEdit={() => void openResource(resource.name, true)}
                           onDelete={() => {
                             setDeleteError('');
                             setCandidate(resource);
@@ -513,14 +535,14 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
 
       {detail && (
         <ResourceDetailDrawer
+          key={detail.name}
           namespace={namespace}
           kind={kind}
           resource={detail}
-          onClose={() => setDetail(undefined)}
+          onClose={closeDetail}
           onEdit={() => {
-            const target = detail;
-            setDetail(undefined);
-            setEditor({ observed: target });
+            closeDetail();
+            setEditor({ observed: detail, fromDetail: kind === 'model-routes' });
           }}
           onViewGatewayRoutes={kind === 'gateways' ? goGatewayRoutes : undefined}
           onViewAIBackendRoutes={kind === 'ai-backends' ? goAIBackendRoutes : undefined}
@@ -533,7 +555,11 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
           namespace={namespace}
           kind={kind}
           observed={editor.observed}
-          onClose={() => setEditor(undefined)}
+          returnLabel={editor.fromDetail ? '返回路由详情' : undefined}
+          onClose={() => {
+            if (editor.fromDetail) setDetail(editor.observed);
+            setEditor(undefined);
+          }}
           onSaved={handleSaved}
         />
       )}

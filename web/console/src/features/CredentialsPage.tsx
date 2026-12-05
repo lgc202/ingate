@@ -333,10 +333,9 @@ function SecurityCollection({
                       </>
                     ) : kind === 'consumer-keys' ? (
                       <>
-                        <th>密钥名称</th>
-                        <th>密钥前缀</th>
+                        <th>密钥</th>
                         <th>状态</th>
-                        <th>允许模型</th>
+                        <th>模型权限</th>
                         <th>过期时间</th>
                         <th>创建时间</th>
                       </>
@@ -395,7 +394,6 @@ function SecurityCollection({
                               opening || deleting || result.loading || Boolean(togglingName)
                             }
                             onDetail={() => void open(resource, false)}
-                            onToggle={() => void toggleConsumerKey(resource as ConsumerKey)}
                           />
                         ) : (
                           <PolicyCells
@@ -407,7 +405,23 @@ function SecurityCollection({
                         <td className="timestamp">{timestamp(resource.createTime)}</td>
                         <td>
                           <RowActions
-                            disabled={opening || deleting || result.loading}
+                            disabled={
+                              opening || deleting || result.loading || Boolean(togglingName)
+                            }
+                            extra={
+                              kind === 'consumer-keys' ? (
+                                <button
+                                  type="button"
+                                  className="text-button"
+                                  disabled={
+                                    opening || deleting || result.loading || Boolean(togglingName)
+                                  }
+                                  onClick={() => void toggleConsumerKey(resource as ConsumerKey)}
+                                >
+                                  {(resource as ConsumerKey).disabled ? '启用' : '停用'}
+                                </button>
+                              ) : undefined
+                            }
                             onDetail={() => void open(resource, false)}
                             onEdit={() => void open(resource, true)}
                             onDelete={() => {
@@ -563,12 +577,10 @@ function ConsumerKeyCells({
   consumerKey,
   disabled,
   onDetail,
-  onToggle,
 }: {
   consumerKey: ConsumerKey;
   disabled: boolean;
   onDetail: () => void;
-  onToggle: () => void;
 }) {
   const state = consumerKeyState(consumerKey);
   const models = consumerKey.allowedModels ?? [];
@@ -583,23 +595,20 @@ function ConsumerKeyCells({
           disabled={disabled}
           onClick={onDetail}
         >
-          <span>{consumerKeyTitle(consumerKey)}</span>
+          <span className="key-name-stack">
+            <span>{consumerKeyTitle(consumerKey)}</span>
+            <small className="mono muted">{consumerKey.keyPrefix}…</small>
+          </span>
         </button>
       </td>
-      <td className="mono">{consumerKey.keyPrefix}…</td>
       <td>
-        <div className="cell-auth">
-          <span className={'badge ' + state.tone}>{state.label}</span>
-          <button type="button" className="text-button" disabled={disabled} onClick={onToggle}>
-            {consumerKey.disabled ? '启用' : '停用'}
-          </button>
-        </div>
+        <span className={'badge ' + state.tone}>{state.label}</span>
       </td>
       <td>
         {models.length > 0 ? (
           <span className="mono">{models.join(', ')}</span>
         ) : (
-          <span className="muted">不限模型</span>
+          <span className="muted">全部受保护模型</span>
         )}
       </td>
       <td className="timestamp">

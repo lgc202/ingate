@@ -1,11 +1,12 @@
 import { request } from './client.ts';
-import type {
-  BackendSecurityPolicy,
-  BackendSecurityPolicySpec,
-  ConsumerKey,
-  Credential,
-  SecurityKind,
-  SecurityResources,
+import {
+  maxConsumerKeyModels,
+  type BackendSecurityPolicy,
+  type BackendSecurityPolicySpec,
+  type ConsumerKey,
+  type Credential,
+  type SecurityKind,
+  type SecurityResources,
 } from '../domain/security.ts';
 
 export interface CursorPage<T> {
@@ -71,6 +72,21 @@ export async function listSecurityResources<K extends SecurityKind>(
   }
 
   return { items: items as SecurityResources[K][], nextPageToken };
+}
+
+export async function listConsumerKeys(
+  namespace: string,
+  signal: AbortSignal,
+): Promise<ConsumerKey[]> {
+  const keys: ConsumerKey[] = [];
+  let token = '';
+  do {
+    const page = await listSecurityResources(namespace, 'consumer-keys', 200, token, signal);
+    keys.push(...page.items);
+    token = page.nextPageToken;
+  } while (token);
+
+  return keys;
 }
 
 export async function getSecurityResource<K extends SecurityKind>(
@@ -170,6 +186,30 @@ export async function updateConsumerKey(
   );
 
   return unwrap('consumer-keys', reply);
+}
+
+export async function grantConsumerKeyModels(
+  namespace: string,
+  name: string,
+  models: string[],
+): Promise<ConsumerKey> {
+  const current = await getSecurityResource(namespace, 'consumer-keys', name);
+  const existing = current.allowedModels;
+  // 空列表表示全量授权，追加时保留全量语义。
+  if (!existing?.length) return current;
+
+  const allowedModels = [...new Set([...existing, ...models])];
+  if (allowedModels.length === existing.length) return current;
+  if (allowedModels.length > maxConsumerKeyModels) {
+    throw new Error(`每把密钥最多授权 ${maxConsumerKeyModels} 个模型。`);
+  }
+
+  return updateConsumerKey(namespace, current, {
+    displayName: current.displayName,
+    disabled: Boolean(current.disabled),
+    expiresAt: current.expiresAt ?? null,
+    allowedModels,
+  });
 }
 
 export async function deleteSecurityResource(

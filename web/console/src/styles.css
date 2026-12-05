@@ -2226,6 +2226,100 @@ dialog::backdrop {
   gap: 8px;
 }
 
+.model-access-heading,
+.model-access-heading > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.model-access {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.model-access-caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.model-access-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.model-route-conflict {
+  overflow-wrap: anywhere;
+}
+
+.model-route-conflict ul {
+  margin: 4px 0;
+  padding-inline-start: 1.25em;
+}
+
+.model-access-group {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+
+.model-access-group summary {
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
+.model-access-group summary > span:last-child {
+  margin-left: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.model-access p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.model-access-group p {
+  padding: 4px 10px 8px;
+}
+
+.model-access-keys,
+.model-route-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.model-access-keys li,
+.model-route-links li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+}
+
+.model-access-keys .mono {
+  color: var(--muted);
+}
+
+.model-route-links {
+  overflow-wrap: anywhere;
+}
+
 .kv-list {
   display: flex;
   flex-direction: column;
@@ -2549,6 +2643,52 @@ dialog::backdrop {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.key-scope-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  overflow-wrap: anywhere;
+}
+
+.key-scope-block:not([hidden]) {
+  display: grid;
+  gap: 8px;
+}
+
+.key-scope-summary + .key-scope-block {
+  margin-top: 8px;
+}
+
+.key-scope-hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.model-route-meta {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.model-route-meta.auth {
+  color: var(--success, #16a34a);
+}
+
+.key-name-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.key-name-stack small {
+  font-size: 11.5px;
+  font-weight: 400;
 }
 
 .code-snippet {
