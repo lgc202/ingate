@@ -61,6 +61,7 @@ type ModelRouteListParams struct {
 	PageNum     int32
 	DisplayName string
 	GatewayName string
+	BackendName string
 }
 
 // ModelRoutePage 保存当前页和应用相同筛选条件的总数。
@@ -150,6 +151,10 @@ func (s *Store) ListModelRoutes(ctx context.Context, params ModelRouteListParams
 		)
 		if params.GatewayName != "" {
 			query = query.Where("JSON_CONTAINS(parents, JSON_OBJECT('name', ?))", params.GatewayName)
+		}
+
+		if params.BackendName != "" {
+			query = query.Where("JSON_CONTAINS(rules, JSON_OBJECT('backendRefs', JSON_ARRAY(JSON_OBJECT('name', ?))))", params.BackendName)
 		}
 
 		if err := query.Count(&result.TotalCount).Error; err != nil {

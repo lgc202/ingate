@@ -247,6 +247,56 @@ func TestHTTPRouteGatewaySearchHTTP(t *testing.T) {
 	}
 }
 
+func TestRouteBackendNameSearchHTTP(t *testing.T) {
+	tests := []struct {
+		name      string
+		path      string
+		table     string
+		condition string
+		backend   string
+	}{
+		{
+			name:      "model-routes",
+			path:      "/api/admin/v1/namespaces/team-a/model-routes",
+			table:     "modelroutes",
+			condition: "JSON_CONTAINS(rules, JSON_OBJECT('backendRefs', JSON_ARRAY(JSON_OBJECT('name', ?))))",
+			backend:   "aibackend-deepseek",
+		},
+		{
+			name:      "http-routes",
+			path:      "/api/admin/v1/namespaces/team-a/http-routes",
+			table:     "httproutes",
+			condition: "JSON_CONTAINS(rules, JSON_OBJECT('backendRefs', JSON_ARRAY(JSON_OBJECT('name', ?))))",
+			backend:   "backend-orders",
+		},
+		{
+			name:      "mcp-routes",
+			path:      "/api/admin/v1/namespaces/team-a/mcp-routes",
+			table:     "mcproutes",
+			condition: "backend_name = ?",
+			backend:   "backend-mcp",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			httpServer, apiClient, query := newQueryTestServer(t)
+			query.ExpectBegin()
+			query.ExpectQuery(regexp.QuoteMeta("SELECT count(*) FROM `"+tc.table+"` WHERE namespace = ? AND "+tc.condition)).
+				WithArgs("team-a", tc.backend).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+			query.ExpectQuery(regexp.QuoteMeta("SELECT * FROM `"+tc.table+"` WHERE namespace = ? AND "+tc.condition+" ORDER BY name LIMIT ?")).
+				WithArgs("team-a", tc.backend, 50).WillReturnRows(sqlmock.NewRows([]string{"id", "name"}))
+			query.ExpectCommit()
+
+			response := requestResource(httpServer, http.MethodGet, tc.path+"?backend_name="+url.QueryEscape(tc.backend), "")
+			requireHTTPStatus(t, response, http.StatusOK)
+			if actions := apiClient.Actions(); len(actions) != 0 {
+				t.Errorf("List(%s, backend_name) API actions = %v, want none", tc.path, actions)
+			}
+		})
+	}
+}
+
 func newQueryTestServer(t *testing.T) (*kratoshttp.Server, *clientfake.Clientset, sqlmock.Sqlmock) {
 	t.Helper()
 

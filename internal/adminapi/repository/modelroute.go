@@ -19,13 +19,14 @@ type ModelRoute struct {
 	store  *mysql.Store
 }
 
-// ModelRouteListParams 保存路由分页、展示名称包含匹配和 Gateway 精确筛选条件。
+// ModelRouteListParams 保存路由分页、展示名称包含匹配、Gateway 和后端精确筛选条件。
 type ModelRouteListParams struct {
 	Namespace   string
 	PageSize    int32
 	PageNum     int32
 	DisplayName string
 	GatewayName string
+	BackendName string
 }
 
 // ModelRouteInfo 保存管理查询及创建、更新响应所需的模型路由信息，不表示完整的 Kubernetes 资源。
@@ -91,6 +92,7 @@ func (r *ModelRoute) List(
 		PageNum:     params.PageNum,
 		DisplayName: params.DisplayName,
 		GatewayName: params.GatewayName,
+		BackendName: params.BackendName,
 	})
 	if err != nil {
 		return ModelRoutePage{}, err

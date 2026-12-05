@@ -73,6 +73,7 @@ func (h *MCPRouteHandler) ListMCPRoutes(
 		PageNum:     req.GetPageNum(),
 		DisplayName: req.GetDisplayName(),
 		GatewayName: req.GetGatewayName(),
+		BackendName: req.GetBackendName(),
 	})
 	if err != nil {
 		return nil, toMCPRouteError(err)

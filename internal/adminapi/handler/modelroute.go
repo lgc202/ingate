@@ -72,6 +72,7 @@ func (h *ModelRouteHandler) ListModelRoutes(
 		PageNum:     req.GetPageNum(),
 		DisplayName: req.GetDisplayName(),
 		GatewayName: req.GetGatewayName(),
+		BackendName: req.GetBackendName(),
 	})
 	if err != nil {
 		return nil, toModelRouteError(err)

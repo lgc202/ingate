@@ -256,7 +256,9 @@ type ListModelRoutesRequest struct {
 	// gateway_name 精确筛选声明了指定 Gateway 引用的路由。
 	GatewayName string `protobuf:"bytes,4,opt,name=gateway_name,json=gatewayName,proto3" json:"gateway_name,omitempty"`
 	// namespace 是本次操作的目标命名空间，必须显式指定。
-	Namespace     string `protobuf:"bytes,5,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Namespace string `protobuf:"bytes,5,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// backend_name 精确筛选引用了指定稳定 AIBackend 名称的路由。
+	BackendName   string `protobuf:"bytes,6,opt,name=backend_name,json=backendName,proto3" json:"backend_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -322,6 +324,13 @@ func (x *ListModelRoutesRequest) GetGatewayName() string {
 func (x *ListModelRoutesRequest) GetNamespace() string {
 	if x != nil {
 		return x.Namespace
+	}
+	return ""
+}
+
+func (x *ListModelRoutesRequest) GetBackendName() string {
+	if x != nil {
+		return x.BackendName
 	}
 	return ""
 }
@@ -958,14 +967,15 @@ const file_admin_v1_modelroute_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12H\n" +
 	"\tnamespace\x18\x02 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\"@\n" +
 	"\x12GetModelRouteReply\x12*\n" +
-	"\x05route\x18\x01 \x01(\v2\x14.admin.v1.ModelRouteR\x05route\"\xf5\x01\n" +
+	"\x05route\x18\x01 \x01(\v2\x14.admin.v1.ModelRouteR\x05route\"\x98\x02\n" +
 	"\x16ListModelRoutesRequest\x12'\n" +
 	"\tpage_size\x18\x01 \x01(\x05B\n" +
 	"\xbaH\a\x1a\x05\x18\xc8\x01(\x00R\bpageSize\x12\"\n" +
 	"\bpage_num\x18\x02 \x01(\x05B\a\xbaH\x04\x1a\x02(\x00R\apageNum\x12!\n" +
 	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12!\n" +
 	"\fgateway_name\x18\x04 \x01(\tR\vgatewayName\x12H\n" +
-	"\tnamespace\x18\x05 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\"e\n" +
+	"\tnamespace\x18\x05 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12!\n" +
+	"\fbackend_name\x18\x06 \x01(\tR\vbackendName\"e\n" +
 	"\x14ListModelRoutesReply\x12,\n" +
 	"\x06routes\x18\x01 \x03(\v2\x14.admin.v1.ModelRouteR\x06routes\x12\x1f\n" +
 	"\vtotal_count\x18\x02 \x01(\x03R\n" +

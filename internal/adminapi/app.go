@@ -26,6 +26,7 @@ import (
 	httprouteservice "github.com/lgc202/ingate/internal/adminapi/service/httproute"
 	mcprouteservice "github.com/lgc202/ingate/internal/adminapi/service/mcproute"
 	modelrouteservice "github.com/lgc202/ingate/internal/adminapi/service/modelroute"
+	namespaceservice "github.com/lgc202/ingate/internal/adminapi/service/namespace"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 	mysqlclient "github.com/lgc202/ingate/internal/pkg/mysql"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
@@ -137,6 +138,7 @@ func newApp(
 	modelRoutes := repository.NewModelRoute(apiServerStore, mysqlStore)
 	mcpRoutes := repository.NewMCPRoute(apiServerStore, mysqlStore)
 	credentials := repository.NewCredential(apiServerStore, apiServerStore.Metadata())
+	namespaces := repository.NewNamespace(apiServerStore)
 	policies := repository.NewBackendSecurityPolicy(apiServerStore)
 
 	gatewayService := gatewayservice.New(gateways)
@@ -146,6 +148,7 @@ func newApp(
 	modelRouteService := modelrouteservice.New(modelRoutes)
 	mcpRouteService := mcprouteservice.New(mcpRoutes)
 	credentialService := credentialservice.New(credentials)
+	namespaceService := namespaceservice.New(namespaces)
 	policyService := backendsecuritypolicyservice.New(policies)
 
 	gatewayHandler := handler.NewGateway(gatewayService)
@@ -155,6 +158,7 @@ func newApp(
 	modelRouteHandler := handler.NewModelRoute(modelRouteService)
 	mcpRouteHandler := handler.NewMCPRoute(mcpRouteService)
 	credentialHandler := handler.NewCredential(credentialService)
+	namespaceHandler := handler.NewNamespace(namespaceService)
 	policyHandler := handler.NewBackendSecurityPolicy(policyService)
 	accountHandler := handler.NewAccount(accountService)
 
@@ -165,6 +169,7 @@ func newApp(
 		AIBackend:             aiBackendHandler,
 		ModelRoute:            modelRouteHandler,
 		MCPRoute:              mcpRouteHandler,
+		Namespace:             namespaceHandler,
 		Credential:            credentialHandler,
 		BackendSecurityPolicy: policyHandler,
 		Account:               accountHandler,

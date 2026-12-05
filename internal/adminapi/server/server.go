@@ -17,6 +17,7 @@ type Handlers struct {
 	ModelRoute            *handler.ModelRouteHandler
 	MCPRoute              *handler.MCPRouteHandler
 	Account               *handler.AccountHandler
+	Namespace             *handler.NamespaceHandler
 	Credential            *handler.CredentialHandler
 	BackendSecurityPolicy *handler.BackendSecurityPolicyHandler
 }
@@ -32,6 +33,9 @@ func New(
 
 	adminv1.RegisterAccountServiceHTTPServer(httpServer, handlers.Account)
 	adminv1.RegisterAccountServiceServer(grpcServer, handlers.Account)
+
+	adminv1.RegisterNamespaceServiceHTTPServer(httpServer, handlers.Namespace)
+	adminv1.RegisterNamespaceServiceServer(grpcServer, handlers.Namespace)
 
 	adminv1.RegisterGatewayServiceHTTPServer(httpServer, handlers.Gateway)
 	adminv1.RegisterGatewayServiceServer(grpcServer, handlers.Gateway)

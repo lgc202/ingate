@@ -101,6 +101,8 @@ message ListMCPRoutesRequest {
     max_len: 63
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
   }];
+  // backend_name 精确筛选引用了指定稳定 Backend 名称的路由。
+  string backend_name = 6;
 }
 
 // ListMCPRoutesReply 表示一页路由。

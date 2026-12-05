@@ -21,13 +21,14 @@ type HTTPRoute struct {
 	store  *mysql.Store
 }
 
-// HTTPRouteListParams 保存路由分页、展示名称包含匹配和 Gateway 精确筛选条件。
+// HTTPRouteListParams 保存路由分页、展示名称包含匹配、Gateway 和后端精确筛选条件。
 type HTTPRouteListParams struct {
 	Namespace   string
 	PageSize    int32
 	PageNum     int32
 	DisplayName string
 	GatewayName string
+	BackendName string
 }
 
 // HTTPRouteInfo 保存管理查询及创建、更新响应所需的 HTTP 路由信息，不表示完整的 Kubernetes 资源。
@@ -99,6 +100,7 @@ func (r *HTTPRoute) List(
 		PageNum:     params.PageNum,
 		DisplayName: params.DisplayName,
 		GatewayName: params.GatewayName,
+		BackendName: params.BackendName,
 	})
 	if err != nil {
 		return HTTPRoutePage{}, err

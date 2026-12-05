@@ -139,14 +139,14 @@ func TestUpsertHTTPRouteRollsBackWriteFailure(t *testing.T) {
 	}
 }
 
-func TestListHTTPRoutesCombinesLiteralNameAndGatewayFilters(t *testing.T) {
+func TestListHTTPRoutesCombinesLiteralNameGatewayAndBackendFilters(t *testing.T) {
 	store, mock := newResourceTestStore(t)
-	condition := "display_name LIKE ? ESCAPE '!' AND JSON_CONTAINS(parents, JSON_OBJECT('name', ?))"
+	condition := "display_name LIKE ? ESCAPE '!' AND JSON_CONTAINS(parents, JSON_OBJECT('name', ?)) AND JSON_CONTAINS(rules, JSON_OBJECT('backendRefs', JSON_ARRAY(JSON_OBJECT('name', ?))))"
 	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT count(*) FROM `httproutes` WHERE namespace = ? AND "+condition)).
-		WithArgs("team-a", "%订单!%!_!!%", "edge").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		WithArgs("team-a", "%订单!%!_!!%", "edge", "orders-svc").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT * FROM `httproutes` WHERE namespace = ? AND "+condition+" ORDER BY name LIMIT ?")).
-		WithArgs("team-a", "%订单!%!_!!%", "edge", 20).WillReturnRows(sqlmock.NewRows([]string{"id", "name"}))
+		WithArgs("team-a", "%订单!%!_!!%", "edge", "orders-svc", 20).WillReturnRows(sqlmock.NewRows([]string{"id", "name"}))
 	mock.ExpectCommit()
 
 	got, err := store.ListHTTPRoutes(t.Context(), HTTPRouteListParams{
@@ -155,6 +155,7 @@ func TestListHTTPRoutesCombinesLiteralNameAndGatewayFilters(t *testing.T) {
 		PageNum:     1,
 		DisplayName: "订单%_!",
 		GatewayName: "edge",
+		BackendName: "orders-svc",
 	})
 	if err != nil {
 		t.Fatalf("ListHTTPRoutes(filtered) error = %v, want nil", err)

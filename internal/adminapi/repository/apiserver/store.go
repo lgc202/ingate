@@ -82,6 +82,11 @@ func (s *Store) BackendSecurityPolicies(namespace string) gatewayclient.BackendS
 	return s.client.GatewayV1alpha1().BackendSecurityPolicies(namespace)
 }
 
+// Namespaces 返回原生 Namespace 客户端。
+func (s *Store) Namespaces() coreclient.NamespaceInterface {
+	return s.core.Namespaces()
+}
+
 // Secrets 返回指定 Namespace 的原生 Secret 写入客户端。
 func (s *Store) Secrets(namespace string) coreclient.SecretInterface {
 	return s.core.Secrets(namespace)

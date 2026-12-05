@@ -20,13 +20,14 @@ type MCPRoute struct {
 	store  *mysql.Store
 }
 
-// MCPRouteListParams 保存路由分页、展示名称包含匹配和 Gateway 精确筛选条件。
+// MCPRouteListParams 保存路由分页、展示名称包含匹配、Gateway 和后端精确筛选条件。
 type MCPRouteListParams struct {
 	Namespace   string
 	PageSize    int32
 	PageNum     int32
 	DisplayName string
 	GatewayName string
+	BackendName string
 }
 
 // MCPRouteInfo 保存管理查询及创建、更新响应所需的 MCP 路由信息，不表示完整的 Kubernetes 资源。
@@ -93,6 +94,7 @@ func (r *MCPRoute) List(
 		PageNum:     params.PageNum,
 		DisplayName: params.DisplayName,
 		GatewayName: params.GatewayName,
+		BackendName: params.BackendName,
 	})
 	if err != nil {
 		return MCPRoutePage{}, err

@@ -38,6 +38,7 @@ type MCPRouteListParams struct {
 	PageNum     int32
 	DisplayName string
 	GatewayName string
+	BackendName string
 }
 
 // MCPRoutePage 保存当前页和应用相同筛选条件的总数。
@@ -127,6 +128,10 @@ func (s *Store) ListMCPRoutes(ctx context.Context, params MCPRouteListParams) (M
 		)
 		if params.GatewayName != "" {
 			query = query.Where("JSON_CONTAINS(parents, JSON_OBJECT('name', ?))", params.GatewayName)
+		}
+
+		if params.BackendName != "" {
+			query = query.Where("backend_name = ?", params.BackendName)
 		}
 
 		if err := query.Count(&result.TotalCount).Error; err != nil {

@@ -131,14 +131,14 @@ func TestUpsertMCPRouteRollsBackWriteFailure(t *testing.T) {
 	}
 }
 
-func TestListMCPRoutesCombinesLiteralNameAndGatewayFilters(t *testing.T) {
+func TestListMCPRoutesCombinesLiteralNameGatewayAndBackendFilters(t *testing.T) {
 	store, mock := newResourceTestStore(t)
-	condition := "display_name LIKE ? ESCAPE '!' AND JSON_CONTAINS(parents, JSON_OBJECT('name', ?))"
+	condition := "display_name LIKE ? ESCAPE '!' AND JSON_CONTAINS(parents, JSON_OBJECT('name', ?)) AND backend_name = ?"
 	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT count(*) FROM `mcproutes` WHERE namespace = ? AND "+condition)).
-		WithArgs("team-a", "%工具!%!_!!%", "other").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		WithArgs("team-a", "%工具!%!_!!%", "other", "mcp-backend").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT * FROM `mcproutes` WHERE namespace = ? AND "+condition+" ORDER BY name LIMIT ? OFFSET ?")).
-		WithArgs("team-a", "%工具!%!_!!%", "other", 20, 20).WillReturnRows(sqlmock.NewRows([]string{"name"}))
+		WithArgs("team-a", "%工具!%!_!!%", "other", "mcp-backend", 20, 20).WillReturnRows(sqlmock.NewRows([]string{"name"}))
 	mock.ExpectCommit()
 	got, err := store.ListMCPRoutes(t.Context(), MCPRouteListParams{
 		Namespace:   "team-a",
@@ -146,6 +146,7 @@ func TestListMCPRoutesCombinesLiteralNameAndGatewayFilters(t *testing.T) {
 		PageNum:     2,
 		DisplayName: "工具%_!",
 		GatewayName: "other",
+		BackendName: "mcp-backend",
 	})
 	if err != nil {
 		t.Fatalf("ListMCPRoutes(filtered) error = %v, want nil", err)

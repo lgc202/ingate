@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+package admin.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/lgc202/ingate/api/admin/v1;v1";
+
+// NamespaceService 管理声明式 API Server 中的原生 Namespace。
+service NamespaceService {
+  // CreateNamespace 创建一个新的 Namespace。
+  rpc CreateNamespace(CreateNamespaceRequest) returns (CreateNamespaceReply) {
+    option (google.api.http) = {
+      post: "/api/admin/v1/namespaces"
+      body: "*"
+    };
+  }
+
+  // ListNamespaces 使用 API Server 的原生游标分页列出 Namespace。
+  rpc ListNamespaces(ListNamespacesRequest) returns (ListNamespacesReply) {
+    option (google.api.http) = {get: "/api/admin/v1/namespaces"};
+  }
+}
+
+// CreateNamespaceRequest 指定待创建的 Namespace 名称。
+message CreateNamespaceRequest {
+  // name 是集群内唯一的 DNS Label 名称。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 63
+    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+  }];
+}
+
+// CreateNamespaceReply 返回创建后的 Namespace。
+message CreateNamespaceReply {
+  // namespace 是 API Server 保存后的 Namespace。
+  Namespace namespace = 1;
+}
+
+// ListNamespacesRequest 的 page_token 直接透传 Kubernetes continue 游标。
+message ListNamespacesRequest {
+  // page_size 为零时使用服务端默认值，上限为 200。
+  int32 page_size = 1 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }];
+  // page_token 是上一页返回的 continue 游标。
+  string page_token = 2;
+}
+
+// ListNamespacesReply 的空 next_page_token 表示已到最后一页。
+message ListNamespacesReply {
+  // namespaces 是当前游标页的 Namespace 列表。
+  repeated Namespace namespaces = 1;
+  // next_page_token 用于继续读取下一页。
+  string next_page_token = 2;
+}
+
+// Namespace 表示对外公开的命名空间元数据。
+message Namespace {
+  // name 是命名空间的唯一标识。
+  string name = 1;
+  // phase 是 API Server 记录的生命周期阶段，例如 Active 或 Terminating。
+  string phase = 2;
+  // create_time 是命名空间的创建时间。
+  google.protobuf.Timestamp create_time = 3;
+  // version 是对象当前版本，用于状态核对。
+  string version = 4;
+}

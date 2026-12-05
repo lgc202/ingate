@@ -44,13 +44,14 @@ type UpdateParams struct {
 	Rules       []gatewayv1alpha1.HTTPRouteRule
 }
 
-// ListParams 保存分页、展示名称包含匹配和 Gateway 精确筛选条件。
+// ListParams 保存分页、展示名称包含匹配、Gateway 和后端精确筛选条件。
 type ListParams struct {
 	Namespace   string
 	PageSize    int32
 	PageNum     int32
 	DisplayName string
 	GatewayName string
+	BackendName string
 }
 
 // Service 实现 HTTPRoute 管理用例。
@@ -120,6 +121,7 @@ func (s *Service) List(
 		PageNum:     params.PageNum,
 		DisplayName: params.DisplayName,
 		GatewayName: params.GatewayName,
+		BackendName: params.BackendName,
 	})
 	if err != nil {
 		return repository.HTTPRoutePage{}, translateRepositoryError(err)

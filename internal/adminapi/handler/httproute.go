@@ -72,6 +72,7 @@ func (h *HTTPRouteHandler) ListHTTPRoutes(
 		PageNum:     req.GetPageNum(),
 		DisplayName: req.GetDisplayName(),
 		GatewayName: req.GetGatewayName(),
+		BackendName: req.GetBackendName(),
 	})
 	if err != nil {
 		return nil, toHTTPRouteError(err)
