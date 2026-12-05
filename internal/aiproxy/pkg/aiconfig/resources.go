@@ -22,9 +22,10 @@ type resourceState struct {
 	resources map[string]versionedResource
 	byEntry   map[hostKey]map[string]bool
 	// byAuthentication 关联认证资源名与模型规则名，缺失的认证也保留使用者索引。
-	byAuthentication map[string]map[string]bool
-	views            map[hostKey]*entryConfig
-	consumerKeys     *consumerKeyTable
+	byAuthentication    map[string]map[string]bool
+	views               map[hostKey]*entryConfig
+	consumerKeys        *consumerKeyTable
+	modelAuthorizations *modelAuthorizationTable
 }
 
 type consumerKeyTable struct {
@@ -32,11 +33,19 @@ type consumerKeyTable struct {
 }
 
 type consumerKey struct {
-	namespace     string
-	name          string
-	allowedModels map[string]bool
-	expiresAt     time.Time
-	hasExpiry     bool
+	name         string
+	consumerName string
+	expiresAt    time.Time
+	hasExpiry    bool
+}
+
+type modelAuthorizationTable struct {
+	byRoute map[modelRouteID]map[string]map[string]bool
+}
+
+type modelRouteID struct {
+	namespace string
+	name      string
 }
 
 type versionedResource struct {
@@ -85,11 +94,12 @@ func (s *resourceState) apply(response *discoveryv3.DeltaDiscoveryResponse) (*re
 	}
 
 	next := &resourceState{
-		resources:        make(map[string]versionedResource, len(s.resources)+len(changes)),
-		byEntry:          make(map[hostKey]map[string]bool, len(s.byEntry)),
-		byAuthentication: make(map[string]map[string]bool, len(s.byAuthentication)),
-		views:            make(map[hostKey]*entryConfig, len(s.views)),
-		consumerKeys:     s.consumerKeys,
+		resources:           make(map[string]versionedResource, len(s.resources)+len(changes)),
+		byEntry:             make(map[hostKey]map[string]bool, len(s.byEntry)),
+		byAuthentication:    make(map[string]map[string]bool, len(s.byAuthentication)),
+		views:               make(map[hostKey]*entryConfig, len(s.views)),
+		consumerKeys:        s.consumerKeys,
+		modelAuthorizations: s.modelAuthorizations,
 	}
 	maps.Copy(next.resources, s.resources)
 	maps.Copy(next.byEntry, s.byEntry)
@@ -99,6 +109,7 @@ func (s *resourceState) apply(response *discoveryv3.DeltaDiscoveryResponse) (*re
 	affected := make(map[hostKey]bool)
 	changedReferences := make(map[string]bool)
 	consumerKeysChanged := false
+	modelAuthorizationsChanged := false
 	for name, resource := range changes {
 		previous := s.resources[name]
 		if resource.message != nil {
@@ -113,6 +124,10 @@ func (s *resourceState) apply(response *discoveryv3.DeltaDiscoveryResponse) (*re
 
 		if previous.message.GetConsumerKey() != nil || resource.message.GetConsumerKey() != nil {
 			consumerKeysChanged = true
+		}
+
+		if previous.message.GetModelRouteAuthorization() != nil || resource.message.GetModelRouteAuthorization() != nil {
+			modelAuthorizationsChanged = true
 		}
 
 		oldReference := previous.message.GetModelRule().GetTarget().GetAuthenticationRef()
@@ -177,6 +192,15 @@ func (s *resourceState) apply(response *discoveryv3.DeltaDiscoveryResponse) (*re
 		}
 
 		next.consumerKeys = table
+	}
+
+	if modelAuthorizationsChanged {
+		table, err := next.buildModelAuthorizations()
+		if err != nil {
+			return nil, err
+		}
+
+		next.modelAuthorizations = table
 	}
 
 	return next, nil
@@ -389,14 +413,8 @@ func (s *resourceState) buildConsumerKeys() (*consumerKeyTable, error) {
 		}
 
 		entry := consumerKey{
-			namespace: key.Namespace,
-			name:      key.Name,
-		}
-		if len(key.AllowedModels) > 0 {
-			entry.allowedModels = make(map[string]bool, len(key.AllowedModels))
-			for _, model := range key.AllowedModels {
-				entry.allowedModels[model] = true
-			}
+			name:         key.Name,
+			consumerName: key.ConsumerName,
 		}
 
 		if key.ExpiresAt != nil {
@@ -412,6 +430,39 @@ func (s *resourceState) buildConsumerKeys() (*consumerKeyTable, error) {
 	}
 
 	return &consumerKeyTable{byNamespace: byNamespace}, nil
+}
+
+func (s *resourceState) buildModelAuthorizations() (*modelAuthorizationTable, error) {
+	byRoute := make(map[modelRouteID]map[string]map[string]bool)
+	for _, resource := range s.resources {
+		authorization := resource.message.GetModelRouteAuthorization()
+		if authorization == nil {
+			continue
+		}
+
+		route := modelRouteID{namespace: authorization.Namespace, name: authorization.RouteName}
+		if _, exists := byRoute[route]; exists {
+			return nil, fmt.Errorf("duplicate authorization for model route %s/%s", route.namespace, route.name)
+		}
+
+		byConsumer := make(map[string]map[string]bool, len(authorization.Grants))
+		for _, grant := range authorization.Grants {
+			models := make(map[string]bool, len(grant.Models))
+			for _, model := range grant.Models {
+				models[model] = true
+			}
+
+			byConsumer[grant.ConsumerName] = models
+		}
+
+		byRoute[route] = byConsumer
+	}
+
+	if len(byRoute) == 0 {
+		return nil, nil
+	}
+
+	return &modelAuthorizationTable{byRoute: byRoute}, nil
 }
 
 func resourceEntries(resource *aidataplanev1.Resource) []hostKey {

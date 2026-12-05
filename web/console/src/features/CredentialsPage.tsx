@@ -20,12 +20,14 @@ import {
   credentialTitle,
   policyState,
   type BackendSecurityPolicy,
+  type Consumer,
   type ConsumerKey,
   type Credential,
   type SecurityKind,
   type SecurityResource,
 } from '../domain/security';
-import { timestamp } from '../domain/resources';
+import { timestamp, title } from '../domain/resources';
+import { ConsumerEditor } from './ConsumerEditor';
 import { ConsumerKeyEditor, ConsumerKeySecretModal } from './ConsumerKeyEditor';
 import { CredentialEditor } from './CredentialEditor';
 import { PolicyEditor } from './PolicyEditor';
@@ -33,45 +35,51 @@ import { SecurityDetail } from './SecurityDetail';
 
 export function CredentialsPage({ namespace }: { namespace: string }) {
   const [params, setParams] = useSearchParams();
-  // 认证策略仅作为底层排障视图保留直达 URL（?view=policies），常规界面展示上游凭据与调用密钥。
   const view = params.get('view');
+  const consumerName = params.get('consumerName') ?? '';
   const kind: SecurityKind =
     view === 'policies'
       ? 'backend-security-policies'
-      : view === 'consumer-keys'
+      : view === 'consumer-keys' && consumerName
         ? 'consumer-keys'
-        : 'credentials';
+        : view === 'consumers' || view === 'consumer-keys'
+          ? 'consumers'
+          : 'credentials';
 
   return (
     <SecurityCollection
-      key={namespace + kind}
+      key={JSON.stringify([namespace, kind, consumerName])}
       namespace={namespace}
       kind={kind}
+      consumerName={consumerName}
       onKindChange={(next) => {
         if (next === kind) return;
-        const nextView =
-          next === 'backend-security-policies'
-            ? 'policies'
-            : next === 'consumer-keys'
-              ? 'consumer-keys'
-              : undefined;
-        setParams({
-          namespace,
-          ...(nextView ? { view: nextView } : {}),
-        });
+        setParams({ namespace, ...(next === 'consumers' ? { view: 'consumers' } : {}) });
       }}
+      onOpenKeys={(name) => setParams({ namespace, view: 'consumer-keys', consumerName: name })}
     />
   );
 }
 
+const labels: Record<SecurityKind, string> = {
+  credentials: '服务凭据',
+  consumers: '调用方',
+  'consumer-keys': '调用密钥',
+  'backend-security-policies': '认证策略',
+};
+
 function SecurityCollection({
   namespace,
   kind,
+  consumerName,
   onKindChange,
+  onOpenKeys,
 }: {
   namespace: string;
   kind: SecurityKind;
+  consumerName: string;
   onKindChange: (kind: SecurityKind) => void;
+  onOpenKeys: (name: string) => void;
 }) {
   const [tokens, setTokens] = useState(['']);
   const [pageIndex, setPageIndex] = useState(0);
@@ -87,11 +95,40 @@ function SecurityCollection({
   const [deleteError, setDeleteError] = useState('');
   const [togglingName, setTogglingName] = useState('');
   const [createdSecret, setCreatedSecret] = useState<CreatedConsumerKey>();
+  const [consumer, setConsumer] = useState<Consumer>();
+  const [consumerError, setConsumerError] = useState('');
   const [policies, setPolicies] = useState<BackendSecurityPolicy[]>([]);
   const openingRequest = useRef<AbortController | undefined>(undefined);
-  const result = useSecurityPage(namespace, kind, pageSize, tokens[pageIndex], revision);
-  const label =
-    kind === 'credentials' ? '上游凭据' : kind === 'consumer-keys' ? '调用密钥' : '认证策略';
+  const result = useSecurityPage(
+    namespace,
+    kind,
+    pageSize,
+    tokens[pageIndex],
+    revision,
+    consumerName,
+  );
+  const label = labels[kind];
+  const canCreate = kind !== 'consumer-keys' || consumer !== undefined;
+
+  useEffect(() => {
+    if (kind !== 'consumer-keys') return;
+    const controller = new AbortController();
+    getSecurityResource(namespace, 'consumers', consumerName, controller.signal).then(
+      (loaded) => {
+        if (!controller.signal.aborted) {
+          setConsumer(loaded);
+          setConsumerError('');
+        }
+      },
+      (cause) => {
+        if (!controller.signal.aborted) {
+          setConsumer(undefined);
+          setConsumerError(errorMessage(cause));
+        }
+      },
+    );
+    return () => controller.abort();
+  }, [namespace, kind, consumerName, revision]);
 
   useEffect(() => () => openingRequest.current?.abort(), []);
   useEffect(() => {
@@ -128,11 +165,9 @@ function SecurityCollection({
     setEditor(undefined);
     setNoticeTone('success');
     setNotice(
-      kind === 'credentials'
-        ? '已保存上游凭据「' + credentialTitle(resource as Credential) + '」'
-        : kind === 'consumer-keys'
-          ? '已保存调用密钥「' + consumerKeyTitle(resource as ConsumerKey) + '」'
-          : '认证策略已保存',
+      kind === 'backend-security-policies'
+        ? '认证策略已保存'
+        : `已保存${label}「${title(resource as Consumer)}」`,
     );
     refresh();
   };
@@ -147,7 +182,6 @@ function SecurityCollection({
       await updateConsumerKey(namespace, current, {
         displayName: current.displayName,
         disabled: nextDisabled,
-        allowedModels: current.allowedModels ?? [],
         expiresAt: current.expiresAt ?? null,
       });
       setNoticeTone('success');
@@ -224,8 +258,20 @@ function SecurityCollection({
             ]}
           />
         )}
+        {kind === 'consumer-keys' && (
+          <Breadcrumb
+            items={[
+              { label: '调用方', onClick: () => onKindChange('consumers') },
+              { label: consumer ? title(consumer) : consumerName },
+            ]}
+          />
+        )}
         <header className="page-heading">
-          <h1>{kind === 'backend-security-policies' ? '认证策略' : '凭据与密钥'}</h1>
+          <h1>
+            {kind === 'consumer-keys' || kind === 'backend-security-policies'
+              ? label
+              : '凭据与密钥'}
+          </h1>
           <div className="page-actions">
             {kind === 'backend-security-policies' && (
               <button
@@ -253,32 +299,37 @@ function SecurityCollection({
             <button
               type="button"
               className="button primary"
-              disabled={opening || deleting}
+              disabled={opening || deleting || !canCreate}
               onClick={() => {
                 setNotice('');
                 setEditor({});
               }}
             >
               <Plus />
-              新建{label}
+              {kind === 'consumer-keys' ? '生成密钥' : '新建' + label}
             </button>
           </div>
         </header>
-        {kind !== 'backend-security-policies' && (
+        {(kind === 'credentials' || kind === 'consumers') && (
           <Tabs
             label="凭据分类"
             panelId="security-content"
             value={kind}
             onChange={onKindChange}
             items={[
-              { value: 'credentials', label: '上游凭据' },
-              { value: 'consumer-keys', label: '调用密钥' },
+              { value: 'credentials', label: '服务凭据' },
+              { value: 'consumers', label: '调用方' },
             ]}
           />
         )}
       </div>
 
       <div className="collection-body" id="security-content">
+        {consumerError && (
+          <div className="notice error" role="alert">
+            加载调用方失败。{consumerError}
+          </div>
+        )}
         {notice && (
           <div
             className={'notice ' + noticeTone}
@@ -305,7 +356,7 @@ function SecurityCollection({
             <StatePanel
               title={(pageIndex > 0 || result.page?.nextPageToken ? '本页暂无' : '暂无') + label}
               action={
-                pageIndex === 0 ? (
+                pageIndex === 0 && canCreate ? (
                   <button
                     type="button"
                     className="button primary"
@@ -315,7 +366,7 @@ function SecurityCollection({
                     }}
                   >
                     <Plus />
-                    新建{label}
+                    {kind === 'consumer-keys' ? '生成密钥' : '新建' + label}
                   </button>
                 ) : undefined
               }
@@ -335,14 +386,18 @@ function SecurityCollection({
                       <>
                         <th>密钥</th>
                         <th>状态</th>
-                        <th>模型权限</th>
                         <th>过期时间</th>
+                        <th>创建时间</th>
+                      </>
+                    ) : kind === 'consumers' ? (
+                      <>
+                        <th>调用方名称</th>
                         <th>创建时间</th>
                       </>
                     ) : (
                       <>
                         <th>模型服务</th>
-                        <th>上游凭据</th>
+                        <th>服务凭据</th>
                         <th>引用状态</th>
                         <th>创建时间</th>
                       </>
@@ -395,6 +450,17 @@ function SecurityCollection({
                             }
                             onDetail={() => void open(resource, false)}
                           />
+                        ) : kind === 'consumers' ? (
+                          <td>
+                            <button
+                              type="button"
+                              className="name-button"
+                              disabled={opening || deleting || result.loading}
+                              onClick={() => void open(resource, false)}
+                            >
+                              {title(resource as Consumer)}
+                            </button>
+                          </td>
                         ) : (
                           <PolicyCells
                             key={revision}
@@ -419,6 +485,15 @@ function SecurityCollection({
                                   onClick={() => void toggleConsumerKey(resource as ConsumerKey)}
                                 >
                                   {(resource as ConsumerKey).disabled ? '启用' : '停用'}
+                                </button>
+                              ) : kind === 'consumers' ? (
+                                <button
+                                  type="button"
+                                  className="text-button"
+                                  disabled={opening || deleting || result.loading}
+                                  onClick={() => onOpenKeys(resource.name)}
+                                >
+                                  管理密钥
                                 </button>
                               ) : undefined
                             }
@@ -495,20 +570,29 @@ function SecurityCollection({
               onClose={() => setEditor(undefined)}
               onSaved={saved}
             />
-          ) : kind === 'consumer-keys' ? (
-            <ConsumerKeyEditor
+          ) : kind === 'consumers' ? (
+            <ConsumerEditor
               namespace={namespace}
-              observed={editor.resource as ConsumerKey | undefined}
+              observed={editor.resource as Consumer | undefined}
               onClose={() => setEditor(undefined)}
-              onCreated={(created) => {
-                setEditor(undefined);
-                setCreatedSecret(created);
-                setNoticeTone('success');
-                setNotice('已生成调用密钥「' + consumerKeyTitle(created.consumerKey) + '」');
-                refresh();
-              }}
-              onUpdated={saved}
+              onSaved={saved}
             />
+          ) : kind === 'consumer-keys' ? (
+            consumer && (
+              <ConsumerKeyEditor
+                consumer={consumer}
+                observed={editor.resource as ConsumerKey | undefined}
+                onClose={() => setEditor(undefined)}
+                onCreated={(created) => {
+                  setEditor(undefined);
+                  setCreatedSecret(created);
+                  setNoticeTone('success');
+                  setNotice('已生成调用密钥「' + consumerKeyTitle(created.consumerKey) + '」');
+                  refresh();
+                }}
+                onUpdated={saved}
+              />
+            )
           ) : (
             <PolicyEditor
               namespace={namespace}
@@ -531,6 +615,8 @@ function SecurityCollection({
             kind={kind}
             resource={detail}
             relatedModels={kind === 'credentials' ? relatedModels(detail.name) : []}
+            consumer={consumer}
+            onOpenKeys={onOpenKeys}
             onClose={() => setDetail(undefined)}
             onEdit={() => {
               setEditor({ resource: detail });
@@ -549,10 +635,12 @@ function SecurityCollection({
           >
             <p>
               {kind === 'credentials'
-                ? '确认删除上游凭据「' + credentialTitle(candidate as Credential) + '」？'
+                ? '确认删除服务凭据「' + credentialTitle(candidate as Credential) + '」？'
                 : kind === 'consumer-keys'
                   ? '确认删除调用密钥「' + consumerKeyTitle(candidate as ConsumerKey) + '」？'
-                  : '确认删除该认证策略？'}
+                  : kind === 'consumers'
+                    ? '确认删除调用方「' + title(candidate as Consumer) + '」？'
+                    : '确认删除该认证策略？'}
             </p>
             <p className="mono muted">
               {namespace} · {candidate.name}
@@ -563,8 +651,10 @@ function SecurityCollection({
                   ? `当前仍有 ${relatedModels(candidate.name).length} 个模型服务在使用此凭据，删除后相关模型请求将被拒绝。`
                   : '删除后不可恢复。'
                 : kind === 'consumer-keys'
-                  ? '删除后数据面将立即撤销该调用密钥，使用该密钥的请求将返回 401。'
-                  : '删除将取消该策略的认证配置。'}
+                  ? '删除后该密钥将失效。'
+                  : kind === 'consumers'
+                    ? '删除后，该调用方的所有密钥将失效。'
+                    : '删除将取消该策略的认证配置。'}
             </p>
           </Confirm>
         )}
@@ -583,7 +673,6 @@ function ConsumerKeyCells({
   onDetail: () => void;
 }) {
   const state = consumerKeyState(consumerKey);
-  const models = consumerKey.allowedModels ?? [];
 
   return (
     <>
@@ -603,13 +692,6 @@ function ConsumerKeyCells({
       </td>
       <td>
         <span className={'badge ' + state.tone}>{state.label}</span>
-      </td>
-      <td>
-        {models.length > 0 ? (
-          <span className="mono">{models.join(', ')}</span>
-        ) : (
-          <span className="muted">全部受保护模型</span>
-        )}
       </td>
       <td className="timestamp">
         {consumerKey.expiresAt ? timestamp(consumerKey.expiresAt) : '永不过期'}

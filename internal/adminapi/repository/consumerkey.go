@@ -2,10 +2,11 @@ package repository
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/types"
 
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
@@ -16,17 +17,17 @@ type ConsumerKey struct {
 	client gatewayclient.ConsumerKeysGetter
 }
 
-// ConsumerKeyInfo 保存下游调用密钥的管理元数据与授权策略，不含明文密钥或哈希值。
+// ConsumerKeyInfo 保存下游调用密钥的管理元数据与归属，不含明文密钥或哈希值。
 type ConsumerKeyInfo struct {
-	Namespace     string
-	Name          string
-	DisplayName   string
-	KeyPrefix     string
-	Disabled      bool
-	AllowedModels []string
-	ExpiresAt     *time.Time
-	CreateTime    time.Time
-	Version       string
+	Namespace    string
+	Name         string
+	DisplayName  string
+	KeyPrefix    string
+	Disabled     bool
+	ConsumerName string
+	ExpiresAt    *time.Time
+	CreateTime   time.Time
+	Version      string
 }
 
 // ConsumerKeyPage 保存一页调用密钥元数据及 API Server 原生 continue 游标。
@@ -37,9 +38,11 @@ type ConsumerKeyPage struct {
 
 // ConsumerKeyListParams 保存命名空间与 API Server 原生分页参数。
 type ConsumerKeyListParams struct {
-	Namespace string
-	PageSize  int32
-	PageToken string
+	Namespace    string
+	PageSize     int32
+	PageToken    string
+	ConsumerName string
+	ConsumerUID  types.UID
 }
 
 // NewConsumerKey 创建 ConsumerKey Repository。
@@ -72,10 +75,15 @@ func (r *ConsumerKey) Get(ctx context.Context, namespace, name string) (Consumer
 
 // List 使用 API Server 的原生 Limit 和 Continue 游标列出指定 Namespace 下的调用密钥。
 func (r *ConsumerKey) List(ctx context.Context, params ConsumerKeyListParams) (ConsumerKeyPage, error) {
-	list, err := r.client.ConsumerKeys(params.Namespace).List(ctx, metav1.ListOptions{
-		Limit:    int64(params.PageSize),
-		Continue: params.PageToken,
-	})
+	options := metav1.ListOptions{Limit: int64(params.PageSize), Continue: params.PageToken}
+	if params.ConsumerName != "" {
+		options.FieldSelector = fields.SelectorFromSet(fields.Set{
+			"spec.consumerName":            params.ConsumerName,
+			"metadata.ownerReferences.uid": string(params.ConsumerUID),
+		}).String()
+	}
+
+	list, err := r.client.ConsumerKeys(params.Namespace).List(ctx, options)
 	if err != nil {
 		return ConsumerKeyPage{}, translateResourceError(err)
 	}
@@ -88,7 +96,7 @@ func (r *ConsumerKey) List(ctx context.Context, params ConsumerKeyListParams) (C
 	return ConsumerKeyPage{Items: items, NextPageToken: list.Continue}, nil
 }
 
-// Update 核对当前版本并完整替换可编辑策略字段，不可变的 KeyPrefix 与 KeyHash 始终保留原值。
+// Update 核对当前版本并完整替换可编辑字段，保留调用方引用、前缀及哈希。
 func (r *ConsumerKey) Update(
 	ctx context.Context,
 	key *gatewayv1alpha1.ConsumerKey,
@@ -105,7 +113,6 @@ func (r *ConsumerKey) Update(
 	next := current.DeepCopy()
 	next.Spec.DisplayName = key.Spec.DisplayName
 	next.Spec.Enabled = key.Spec.Enabled
-	next.Spec.AllowedModels = slices.Clone(key.Spec.AllowedModels)
 	if key.Spec.ExpiresAt != nil {
 		expiresAt := *key.Spec.ExpiresAt
 		next.Spec.ExpiresAt = &expiresAt
@@ -128,14 +135,14 @@ func (r *ConsumerKey) Delete(ctx context.Context, namespace, name string) error 
 
 func consumerKeyFromAPI(key *gatewayv1alpha1.ConsumerKey) ConsumerKeyInfo {
 	info := ConsumerKeyInfo{
-		Namespace:     key.Namespace,
-		Name:          key.Name,
-		DisplayName:   key.Spec.DisplayName,
-		KeyPrefix:     key.Spec.KeyPrefix,
-		Disabled:      !key.Spec.Enabled,
-		AllowedModels: slices.Clone(key.Spec.AllowedModels),
-		CreateTime:    key.CreationTimestamp.Time,
-		Version:       key.ResourceVersion,
+		Namespace:    key.Namespace,
+		Name:         key.Name,
+		DisplayName:  key.Spec.DisplayName,
+		KeyPrefix:    key.Spec.KeyPrefix,
+		Disabled:     !key.Spec.Enabled,
+		ConsumerName: key.Spec.ConsumerName,
+		CreateTime:   key.CreationTimestamp.Time,
+		Version:      key.ResourceVersion,
 	}
 	if key.Spec.ExpiresAt != nil {
 		expiresAt := key.Spec.ExpiresAt.Time

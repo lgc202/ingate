@@ -30,8 +30,9 @@ var (
 // 更新只替换实例，不修改已发布的入口 map 或 entryConfig；查询结果不携带可变引用。
 // Loader 保护指针交接，解锁后的安全性依赖此只读约束，不是继续持有 Loader 的锁。
 type Config struct {
-	entries      map[hostKey]*entryConfig
-	consumerKeys *consumerKeyTable
+	entries             map[hostKey]*entryConfig
+	consumerKeys        *consumerKeyTable
+	modelAuthorizations *modelAuthorizationTable
 }
 
 // ModelBackend 是一次模型匹配的完整协议与网络绑定，不包含可变引用或网络端点。
@@ -87,11 +88,10 @@ func (c *Config) ResolveModel(port int32, hostName, modelName string) (ModelBack
 	return c.ResolveModelForRequest(port, hostName, modelName, nil, time.Now().UTC())
 }
 
-// ResolveModelForRequest 在 ResolveModel 的基础上校验下游调用密钥与模型白名单。
+// ResolveModelForRequest 验证下游调用方密钥和命中路由的授权。
 //
-// 决策顺序固定为：先命中模型路由（未命中返回 ErrModelRouteNotFound）；若路由要求调用鉴权，
-// 再校验单条 Bearer 凭据、同 Namespace 哈希匹配与过期时间（失败返回 ErrConsumerUnauthorized）
-// 以及原始请求模型名的白名单（拒绝返回 ErrConsumerForbidden）；最后才检查后端是否不可用
+// 先匹配模型路由。受保护路由校验 Bearer 凭据的命名空间、哈希和有效期（ErrConsumerUnauthorized），
+// 再核对调用方在该路由上的原始模型名授权（ErrConsumerForbidden）。最后检查后端是否不可用
 // （ErrModelBackendUnavailable），避免向未认证请求泄露后端健康状态。
 func (c *Config) ResolveModelForRequest(
 	port int32,
@@ -171,11 +171,22 @@ func (c *Config) authorizeConsumer(
 		return fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerUnauthorized)
 	}
 
-	if len(key.allowedModels) > 0 && !key.allowedModels[modelName] {
+	if !c.modelAuthorized(candidate, key.consumerName, modelName) {
 		return fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerForbidden)
 	}
 
 	return nil
+}
+
+func (c *Config) modelAuthorized(candidate modelCandidate, consumerName, modelName string) bool {
+	if c.modelAuthorizations == nil {
+		return false
+	}
+
+	route := modelRouteID{namespace: candidate.origin.Namespace, name: candidate.origin.Name}
+	models, found := c.modelAuthorizations.byRoute[route][consumerName]
+
+	return found && (len(models) == 0 || models[modelName])
 }
 
 func (c *Config) lookupConsumerKey(namespace string, digest [32]byte) (consumerKey, bool) {

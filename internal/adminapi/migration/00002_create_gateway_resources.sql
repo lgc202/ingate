@@ -81,6 +81,7 @@ CREATE TABLE modelroutes (
     display_name LONGTEXT NOT NULL COMMENT '模型路由名称',
     parents JSON NOT NULL COMMENT '网关引用配置',
     rules JSON NOT NULL COMMENT '模型路由规则配置',
+    authentication JSON NULL COMMENT '调用方鉴权模式和路由授权',
     version VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '对象版本，用于并发更新校验',
     created_at DATETIME(6) NOT NULL COMMENT '模型路由创建时间',
     updated_at DATETIME(6) NOT NULL COMMENT '记录更新时间',

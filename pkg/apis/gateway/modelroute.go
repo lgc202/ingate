@@ -39,6 +39,17 @@ type ModelRouteSpec struct {
 type ModelRouteAuthentication struct {
 	// Mode 为 Required 时强制校验同 Namespace 有效 ConsumerKey；None 或省略允许匿名访问。
 	Mode ClientAuthMode `json:"mode,omitempty"`
+	// Grants 授权同一命名空间的调用方访问本路由。Required 下省略授权则拒绝所有调用方。
+	// +listType=atomic
+	Grants []ModelRouteGrant `json:"grants,omitempty"`
+}
+
+// ModelRouteGrant 保存一个调用方在当前模型路由内的权限。
+type ModelRouteGrant struct {
+	ConsumerName string `json:"consumerName"`
+	// Models 按请求中的模型名精确匹配，省略时允许调用本路由匹配的所有模型。
+	// +listType=atomic
+	Models []string `json:"models,omitempty"`
 }
 
 // ClientAuthMode 表示下游调用方鉴权模式。

@@ -268,9 +268,9 @@ export function ResourceCells({
         </td>
         <td>
           {isModelRouteAuthRequired(model) ? (
-            <span className="badge success">需密钥</span>
+            <span className="badge success">需调用密钥</span>
           ) : (
-            <span className="muted">公开</span>
+            <span className="muted">公开访问</span>
           )}
         </td>
         {created}

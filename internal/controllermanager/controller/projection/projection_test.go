@@ -334,7 +334,7 @@ func projectionTestCases() []projectionTestCase {
 				ObjectMeta: metadata,
 				Spec: gatewayv1alpha1.ModelRouteSpec{
 					DisplayName:    "模型路由",
-					Authentication: &gatewayv1alpha1.ModelRouteAuthentication{Mode: gatewayv1alpha1.ClientAuthModeRequired},
+					Authentication: &gatewayv1alpha1.ModelRouteAuthentication{Mode: gatewayv1alpha1.ClientAuthModeRequired, Grants: []gatewayv1alpha1.ModelRouteGrant{{ConsumerName: "client-a", Models: []string{"model"}}}},
 					ParentRefs:     []gatewayv1alpha1.ParentReference{{Name: "edge", SectionName: "http"}},
 					Rules: []gatewayv1alpha1.ModelRouteRule{{
 						Matches: []gatewayv1alpha1.ModelRouteMatch{{
@@ -351,15 +351,15 @@ func projectionTestCases() []projectionTestCase {
 			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewModelRoute(c, s) },
 			expectCreate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
 				expectProjectionLookup(mock, "modelroutes", key, false)
-				mock.ExpectExec("INSERT INTO `modelroutes` (`namespace`,`name`,`display_name`,`auth_mode`,`version`,`created_at`,`updated_at`,`parents`,`rules`) VALUES (?,?,?,?,?,?,?,?,?)").
-					WithArgs(key.Namespace, key.Name, "模型路由", "Required", version, createdAt, sqlmock.AnyArg(), parentsJSON, modelRulesJSON).
+				mock.ExpectExec("INSERT INTO `modelroutes` (`namespace`,`name`,`display_name`,`authentication`,`version`,`created_at`,`updated_at`,`parents`,`rules`) VALUES (?,?,?,?,?,?,?,?,?)").
+					WithArgs(key.Namespace, key.Name, "模型路由", `{"mode":"Required","grants":[{"consumerName":"client-a","models":["model"]}]}`, version, createdAt, sqlmock.AnyArg(), parentsJSON, modelRulesJSON).
 					WillReturnResult(sqlmock.NewResult(41, 1))
 				mock.ExpectCommit()
 			},
 			expectUpdate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
 				expectProjectionLookup(mock, "modelroutes", key, true)
-				mock.ExpectExec("UPDATE `modelroutes` SET `display_name`=?,`auth_mode`=?,`version`=?,`created_at`=?,`updated_at`=?,`parents`=?,`rules`=? WHERE `id` = ?").
-					WithArgs("模型路由", "Required", version, createdAt, sqlmock.AnyArg(), parentsJSON, modelRulesJSON, 41).
+				mock.ExpectExec("UPDATE `modelroutes` SET `display_name`=?,`authentication`=?,`version`=?,`created_at`=?,`updated_at`=?,`parents`=?,`rules`=? WHERE `id` = ?").
+					WithArgs("模型路由", `{"mode":"Required","grants":[{"consumerName":"client-a","models":["model"]}]}`, version, createdAt, sqlmock.AnyArg(), parentsJSON, modelRulesJSON, 41).
 					WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectCommit()
 			},

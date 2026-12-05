@@ -18,15 +18,11 @@ import {
   type FlatModelRow,
 } from '../../domain/modelRows';
 import {
-  extractRouteModels,
   isModelRouteAuthRequired,
-  modelRouteMatchesAll,
   title,
   type ModelRoute,
-  type ModelRouteAccessScope,
   type Spec,
 } from '../../domain/resources';
-import type { ConsumerKey } from '../../domain/security';
 
 interface DiscoveryState {
   loading: boolean;
@@ -38,20 +34,16 @@ export function ModelRouteFields({
   namespace,
   value,
   savedRoute,
-  keyRevision,
   onChange,
   onCreate,
-  onCreateKey,
-  onGrantKey,
+  onGrantEditingChange,
 }: {
   namespace: string;
   value: Spec<ModelRoute>;
   savedRoute?: ModelRoute;
-  keyRevision: number;
   onChange: (value: Spec<ModelRoute>) => void;
   onCreate?: CreateResource;
-  onCreateKey: (route: ModelRouteAccessScope) => void;
-  onGrantKey: (route: ModelRouteAccessScope, keys: ConsumerKey[]) => void;
+  onGrantEditingChange: (editing: boolean) => void;
 }) {
   const [rows, setRows] = useState<FlatModelRow[]>(() => rulesToModelRows(value.rules ?? []));
   const [discoveries, setDiscoveries] = useState<Record<string, DiscoveryState>>({});
@@ -62,10 +54,9 @@ export function ModelRouteFields({
   const requireAuth = isModelRouteAuthRequired(value);
   const authHint = requireAuth
     ? isModelRouteAuthRequired(savedRoute)
-      ? '客户端调用时需要携带有效密钥。'
-      : '保存路由后启用鉴权。'
-    : '公开访问。开启后可配置调用密钥。';
-  const canConfigureKeys = extractRouteModels(value).length > 0 || modelRouteMatchesAll(value);
+      ? '仅允许已授权的调用方使用有效密钥访问。'
+      : '保存后，仅允许已授权的调用方使用有效密钥访问。'
+    : '公开访问。开启后可指定允许访问的调用方。';
   const conflicts = findModelRouteConflicts(draft, routes);
 
   useEffect(() => {
@@ -150,29 +141,31 @@ export function ModelRouteFields({
             aria-checked={requireAuth}
             aria-label="要求调用密钥"
             className={requireAuth ? 'switch on' : 'switch'}
-            onClick={() =>
+            onClick={() => {
+              if (requireAuth) onGrantEditingChange(false);
               onChange({
                 ...value,
                 authentication: {
+                  ...value.authentication,
                   mode: requireAuth ? 'CLIENT_AUTH_MODE_NONE' : 'CLIENT_AUTH_MODE_REQUIRED',
                 },
-              })
-            }
+              });
+            }}
           >
             <span className="switch-thumb" />
           </button>
         </div>
-        {requireAuth && canConfigureKeys && (
+        {requireAuth && (
           <ModelRouteAccess
             route={draft}
-            revision={keyRevision}
-            onCreateKey={() => onCreateKey(draft)}
-            onGrantKey={(keys) => onGrantKey(draft, keys)}
-            inEditor
+            onEditingChange={onGrantEditingChange}
+            onChange={(grants) =>
+              onChange({
+                ...value,
+                authentication: { mode: 'CLIENT_AUTH_MODE_REQUIRED', grants },
+              })
+            }
           />
-        )}
-        {requireAuth && !canConfigureKeys && (
-          <p className="key-scope-hint">填写对外模型名后可为它配置调用密钥。</p>
         )}
       </Section>
 
@@ -221,7 +214,7 @@ export function ModelRouteFields({
         <div className="model-table-head">
           <span>对外模型名</span>
           <span>模型服务</span>
-          <span>上游模型</span>
+          <span>实际模型名</span>
           <span />
         </div>
 
@@ -252,7 +245,7 @@ export function ModelRouteFields({
                   onChange={(name) => updateRow(index, { backendName: name })}
                 />
                 <ModelCombobox
-                  label={`上游模型 ${index + 1}`}
+                  label={`实际模型名 ${index + 1}`}
                   value={row.upstreamModel}
                   placeholder="同对外模型"
                   emptyOptionLabel="与对外模型名相同"
@@ -286,7 +279,7 @@ export function ModelRouteFields({
 
         <p className="model-table-hint">
           对外模型名填 <code className="mono">*</code>{' '}
-          可匹配全部模型；上游模型留空则按对外模型名原样转发。
+          可匹配全部模型；实际模型名留空时，将请求中的对外模型名原样转发给服务。
         </p>
       </Section>
     </>

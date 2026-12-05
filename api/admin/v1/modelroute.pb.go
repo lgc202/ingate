@@ -800,6 +800,7 @@ func (x *ModelRoute) GetAuthentication() *ModelRouteAuthentication {
 type ModelRouteAuthentication struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Mode          ClientAuthMode         `protobuf:"varint,1,opt,name=mode,proto3,enum=admin.v1.ClientAuthMode" json:"mode,omitempty"`
+	Grants        []*ModelRouteGrant     `protobuf:"bytes,2,rep,name=grants,proto3" json:"grants,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -841,6 +842,67 @@ func (x *ModelRouteAuthentication) GetMode() ClientAuthMode {
 	return ClientAuthMode_CLIENT_AUTH_MODE_UNSPECIFIED
 }
 
+func (x *ModelRouteAuthentication) GetGrants() []*ModelRouteGrant {
+	if x != nil {
+		return x.Grants
+	}
+	return nil
+}
+
+// ModelRouteGrant 保存同一命名空间的调用方在本路由的访问范围。
+type ModelRouteGrant struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	ConsumerName string                 `protobuf:"bytes,1,opt,name=consumer_name,json=consumerName,proto3" json:"consumer_name,omitempty"`
+	// models 为空时允许该调用方访问本路由匹配的所有模型。
+	Models        []string `protobuf:"bytes,2,rep,name=models,proto3" json:"models,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ModelRouteGrant) Reset() {
+	*x = ModelRouteGrant{}
+	mi := &file_admin_v1_modelroute_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ModelRouteGrant) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ModelRouteGrant) ProtoMessage() {}
+
+func (x *ModelRouteGrant) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_modelroute_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ModelRouteGrant.ProtoReflect.Descriptor instead.
+func (*ModelRouteGrant) Descriptor() ([]byte, []int) {
+	return file_admin_v1_modelroute_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ModelRouteGrant) GetConsumerName() string {
+	if x != nil {
+		return x.ConsumerName
+	}
+	return ""
+}
+
+func (x *ModelRouteGrant) GetModels() []string {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
 // ModelRouteRule 保存有序模型规则，不包含操作路径或 API 格式。
 type ModelRouteRule struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -856,7 +918,7 @@ type ModelRouteRule struct {
 
 func (x *ModelRouteRule) Reset() {
 	*x = ModelRouteRule{}
-	mi := &file_admin_v1_modelroute_proto_msgTypes[12]
+	mi := &file_admin_v1_modelroute_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -868,7 +930,7 @@ func (x *ModelRouteRule) String() string {
 func (*ModelRouteRule) ProtoMessage() {}
 
 func (x *ModelRouteRule) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_modelroute_proto_msgTypes[12]
+	mi := &file_admin_v1_modelroute_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -881,7 +943,7 @@ func (x *ModelRouteRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelRouteRule.ProtoReflect.Descriptor instead.
 func (*ModelRouteRule) Descriptor() ([]byte, []int) {
-	return file_admin_v1_modelroute_proto_rawDescGZIP(), []int{12}
+	return file_admin_v1_modelroute_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ModelRouteRule) GetName() string {
@@ -916,7 +978,7 @@ type ModelRouteMatch struct {
 
 func (x *ModelRouteMatch) Reset() {
 	*x = ModelRouteMatch{}
-	mi := &file_admin_v1_modelroute_proto_msgTypes[13]
+	mi := &file_admin_v1_modelroute_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -928,7 +990,7 @@ func (x *ModelRouteMatch) String() string {
 func (*ModelRouteMatch) ProtoMessage() {}
 
 func (x *ModelRouteMatch) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_modelroute_proto_msgTypes[13]
+	mi := &file_admin_v1_modelroute_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -941,7 +1003,7 @@ func (x *ModelRouteMatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelRouteMatch.ProtoReflect.Descriptor instead.
 func (*ModelRouteMatch) Descriptor() ([]byte, []int) {
-	return file_admin_v1_modelroute_proto_rawDescGZIP(), []int{13}
+	return file_admin_v1_modelroute_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ModelRouteMatch) GetHeaders() []*HTTPHeaderMatch {
@@ -966,7 +1028,7 @@ type HTTPHeaderMatch struct {
 
 func (x *HTTPHeaderMatch) Reset() {
 	*x = HTTPHeaderMatch{}
-	mi := &file_admin_v1_modelroute_proto_msgTypes[14]
+	mi := &file_admin_v1_modelroute_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -978,7 +1040,7 @@ func (x *HTTPHeaderMatch) String() string {
 func (*HTTPHeaderMatch) ProtoMessage() {}
 
 func (x *HTTPHeaderMatch) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_modelroute_proto_msgTypes[14]
+	mi := &file_admin_v1_modelroute_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -991,7 +1053,7 @@ func (x *HTTPHeaderMatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HTTPHeaderMatch.ProtoReflect.Descriptor instead.
 func (*HTTPHeaderMatch) Descriptor() ([]byte, []int) {
-	return file_admin_v1_modelroute_proto_rawDescGZIP(), []int{14}
+	return file_admin_v1_modelroute_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *HTTPHeaderMatch) GetName() string {
@@ -1028,7 +1090,7 @@ type AIBackendReference struct {
 
 func (x *AIBackendReference) Reset() {
 	*x = AIBackendReference{}
-	mi := &file_admin_v1_modelroute_proto_msgTypes[15]
+	mi := &file_admin_v1_modelroute_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1040,7 +1102,7 @@ func (x *AIBackendReference) String() string {
 func (*AIBackendReference) ProtoMessage() {}
 
 func (x *AIBackendReference) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_modelroute_proto_msgTypes[15]
+	mi := &file_admin_v1_modelroute_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1053,7 +1115,7 @@ func (x *AIBackendReference) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AIBackendReference.ProtoReflect.Descriptor instead.
 func (*AIBackendReference) Descriptor() ([]byte, []int) {
-	return file_admin_v1_modelroute_proto_rawDescGZIP(), []int{15}
+	return file_admin_v1_modelroute_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *AIBackendReference) GetName() string {
@@ -1133,9 +1195,14 @@ const file_admin_v1_modelroute_proto_rawDesc = "" +
 	"\aversion\x18\x05 \x01(\tR\aversion\x12!\n" +
 	"\fdisplay_name\x18\x06 \x01(\tR\vdisplayName\x12\x1c\n" +
 	"\tnamespace\x18\a \x01(\tR\tnamespace\x12J\n" +
-	"\x0eauthentication\x18\b \x01(\v2\".admin.v1.ModelRouteAuthenticationR\x0eauthentication\"R\n" +
+	"\x0eauthentication\x18\b \x01(\v2\".admin.v1.ModelRouteAuthenticationR\x0eauthentication\"\xa9\x02\n" +
 	"\x18ModelRouteAuthentication\x126\n" +
-	"\x04mode\x18\x01 \x01(\x0e2\x18.admin.v1.ClientAuthModeB\b\xbaH\x05\x82\x01\x02\x10\x01R\x04mode\"\xb1\x01\n" +
+	"\x04mode\x18\x01 \x01(\x0e2\x18.admin.v1.ClientAuthModeB\b\xbaH\x05\x82\x01\x02\x10\x01R\x04mode\x12<\n" +
+	"\x06grants\x18\x02 \x03(\v2\x19.admin.v1.ModelRouteGrantB\t\xbaH\x06\x92\x01\x03\x10\x80\x01R\x06grants:\x96\x01\xbaH\x92\x01\x1a\x8f\x01\n" +
+	".model_route_authentication.grants_require_mode\x123authentication mode is required when grants are set\x1a(size(this.grants) == 0 || this.mode != 0\"j\n" +
+	"\x0fModelRouteGrant\x12,\n" +
+	"\rconsumer_name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\fconsumerName\x12)\n" +
+	"\x06models\x18\x02 \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10\x80\x01\x18\x01\"\x04r\x02\x10\x01R\x06models\"\xb1\x01\n" +
 	"\x0eModelRouteRule\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12>\n" +
 	"\amatches\x18\x02 \x03(\v2\x19.admin.v1.ModelRouteMatchB\t\xbaH\x06\x92\x01\x03\x10\x80\x01R\amatches\x12K\n" +
@@ -1174,7 +1241,7 @@ func file_admin_v1_modelroute_proto_rawDescGZIP() []byte {
 }
 
 var file_admin_v1_modelroute_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_admin_v1_modelroute_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_admin_v1_modelroute_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_admin_v1_modelroute_proto_goTypes = []any{
 	(ClientAuthMode)(0),              // 0: admin.v1.ClientAuthMode
 	(*CreateModelRouteRequest)(nil),  // 1: admin.v1.CreateModelRouteRequest
@@ -1189,47 +1256,49 @@ var file_admin_v1_modelroute_proto_goTypes = []any{
 	(*DeleteModelRouteReply)(nil),    // 10: admin.v1.DeleteModelRouteReply
 	(*ModelRoute)(nil),               // 11: admin.v1.ModelRoute
 	(*ModelRouteAuthentication)(nil), // 12: admin.v1.ModelRouteAuthentication
-	(*ModelRouteRule)(nil),           // 13: admin.v1.ModelRouteRule
-	(*ModelRouteMatch)(nil),          // 14: admin.v1.ModelRouteMatch
-	(*HTTPHeaderMatch)(nil),          // 15: admin.v1.HTTPHeaderMatch
-	(*AIBackendReference)(nil),       // 16: admin.v1.AIBackendReference
-	(*ParentReference)(nil),          // 17: admin.v1.ParentReference
-	(*timestamppb.Timestamp)(nil),    // 18: google.protobuf.Timestamp
+	(*ModelRouteGrant)(nil),          // 13: admin.v1.ModelRouteGrant
+	(*ModelRouteRule)(nil),           // 14: admin.v1.ModelRouteRule
+	(*ModelRouteMatch)(nil),          // 15: admin.v1.ModelRouteMatch
+	(*HTTPHeaderMatch)(nil),          // 16: admin.v1.HTTPHeaderMatch
+	(*AIBackendReference)(nil),       // 17: admin.v1.AIBackendReference
+	(*ParentReference)(nil),          // 18: admin.v1.ParentReference
+	(*timestamppb.Timestamp)(nil),    // 19: google.protobuf.Timestamp
 }
 var file_admin_v1_modelroute_proto_depIdxs = []int32{
-	17, // 0: admin.v1.CreateModelRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
-	13, // 1: admin.v1.CreateModelRouteRequest.rules:type_name -> admin.v1.ModelRouteRule
+	18, // 0: admin.v1.CreateModelRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
+	14, // 1: admin.v1.CreateModelRouteRequest.rules:type_name -> admin.v1.ModelRouteRule
 	12, // 2: admin.v1.CreateModelRouteRequest.authentication:type_name -> admin.v1.ModelRouteAuthentication
 	11, // 3: admin.v1.CreateModelRouteReply.route:type_name -> admin.v1.ModelRoute
 	11, // 4: admin.v1.GetModelRouteReply.route:type_name -> admin.v1.ModelRoute
 	11, // 5: admin.v1.ListModelRoutesReply.routes:type_name -> admin.v1.ModelRoute
-	17, // 6: admin.v1.UpdateModelRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
-	13, // 7: admin.v1.UpdateModelRouteRequest.rules:type_name -> admin.v1.ModelRouteRule
+	18, // 6: admin.v1.UpdateModelRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
+	14, // 7: admin.v1.UpdateModelRouteRequest.rules:type_name -> admin.v1.ModelRouteRule
 	12, // 8: admin.v1.UpdateModelRouteRequest.authentication:type_name -> admin.v1.ModelRouteAuthentication
 	11, // 9: admin.v1.UpdateModelRouteReply.route:type_name -> admin.v1.ModelRoute
-	17, // 10: admin.v1.ModelRoute.parent_refs:type_name -> admin.v1.ParentReference
-	13, // 11: admin.v1.ModelRoute.rules:type_name -> admin.v1.ModelRouteRule
-	18, // 12: admin.v1.ModelRoute.create_time:type_name -> google.protobuf.Timestamp
+	18, // 10: admin.v1.ModelRoute.parent_refs:type_name -> admin.v1.ParentReference
+	14, // 11: admin.v1.ModelRoute.rules:type_name -> admin.v1.ModelRouteRule
+	19, // 12: admin.v1.ModelRoute.create_time:type_name -> google.protobuf.Timestamp
 	12, // 13: admin.v1.ModelRoute.authentication:type_name -> admin.v1.ModelRouteAuthentication
 	0,  // 14: admin.v1.ModelRouteAuthentication.mode:type_name -> admin.v1.ClientAuthMode
-	14, // 15: admin.v1.ModelRouteRule.matches:type_name -> admin.v1.ModelRouteMatch
-	16, // 16: admin.v1.ModelRouteRule.backend_refs:type_name -> admin.v1.AIBackendReference
-	15, // 17: admin.v1.ModelRouteMatch.headers:type_name -> admin.v1.HTTPHeaderMatch
-	1,  // 18: admin.v1.ModelRouteService.CreateModelRoute:input_type -> admin.v1.CreateModelRouteRequest
-	3,  // 19: admin.v1.ModelRouteService.GetModelRoute:input_type -> admin.v1.GetModelRouteRequest
-	5,  // 20: admin.v1.ModelRouteService.ListModelRoutes:input_type -> admin.v1.ListModelRoutesRequest
-	7,  // 21: admin.v1.ModelRouteService.UpdateModelRoute:input_type -> admin.v1.UpdateModelRouteRequest
-	9,  // 22: admin.v1.ModelRouteService.DeleteModelRoute:input_type -> admin.v1.DeleteModelRouteRequest
-	2,  // 23: admin.v1.ModelRouteService.CreateModelRoute:output_type -> admin.v1.CreateModelRouteReply
-	4,  // 24: admin.v1.ModelRouteService.GetModelRoute:output_type -> admin.v1.GetModelRouteReply
-	6,  // 25: admin.v1.ModelRouteService.ListModelRoutes:output_type -> admin.v1.ListModelRoutesReply
-	8,  // 26: admin.v1.ModelRouteService.UpdateModelRoute:output_type -> admin.v1.UpdateModelRouteReply
-	10, // 27: admin.v1.ModelRouteService.DeleteModelRoute:output_type -> admin.v1.DeleteModelRouteReply
-	23, // [23:28] is the sub-list for method output_type
-	18, // [18:23] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	13, // 15: admin.v1.ModelRouteAuthentication.grants:type_name -> admin.v1.ModelRouteGrant
+	15, // 16: admin.v1.ModelRouteRule.matches:type_name -> admin.v1.ModelRouteMatch
+	17, // 17: admin.v1.ModelRouteRule.backend_refs:type_name -> admin.v1.AIBackendReference
+	16, // 18: admin.v1.ModelRouteMatch.headers:type_name -> admin.v1.HTTPHeaderMatch
+	1,  // 19: admin.v1.ModelRouteService.CreateModelRoute:input_type -> admin.v1.CreateModelRouteRequest
+	3,  // 20: admin.v1.ModelRouteService.GetModelRoute:input_type -> admin.v1.GetModelRouteRequest
+	5,  // 21: admin.v1.ModelRouteService.ListModelRoutes:input_type -> admin.v1.ListModelRoutesRequest
+	7,  // 22: admin.v1.ModelRouteService.UpdateModelRoute:input_type -> admin.v1.UpdateModelRouteRequest
+	9,  // 23: admin.v1.ModelRouteService.DeleteModelRoute:input_type -> admin.v1.DeleteModelRouteRequest
+	2,  // 24: admin.v1.ModelRouteService.CreateModelRoute:output_type -> admin.v1.CreateModelRouteReply
+	4,  // 25: admin.v1.ModelRouteService.GetModelRoute:output_type -> admin.v1.GetModelRouteReply
+	6,  // 26: admin.v1.ModelRouteService.ListModelRoutes:output_type -> admin.v1.ListModelRoutesReply
+	8,  // 27: admin.v1.ModelRouteService.UpdateModelRoute:output_type -> admin.v1.UpdateModelRouteReply
+	10, // 28: admin.v1.ModelRouteService.DeleteModelRoute:output_type -> admin.v1.DeleteModelRouteReply
+	24, // [24:29] is the sub-list for method output_type
+	19, // [19:24] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_admin_v1_modelroute_proto_init() }
@@ -1244,7 +1313,7 @@ func file_admin_v1_modelroute_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_admin_v1_modelroute_proto_rawDesc), len(file_admin_v1_modelroute_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   16,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

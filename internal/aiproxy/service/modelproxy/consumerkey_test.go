@@ -23,13 +23,29 @@ func TestModelOperationsEnforceConsumerKeyAndIsolateHeaders(t *testing.T) {
 		service.now = func() time.Time { return time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC) }
 
 		resources := configtest.Resources(t, *config)
+		authorizations := make(map[string]*aidataplanev1.Resource)
 		for _, resource := range resources {
 			if rule := resource.GetModelRule(); rule != nil {
 				rule.RequireConsumerAuth = true
+				origin := rule.Origin
+				name := "model-authorization/" + origin.Namespace + "/" + origin.Name
+				authorizations[name] = &aidataplanev1.Resource{
+					Name: name,
+					Payload: &aidataplanev1.Resource_ModelRouteAuthorization{
+						ModelRouteAuthorization: &aidataplanev1.ModelRouteAuthorization{
+							Namespace: origin.Namespace, RouteName: origin.Name,
+							Grants: []*aidataplanev1.ModelRouteGrant{{ConsumerName: "client-a", Models: []string{"coding"}}},
+						},
+					},
+				}
 				if target := rule.GetTarget(); target != nil {
 					target.AuthenticationRef = "authentication/team-a/key"
 				}
 			}
+		}
+
+		for _, authorization := range authorizations {
+			resources = append(resources, authorization)
 		}
 
 		upstreamAuth := &aidataplanev1.Resource{
@@ -43,10 +59,10 @@ func TestModelOperationsEnforceConsumerKeyAndIsolateHeaders(t *testing.T) {
 		consumerKey := &aidataplanev1.Resource{
 			Name: "consumer-key/team-a/client-a",
 			Payload: &aidataplanev1.Resource_ConsumerKey{ConsumerKey: &aidataplanev1.ConsumerKey{
-				Namespace:     "team-a",
-				Name:          "client-a",
-				KeyHash:       hex.EncodeToString(sum[:]),
-				AllowedModels: []string{"coding"},
+				Namespace:    "team-a",
+				Name:         "client-a",
+				KeyHash:      hex.EncodeToString(sum[:]),
+				ConsumerName: "client-a",
 			}},
 		}
 		source.PublishResources(t, append(resources, upstreamAuth, consumerKey))
@@ -64,10 +80,10 @@ func TestModelOperationsEnforceConsumerKeyAndIsolateHeaders(t *testing.T) {
 		restrictedConsumerKey := &aidataplanev1.Resource{
 			Name: "consumer-key/team-a/client-restricted",
 			Payload: &aidataplanev1.Resource_ConsumerKey{ConsumerKey: &aidataplanev1.ConsumerKey{
-				Namespace:     "team-a",
-				Name:          "client-restricted",
-				KeyHash:       hex.EncodeToString(restrictedSum[:]),
-				AllowedModels: []string{"other-model"},
+				Namespace:    "team-a",
+				Name:         "client-restricted",
+				KeyHash:      hex.EncodeToString(restrictedSum[:]),
+				ConsumerName: "client-restricted",
 			}},
 		}
 		source.PublishResources(t, append(resources, upstreamAuth, consumerKey, restrictedConsumerKey))

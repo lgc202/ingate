@@ -16,7 +16,7 @@ export type ParsedBaseURL =
 
 export function parseBaseURL(raw: string): ParsedBaseURL {
   const trimmed = raw.trim();
-  if (!trimmed) return { ok: false, error: '请输入完整的上游地址，例如 https://api.deepseek.com' };
+  if (!trimmed) return { ok: false, error: '请输入完整的服务地址，例如 https://api.deepseek.com' };
 
   let parsed: URL;
   try {
@@ -35,7 +35,7 @@ export function parseBaseURL(raw: string): ParsedBaseURL {
     return { ok: false, error: '地址中不要包含用户名或密码，请使用 API Key 凭据配置。' };
   }
   if (parsed.search || parsed.hash) {
-    return { ok: false, error: '上游地址不要包含查询参数（?）或锚点（#）。' };
+    return { ok: false, error: '服务地址不要包含查询参数（?）或锚点（#）。' };
   }
   if (!parsed.hostname) {
     return { ok: false, error: '缺少主机名或 IP 地址。' };

@@ -47,10 +47,12 @@ func TestConsumerKeyAuthorizationAndDecisionOrder(t *testing.T) {
 
 	applyTestBatch(t, loader,
 		entry, protectedRule, unavailableRule, publicRule,
-		testConsumerKey("team-a", "scoped", validPlaintext, []string{"coding"}, now.Add(time.Hour)),
-		testConsumerKey("team-b", "other", otherNSPlaintext, nil, time.Time{}),
-		testConsumerKey("team-a", "expired", expiredPlaintext, nil, now),
-		testConsumerKey("team-a", "all", unrestrictedPlaintext, nil, time.Time{}),
+		testConsumerKey("team-a", "scoped", validPlaintext, "client-a", now.Add(time.Hour)),
+		testModelAuthorization("team-a", "coding", "client-a", "coding"),
+		testConsumerKey("team-b", "other", otherNSPlaintext, "client-a", time.Time{}),
+		testConsumerKey("team-a", "expired", expiredPlaintext, "client-a", now),
+		testConsumerKey("team-a", "broken-key", unrestrictedPlaintext, "broken-client", time.Time{}),
+		testModelAuthorization("team-a", "unavailable-route", "broken-client"),
 	)
 
 	cfg, ok := loader.Capture()
@@ -125,8 +127,9 @@ func TestConsumerKeyDeltaUpdatesAndValidation(t *testing.T) {
 	entry, rule := testResources()
 	rule.GetModelRule().RequireConsumerAuth = true
 	plaintext := "sk-ig-delta-secret"
-	keyResource := testConsumerKey("team-a", "client-a", plaintext, []string{"coding"}, time.Time{})
-	applyTestBatch(t, loader, entry, rule, keyResource)
+	keyResource := testConsumerKey("team-a", "key-old", plaintext, "client-a", time.Time{})
+	grant := testModelAuthorization("team-a", "coding", "client-a", "coding")
+	applyTestBatch(t, loader, entry, rule, keyResource, grant)
 	first, _ := loader.Capture()
 
 	// 相同内容的版本变化不替换视图。
@@ -140,16 +143,16 @@ func TestConsumerKeyDeltaUpdatesAndValidation(t *testing.T) {
 		t.Error("unchanged consumer key replaced accepted Config")
 	}
 
-	// 更新 ConsumerKey 不重建未变的 Entry 视图。
-	updatedKey := testConsumerKey("team-a", "client-a", plaintext, []string{"other"}, time.Time{})
-	applyTestBatch(t, loader, updatedKey)
+	// 调整授权独立发布，不重建模型入口或替换密钥索引。
+	updatedGrant := testModelAuthorization("team-a", "coding", "client-a", "other")
+	applyTestBatch(t, loader, updatedGrant)
 	updated, _ := loader.Capture()
 	if updated == first {
-		t.Fatal("updated consumer key did not publish a new Config")
+		t.Fatal("updated route authorization did not publish a new Config")
 	}
 
 	if updated.entries[hostKey{port: 8080, name: "host"}] != first.entries[hostKey{port: 8080, name: "host"}] {
-		t.Error("consumer key update rebuilt unrelated entry view")
+		t.Error("route authorization update rebuilt unrelated entry view")
 	}
 
 	if _, err := updated.ResolveModelForRequest(8080, "host", "coding", []string{"Bearer " + plaintext}, time.Now()); !errors.Is(err, ErrConsumerForbidden) {
@@ -162,7 +165,7 @@ func TestConsumerKeyDeltaUpdatesAndValidation(t *testing.T) {
 	}
 
 	// 重复哈希批次被整批拒绝，保留当前有效视图。
-	duplicate := testConsumerKey("team-a", "client-dup", plaintext, nil, time.Time{})
+	duplicate := testConsumerKey("team-a", "key-dup", plaintext, "client-a", time.Time{})
 	if err := loader.apply(testBatch(t, duplicate)); err == nil {
 		t.Fatal("duplicate consumer key hash in same namespace was accepted")
 	}
@@ -171,10 +174,10 @@ func TestConsumerKeyDeltaUpdatesAndValidation(t *testing.T) {
 		t.Error("rejected duplicate consumer key batch replaced accepted Config")
 	}
 
-	// 空白 allowed_models 条目被拒绝。
-	blankModel := testConsumerKey("team-a", "client-blank", "sk-ig-blank", []string{"  "}, time.Time{})
+	// 授权不能包含空白模型名。
+	blankModel := testModelAuthorization("team-a", "coding", "client-a", "  ")
 	if err := loader.apply(testBatch(t, blankModel)); err == nil {
-		t.Fatal("consumer key with blank allowed_models was accepted")
+		t.Fatal("model authorization with blank model was accepted")
 	}
 
 	// 删除后立即失效。
@@ -192,15 +195,15 @@ func TestConsumerKeyDeltaUpdatesAndValidation(t *testing.T) {
 
 func testConsumerKey(
 	namespace, name, plaintext string,
-	allowedModels []string,
+	consumerName string,
 	expiresAt time.Time,
 ) *aidataplanev1.Resource {
 	sum := sha256.Sum256([]byte(plaintext))
 	key := &aidataplanev1.ConsumerKey{
-		Namespace:     namespace,
-		Name:          name,
-		KeyHash:       hex.EncodeToString(sum[:]),
-		AllowedModels: allowedModels,
+		Namespace:    namespace,
+		Name:         name,
+		KeyHash:      hex.EncodeToString(sum[:]),
+		ConsumerName: consumerName,
 	}
 	if !expiresAt.IsZero() {
 		key.ExpiresAt = timestamppb.New(expiresAt)
@@ -209,5 +212,60 @@ func testConsumerKey(
 	return &aidataplanev1.Resource{
 		Name:    "consumer-key/" + namespace + "/" + name,
 		Payload: &aidataplanev1.Resource_ConsumerKey{ConsumerKey: key},
+	}
+}
+
+func TestConsumerKeyRotationAndSameModelRouteIsolation(t *testing.T) {
+	loader := NewLoader(nil, "test", slog.Default())
+	entry, allowedRule := testResources()
+	allowedRule.GetModelRule().RequireConsumerAuth = true
+
+	otherEntry := proto.CloneOf(entry)
+	otherEntry.Name = "other-entry"
+	otherEntry.GetEntry().Port = 8081
+	otherRule := proto.CloneOf(allowedRule)
+	otherRule.Name = "other-rule"
+	otherRule.GetModelRule().Origin.Name = "other-route"
+	otherRule.GetModelRule().EntryRefs[0].Port = 8081
+
+	oldKey := testConsumerKey("team-a", "old", "old-key", "client-a", time.Time{})
+	newKey := testConsumerKey("team-a", "new", "new-key", "client-a", time.Time{})
+	grant := testModelAuthorization("team-a", "coding", "client-a")
+	applyTestBatch(t, loader, entry, allowedRule, otherEntry, otherRule, oldKey, grant)
+	applyTestBatch(t, loader, newKey)
+
+	config, _ := loader.Capture()
+	for _, token := range []string{"Bearer old-key", "Bearer new-key"} {
+		if _, err := config.ResolveModelForRequest(8080, "host", "coding", []string{token}, time.Now()); err != nil {
+			t.Fatalf("authorized route with either key: %v", err)
+		}
+
+		if _, err := config.ResolveModelForRequest(8081, "host", "coding", []string{token}, time.Now()); !errors.Is(err, ErrConsumerForbidden) {
+			t.Fatalf("same model on ungranted route error = %v, want ErrConsumerForbidden", err)
+		}
+	}
+
+	removal := testBatch(t)
+	removal.RemovedResources = []string{oldKey.Name}
+	if err := loader.apply(removal); err != nil {
+		t.Fatalf("remove old key: %v", err)
+	}
+
+	config, _ = loader.Capture()
+	if _, err := config.ResolveModelForRequest(8080, "host", "coding", []string{"Bearer new-key"}, time.Now()); err != nil {
+		t.Fatalf("new key lost permission after old key removal: %v", err)
+	}
+}
+
+func testModelAuthorization(namespace, routeName, consumerName string, models ...string) *aidataplanev1.Resource {
+	return &aidataplanev1.Resource{
+		Name: "model-authorization/" + namespace + "/" + routeName,
+		Payload: &aidataplanev1.Resource_ModelRouteAuthorization{
+			ModelRouteAuthorization: &aidataplanev1.ModelRouteAuthorization{
+				Namespace: namespace,
+				RouteName: routeName,
+				Grants:    []*aidataplanev1.ModelRouteGrant{{ConsumerName: consumerName, Models: models}},
+			},
+		},
 	}
 }

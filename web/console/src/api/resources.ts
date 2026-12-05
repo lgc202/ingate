@@ -142,7 +142,7 @@ export async function discoverAIBackendModels(
   );
   const models = reply.models ?? [];
   if (!Array.isArray(models)) {
-    throw new Error('管理 API 返回了无效的上游模型列表。');
+    throw new Error('管理 API 返回了无效的模型列表。');
   }
 
   return models.filter((item): item is DiscoveredModel => Boolean(item?.id));

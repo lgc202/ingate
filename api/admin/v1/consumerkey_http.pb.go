@@ -28,11 +28,11 @@ type ConsumerKeyServiceHTTPServer interface {
 	CreateConsumerKey(context.Context, *CreateConsumerKeyRequest) (*CreateConsumerKeyReply, error)
 	// DeleteConsumerKey DeleteConsumerKey 删除指定调用密钥，数据面撤销随 Delta ADS 立即生效。
 	DeleteConsumerKey(context.Context, *DeleteConsumerKeyRequest) (*DeleteConsumerKeyReply, error)
-	// GetConsumerKey GetConsumerKey 读取指定调用密钥的元数据与授权策略，不含明文或哈希。
+	// GetConsumerKey GetConsumerKey 读取指定调用密钥的管理元数据及归属。
 	GetConsumerKey(context.Context, *GetConsumerKeyRequest) (*GetConsumerKeyReply, error)
 	// ListConsumerKeys ListConsumerKeys 使用 API Server 原生游标分页列出调用密钥元数据。
 	ListConsumerKeys(context.Context, *ListConsumerKeysRequest) (*ListConsumerKeysReply, error)
-	// UpdateConsumerKey UpdateConsumerKey 完整替换可编辑策略字段（展示名、模型白名单、过期时间、启用状态）。
+	// UpdateConsumerKey UpdateConsumerKey 完整替换密钥的展示名、过期时间及启停状态。
 	UpdateConsumerKey(context.Context, *UpdateConsumerKeyRequest) (*UpdateConsumerKeyReply, error)
 }
 
@@ -160,11 +160,11 @@ type ConsumerKeyServiceHTTPClient interface {
 	CreateConsumerKey(ctx context.Context, req *CreateConsumerKeyRequest, opts ...http.CallOption) (rsp *CreateConsumerKeyReply, err error)
 	// DeleteConsumerKey DeleteConsumerKey 删除指定调用密钥，数据面撤销随 Delta ADS 立即生效。
 	DeleteConsumerKey(ctx context.Context, req *DeleteConsumerKeyRequest, opts ...http.CallOption) (rsp *DeleteConsumerKeyReply, err error)
-	// GetConsumerKey GetConsumerKey 读取指定调用密钥的元数据与授权策略，不含明文或哈希。
+	// GetConsumerKey GetConsumerKey 读取指定调用密钥的管理元数据及归属。
 	GetConsumerKey(ctx context.Context, req *GetConsumerKeyRequest, opts ...http.CallOption) (rsp *GetConsumerKeyReply, err error)
 	// ListConsumerKeys ListConsumerKeys 使用 API Server 原生游标分页列出调用密钥元数据。
 	ListConsumerKeys(ctx context.Context, req *ListConsumerKeysRequest, opts ...http.CallOption) (rsp *ListConsumerKeysReply, err error)
-	// UpdateConsumerKey UpdateConsumerKey 完整替换可编辑策略字段（展示名、模型白名单、过期时间、启用状态）。
+	// UpdateConsumerKey UpdateConsumerKey 完整替换密钥的展示名、过期时间及启停状态。
 	UpdateConsumerKey(ctx context.Context, req *UpdateConsumerKeyRequest, opts ...http.CallOption) (rsp *UpdateConsumerKeyReply, err error)
 }
 
@@ -211,7 +211,7 @@ func (c *ConsumerKeyServiceHTTPClientImpl) DeleteConsumerKey(ctx context.Context
 	return &out, nil
 }
 
-// GetConsumerKey GetConsumerKey 读取指定调用密钥的元数据与授权策略，不含明文或哈希。
+// GetConsumerKey GetConsumerKey 读取指定调用密钥的管理元数据及归属。
 func (c *ConsumerKeyServiceHTTPClientImpl) GetConsumerKey(ctx context.Context, in *GetConsumerKeyRequest, opts ...http.CallOption) (*GetConsumerKeyReply, error) {
 	var out GetConsumerKeyReply
 	pattern := "/api/admin/v1/namespaces/{namespace}/consumer-keys/{name}"
@@ -245,7 +245,7 @@ func (c *ConsumerKeyServiceHTTPClientImpl) ListConsumerKeys(ctx context.Context,
 	return &out, nil
 }
 
-// UpdateConsumerKey UpdateConsumerKey 完整替换可编辑策略字段（展示名、模型白名单、过期时间、启用状态）。
+// UpdateConsumerKey UpdateConsumerKey 完整替换密钥的展示名、过期时间及启停状态。
 func (c *ConsumerKeyServiceHTTPClientImpl) UpdateConsumerKey(ctx context.Context, in *UpdateConsumerKeyRequest, opts ...http.CallOption) (*UpdateConsumerKeyReply, error) {
 	var out UpdateConsumerKeyReply
 	pattern := "/api/admin/v1/namespaces/{namespace}/consumer-keys/{name}"

@@ -37,11 +37,11 @@ func (h *ConsumerKeyHandler) CreateConsumerKey(
 	req *adminv1.CreateConsumerKeyRequest,
 ) (*adminv1.CreateConsumerKeyReply, error) {
 	created, err := h.service.Create(ctx, consumerkeyservice.CreateParams{
-		Namespace:     req.GetNamespace(),
-		DisplayName:   req.GetDisplayName(),
-		Disabled:      req.GetDisabled(),
-		AllowedModels: req.GetAllowedModels(),
-		ExpiresAt:     timestampToTimePtr(req.GetExpiresAt()),
+		Namespace:    req.GetNamespace(),
+		DisplayName:  req.GetDisplayName(),
+		Disabled:     req.GetDisabled(),
+		ConsumerName: req.GetConsumerName(),
+		ExpiresAt:    timestampToTimePtr(req.GetExpiresAt()),
 	})
 	if err != nil {
 		return nil, toConsumerKeyError(err)
@@ -72,9 +72,10 @@ func (h *ConsumerKeyHandler) ListConsumerKeys(
 	req *adminv1.ListConsumerKeysRequest,
 ) (*adminv1.ListConsumerKeysReply, error) {
 	params := consumerkeyservice.ListParams{
-		Namespace: req.GetNamespace(),
-		PageSize:  req.GetPageSize(),
-		PageToken: req.GetPageToken(),
+		Namespace:    req.GetNamespace(),
+		PageSize:     req.GetPageSize(),
+		PageToken:    req.GetPageToken(),
+		ConsumerName: req.GetConsumerName(),
 	}
 	if params.PageSize == 0 {
 		params.PageSize = defaultConsumerKeyPageSize
@@ -96,19 +97,18 @@ func (h *ConsumerKeyHandler) ListConsumerKeys(
 	}, nil
 }
 
-// UpdateConsumerKey 完整替换可编辑策略字段。
+// UpdateConsumerKey 完整替换可编辑字段。
 func (h *ConsumerKeyHandler) UpdateConsumerKey(
 	ctx context.Context,
 	req *adminv1.UpdateConsumerKeyRequest,
 ) (*adminv1.UpdateConsumerKeyReply, error) {
 	updated, err := h.service.Update(ctx, consumerkeyservice.UpdateParams{
-		Namespace:     req.GetNamespace(),
-		Name:          req.GetName(),
-		Version:       req.GetVersion(),
-		DisplayName:   req.GetDisplayName(),
-		Disabled:      req.GetDisabled(),
-		AllowedModels: req.GetAllowedModels(),
-		ExpiresAt:     timestampToTimePtr(req.GetExpiresAt()),
+		Namespace:   req.GetNamespace(),
+		Name:        req.GetName(),
+		Version:     req.GetVersion(),
+		DisplayName: req.GetDisplayName(),
+		Disabled:    req.GetDisabled(),
+		ExpiresAt:   timestampToTimePtr(req.GetExpiresAt()),
 	})
 	if err != nil {
 		return nil, toConsumerKeyError(err)
@@ -141,14 +141,14 @@ func timestampToTimePtr(ts *timestamppb.Timestamp) *time.Time {
 
 func consumerKeyToProto(key repository.ConsumerKeyInfo) *adminv1.ConsumerKey {
 	result := &adminv1.ConsumerKey{
-		Namespace:     key.Namespace,
-		Name:          key.Name,
-		DisplayName:   key.DisplayName,
-		KeyPrefix:     key.KeyPrefix,
-		Disabled:      key.Disabled,
-		AllowedModels: key.AllowedModels,
-		CreateTime:    timestamppb.New(key.CreateTime),
-		Version:       key.Version,
+		Namespace:    key.Namespace,
+		Name:         key.Name,
+		DisplayName:  key.DisplayName,
+		KeyPrefix:    key.KeyPrefix,
+		Disabled:     key.Disabled,
+		ConsumerName: key.ConsumerName,
+		CreateTime:   timestamppb.New(key.CreateTime),
+		Version:      key.Version,
 	}
 	if key.ExpiresAt != nil {
 		result.ExpiresAt = timestamppb.New(*key.ExpiresAt)
@@ -163,6 +163,8 @@ func toConsumerKeyError(err error) error {
 		return errno.ErrConsumerKeyInvalidArgument.WithCause(err)
 	case errors.Is(err, consumerkeyservice.ErrAlreadyExists):
 		return errno.ErrConsumerKeyAlreadyExists.WithCause(err)
+	case errors.Is(err, consumerkeyservice.ErrConsumerNotFound):
+		return errno.ErrConsumerNotFound.WithCause(err)
 	case errors.Is(err, consumerkeyservice.ErrNotFound):
 		return errno.ErrConsumerKeyNotFound.WithCause(err)
 	case errors.Is(err, consumerkeyservice.ErrConflict):

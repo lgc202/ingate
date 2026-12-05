@@ -172,7 +172,7 @@ export function ModelServiceEditor({
   const parsed = parseBaseURL(baseURL);
   const started = Boolean(saved.backend || saved.credential || saved.model);
   const savedEntries = [
-    { label: '上游连接', resource: saved.backend },
+    { label: '服务连接', resource: saved.backend },
     { label: 'API Key 凭据', resource: saved.credential },
     { label: '模型服务', resource: saved.model },
     { label: '鉴权绑定', resource: saved.policy },
@@ -258,7 +258,7 @@ export function ModelServiceEditor({
               JSON.stringify(backendPayload));
 
         if (shouldSaveBackend) {
-          currentPhase = '上游连接';
+          currentPhase = '服务连接';
           setPhase(currentPhase);
           completed.backend = await saveResource(
             namespace,
@@ -472,7 +472,7 @@ export function ModelServiceEditor({
             {!showAdvanced ? (
               <div className="field">
                 <div className="field-label mode-switch-row">
-                  <span>上游地址（Base URL）</span>
+                  <span>服务地址（Base URL）</span>
                   <button
                     type="button"
                     className="text-button muted"
@@ -483,7 +483,7 @@ export function ModelServiceEditor({
                 </div>
                 <div className="field-control">
                   <input
-                    aria-label="上游地址"
+                    aria-label="服务地址"
                     className="mono"
                     required
                     value={baseURL}
@@ -542,7 +542,7 @@ export function ModelServiceEditor({
                     disabled={Boolean(saved.backend)}
                     onChange={(event) => setConnection(event.target.value as 'new' | 'existing')}
                   >
-                    <option value="new">独立上游地址（推荐）</option>
+                    <option value="new">单独填写服务地址（推荐）</option>
                     <option value="existing">复用已有后端服务</option>
                   </select>
                 </Field>
@@ -594,7 +594,7 @@ export function ModelServiceEditor({
                   调整。
                 </div>
               ) : (
-                <Field label="上游 API Key">
+                <Field label="服务凭据">
                   <div className="segmented-control" role="radiogroup" aria-label="认证方式">
                     {[
                       { value: 'none', label: '不配置' },

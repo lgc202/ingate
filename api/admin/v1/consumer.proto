@@ -1,0 +1,98 @@
+syntax = "proto3";
+
+package admin.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/lgc202/ingate/api/admin/v1;v1";
+
+// ConsumerService 管理命名空间内的调用方。
+service ConsumerService {
+  rpc CreateConsumer(CreateConsumerRequest) returns (CreateConsumerReply) {
+    option (google.api.http) = {
+      post: "/api/admin/v1/namespaces/{namespace}/consumers"
+      body: "*"
+    };
+  }
+  rpc GetConsumer(GetConsumerRequest) returns (GetConsumerReply) {
+    option (google.api.http) = {get: "/api/admin/v1/namespaces/{namespace}/consumers/{name}"};
+  }
+  rpc ListConsumers(ListConsumersRequest) returns (ListConsumersReply) {
+    option (google.api.http) = {get: "/api/admin/v1/namespaces/{namespace}/consumers"};
+  }
+  rpc UpdateConsumer(UpdateConsumerRequest) returns (UpdateConsumerReply) {
+    option (google.api.http) = {
+      put: "/api/admin/v1/namespaces/{namespace}/consumers/{name}"
+      body: "*"
+    };
+  }
+  rpc DeleteConsumer(DeleteConsumerRequest) returns (DeleteConsumerReply) {
+    option (google.api.http) = {delete: "/api/admin/v1/namespaces/{namespace}/consumers/{name}"};
+  }
+}
+
+message CreateConsumerRequest {
+  string namespace = 1 [(buf.validate.field).string.pattern = "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"];
+  string display_name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+message CreateConsumerReply {
+  Consumer consumer = 1;
+}
+
+message GetConsumerRequest {
+  string namespace = 1 [(buf.validate.field).string.pattern = "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"];
+  string name = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message GetConsumerReply {
+  Consumer consumer = 1;
+}
+
+message ListConsumersRequest {
+  string namespace = 1 [(buf.validate.field).string.pattern = "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"];
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }];
+  string page_token = 3;
+}
+
+message ListConsumersReply {
+  repeated Consumer consumers = 1;
+  string next_page_token = 2;
+}
+
+message UpdateConsumerRequest {
+  string namespace = 1 [(buf.validate.field).string.pattern = "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"];
+  string name = 2 [(buf.validate.field).string.min_len = 1];
+  string version = 3 [(buf.validate.field).string.min_len = 1];
+  string display_name = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+message UpdateConsumerReply {
+  Consumer consumer = 1;
+}
+
+message DeleteConsumerRequest {
+  string namespace = 1 [(buf.validate.field).string.pattern = "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"];
+  string name = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message DeleteConsumerReply {}
+
+message Consumer {
+  string namespace = 1;
+  string name = 2;
+  string display_name = 3;
+  google.protobuf.Timestamp create_time = 4;
+  string version = 5;
+}

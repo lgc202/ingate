@@ -2,18 +2,17 @@ package validation
 
 import (
 	"regexp"
-	"strings"
 	"unicode/utf8"
 
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	"github.com/lgc202/ingate/pkg/apis/gateway"
+	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
 const (
 	maxConsumerKeyDisplayNameLen = 128
-	maxConsumerKeyAllowedModels  = 128
 )
 
 var (
@@ -21,7 +20,7 @@ var (
 	consumerKeyHashPattern   = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
 
-// ValidateConsumerKey 校验 ConsumerKey 的元数据、哈希格式及允许模型白名单。
+// ValidateConsumerKey 校验 ConsumerKey 的调用方引用、元数据和哈希格式。
 func ValidateConsumerKey(key *gateway.ConsumerKey) field.ErrorList {
 	errs := apivalidation.ValidateObjectMeta(
 		&key.ObjectMeta,
@@ -29,11 +28,21 @@ func ValidateConsumerKey(key *gateway.ConsumerKey) field.ErrorList {
 		apivalidation.NameIsDNSSubdomain,
 		field.NewPath("metadata"),
 	)
+	ownersPath := field.NewPath("metadata", "ownerReferences")
+	if len(key.OwnerReferences) != 1 {
+		errs = append(errs, field.Invalid(ownersPath, key.OwnerReferences, "exactly one consumer owner reference is required"))
+	} else {
+		owner := key.OwnerReferences[0]
+		if owner.Kind != "Consumer" || owner.APIVersion != gatewayv1alpha1.SchemeGroupVersion.String() ||
+			owner.Name != key.Spec.ConsumerName {
+			errs = append(errs, field.Invalid(ownersPath.Index(0), owner, "must refer to the consumer named by spec.consumerName"))
+		}
+	}
 
 	return append(errs, validateConsumerKeySpec(&key.Spec, field.NewPath("spec"))...)
 }
 
-// ValidateConsumerKeyUpdate 校验更新后的 ConsumerKey，禁止修改 keyPrefix 和 keyHash。
+// ValidateConsumerKeyUpdate 校验更新后的 ConsumerKey，保持调用方、前缀及哈希不变。
 func ValidateConsumerKeyUpdate(next, previous *gateway.ConsumerKey) field.ErrorList {
 	errs := ValidateConsumerKey(next)
 	errs = append(errs, apivalidation.ValidateObjectMetaUpdate(
@@ -41,8 +50,15 @@ func ValidateConsumerKeyUpdate(next, previous *gateway.ConsumerKey) field.ErrorL
 		&previous.ObjectMeta,
 		field.NewPath("metadata"),
 	)...)
+	errs = append(errs, apivalidation.ValidateImmutableField(
+		next.OwnerReferences, previous.OwnerReferences, field.NewPath("metadata", "ownerReferences"),
+	)...)
 
 	specPath := field.NewPath("spec")
+	if next.Spec.ConsumerName != previous.Spec.ConsumerName {
+		errs = append(errs, field.Invalid(specPath.Child("consumerName"), next.Spec.ConsumerName, "field is immutable"))
+	}
+
 	if next.Spec.KeyPrefix != previous.Spec.KeyPrefix {
 		errs = append(errs, field.Invalid(specPath.Child("keyPrefix"), next.Spec.KeyPrefix, "field is immutable"))
 	}
@@ -72,26 +88,5 @@ func validateConsumerKeySpec(spec *gateway.ConsumerKeySpec, path *field.Path) fi
 		errs = append(errs, field.Invalid(path.Child("keyHash"), spec.KeyHash, "must match ^sha256:[0-9a-f]{64}$"))
 	}
 
-	modelsPath := path.Child("allowedModels")
-	if len(spec.AllowedModels) > maxConsumerKeyAllowedModels {
-		errs = append(errs, field.TooMany(modelsPath, len(spec.AllowedModels), maxConsumerKeyAllowedModels))
-	}
-
-	seen := make(map[string]struct{}, len(spec.AllowedModels))
-	for i, model := range spec.AllowedModels {
-		modelPath := modelsPath.Index(i)
-		if strings.TrimSpace(model) == "" {
-			errs = append(errs, field.Required(modelPath, "a model name must not be empty"))
-			continue
-		}
-
-		if _, exists := seen[model]; exists {
-			errs = append(errs, field.Duplicate(modelPath, model))
-			continue
-		}
-
-		seen[model] = struct{}{}
-	}
-
-	return errs
+	return append(errs, validateReferenceName(spec.ConsumerName, path.Child("consumerName"))...)
 }

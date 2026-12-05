@@ -29,12 +29,12 @@ func TestConsumerKeyRepositoryCRUDAndVersionConflict(t *testing.T) {
 			CreationTimestamp: createdAt,
 		},
 		Spec: gatewayv1alpha1.ConsumerKeySpec{
-			DisplayName:   "研发团队",
-			KeyPrefix:     "sk-ig-abcdef",
-			KeyHash:       hash,
-			Enabled:       true,
-			AllowedModels: []string{"deepseek-chat"},
-			ExpiresAt:     &expiresAt,
+			DisplayName:  "研发团队",
+			KeyPrefix:    "sk-ig-abcdef",
+			KeyHash:      hash,
+			Enabled:      true,
+			ConsumerName: "client-a",
+			ExpiresAt:    &expiresAt,
 		},
 	})
 	if err != nil {
@@ -58,19 +58,18 @@ func TestConsumerKeyRepositoryCRUDAndVersionConflict(t *testing.T) {
 	updated, err := repo.Update(t.Context(), &gatewayv1alpha1.ConsumerKey{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "consumerkey-alpha", ResourceVersion: "1"},
 		Spec: gatewayv1alpha1.ConsumerKeySpec{
-			DisplayName:   "研发团队-已停用",
-			KeyPrefix:     "sk-ig-tamper",
-			KeyHash:       "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-			Enabled:       false,
-			AllowedModels: []string{"deepseek-chat", "gpt-4o"},
-			ExpiresAt:     nil,
+			DisplayName: "研发团队-已停用",
+			KeyPrefix:   "sk-ig-tamper",
+			KeyHash:     "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+			Enabled:     false,
+			ExpiresAt:   nil,
 		},
 	})
 	if err != nil {
 		t.Fatalf("Update() error = %v, want nil", err)
 	}
 
-	if !updated.Disabled || updated.ExpiresAt != nil || updated.KeyPrefix != "sk-ig-abcdef" || len(updated.AllowedModels) != 2 {
+	if !updated.Disabled || updated.ExpiresAt != nil || updated.KeyPrefix != "sk-ig-abcdef" || updated.ConsumerName != "client-a" {
 		t.Fatalf("Update() = %+v, want immutable keyPrefix preserved and mutable fields updated", updated)
 	}
 

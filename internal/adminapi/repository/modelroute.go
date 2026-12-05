@@ -158,9 +158,15 @@ func modelRouteFromMySQL(route mysql.ModelRoute) ModelRouteInfo {
 		CreateTime:  route.CreatedAt,
 		Version:     route.Version,
 	}
-	if route.AuthMode != "" {
+	if authentication := route.Authentication; authentication != nil {
 		result.Authentication = &gatewayv1alpha1.ModelRouteAuthentication{
-			Mode: gatewayv1alpha1.ClientAuthMode(route.AuthMode),
+			Mode: gatewayv1alpha1.ClientAuthMode(authentication.Mode),
+		}
+		for _, grant := range authentication.Grants {
+			result.Authentication.Grants = append(result.Authentication.Grants, gatewayv1alpha1.ModelRouteGrant{
+				ConsumerName: grant.ConsumerName,
+				Models:       grant.Models,
+			})
 		}
 	}
 

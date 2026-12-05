@@ -125,14 +125,24 @@ func modelRouteAuthenticationFromProto(auth *adminv1.ModelRouteAuthentication) *
 		return nil
 	}
 
+	result := &gatewayv1alpha1.ModelRouteAuthentication{}
 	switch auth.GetMode() {
 	case adminv1.ClientAuthMode_CLIENT_AUTH_MODE_REQUIRED:
-		return &gatewayv1alpha1.ModelRouteAuthentication{Mode: gatewayv1alpha1.ClientAuthModeRequired}
+		result.Mode = gatewayv1alpha1.ClientAuthModeRequired
 	case adminv1.ClientAuthMode_CLIENT_AUTH_MODE_NONE:
-		return &gatewayv1alpha1.ModelRouteAuthentication{Mode: gatewayv1alpha1.ClientAuthModeNone}
+		result.Mode = gatewayv1alpha1.ClientAuthModeNone
 	default:
 		return nil
 	}
+
+	for _, grant := range auth.GetGrants() {
+		result.Grants = append(result.Grants, gatewayv1alpha1.ModelRouteGrant{
+			ConsumerName: grant.GetConsumerName(),
+			Models:       grant.GetModels(),
+		})
+	}
+
+	return result
 }
 
 func modelRouteAuthenticationToProto(auth *gatewayv1alpha1.ModelRouteAuthentication) *adminv1.ModelRouteAuthentication {
@@ -140,14 +150,24 @@ func modelRouteAuthenticationToProto(auth *gatewayv1alpha1.ModelRouteAuthenticat
 		return nil
 	}
 
+	result := &adminv1.ModelRouteAuthentication{}
 	switch auth.Mode {
 	case gatewayv1alpha1.ClientAuthModeRequired:
-		return &adminv1.ModelRouteAuthentication{Mode: adminv1.ClientAuthMode_CLIENT_AUTH_MODE_REQUIRED}
+		result.Mode = adminv1.ClientAuthMode_CLIENT_AUTH_MODE_REQUIRED
 	case gatewayv1alpha1.ClientAuthModeNone:
-		return &adminv1.ModelRouteAuthentication{Mode: adminv1.ClientAuthMode_CLIENT_AUTH_MODE_NONE}
+		result.Mode = adminv1.ClientAuthMode_CLIENT_AUTH_MODE_NONE
 	default:
 		return nil
 	}
+
+	for _, grant := range auth.Grants {
+		result.Grants = append(result.Grants, &adminv1.ModelRouteGrant{
+			ConsumerName: grant.ConsumerName,
+			Models:       grant.Models,
+		})
+	}
+
+	return result
 }
 
 func modelRouteParentsFromProto(refs []*adminv1.ParentReference) []gatewayv1alpha1.ParentReference {

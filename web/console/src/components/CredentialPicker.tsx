@@ -56,7 +56,7 @@ export function CredentialPicker({
 
   return (
     <ResourceSelect
-      label="上游凭据"
+      label="服务凭据"
       value={value}
       options={items.map(option)}
       selected={selected?.name === value ? option(selected) : undefined}

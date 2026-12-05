@@ -53,13 +53,19 @@ func validateModelRouteSpec(spec *gateway.ModelRouteSpec, path *field.Path) fiel
 	if spec.Authentication != nil {
 		authPath := path.Child("authentication", "mode")
 		switch spec.Authentication.Mode {
-		case "", gateway.ClientAuthModeNone, gateway.ClientAuthModeRequired:
+		case "":
+			if len(spec.Authentication.Grants) > 0 {
+				errs = append(errs, field.Required(authPath, "authentication mode is required when grants are set"))
+			}
+		case gateway.ClientAuthModeNone, gateway.ClientAuthModeRequired:
 		default:
 			errs = append(errs, field.NotSupported(authPath, spec.Authentication.Mode, []gateway.ClientAuthMode{
 				gateway.ClientAuthModeNone,
 				gateway.ClientAuthModeRequired,
 			}))
 		}
+
+		errs = append(errs, validateModelRouteGrants(spec.Authentication.Grants, path.Child("authentication", "grants"))...)
 	}
 
 	rulesPath := path.Child("rules")
@@ -84,6 +90,46 @@ func validateModelRouteSpec(spec *gateway.ModelRouteSpec, path *field.Path) fiel
 		}
 
 		errs = append(errs, validateModelRouteRule(&rule, rulePath)...)
+	}
+
+	return errs
+}
+
+func validateModelRouteGrants(grants []gateway.ModelRouteGrant, path *field.Path) field.ErrorList {
+	const maxGrants = 128
+	const maxModels = 128
+
+	var errs field.ErrorList
+	if len(grants) > maxGrants {
+		errs = append(errs, field.TooMany(path, len(grants), maxGrants))
+	}
+
+	consumers := make(map[string]bool, len(grants))
+	for i, grant := range grants {
+		grantPath := path.Index(i)
+		consumerPath := grantPath.Child("consumerName")
+		errs = append(errs, validateReferenceName(grant.ConsumerName, consumerPath)...)
+		if consumers[grant.ConsumerName] {
+			errs = append(errs, field.Duplicate(consumerPath, grant.ConsumerName))
+		}
+
+		consumers[grant.ConsumerName] = true
+		modelsPath := grantPath.Child("models")
+		if len(grant.Models) > maxModels {
+			errs = append(errs, field.TooMany(modelsPath, len(grant.Models), maxModels))
+		}
+
+		models := make(map[string]bool, len(grant.Models))
+		for j, model := range grant.Models {
+			modelPath := modelsPath.Index(j)
+			if strings.TrimSpace(model) == "" {
+				errs = append(errs, field.Required(modelPath, "a model name must not be empty"))
+			} else if models[model] {
+				errs = append(errs, field.Duplicate(modelPath, model))
+			}
+
+			models[model] = true
+		}
 	}
 
 	return errs

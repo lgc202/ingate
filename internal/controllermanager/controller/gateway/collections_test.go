@@ -233,6 +233,7 @@ func newCompilationTestSource(
 		{object: &gatewayv1alpha1.MCPRoute{}, list: &fixtures.mcpRoutes},
 		{object: &gatewayv1alpha1.BackendSecurityPolicy{}, list: &fixtures.policies},
 		{object: &corev1.Secret{}, list: &fixtures.secrets},
+		{object: &gatewayv1alpha1.Consumer{}, list: &fixtures.consumers},
 		{object: &gatewayv1alpha1.ConsumerKey{}, list: &fixtures.consumerKeys},
 	} {
 		producer := informertesting.NewFakeControllerSource()

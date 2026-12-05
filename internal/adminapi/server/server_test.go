@@ -24,6 +24,7 @@ import (
 	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
 	backendservice "github.com/lgc202/ingate/internal/adminapi/service/backend"
 	backendsecuritypolicyservice "github.com/lgc202/ingate/internal/adminapi/service/backendsecuritypolicy"
+	consumerservice "github.com/lgc202/ingate/internal/adminapi/service/consumer"
 	consumerkeyservice "github.com/lgc202/ingate/internal/adminapi/service/consumerkey"
 	gatewayservice "github.com/lgc202/ingate/internal/adminapi/service/gateway"
 	routeservice "github.com/lgc202/ingate/internal/adminapi/service/httproute"
@@ -257,6 +258,7 @@ func newTestServersWithHandlers(
 	mcpRoutes := repository.NewMCPRoute(client.GatewayV1alpha1(), store)
 	policies := repository.NewBackendSecurityPolicy(client.GatewayV1alpha1())
 	consumerKeys := repository.NewConsumerKey(client.GatewayV1alpha1())
+	consumers := repository.NewConsumer(client.GatewayV1alpha1())
 
 	gatewayHandler := handler.NewGateway(gatewayservice.New(gateways))
 	routeHandler := handler.NewHTTPRoute(routeservice.New(routes))
@@ -265,7 +267,8 @@ func newTestServersWithHandlers(
 	modelRouteHandler := handler.NewModelRoute(modelrouteservice.New(modelRoutes))
 	mcpRouteHandler := handler.NewMCPRoute(mcprouteservice.New(mcpRoutes))
 	policyHandler := handler.NewBackendSecurityPolicy(backendsecuritypolicyservice.New(policies))
-	consumerKeyHandler := handler.NewConsumerKey(consumerkeyservice.New(consumerKeys))
+	consumerHandler := handler.NewConsumer(consumerservice.New(consumers))
+	consumerKeyHandler := handler.NewConsumerKey(consumerkeyservice.New(consumerKeys, consumers))
 
 	config := &conf.Server{
 		Http: &conf.Server_HTTP{
@@ -289,6 +292,7 @@ func newTestServersWithHandlers(
 		Namespace:             namespace,
 		Credential:            credential,
 		ConsumerKey:           consumerKeyHandler,
+		Consumer:              consumerHandler,
 		BackendSecurityPolicy: policyHandler,
 	}
 	chain := server.NewMiddlewareChain(slog.New(slog.NewTextHandler(io.Discard, nil)), authentication)

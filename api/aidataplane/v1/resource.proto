@@ -11,6 +11,8 @@ option go_package = "github.com/lgc202/ingate/api/aidataplane/v1;aidataplanev1";
 // Resource 是一个独立版本化的 AI Proxy 数据面资源，不包含整个数据面的配置。
 // name 同时用作 xDS 资源名；接收端须核对外层 xDS 名称与这里一致。
 message Resource {
+  reserved 6;
+
   string name = 1 [(buf.validate.field).string.min_len = 1];
   oneof payload {
     option (buf.validate.oneof).required = true;
@@ -18,7 +20,8 @@ message Resource {
     ModelRule model_rule = 3;
     MCPRoute mcp_route = 4;
     Authentication authentication = 5;
-    ConsumerKey consumer_key = 6;
+    ModelRouteAuthorization model_route_authorization = 7;
+    ConsumerKey consumer_key = 8;
   }
 }
 
@@ -114,8 +117,11 @@ message Authentication {
   }];
 }
 
-// ConsumerKey 保存下游调用方虚拟 API Key 的不可逆 SHA-256 哈希与模型授权，不含明文密钥。
+// ConsumerKey 验证密钥并映射到同命名空间的调用方。
 message ConsumerKey {
+  reserved 4;
+  reserved "allowed_models";
+
   string namespace = 1 [(buf.validate.field).string.min_len = 1];
   string name = 2 [(buf.validate.field).string.min_len = 1];
   // key_hash 是 64 位小写 hex 编码的 SHA-256 摘要。
@@ -123,10 +129,28 @@ message ConsumerKey {
     len: 64
     pattern: "^[0-9a-f]{64}$"
   }];
-  // allowed_models 为空表示允许访问同 Namespace 下所有受保护模型。
-  repeated string allowed_models = 4;
   // expires_at 省略表示永不过期；运行时由 AI Proxy 按当前 UTC 时钟校验。
   google.protobuf.Timestamp expires_at = 5;
+  string consumer_name = 6 [(buf.validate.field).string.min_len = 1];
+}
+
+// ModelRouteAuthorization 保存一个模型路由的授权，适用于它的全部规则与入口。
+message ModelRouteAuthorization {
+  string namespace = 1 [(buf.validate.field).string.min_len = 1];
+  string route_name = 2 [(buf.validate.field).string.min_len = 1];
+  repeated ModelRouteGrant grants = 3 [(buf.validate.field).repeated.max_items = 128];
+}
+
+// ModelRouteGrant 允许调用方访问指定模型，省略 models 时匹配本路由内的全部模型。
+message ModelRouteGrant {
+  string consumer_name = 1 [(buf.validate.field).string.min_len = 1];
+  repeated string models = 2 [(buf.validate.field).repeated = {
+    max_items: 128
+    unique: true
+    items: {
+      string: {min_len: 1}
+    }
+  }];
 }
 
 // MCPRoute 对应单个 MCPRoute 对象，不包含聚合、会话或工具状态。

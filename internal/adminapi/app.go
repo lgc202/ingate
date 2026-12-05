@@ -21,6 +21,7 @@ import (
 	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
 	backendservice "github.com/lgc202/ingate/internal/adminapi/service/backend"
 	backendsecuritypolicyservice "github.com/lgc202/ingate/internal/adminapi/service/backendsecuritypolicy"
+	consumerservice "github.com/lgc202/ingate/internal/adminapi/service/consumer"
 	consumerkeyservice "github.com/lgc202/ingate/internal/adminapi/service/consumerkey"
 	credentialservice "github.com/lgc202/ingate/internal/adminapi/service/credential"
 	gatewayservice "github.com/lgc202/ingate/internal/adminapi/service/gateway"
@@ -139,6 +140,7 @@ func newApp(
 	modelRoutes := repository.NewModelRoute(apiServerStore, mysqlStore)
 	mcpRoutes := repository.NewMCPRoute(apiServerStore, mysqlStore)
 	credentials := repository.NewCredential(apiServerStore, apiServerStore.Metadata())
+	consumers := repository.NewConsumer(apiServerStore)
 	consumerKeys := repository.NewConsumerKey(apiServerStore)
 	namespaces := repository.NewNamespace(apiServerStore)
 	policies := repository.NewBackendSecurityPolicy(apiServerStore)
@@ -150,7 +152,8 @@ func newApp(
 	modelRouteService := modelrouteservice.New(modelRoutes)
 	mcpRouteService := mcprouteservice.New(mcpRoutes)
 	credentialService := credentialservice.New(credentials)
-	consumerKeyService := consumerkeyservice.New(consumerKeys)
+	consumerService := consumerservice.New(consumers)
+	consumerKeyService := consumerkeyservice.New(consumerKeys, consumers)
 	namespaceService := namespaceservice.New(namespaces)
 	policyService := backendsecuritypolicyservice.New(policies)
 
@@ -161,6 +164,7 @@ func newApp(
 	modelRouteHandler := handler.NewModelRoute(modelRouteService)
 	mcpRouteHandler := handler.NewMCPRoute(mcpRouteService)
 	credentialHandler := handler.NewCredential(credentialService)
+	consumerHandler := handler.NewConsumer(consumerService)
 	consumerKeyHandler := handler.NewConsumerKey(consumerKeyService)
 	namespaceHandler := handler.NewNamespace(namespaceService)
 	policyHandler := handler.NewBackendSecurityPolicy(policyService)
@@ -175,6 +179,7 @@ func newApp(
 		MCPRoute:              mcpRouteHandler,
 		Namespace:             namespaceHandler,
 		Credential:            credentialHandler,
+		Consumer:              consumerHandler,
 		ConsumerKey:           consumerKeyHandler,
 		BackendSecurityPolicy: policyHandler,
 		Account:               accountHandler,

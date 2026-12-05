@@ -191,9 +191,9 @@ export function ModelCombobox({
           {models.length === 0 && (
             <div className="select-empty">
               {loading
-                ? '正在拉取上游模型…'
+                ? '正在获取模型列表…'
                 : error
-                  ? `未能拉取上游模型（可直接手动输入）`
+                  ? `获取模型列表失败（可手动输入）`
                   : '可直接手动输入模型名'}
             </div>
           )}
@@ -205,7 +205,7 @@ export function ModelCombobox({
               onClick={() => onRefresh()}
             >
               <RefreshCw className={loading ? 'spinning' : ''} />
-              {loading ? '正在拉取上游模型…' : '刷新上游模型列表'}
+              {loading ? '正在获取模型列表…' : '刷新模型列表'}
             </button>
           )}
         </div>

@@ -105,18 +105,21 @@ func (r *ModelRouteReconciler) syncAll(ctx context.Context) error {
 }
 
 func modelRouteToMySQL(route *gatewayv1alpha1.ModelRoute) mysql.ModelRoute {
-	authMode := ""
-	if route.Spec.Authentication != nil {
-		authMode = string(route.Spec.Authentication.Mode)
-	}
-
 	result := mysql.ModelRoute{
 		Namespace:   route.Namespace,
 		Name:        route.Name,
 		DisplayName: route.Spec.DisplayName,
-		AuthMode:    authMode,
 		Version:     route.ResourceVersion,
 		CreatedAt:   route.CreationTimestamp.UTC(),
+	}
+	if authentication := route.Spec.Authentication; authentication != nil {
+		result.Authentication = &mysql.ModelRouteAuthentication{Mode: string(authentication.Mode)}
+		for _, grant := range authentication.Grants {
+			result.Authentication.Grants = append(result.Authentication.Grants, mysql.ModelRouteGrant{
+				ConsumerName: grant.ConsumerName,
+				Models:       grant.Models,
+			})
+		}
 	}
 
 	for _, ref := range route.Spec.ParentRefs {

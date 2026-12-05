@@ -6,6 +6,7 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
@@ -15,19 +16,21 @@ import (
 func TestCompileConsumerKeyFiltersEnabledAndDeleting(t *testing.T) {
 	expiresAt := metav1.NewTime(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
 	active := &gatewayv1alpha1.ConsumerKey{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "key-1"},
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "team-a", Name: "key-1", OwnerReferences: testConsumerKeyOwner("client-a"),
+		},
 		Spec: gatewayv1alpha1.ConsumerKeySpec{
-			KeyPrefix:     "sk-ig-a8f3k2",
-			KeyHash:       "sha256:" + strings.Repeat("a", 64),
-			Enabled:       true,
-			AllowedModels: []string{"m-b", "m-a"},
-			ExpiresAt:     &expiresAt,
+			KeyPrefix:    "sk-ig-a8f3k2",
+			KeyHash:      "sha256:" + strings.Repeat("a", 64),
+			Enabled:      true,
+			ConsumerName: "client-a",
+			ExpiresAt:    &expiresAt,
 		},
 	}
 
 	compiled := compileConsumerKey(active)
-	if !compiled.valid || compiled.keyHash != strings.Repeat("a", 64) || len(compiled.allowedModels) != 2 || compiled.allowedModels[0] != "m-a" {
-		t.Fatalf("compileConsumerKey(active) = %+v, want valid sorted key", compiled)
+	if !compiled.valid || compiled.keyHash != strings.Repeat("a", 64) || compiled.consumerName != "client-a" {
+		t.Fatalf("compileConsumerKey(active) = %+v, want key for client-a", compiled)
 	}
 
 	disabled := active.DeepCopy()
@@ -47,13 +50,15 @@ func TestCompileConsumerKeyFiltersEnabledAndDeleting(t *testing.T) {
 func TestAIResourceTranslationCompilesConsumerKeysAndRequireAuth(t *testing.T) {
 	expiresAt := metav1.NewTime(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
 	key := compileConsumerKey(&gatewayv1alpha1.ConsumerKey{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "key-1"},
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "team-a", Name: "key-1", OwnerReferences: testConsumerKeyOwner("client-a"),
+		},
 		Spec: gatewayv1alpha1.ConsumerKeySpec{
-			KeyPrefix:     "sk-ig-a8f3k2",
-			KeyHash:       "sha256:" + strings.Repeat("a", 64),
-			Enabled:       true,
-			AllowedModels: []string{"deepseek-test"},
-			ExpiresAt:     &expiresAt,
+			KeyPrefix:    "sk-ig-a8f3k2",
+			KeyHash:      "sha256:" + strings.Repeat("a", 64),
+			Enabled:      true,
+			ConsumerName: "client-a",
+			ExpiresAt:    &expiresAt,
 		},
 	})
 
@@ -91,7 +96,7 @@ func TestAIResourceTranslationCompilesConsumerKeysAndRequireAuth(t *testing.T) {
 
 	got := first.resources[0].GetConsumerKey()
 	if first.resources[0].GetName() != "consumer-key/team-a/key-1" ||
-		got.GetNamespace() != "team-a" ||
+		got.GetNamespace() != "team-a" || got.GetConsumerName() != "client-a" ||
 		got.GetKeyHash() != strings.Repeat("a", 64) ||
 		!got.GetExpiresAt().AsTime().Equal(expiresAt.Time) {
 		t.Errorf("compiled ConsumerKey resource = %+v, want team-a key-1 hash and expiry", first.resources[0])
@@ -117,4 +122,63 @@ func TestAIResourceTranslationCompilesConsumerKeysAndRequireAuth(t *testing.T) {
 	if srcNoAuth.same(srcAuth) {
 		t.Error("aiResourceSource.same() ignored requireConsumerAuth change")
 	}
+}
+
+func TestPublicationWithdrawsKeysWithoutAnActiveConsumer(t *testing.T) {
+	now := metav1.Now()
+	active := gatewayv1alpha1.Consumer{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "client-a", UID: "client-a-uid"}}
+	deleting := gatewayv1alpha1.Consumer{ObjectMeta: metav1.ObjectMeta{
+		Namespace: "team-a", Name: "client-b", UID: "client-b-uid", DeletionTimestamp: &now,
+	}}
+	makeKey := func(namespace, owner string) gatewayv1alpha1.ConsumerKey {
+		return gatewayv1alpha1.ConsumerKey{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: namespace, Name: owner + "-key", OwnerReferences: testConsumerKeyOwner(owner),
+			},
+			Spec: gatewayv1alpha1.ConsumerKeySpec{
+				ConsumerName: owner,
+				KeyHash:      "sha256:" + strings.Repeat("a", 64),
+				Enabled:      true,
+			},
+		}
+	}
+	fixtures := resourceFixtures{
+		consumers: gatewayv1alpha1.ConsumerList{Items: []gatewayv1alpha1.Consumer{active, deleting}},
+		consumerKeys: gatewayv1alpha1.ConsumerKeyList{Items: []gatewayv1alpha1.ConsumerKey{
+			makeKey("team-a", "client-a"),
+			makeKey("team-b", "client-a"),
+			makeKey("team-a", "client-b"),
+		}},
+	}
+
+	reconciler := &Reconciler{}
+	setTestResources(t, reconciler, fixtures)
+	result := reconciler.sources.readPublication()
+	if len(result.consumerKeys) != 1 || result.consumerKeys[0].ResourceName() != "team-a/client-a-key" {
+		t.Fatalf("publication keys = %+v, want only the key of the active consumer", result.consumerKeys)
+	}
+
+	fixtures.consumers.Items = nil
+	setTestResources(t, reconciler, fixtures)
+	result = reconciler.sources.readPublication()
+	if len(result.consumerKeys) != 0 {
+		t.Fatalf("publication after consumer removal has %d keys, want zero", len(result.consumerKeys))
+	}
+
+	active.UID = "replacement-uid"
+	fixtures.consumers.Items = []gatewayv1alpha1.Consumer{active}
+	setTestResources(t, reconciler, fixtures)
+	result = reconciler.sources.readPublication()
+	if len(result.consumerKeys) != 0 {
+		t.Fatalf("publication for replacement consumer has %d keys, want zero", len(result.consumerKeys))
+	}
+}
+
+func testConsumerKeyOwner(name string) []metav1.OwnerReference {
+	return []metav1.OwnerReference{{
+		APIVersion: gatewayv1alpha1.SchemeGroupVersion.String(),
+		Kind:       "Consumer",
+		Name:       name,
+		UID:        types.UID(name + "-uid"),
+	}}
 }

@@ -1,165 +1,228 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { KeyRound } from 'lucide-react';
 import { errorMessage } from '../api/client';
-import { listConsumerKeys } from '../api/security';
+import { listConsumers } from '../api/security';
+import { ResourceSelect } from '../components/ResourceSelect';
+import { Field } from '../components/ui';
 import {
-  isModelRouteAuthRequired,
-  namespaceSearch,
-  type ModelRouteAccessScope,
+  extractRouteModels,
+  modelRouteMatchesAll,
+  title,
+  type ModelRoute,
+  type ModelRouteGrant,
 } from '../domain/resources';
-import { consumerKeyTitle, modelRouteKeyGrants, type ConsumerKey } from '../domain/security';
+import type { Consumer } from '../domain/security';
+
+const maxGrants = 128;
+
+interface GrantDraft {
+  consumerName: string;
+  originalConsumer?: string;
+  allModels: boolean;
+  models: string[];
+  extraModels: string;
+}
 
 export function ModelRouteAccess({
   route,
-  revision,
-  onCreateKey,
-  onGrantKey,
-  inEditor = false,
+  onChange,
+  onEditingChange,
 }: {
-  route: ModelRouteAccessScope;
-  revision: number;
-  onCreateKey: () => void;
-  onGrantKey?: (keys: ConsumerKey[]) => void;
-  inEditor?: boolean;
+  route: Pick<ModelRoute, 'namespace' | 'rules' | 'authentication'>;
+  onChange?: (grants: ModelRouteGrant[]) => void;
+  onEditingChange?: (editing: boolean) => void;
 }) {
-  const namespace = route.namespace;
-  const protectedRoute = isModelRouteAuthRequired(route);
-  const [result, setResult] = useState<{ keys: ConsumerKey[] } | { error: string }>();
-  const [retry, setRetry] = useState(0);
+  const [result, setResult] = useState<{ consumers: Consumer[] } | { error: string }>();
+  const [revision, setRevision] = useState(0);
+  const [draft, setDraft] = useState<GrantDraft>();
+  const grants = route.authentication?.grants ?? [];
+  const grantLimitReached = grants.length >= maxGrants;
+  const loadConsumers = grants.length > 0 || draft !== undefined;
 
   useEffect(() => {
-    if (!protectedRoute) return;
-
+    if (!loadConsumers) return;
     const controller = new AbortController();
-    setResult(undefined);
-    listConsumerKeys(namespace, controller.signal).then(
-      (keys) => {
-        if (!controller.signal.aborted) setResult({ keys });
+    listConsumers(route.namespace, controller.signal).then(
+      (consumers) => {
+        if (!controller.signal.aborted) setResult({ consumers });
       },
       (cause) => {
         if (!controller.signal.aborted) setResult({ error: errorMessage(cause) });
       },
     );
-
     return () => controller.abort();
-  }, [namespace, protectedRoute, revision, retry]);
+  }, [loadConsumers, route.namespace, revision]);
 
-  const keys = result && 'keys' in result ? result.keys : [];
-  const grants = result && 'keys' in result ? modelRouteKeyGrants(route, keys) : undefined;
+  const consumers = result && 'consumers' in result ? result.consumers : [];
+  const consumersByName = new Map(consumers.map((consumer) => [consumer.name, consumer]));
+  const modelOptions = extractRouteModels(route);
+  const matchesAll = modelRouteMatchesAll(route);
+  const openGrant = (grant?: ModelRouteGrant) => {
+    onEditingChange?.(true);
+    const models = grant?.models ?? [];
+    setDraft({
+      consumerName: grant?.consumerName ?? '',
+      originalConsumer: grant?.consumerName,
+      allModels: Boolean(grant && !models.length),
+      models: models.filter((model) => modelOptions.includes(model) || !matchesAll),
+      extraModels: matchesAll
+        ? models.filter((model) => !modelOptions.includes(model)).join('\n')
+        : '',
+    });
+  };
+
+  const closeGrant = () => {
+    setDraft(undefined);
+    onEditingChange?.(false);
+  };
+
+  const extraModels = draft?.extraModels.split('\n').filter((model) => model.trim() !== '') ?? [];
+  const selectedModels = [...new Set([...(draft?.models ?? []), ...extraModels])];
+  const selectedModelsValid = selectedModels.length > 0 && selectedModels.length <= 128;
+  const applyGrant = () => {
+    if (!draft?.consumerName || !onChange || (!draft.allModels && !selectedModelsValid)) return;
+    const models = draft.allModels ? [] : selectedModels;
+    const grant = { consumerName: draft.consumerName, models };
+    onChange(
+      draft.originalConsumer
+        ? grants.map((current) =>
+            current.consumerName === draft.originalConsumer ? grant : current,
+          )
+        : [...grants, grant],
+    );
+    closeGrant();
+  };
 
   return (
-    <section className="drawer-section" aria-label={inEditor ? '可用调用密钥' : '访问权限'}>
-      {!inEditor && (
-        <div className="drawer-section-head model-access-heading">
-          <div>
-            <h3>访问权限</h3>
-            <span className={protectedRoute ? 'badge success' : 'badge'}>
-              {protectedRoute ? '需要调用密钥' : '公开访问'}
-            </span>
-          </div>
-          {protectedRoute && (
-            <button type="button" className="button small" onClick={onCreateKey}>
-              <KeyRound aria-hidden="true" />
-              为这些模型生成密钥
+    <div className="model-access">
+      <div className="drawer-section-head">
+        <strong>已授权的调用方</strong>
+        {onChange &&
+          !draft &&
+          (grantLimitReached ? (
+            <span className="muted">已达 {maxGrants} 个调用方上限</span>
+          ) : (
+            <button type="button" className="button small" onClick={() => openGrant()}>
+              添加授权
             </button>
-          )}
+          ))}
+      </div>
+      {result && 'error' in result && (
+        <div className="drawer-section-head">
+          <span role="alert">加载调用方失败。{result.error}</span>
+          <button type="button" className="text-button" onClick={() => setRevision(revision + 1)}>
+            重试
+          </button>
         </div>
       )}
+      {grants.length === 0 ? (
+        <p>暂无授权。此路由会拒绝未获授权的请求。</p>
+      ) : (
+        <ul className="model-access-grants">
+          {grants.map((grant) => {
+            const consumer = consumersByName.get(grant.consumerName);
+            return (
+              <li key={grant.consumerName}>
+                <strong>{consumer ? title(consumer) : grant.consumerName}</strong>
+                <span>{grant.models?.length ? grant.models.join('、') : '此路由的全部模型'}</span>
+                {onChange && !draft && (
+                  <div className="model-access-actions">
+                    <button type="button" className="text-button" onClick={() => openGrant(grant)}>
+                      编辑
+                    </button>
+                    <button
+                      type="button"
+                      className="text-button danger"
+                      onClick={() =>
+                        onChange(grants.filter((item) => item.consumerName !== grant.consumerName))
+                      }
+                    >
+                      移除
+                    </button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
-      {protectedRoute && (
-        <div className="model-access">
-          <div className="model-access-caption">
-            <span>{inEditor ? '这些模型的密钥授权' : '按当前配置可用的密钥'}</span>
-            {inEditor ? (
-              <ModelRouteKeyActions
-                onGrantKey={keys.length && onGrantKey ? () => onGrantKey(keys) : undefined}
-                onCreateKey={onCreateKey}
+      {draft && (
+        <>
+          {!draft.originalConsumer && (
+            <Field label="调用方">
+              <ResourceSelect
+                label="调用方"
+                value={draft.consumerName}
+                options={consumers
+                  .filter(
+                    (consumer) => !grants.some((grant) => grant.consumerName === consumer.name),
+                  )
+                  .map((consumer) => ({
+                    value: consumer.name,
+                    label: title(consumer),
+                    detail: consumer.name,
+                  }))}
+                loading={!result}
+                onChange={(consumerName) => setDraft({ ...draft, consumerName })}
+                searchPlaceholder="搜索调用方"
               />
-            ) : (
-              <Link
-                className="text-button"
-                to={'/credentials' + namespaceSearch(namespace, { view: 'consumer-keys' })}
-              >
-                管理调用密钥
-              </Link>
-            )}
-          </div>
-
-          {!result && <p role="status">正在加载密钥权限…</p>}
-          {result && 'error' in result && (
-            <div className="model-access-caption">
-              <span role="alert">加载密钥权限失败。{result.error}</span>
-              <button type="button" className="text-button" onClick={() => setRetry(retry + 1)}>
-                重试
-              </button>
-            </div>
+            </Field>
           )}
-          {grants && (
-            <>
-              {grants.all.length > 0 && (
-                <details className="model-access-group" open>
-                  <summary>
-                    <span>全部受保护模型</span>
-                    <span>{grants.all.length} 把</span>
-                  </summary>
-                  <KeyList keys={grants.all} />
-                </details>
-              )}
-              {[...grants.byModel].map(([model, keys]) => (
-                <details className="model-access-group" key={model}>
-                  <summary>
+          <label className="model-check-item">
+            <input
+              type="checkbox"
+              checked={draft.allModels}
+              onChange={(event) => setDraft({ ...draft, allModels: event.target.checked })}
+            />
+            <span>允许调用此路由的全部模型</span>
+          </label>
+          {!draft.allModels && (
+            <Field label="允许调用的模型">
+              <div className="model-checklist">
+                {[...new Set([...modelOptions, ...draft.models])].map((model) => (
+                  <label className="model-check-item" key={model}>
+                    <input
+                      type="checkbox"
+                      checked={draft.models.includes(model)}
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          models: event.target.checked
+                            ? [...draft.models, model]
+                            : draft.models.filter((item) => item !== model),
+                        })
+                      }
+                    />
                     <span className="mono">{model}</span>
-                    <span>{keys.length + grants.all.length} 把</span>
-                  </summary>
-                  {keys.length > 0 && <KeyList keys={keys} />}
-                  {grants.all.length > 0 && (
-                    <p>另有 {grants.all.length} 把密钥授权全部受保护模型。</p>
-                  )}
-                  {keys.length === 0 && grants.all.length === 0 && <p>暂无可用密钥。</p>}
-                </details>
-              ))}
-              {grants.matchesAll && (
-                <p>此路由还匹配其他模型名。未单独列出的模型可使用授权全部受保护模型的密钥。</p>
-              )}
-              {!grants.all.length && !grants.byModel.size && <p>暂无可用密钥。</p>}
-            </>
+                  </label>
+                ))}
+                {matchesAll && (
+                  <textarea
+                    aria-label="补充对外模型名"
+                    placeholder="补充对外模型名，每行一个"
+                    value={draft.extraModels}
+                    onChange={(event) => setDraft({ ...draft, extraModels: event.target.value })}
+                  />
+                )}
+              </div>
+            </Field>
           )}
-        </div>
+          <div className="model-access-actions">
+            <span className="muted">结束授权编辑后可保存路由。</span>
+            <button type="button" className="button small" onClick={closeGrant}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="button small"
+              disabled={!draft.consumerName || (!draft.allModels && !selectedModelsValid)}
+              onClick={applyGrant}
+            >
+              {draft.originalConsumer ? '应用更改' : '加入授权'}
+            </button>
+          </div>
+        </>
       )}
-    </section>
-  );
-}
-
-function ModelRouteKeyActions({
-  onGrantKey,
-  onCreateKey,
-}: {
-  onGrantKey?: () => void;
-  onCreateKey: () => void;
-}) {
-  return (
-    <div className="model-access-actions">
-      <button type="button" className="button small" disabled={!onGrantKey} onClick={onGrantKey}>
-        授权已有密钥
-      </button>
-      <button type="button" className="button small" onClick={onCreateKey}>
-        <KeyRound aria-hidden="true" />
-        为这些模型生成密钥
-      </button>
     </div>
-  );
-}
-
-function KeyList({ keys }: { keys: ConsumerKey[] }) {
-  return (
-    <ul className="model-access-keys">
-      {keys.map((key) => (
-        <li key={key.name}>
-          <strong>{consumerKeyTitle(key)}</strong>
-          <span className="mono">{key.keyPrefix}…</span>
-        </li>
-      ))}
-    </ul>
   );
 }

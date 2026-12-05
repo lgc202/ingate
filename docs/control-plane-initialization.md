@@ -12,14 +12,14 @@ Controller 通过 Ingate API Server 的 List/Watch 读取领域资源，为 Envo
 
 Manager 使用指向 Ingate API 的 kubeconfig，不能误用宿主 Kubernetes 的当前上下文。
 AI Proxy 只连接 Manager 的 ADS 地址，不再需要 kubeconfig 或读取 ConfigMap 的权限。
-Manager 需要 List/Watch BackendSecurityPolicy、Secret 和原有六类网关资源，
+Manager 需要 List/Watch BackendSecurityPolicy、Secret、Consumer、ConsumerKey 和原有六类网关资源，
 以及更新 BackendSecurityPolicy/status 的权限。当前启动入口使用全 Namespace 缓存，
 部署身份须具备对应的集群范围读取权限；权限不足时初始同步无法完成。
 Admin API 使用同一 Ingate API Server 的原生 Secret 客户端写入凭据，详情、列表及更新响应
 使用元数据协商。部署身份需要业务 Namespace 内 Secret 的 create、get、list、patch、delete 权限。
 元数据协商沿用 Secret 的原生资源授权，没有独立的权限类型。
 策略管理直接访问 gateway.ingate.io 的 backendsecuritypolicies，Admin API 部署身份还需要
-业务 Namespace 内该资源的 create、get、list、update、delete 权限。
+业务 Namespace 内该资源的 create、get、list、update、delete 权限。调用方与密钥管理需要同样的 consumers 和 consumerkeys 权限。
 Envoy 和 AI Proxy 可以是同一共享数据面组的多个副本；当前固定组名为 `ingate-shared-data-plane`。
 每个实例的 Node ID 由部署侧分配，不能用 Node ID 代替身份认证。
 

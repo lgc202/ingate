@@ -68,5 +68,11 @@ func getAttrs(obj runtime.Object) (labels.Set, fields.Set, error) {
 		return nil, nil, fmt.Errorf("expected *gateway.ConsumerKey, got %T", obj)
 	}
 
-	return labels.Set(key.Labels), generic.ObjectMetaFieldsSet(&key.ObjectMeta, true), nil
+	selectable := generic.ObjectMetaFieldsSet(&key.ObjectMeta, true)
+	selectable["spec.consumerName"] = key.Spec.ConsumerName
+	if len(key.OwnerReferences) == 1 {
+		selectable["metadata.ownerReferences.uid"] = string(key.OwnerReferences[0].UID)
+	}
+
+	return labels.Set(key.Labels), selectable, nil
 }

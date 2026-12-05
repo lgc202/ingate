@@ -15,15 +15,11 @@ import {
   type AIBackend,
   type HTTPRoute,
   type ModelRoute,
-  type ModelRouteAccessScope,
   type MCPRoute,
   type Spec,
   type ResourceSpec,
 } from '../domain/resources';
-import { consumerKeyTitle, type ConsumerKey } from '../domain/security';
 import { ModelServiceEditor } from './ModelServiceEditor';
-import { RouteConsumerKeyEditor } from './ConsumerKeyEditor';
-import { ConsumerKeyGrantEditor } from './ConsumerKeyGrantEditor';
 import { GatewayFields } from './forms/GatewayFields';
 import { BackendFields } from './forms/ServiceFields';
 import { HTTPRouteFields } from './forms/HTTPRouteFields';
@@ -75,13 +71,8 @@ function ResourceForm({
   );
   const [related, setRelated] = useState<{ kind: Kind; select: (resource: AnyResource) => void }>();
   const [savedRelated, setSavedRelated] = useState<string[]>([]);
-  const [keyEditor, setKeyEditor] = useState<{
-    route: ModelRouteAccessScope;
-    keys?: ConsumerKey[];
-  }>();
-  const [keyRevision, setKeyRevision] = useState(0);
-  const [keyNotice, setKeyNotice] = useState('');
   const [saved, setSaved] = useState(false);
+  const [editingGrant, setEditingGrant] = useState(false);
   const createRelated: CreateResource = (targetKind, select) =>
     setRelated({ kind: targetKind, select });
   const [busy, setBusy] = useState(false);
@@ -95,7 +86,7 @@ function ResourceForm({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || saved) return;
+    if (busy || saved || editingGrant) return;
     setBusy(true);
     setError('');
     try {
@@ -141,16 +132,8 @@ function ResourceForm({
           namespace={namespace}
           value={draft as Spec<ModelRoute>}
           savedRoute={observed as ModelRoute | undefined}
-          keyRevision={keyRevision}
+          onGrantEditingChange={setEditingGrant}
           onChange={updateDraft}
-          onCreateKey={(route) => {
-            setKeyNotice('');
-            setKeyEditor({ route });
-          }}
-          onGrantKey={(route, keys) => {
-            setKeyNotice('');
-            setKeyEditor({ route, keys });
-          }}
         />
       );
       break;
@@ -169,7 +152,7 @@ function ResourceForm({
   return (
     <>
       <Drawer
-        active={active && !related && !keyEditor}
+        active={active && !related}
         namespace={namespace}
         title={(observed ? '编辑' : '新建') + labels[kind]}
         onClose={close}
@@ -178,7 +161,12 @@ function ResourceForm({
             <button type="button" className="button" disabled={busy} onClick={close}>
               {returnLabel || (saved ? '关闭' : '取消')}
             </button>
-            <button className="button primary" form={formID} disabled={busy || saved} type="submit">
+            <button
+              className="button primary"
+              form={formID}
+              disabled={busy || saved || editingGrant}
+              type="submit"
+            >
               {busy
                 ? '保存中…'
                 : saved
@@ -192,12 +180,9 @@ function ResourceForm({
           </>
         }
       >
-        {(savedRelated.length > 0 || keyNotice) && (
+        {savedRelated.length > 0 && (
           <div className="saved-resources" role="status">
-            {savedRelated.length > 0 && (
-              <p>{savedRelated.join('、')}已保存，结束当前配置后可继续复用。</p>
-            )}
-            {keyNotice && <p>{keyNotice}</p>}
+            <p>{savedRelated.join('、')}已保存，结束当前配置后可继续复用。</p>
           </div>
         )}
         <form id={formID} onSubmit={(event) => void submit(event)}>
@@ -236,26 +221,6 @@ function ResourceForm({
           }}
         />
       )}
-      {keyEditor &&
-        (keyEditor.keys ? (
-          <ConsumerKeyGrantEditor
-            route={keyEditor.route}
-            keys={keyEditor.keys}
-            onClose={() => setKeyEditor(undefined)}
-            onGranted={(key) => {
-              setKeyEditor(undefined);
-              setKeyNotice(`已保存「${consumerKeyTitle(key)}」的模型授权。`);
-              setKeyRevision((current) => current + 1);
-            }}
-          />
-        ) : (
-          <RouteConsumerKeyEditor
-            route={keyEditor.route}
-            returnLabel="返回路由编辑"
-            onClose={() => setKeyEditor(undefined)}
-            onCreated={() => setKeyRevision((current) => current + 1)}
-          />
-        ))}
     </>
   );
 }

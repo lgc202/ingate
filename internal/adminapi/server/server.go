@@ -19,6 +19,7 @@ type Handlers struct {
 	Account               *handler.AccountHandler
 	Namespace             *handler.NamespaceHandler
 	Credential            *handler.CredentialHandler
+	Consumer              *handler.ConsumerHandler
 	ConsumerKey           *handler.ConsumerKeyHandler
 	BackendSecurityPolicy *handler.BackendSecurityPolicyHandler
 }
@@ -58,6 +59,9 @@ func New(
 
 	adminv1.RegisterCredentialServiceHTTPServer(httpServer, handlers.Credential)
 	adminv1.RegisterCredentialServiceServer(grpcServer, handlers.Credential)
+
+	adminv1.RegisterConsumerServiceHTTPServer(httpServer, handlers.Consumer)
+	adminv1.RegisterConsumerServiceServer(grpcServer, handlers.Consumer)
 
 	adminv1.RegisterConsumerKeyServiceHTTPServer(httpServer, handlers.ConsumerKey)
 	adminv1.RegisterConsumerKeyServiceServer(grpcServer, handlers.ConsumerKey)

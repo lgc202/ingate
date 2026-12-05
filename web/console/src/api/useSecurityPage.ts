@@ -8,8 +8,9 @@ export function useSecurityPage<K extends SecurityKind>(
   pageSize: number,
   pageToken: string,
   revision: number,
+  consumerName?: string,
 ) {
-  const key = JSON.stringify([namespace, kind, pageSize, pageToken]);
+  const key = JSON.stringify([namespace, kind, pageSize, pageToken, consumerName]);
   const [state, setState] = useState<{
     key?: string;
     page?: CursorPage<SecurityResources[K]>;
@@ -25,7 +26,14 @@ export function useSecurityPage<K extends SecurityKind>(
       loading: true,
     }));
 
-    listSecurityResources(namespace, kind, pageSize, pageToken, controller.signal).then(
+    listSecurityResources(
+      namespace,
+      kind,
+      pageSize,
+      pageToken,
+      controller.signal,
+      consumerName,
+    ).then(
       (page) => {
         if (!controller.signal.aborted) setState({ key, page, loading: false });
       },
@@ -42,7 +50,7 @@ export function useSecurityPage<K extends SecurityKind>(
     );
 
     return () => controller.abort();
-  }, [namespace, kind, pageSize, pageToken, revision, key]);
+  }, [namespace, kind, pageSize, pageToken, revision, key, consumerName]);
 
   return state.key === key ? state : { loading: true };
 }

@@ -29,12 +29,11 @@ type CreateConsumerKeyRequest struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Namespace   string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	DisplayName string                 `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	// allowed_models 为空时允许访问同 Namespace 内所有模型路由；非空时按客户端原始 model 精确匹配。
-	AllowedModels []string `protobuf:"bytes,3,rep,name=allowed_models,json=allowedModels,proto3" json:"allowed_models,omitempty"`
 	// expires_at 未设置表示永不过期。
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
 	// disabled 为 true 时创建为停用状态，不下发到数据面。
-	Disabled      bool `protobuf:"varint,5,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	Disabled      bool   `protobuf:"varint,5,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	ConsumerName  string `protobuf:"bytes,6,opt,name=consumer_name,json=consumerName,proto3" json:"consumer_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -83,13 +82,6 @@ func (x *CreateConsumerKeyRequest) GetDisplayName() string {
 	return ""
 }
 
-func (x *CreateConsumerKeyRequest) GetAllowedModels() []string {
-	if x != nil {
-		return x.AllowedModels
-	}
-	return nil
-}
-
 func (x *CreateConsumerKeyRequest) GetExpiresAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.ExpiresAt
@@ -102,6 +94,13 @@ func (x *CreateConsumerKeyRequest) GetDisabled() bool {
 		return x.Disabled
 	}
 	return false
+}
+
+func (x *CreateConsumerKeyRequest) GetConsumerName() string {
+	if x != nil {
+		return x.ConsumerName
+	}
+	return ""
 }
 
 // CreateConsumerKeyReply 是唯一包含明文密钥的响应，调用方需立即展示或安全保存。
@@ -257,10 +256,12 @@ func (x *GetConsumerKeyReply) GetConsumerKey() *ConsumerKey {
 
 // ListConsumerKeysRequest 的 page_token 直接透传 API Server 的 continue 游标。
 type ListConsumerKeysRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	PageSize      int32                  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	PageToken     string                 `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Namespace string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	PageSize  int32                  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken string                 `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// consumer_name 为空时列出命名空间中的全部密钥。
+	ConsumerName  string `protobuf:"bytes,4,opt,name=consumer_name,json=consumerName,proto3" json:"consumer_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -312,6 +313,13 @@ func (x *ListConsumerKeysRequest) GetPageSize() int32 {
 func (x *ListConsumerKeysRequest) GetPageToken() string {
 	if x != nil {
 		return x.PageToken
+	}
+	return ""
+}
+
+func (x *ListConsumerKeysRequest) GetConsumerName() string {
+	if x != nil {
+		return x.ConsumerName
 	}
 	return ""
 }
@@ -369,14 +377,13 @@ func (x *ListConsumerKeysReply) GetNextPageToken() string {
 	return ""
 }
 
-// UpdateConsumerKeyRequest 完整替换调用密钥的可编辑策略，提交读取版本防止并发覆盖。
+// UpdateConsumerKeyRequest 完整替换调用密钥的可编辑字段，提交读取版本防止并发覆盖。
 type UpdateConsumerKeyRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Version       string                 `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
-	DisplayName   string                 `protobuf:"bytes,4,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	AllowedModels []string               `protobuf:"bytes,5,rep,name=allowed_models,json=allowedModels,proto3" json:"allowed_models,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Namespace   string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Name        string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Version     string                 `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
+	DisplayName string                 `protobuf:"bytes,4,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// expires_at 未设置表示清除过期时间（永不过期）。
 	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
 	Disabled      bool                   `protobuf:"varint,7,opt,name=disabled,proto3" json:"disabled,omitempty"`
@@ -440,13 +447,6 @@ func (x *UpdateConsumerKeyRequest) GetDisplayName() string {
 		return x.DisplayName
 	}
 	return ""
-}
-
-func (x *UpdateConsumerKeyRequest) GetAllowedModels() []string {
-	if x != nil {
-		return x.AllowedModels
-	}
-	return nil
 }
 
 func (x *UpdateConsumerKeyRequest) GetExpiresAt() *timestamppb.Timestamp {
@@ -598,7 +598,7 @@ func (*DeleteConsumerKeyReply) Descriptor() ([]byte, []int) {
 	return file_admin_v1_consumerkey_proto_rawDescGZIP(), []int{9}
 }
 
-// ConsumerKey 只返回用于管理与排查的元数据及授权策略，不包含明文密钥或哈希。
+// ConsumerKey 返回用于管理与排查的元数据和归属，不包含明文密钥或哈希。
 type ConsumerKey struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Namespace   string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
@@ -607,10 +607,10 @@ type ConsumerKey struct {
 	// key_prefix 固定展示密钥前缀（如 sk-ig-xxxxxx），便于核对密钥身份。
 	KeyPrefix     string                 `protobuf:"bytes,4,opt,name=key_prefix,json=keyPrefix,proto3" json:"key_prefix,omitempty"`
 	Disabled      bool                   `protobuf:"varint,5,opt,name=disabled,proto3" json:"disabled,omitempty"`
-	AllowedModels []string               `protobuf:"bytes,6,rep,name=allowed_models,json=allowedModels,proto3" json:"allowed_models,omitempty"`
 	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
 	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
 	Version       string                 `protobuf:"bytes,9,opt,name=version,proto3" json:"version,omitempty"`
+	ConsumerName  string                 `protobuf:"bytes,10,opt,name=consumer_name,json=consumerName,proto3" json:"consumer_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -680,13 +680,6 @@ func (x *ConsumerKey) GetDisabled() bool {
 	return false
 }
 
-func (x *ConsumerKey) GetAllowedModels() []string {
-	if x != nil {
-		return x.AllowedModels
-	}
-	return nil
-}
-
 func (x *ConsumerKey) GetExpiresAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.ExpiresAt
@@ -708,18 +701,25 @@ func (x *ConsumerKey) GetVersion() string {
 	return ""
 }
 
+func (x *ConsumerKey) GetConsumerName() string {
+	if x != nil {
+		return x.ConsumerName
+	}
+	return ""
+}
+
 var File_admin_v1_consumerkey_proto protoreflect.FileDescriptor
 
 const file_admin_v1_consumerkey_proto_rawDesc = "" +
 	"\n" +
-	"\x1aadmin/v1/consumerkey.proto\x12\badmin.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x96\x02\n" +
+	"\x1aadmin/v1/consumerkey.proto\x12\badmin.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe6\x02\n" +
 	"\x18CreateConsumerKeyRequest\x12H\n" +
 	"\tnamespace\x18\x01 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12!\n" +
-	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x126\n" +
-	"\x0eallowed_models\x18\x03 \x03(\tB\x0f\xbaH\f\x92\x01\t\x10\x80\x01\"\x04r\x02\x10\x01R\rallowedModels\x129\n" +
+	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x129\n" +
 	"\n" +
 	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x1a\n" +
-	"\bdisabled\x18\x05 \x01(\bR\bdisabled\"w\n" +
+	"\bdisabled\x18\x05 \x01(\bR\bdisabled\x12p\n" +
+	"\rconsumer_name\x18\x06 \x01(\tBK\xbaHHrF\x18\xfd\x012A^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$R\fconsumerNameJ\x04\b\x03\x10\x04R\x0eallowed_models\"w\n" +
 	"\x16CreateConsumerKeyReply\x128\n" +
 	"\fconsumer_key\x18\x01 \x01(\v2\x15.admin.v1.ConsumerKeyR\vconsumerKey\x12#\n" +
 	"\rplaintext_key\x18\x02 \x01(\tR\fplaintextKey\"~\n" +
@@ -727,44 +727,45 @@ const file_admin_v1_consumerkey_proto_rawDesc = "" +
 	"\tnamespace\x18\x01 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12\x1b\n" +
 	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\"O\n" +
 	"\x13GetConsumerKeyReply\x128\n" +
-	"\fconsumer_key\x18\x01 \x01(\v2\x15.admin.v1.ConsumerKeyR\vconsumerKey\"\xab\x01\n" +
+	"\fconsumer_key\x18\x01 \x01(\v2\x15.admin.v1.ConsumerKeyR\vconsumerKey\"\xa0\x02\n" +
 	"\x17ListConsumerKeysRequest\x12H\n" +
 	"\tnamespace\x18\x01 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12'\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\n" +
 	"\xbaH\a\x1a\x05\x18\xc8\x01(\x00R\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x03 \x01(\tR\tpageToken\"{\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\x12s\n" +
+	"\rconsumer_name\x18\x04 \x01(\tBN\xbaHK\xd8\x01\x01rF\x18\xfd\x012A^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$R\fconsumerName\"{\n" +
 	"\x15ListConsumerKeysReply\x12:\n" +
 	"\rconsumer_keys\x18\x01 \x03(\v2\x15.admin.v1.ConsumerKeyR\fconsumerKeys\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xd6\x02\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xb4\x02\n" +
 	"\x18UpdateConsumerKeyRequest\x12H\n" +
 	"\tnamespace\x18\x01 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12\x1b\n" +
 	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12!\n" +
 	"\aversion\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aversion\x12!\n" +
-	"\fdisplay_name\x18\x04 \x01(\tR\vdisplayName\x126\n" +
-	"\x0eallowed_models\x18\x05 \x03(\tB\x0f\xbaH\f\x92\x01\t\x10\x80\x01\"\x04r\x02\x10\x01R\rallowedModels\x129\n" +
+	"\fdisplay_name\x18\x04 \x01(\tR\vdisplayName\x129\n" +
 	"\n" +
 	"expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x1a\n" +
-	"\bdisabled\x18\a \x01(\bR\bdisabled\"R\n" +
+	"\bdisabled\x18\a \x01(\bR\bdisabledJ\x04\b\x05\x10\x06R\x0eallowed_models\"R\n" +
 	"\x16UpdateConsumerKeyReply\x128\n" +
 	"\fconsumer_key\x18\x01 \x01(\v2\x15.admin.v1.ConsumerKeyR\vconsumerKey\"\x81\x01\n" +
 	"\x18DeleteConsumerKeyRequest\x12H\n" +
 	"\tnamespace\x18\x01 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12\x1b\n" +
 	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\"\x18\n" +
-	"\x16DeleteConsumerKeyReply\"\xd6\x02\n" +
+	"\x16DeleteConsumerKeyReply\"\xea\x02\n" +
 	"\vConsumerKey\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12!\n" +
 	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12\x1d\n" +
 	"\n" +
 	"key_prefix\x18\x04 \x01(\tR\tkeyPrefix\x12\x1a\n" +
-	"\bdisabled\x18\x05 \x01(\bR\bdisabled\x12%\n" +
-	"\x0eallowed_models\x18\x06 \x03(\tR\rallowedModels\x129\n" +
+	"\bdisabled\x18\x05 \x01(\bR\bdisabled\x129\n" +
 	"\n" +
 	"expires_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12;\n" +
 	"\vcreate_time\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x12\x18\n" +
-	"\aversion\x18\t \x01(\tR\aversion2\x9b\x06\n" +
+	"\aversion\x18\t \x01(\tR\aversion\x12#\n" +
+	"\rconsumer_name\x18\n" +
+	" \x01(\tR\fconsumerNameJ\x04\b\x06\x10\aR\x0eallowed_models2\x9b\x06\n" +
 	"\x12ConsumerKeyService\x12\x98\x01\n" +
 	"\x11CreateConsumerKey\x12\".admin.v1.CreateConsumerKeyRequest\x1a .admin.v1.CreateConsumerKeyReply\"=\x82\xd3\xe4\x93\x027:\x01*\"2/api/admin/v1/namespaces/{namespace}/consumer-keys\x12\x93\x01\n" +
 	"\x0eGetConsumerKey\x12\x1f.admin.v1.GetConsumerKeyRequest\x1a\x1d.admin.v1.GetConsumerKeyReply\"A\x82\xd3\xe4\x93\x02;\x129/api/admin/v1/namespaces/{namespace}/consumer-keys/{name}\x12\x92\x01\n" +

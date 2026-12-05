@@ -1,8 +1,8 @@
 import { request } from './client.ts';
 import {
-  maxConsumerKeyModels,
   type BackendSecurityPolicy,
   type BackendSecurityPolicySpec,
+  type Consumer,
   type ConsumerKey,
   type Credential,
   type SecurityKind,
@@ -14,10 +14,9 @@ export interface CursorPage<T> {
   nextPageToken: string;
 }
 
-export interface ConsumerKeyInput {
+export interface ConsumerKeySpec {
   displayName: string;
   disabled: boolean;
-  allowedModels: string[];
   expiresAt: string | null;
 }
 
@@ -28,6 +27,7 @@ export interface CreatedConsumerKey {
 
 const replyKeys: Record<SecurityKind, { item: string; list: string }> = {
   credentials: { item: 'credential', list: 'credentials' },
+  consumers: { item: 'consumer', list: 'consumers' },
   'consumer-keys': { item: 'consumerKey', list: 'consumerKeys' },
   'backend-security-policies': { item: 'policy', list: 'policies' },
 };
@@ -56,9 +56,11 @@ export async function listSecurityResources<K extends SecurityKind>(
   pageSize: number,
   pageToken: string,
   signal?: AbortSignal,
+  consumerName?: string,
 ): Promise<CursorPage<SecurityResources[K]>> {
   const params = new URLSearchParams({ pageSize: String(pageSize) });
   if (pageToken) params.set('pageToken', pageToken);
+  if (kind === 'consumer-keys' && consumerName) params.set('consumerName', consumerName);
   const reply = await request<Record<string, unknown>>(
     `${collectionPath(namespace, kind)}?${params}`,
     {
@@ -74,19 +76,33 @@ export async function listSecurityResources<K extends SecurityKind>(
   return { items: items as SecurityResources[K][], nextPageToken };
 }
 
-export async function listConsumerKeys(
-  namespace: string,
-  signal: AbortSignal,
-): Promise<ConsumerKey[]> {
-  const keys: ConsumerKey[] = [];
+export async function listConsumers(namespace: string, signal: AbortSignal): Promise<Consumer[]> {
+  const consumers: Consumer[] = [];
   let token = '';
   do {
-    const page = await listSecurityResources(namespace, 'consumer-keys', 200, token, signal);
-    keys.push(...page.items);
+    const page = await listSecurityResources(namespace, 'consumers', 200, token, signal);
+    consumers.push(...page.items);
     token = page.nextPageToken;
   } while (token);
 
-  return keys;
+  return consumers;
+}
+
+export async function saveConsumer(
+  namespace: string,
+  displayName: string,
+  observed?: Consumer,
+): Promise<Consumer> {
+  const path = collectionPath(namespace, 'consumers');
+  const reply = await request<Record<string, unknown>>(
+    observed ? path + '/' + encodeURIComponent(observed.name) : path,
+    {
+      method: observed ? 'PUT' : 'POST',
+      body: JSON.stringify({ displayName, ...(observed ? { version: observed.version } : {}) }),
+    },
+  );
+
+  return unwrap('consumers', reply);
 }
 
 export async function getSecurityResource<K extends SecurityKind>(
@@ -144,16 +160,17 @@ export async function saveBackendSecurityPolicy(
 
 export async function createConsumerKey(
   namespace: string,
-  input: ConsumerKeyInput,
+  consumerName: string,
+  spec: ConsumerKeySpec,
 ): Promise<CreatedConsumerKey> {
   const path = collectionPath(namespace, 'consumer-keys');
   const reply = await request<Record<string, unknown>>(path, {
     method: 'POST',
     body: JSON.stringify({
-      displayName: input.displayName,
-      disabled: input.disabled,
-      allowedModels: input.allowedModels,
-      expiresAt: input.expiresAt,
+      displayName: spec.displayName,
+      disabled: spec.disabled,
+      consumerName,
+      expiresAt: spec.expiresAt,
     }),
   });
   const consumerKey = unwrap('consumer-keys', reply);
@@ -168,7 +185,7 @@ export async function createConsumerKey(
 export async function updateConsumerKey(
   namespace: string,
   observed: ConsumerKey,
-  input: ConsumerKeyInput,
+  spec: ConsumerKeySpec,
 ): Promise<ConsumerKey> {
   const path = collectionPath(namespace, 'consumer-keys');
   const reply = await request<Record<string, unknown>>(
@@ -177,39 +194,14 @@ export async function updateConsumerKey(
       method: 'PUT',
       body: JSON.stringify({
         version: observed.version,
-        displayName: input.displayName,
-        disabled: input.disabled,
-        allowedModels: input.allowedModels,
-        expiresAt: input.expiresAt,
+        displayName: spec.displayName,
+        disabled: spec.disabled,
+        expiresAt: spec.expiresAt,
       }),
     },
   );
 
   return unwrap('consumer-keys', reply);
-}
-
-export async function grantConsumerKeyModels(
-  namespace: string,
-  name: string,
-  models: string[],
-): Promise<ConsumerKey> {
-  const current = await getSecurityResource(namespace, 'consumer-keys', name);
-  const existing = current.allowedModels;
-  // 空列表表示全量授权，追加时保留全量语义。
-  if (!existing?.length) return current;
-
-  const allowedModels = [...new Set([...existing, ...models])];
-  if (allowedModels.length === existing.length) return current;
-  if (allowedModels.length > maxConsumerKeyModels) {
-    throw new Error(`每把密钥最多授权 ${maxConsumerKeyModels} 个模型。`);
-  }
-
-  return updateConsumerKey(namespace, current, {
-    displayName: current.displayName,
-    disabled: Boolean(current.disabled),
-    expiresAt: current.expiresAt ?? null,
-    allowedModels,
-  });
 }
 
 export async function deleteSecurityResource(

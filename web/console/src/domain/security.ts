@@ -1,23 +1,17 @@
-import {
-  extractRouteModels,
-  isModelRouteAuthRequired,
-  modelRouteMatchesAll,
-  type ModelRoute,
-  type Resource,
-} from './resources.ts';
+import { isModelRouteAuthRequired, type ModelRoute, type Resource } from './resources.ts';
 
 // 凭据查询只包含元数据，原始密钥只作为写入参数传递。
 export type Credential = Resource;
 
-// 下游调用密钥只保存管理元数据与授权策略，明文仅在创建响应中返回一次。
+export type Consumer = Resource;
+
+// 下游调用密钥引用所属调用方，明文仅在生成响应返回一次。
 export interface ConsumerKey extends Resource {
   keyPrefix: string;
   disabled?: boolean;
-  allowedModels?: string[];
+  consumerName: string;
   expiresAt?: string | null;
 }
-
-export const maxConsumerKeyModels = 128;
 
 export interface BackendSecurityPolicySpec {
   targetRefs: { group: 'gateway.ingate.io'; kind: 'AIBackend'; name: string }[];
@@ -42,6 +36,7 @@ export interface BackendSecurityPolicy extends Omit<Resource, 'displayName'> {
 
 export interface SecurityResources {
   credentials: Credential;
+  consumers: Consumer;
   'consumer-keys': ConsumerKey;
   'backend-security-policies': BackendSecurityPolicy;
 }
@@ -75,43 +70,12 @@ export function consumerKeyState(
   return { label: '启用中', tone: 'success' };
 }
 
-export function modelRouteKeyGrants(
-  route: Pick<ModelRoute, 'namespace' | 'rules'>,
-  keys: ConsumerKey[],
-  now = new Date(),
-) {
-  const matchesAll = modelRouteMatchesAll(route);
-  const all: ConsumerKey[] = [];
-  const byModel = new Map<string, ConsumerKey[]>(
-    extractRouteModels(route).map((model) => [model, []]),
+export function consumerHasRouteGrant(consumer: Consumer, route: ModelRoute): boolean {
+  return (
+    consumer.namespace === route.namespace &&
+    isModelRouteAuthRequired(route) &&
+    (route.authentication?.grants ?? []).some((grant) => grant.consumerName === consumer.name)
   );
-
-  for (const key of keys) {
-    if (key.namespace !== route.namespace || consumerKeyState(key, now).tone !== 'success')
-      continue;
-    if (!key.allowedModels?.length) {
-      all.push(key);
-      continue;
-    }
-
-    for (const model of key.allowedModels) {
-      const scoped = byModel.get(model);
-      if (scoped) scoped.push(key);
-      else if (matchesAll) byModel.set(model, [key]);
-    }
-  }
-
-  return { all, byModel, matchesAll };
-}
-
-// 反查配置涉及的路由。密钥是否启用或过期仍由详情中的状态说明。
-export function consumerKeyCoversRoute(key: ConsumerKey, route: ModelRoute): boolean {
-  if (key.namespace !== route.namespace || !isModelRouteAuthRequired(route)) return false;
-
-  const models = key.allowedModels;
-  if (!models?.length || modelRouteMatchesAll(route)) return true;
-
-  return extractRouteModels(route).some((model) => models.includes(model));
 }
 
 export function policyState(policy: BackendSecurityPolicy): {

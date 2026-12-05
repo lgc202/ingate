@@ -34,11 +34,11 @@ const (
 type ConsumerKeyServiceClient interface {
 	// CreateConsumerKey 生成并保存虚拟密钥的不可逆哈希，响应仅此次返回完整明文密钥。
 	CreateConsumerKey(ctx context.Context, in *CreateConsumerKeyRequest, opts ...grpc.CallOption) (*CreateConsumerKeyReply, error)
-	// GetConsumerKey 读取指定调用密钥的元数据与授权策略，不含明文或哈希。
+	// GetConsumerKey 读取指定调用密钥的管理元数据及归属。
 	GetConsumerKey(ctx context.Context, in *GetConsumerKeyRequest, opts ...grpc.CallOption) (*GetConsumerKeyReply, error)
 	// ListConsumerKeys 使用 API Server 原生游标分页列出调用密钥元数据。
 	ListConsumerKeys(ctx context.Context, in *ListConsumerKeysRequest, opts ...grpc.CallOption) (*ListConsumerKeysReply, error)
-	// UpdateConsumerKey 完整替换可编辑策略字段（展示名、模型白名单、过期时间、启用状态）。
+	// UpdateConsumerKey 完整替换密钥的展示名、过期时间及启停状态。
 	UpdateConsumerKey(ctx context.Context, in *UpdateConsumerKeyRequest, opts ...grpc.CallOption) (*UpdateConsumerKeyReply, error)
 	// DeleteConsumerKey 删除指定调用密钥，数据面撤销随 Delta ADS 立即生效。
 	DeleteConsumerKey(ctx context.Context, in *DeleteConsumerKeyRequest, opts ...grpc.CallOption) (*DeleteConsumerKeyReply, error)
@@ -110,11 +110,11 @@ func (c *consumerKeyServiceClient) DeleteConsumerKey(ctx context.Context, in *De
 type ConsumerKeyServiceServer interface {
 	// CreateConsumerKey 生成并保存虚拟密钥的不可逆哈希，响应仅此次返回完整明文密钥。
 	CreateConsumerKey(context.Context, *CreateConsumerKeyRequest) (*CreateConsumerKeyReply, error)
-	// GetConsumerKey 读取指定调用密钥的元数据与授权策略，不含明文或哈希。
+	// GetConsumerKey 读取指定调用密钥的管理元数据及归属。
 	GetConsumerKey(context.Context, *GetConsumerKeyRequest) (*GetConsumerKeyReply, error)
 	// ListConsumerKeys 使用 API Server 原生游标分页列出调用密钥元数据。
 	ListConsumerKeys(context.Context, *ListConsumerKeysRequest) (*ListConsumerKeysReply, error)
-	// UpdateConsumerKey 完整替换可编辑策略字段（展示名、模型白名单、过期时间、启用状态）。
+	// UpdateConsumerKey 完整替换密钥的展示名、过期时间及启停状态。
 	UpdateConsumerKey(context.Context, *UpdateConsumerKeyRequest) (*UpdateConsumerKeyReply, error)
 	// DeleteConsumerKey 删除指定调用密钥，数据面撤销随 Delta ADS 立即生效。
 	DeleteConsumerKey(context.Context, *DeleteConsumerKeyRequest) (*DeleteConsumerKeyReply, error)

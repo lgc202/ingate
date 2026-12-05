@@ -5,10 +5,10 @@ import {
   createConsumerKey,
   deleteSecurityResource,
   getSecurityResource,
-  grantConsumerKeyModels,
   listSecurityResources,
   saveBackendSecurityPolicy,
   saveCredential,
+  saveConsumer,
   updateConsumerKey,
 } from './security.ts';
 
@@ -125,14 +125,14 @@ test('详情和删除使用资源稳定标识，版本冲突保留一次失败�
   assert.equal(calls, 3);
 });
 
-test('调用密钥创建返回一次性明文，更新提交完整策略与版本', async (t) => {
+test('调用密钥签发绑定调用方，更新提交密钥状态与版本', async (t) => {
   const consumerKey = {
     namespace: 'team-a',
     name: 'consumerkey-abc',
     displayName: '研发测试',
     keyPrefix: 'sk-ig-123456',
     disabled: false,
-    allowedModels: ['deepseek-chat'],
+    consumerName: 'client-a',
     expiresAt: '2027-01-01T00:00:00Z',
     version: '4',
   };
@@ -142,7 +142,7 @@ test('调用密钥创建返回一次性明文，更新提交完整策略与版�
       assert.deepEqual(JSON.parse(options.body as string), {
         displayName: '研发测试',
         disabled: false,
-        allowedModels: ['deepseek-chat'],
+        consumerName: 'client-a',
         expiresAt: '2027-01-01T00:00:00Z',
       });
       return Response.json({ consumerKey, plaintextKey: 'sk-ig-123456secret' });
@@ -154,7 +154,6 @@ test('调用密钥创建返回一次性明文，更新提交完整策略与版�
       version: '4',
       displayName: '研发测试-停用',
       disabled: true,
-      allowedModels: [],
       expiresAt: null,
     });
     return Response.json({
@@ -162,10 +161,9 @@ test('调用密钥创建返回一次性明文，更新提交完整策略与版�
     });
   });
 
-  const created = await createConsumerKey('team-a', {
+  const created = await createConsumerKey('team-a', 'client-a', {
     displayName: '研发测试',
     disabled: false,
-    allowedModels: ['deepseek-chat'],
     expiresAt: '2027-01-01T00:00:00Z',
   });
   assert.equal(created.plaintextKey, 'sk-ig-123456secret');
@@ -174,59 +172,43 @@ test('调用密钥创建返回一次性明文，更新提交完整策略与版�
   const updated = await updateConsumerKey('team-a', created.consumerKey, {
     displayName: '研发测试-停用',
     disabled: true,
-    allowedModels: [],
     expiresAt: null,
   });
   assert.equal(updated.disabled, true);
   assert.equal(updated.version, '5');
 });
 
-test('追加对外模型时使用最新版本并保留其他模型、启停和有效期', async (t) => {
-  const current = {
-    ...credential,
-    keyPrefix: 'test-prefix',
-    allowedModels: ['chat', 'rerank'],
-    disabled: true,
-    expiresAt: '2027-01-01T00:00:00Z',
-  };
-  const calls: string[] = [];
+test('调用方支持独立创建，密钥列表只传调用方和分页条件', async (t) => {
+  const consumer = { ...credential, name: 'client-a', displayName: '研发客户端' };
   t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
-    assert.equal(url, '/api/admin/v1/namespaces/team-a/consumer-keys/key');
-    calls.push(options.method ?? 'GET');
-    if (options.method !== 'PUT') return Response.json({ consumerKey: current });
+    if (options.method === 'POST') {
+      assert.equal(url, '/api/admin/v1/namespaces/team-a/consumers');
+      assert.deepEqual(JSON.parse(options.body as string), { displayName: consumer.displayName });
 
-    assert.deepEqual(JSON.parse(options.body as string), {
-      version: current.version,
-      displayName: current.displayName,
-      disabled: current.disabled,
-      expiresAt: current.expiresAt,
-      allowedModels: ['chat', 'rerank', 'embedding'],
+      return Response.json({ consumer });
+    }
+
+    const parsed = new URL(url, 'http://test.example');
+    assert.equal(parsed.pathname, '/api/admin/v1/namespaces/team-a/consumer-keys');
+    assert.deepEqual(Object.fromEntries(parsed.searchParams), {
+      pageSize: '20',
+      pageToken: 'next',
+      consumerName: consumer.name,
     });
-    return Response.json({
-      consumerKey: { ...current, allowedModels: ['chat', 'rerank', 'embedding'] },
-    });
+
+    return Response.json({ consumerKeys: [] });
   });
 
-  const result = await grantConsumerKeyModels('team-a', 'key', ['chat', 'embedding']);
+  const created = await saveConsumer('team-a', consumer.displayName);
+  const page = await listSecurityResources(
+    'team-a',
+    'consumer-keys',
+    20,
+    'next',
+    undefined,
+    created.name,
+  );
 
-  assert.deepEqual(calls, ['GET', 'PUT']);
-  assert.deepEqual(result.allowedModels, ['chat', 'rerank', 'embedding']);
-});
-
-test('已有全量授权或已包含所选模型时跳过写入', async (t) => {
-  const versions = [[], ['embedding']];
-  let calls = 0;
-  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
-    assert.equal(options.method, undefined);
-    return Response.json({
-      consumerKey: { ...credential, keyPrefix: 'test-prefix', allowedModels: versions[calls++] },
-    });
-  });
-
-  const unrestricted = await grantConsumerKeyModels('team-a', 'key', ['embedding']);
-  const covered = await grantConsumerKeyModels('team-a', 'key', ['embedding']);
-
-  assert.equal(calls, 2);
-  assert.deepEqual(unrestricted.allowedModels, []);
-  assert.deepEqual(covered.allowedModels, ['embedding']);
+  assert.deepEqual(created, consumer);
+  assert.deepEqual(page, { items: [], nextPageToken: '' });
 });

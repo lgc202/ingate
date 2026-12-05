@@ -11,7 +11,7 @@ AI Proxy 不再连接 API Server，也没有配置 Namespace 参数。选型与�
 
 ## 边界与数据流
 
-Controller 解析网关资源、BackendSecurityPolicy 和 Secret，分别生成 Envoy 网络资源和 AI Proxy 规则及认证资源。
+Controller 解析路由、服务、策略、Secret、调用方和密钥，分别生成 Envoy 网络资源和 AI Proxy 的协议规则、认证及授权资源。
 Envoy 管理入口、出口和网络连接；AI Proxy 只接收已经解析的入口、匹配与目标，不重新解释领域引用。
 
 ![当前配置流转](../diagrams/ai-current-config-flow.svg)
@@ -29,9 +29,14 @@ payload 使用 oneof，必须且只能包含以下一种内容。
 | Payload | 粒度与名称 | 主要字段 |
 | --- | --- | --- |
 | Entry | 一个已接纳的 AI 入口；`entry/{port}/{hostName}` | port、host_name、hostname |
-| ModelRule | 一条 ModelRoute 规则；`model/{namespace}/{name}/rule/{index}` | entry_refs、origin、rule_index、matches、target 或 unavailable |
+| ModelRule | 一条 ModelRoute 规则；`model/{namespace}/{name}/rule/{index}` | entry_refs、origin、rule_index、matches、require_consumer_auth、target 或 unavailable |
 | MCPRoute | 一个 MCPRoute 对象；`mcp/{namespace}/{name}` | entry_refs、origin、path、target 或 unavailable |
 | Authentication | 一个被模型规则实际使用的 Secret；`authentication/{namespace}/{secretName}` | api_key |
+| ConsumerKey | 一把有效且有调用方归属的密钥；`consumer-key/{namespace}/{name}` | namespace、name、consumer_name、key_hash、expires_at |
+| ModelRouteAuthorization | 一个模型路由声明的授权；`model-authorization/{namespace}/{name}` | namespace、route_name、grants |
+
+受保护的模型规则按 Origin 查找路由授权，密钥和授权分别更新。缺少匹配授权时拒绝请求。
+授权与密钥轮换规则见[调用方身份、密钥和模型路由授权](consumer-virtual-api-key.md)。
 
 `host_name` 是 `gateway/{namespace}/{name}/listener/{listener}` 形式的内部标识，
 不是客户端 Host；`hostname` 才是外部主机名，空值表示不限主机名。一个 Gateway 的多个 Listener

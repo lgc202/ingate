@@ -142,9 +142,10 @@ func (l *Loader) apply(response *discoveryv3.DeltaDiscoveryResponse) error {
 	l.state = *next
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	// 版本可能变化但内容未变；不替换相同入口指针与调用密钥表组成的已发布视图。
-	if l.config == nil || !maps.Equal(l.config.entries, next.views) || l.config.consumerKeys != next.consumerKeys {
-		l.config = &Config{entries: next.views, consumerKeys: next.consumerKeys}
+	// 版本可能变化但内容未变；入口、密钥和授权均未变化时复用已发布视图。
+	if l.config == nil || !maps.Equal(l.config.entries, next.views) ||
+		l.config.consumerKeys != next.consumerKeys || l.config.modelAuthorizations != next.modelAuthorizations {
+		l.config = &Config{entries: next.views, consumerKeys: next.consumerKeys, modelAuthorizations: next.modelAuthorizations}
 	}
 
 	return nil

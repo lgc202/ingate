@@ -34,8 +34,15 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&MCPRoute{}, &MCPRouteList{},
 		&BackendSecurityPolicy{}, &BackendSecurityPolicyList{},
 		&ConsumerKey{}, &ConsumerKeyList{},
+		&Consumer{}, &ConsumerList{},
 	)
 	metav1.AddToGroupVersion(scheme, SchemeGroupVersion)
 
-	return nil
+	return scheme.AddFieldLabelConversionFunc(SchemeGroupVersion.WithKind("ConsumerKey"), func(label, value string) (string, string, error) {
+		if label == "spec.consumerName" || label == "metadata.ownerReferences.uid" {
+			return label, value, nil
+		}
+
+		return runtime.DefaultMetaV1FieldSelectorConversion(label, value)
+	})
 }

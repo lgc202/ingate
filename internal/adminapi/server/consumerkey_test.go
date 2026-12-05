@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime"
 	k8stesting "k8s.io/client-go/testing"
 
@@ -23,6 +24,32 @@ import (
 
 func TestConsumerKeyHTTPAndGRPCLifecycle(t *testing.T) {
 	httpServer, grpcServer, client := newTestServers()
+	client.PrependReactor("create", "consumers", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		obj := action.(k8stesting.CreateAction).GetObject().(*gatewayv1alpha1.Consumer)
+		obj.UID = "client-uid"
+
+		return false, nil, nil
+	})
+
+	consumerReq := httptest.NewRequest(http.MethodPost, "/api/admin/v1/namespaces/team-a/consumers",
+		strings.NewReader(`{"displayName":"研发测试客户端"}`))
+	consumerReq.Header.Set("Content-Type", "application/json")
+	consumerResp := httptest.NewRecorder()
+	httpServer.ServeHTTP(consumerResp, consumerReq)
+	if consumerResp.Code != http.StatusOK {
+		t.Fatalf("POST /consumers = %d, %s", consumerResp.Code, consumerResp.Body.String())
+	}
+
+	var consumerPayload struct {
+		Consumer struct {
+			Name string `json:"name"`
+		} `json:"consumer"`
+	}
+	if err := json.Unmarshal(consumerResp.Body.Bytes(), &consumerPayload); err != nil || consumerPayload.Consumer.Name == "" {
+		t.Fatalf("decode consumer = %+v, %v", consumerPayload, err)
+	}
+
+	consumerName := consumerPayload.Consumer.Name
 
 	// 模拟 API Server 自动填充 resourceVersion 与创建时间。
 	client.PrependReactor("create", "consumerkeys", func(action k8stesting.Action) (bool, runtime.Object, error) {
@@ -39,7 +66,7 @@ func TestConsumerKeyHTTPAndGRPCLifecycle(t *testing.T) {
 	createReq := httptest.NewRequest(
 		http.MethodPost,
 		"/api/admin/v1/namespaces/team-a/consumer-keys",
-		strings.NewReader(`{"displayName":"研发测试密钥","allowedModels":["deepseek-chat"],"expiresAt":"`+expiresAt+`"}`),
+		strings.NewReader(`{"displayName":"研发测试密钥","consumerName":"`+consumerName+`","expiresAt":"`+expiresAt+`"}`),
 	)
 	createReq.Header.Set("Content-Type", "application/json")
 	createResp := httptest.NewRecorder()
@@ -50,14 +77,14 @@ func TestConsumerKeyHTTPAndGRPCLifecycle(t *testing.T) {
 
 	var createdPayload struct {
 		ConsumerKey struct {
-			Namespace     string   `json:"namespace"`
-			Name          string   `json:"name"`
-			DisplayName   string   `json:"displayName"`
-			KeyPrefix     string   `json:"keyPrefix"`
-			Disabled      bool     `json:"disabled"`
-			AllowedModels []string `json:"allowedModels"`
-			ExpiresAt     string   `json:"expiresAt"`
-			Version       string   `json:"version"`
+			Namespace    string `json:"namespace"`
+			Name         string `json:"name"`
+			DisplayName  string `json:"displayName"`
+			KeyPrefix    string `json:"keyPrefix"`
+			Disabled     bool   `json:"disabled"`
+			ConsumerName string `json:"consumerName"`
+			ExpiresAt    string `json:"expiresAt"`
+			Version      string `json:"version"`
 		} `json:"consumerKey"`
 		PlaintextKey string `json:"plaintextKey"`
 	}
@@ -84,6 +111,11 @@ func TestConsumerKeyHTTPAndGRPCLifecycle(t *testing.T) {
 		t.Errorf("stored KeyHash = %q, want %q", stored.Spec.KeyHash, wantHash)
 	}
 
+	if len(stored.OwnerReferences) != 1 || stored.OwnerReferences[0].UID != "client-uid" ||
+		stored.OwnerReferences[0].Name != consumerName {
+		t.Fatalf("stored owner references = %v, want issued consumer instance", stored.OwnerReferences)
+	}
+
 	// 2. HTTP Get & List 绝不返回明文或哈希。
 	getReq := httptest.NewRequest(http.MethodGet, "/api/admin/v1/namespaces/team-a/consumer-keys/"+createdPayload.ConsumerKey.Name, nil)
 	getResp := httptest.NewRecorder()
@@ -96,7 +128,8 @@ func TestConsumerKeyHTTPAndGRPCLifecycle(t *testing.T) {
 		t.Fatalf("GET response leaked secret or hash: %s", getResp.Body.String())
 	}
 
-	listReq := httptest.NewRequest(http.MethodGet, "/api/admin/v1/namespaces/team-a/consumer-keys", nil)
+	listReq := httptest.NewRequest(http.MethodGet,
+		"/api/admin/v1/namespaces/team-a/consumer-keys?consumerName="+consumerName, nil)
 	listResp := httptest.NewRecorder()
 	httpServer.ServeHTTP(listResp, listReq)
 	if listResp.Code != http.StatusOK {
@@ -105,6 +138,31 @@ func TestConsumerKeyHTTPAndGRPCLifecycle(t *testing.T) {
 
 	if strings.Contains(listResp.Body.String(), createdPayload.PlaintextKey) || strings.Contains(listResp.Body.String(), wantHash) {
 		t.Fatalf("LIST response leaked secret or hash: %s", listResp.Body.String())
+	}
+
+	actions := client.Actions()
+	listAction, ok := actions[len(actions)-1].(k8stesting.ListAction)
+	if !ok || listAction.GetResource().Resource != "consumerkeys" {
+		t.Fatalf("last action = %v, want list consumerkeys", actions[len(actions)-1])
+	}
+
+	selector := listAction.GetListRestrictions().Fields
+	if selector == nil || !selector.Matches(fields.Set{
+		"spec.consumerName": consumerName, "metadata.ownerReferences.uid": "client-uid",
+	}) || selector.Matches(fields.Set{
+		"spec.consumerName": consumerName, "metadata.ownerReferences.uid": "previous-uid",
+	}) || selector.Matches(fields.Set{
+		"spec.consumerName": "other-consumer", "metadata.ownerReferences.uid": "client-uid",
+	}) {
+		t.Errorf("ListConsumerKeys field selector = %v, want only %q with its current UID", selector, consumerName)
+	}
+
+	badFilter := httptest.NewRequest(http.MethodGet,
+		"/api/admin/v1/namespaces/team-a/consumer-keys?consumerName=team-b/client-a", nil)
+	badFilterResp := httptest.NewRecorder()
+	httpServer.ServeHTTP(badFilterResp, badFilter)
+	if badFilterResp.Code != http.StatusBadRequest {
+		t.Fatalf("ListConsumerKeys(cross namespace name) = %d, want 400", badFilterResp.Code)
 	}
 
 	// 3. gRPC Update 支持停用、清空过期时间与版本冲突检查。
@@ -120,20 +178,19 @@ func TestConsumerKeyHTTPAndGRPCLifecycle(t *testing.T) {
 	}
 
 	updatedReply, err := grpcClient.UpdateConsumerKey(t.Context(), &adminv1.UpdateConsumerKeyRequest{
-		Namespace:     "team-a",
-		Name:          createdPayload.ConsumerKey.Name,
-		Version:       createdPayload.ConsumerKey.Version,
-		DisplayName:   "研发测试密钥-停用",
-		Disabled:      true,
-		AllowedModels: []string{"deepseek-chat", "gpt-4o"},
-		ExpiresAt:     nil,
+		Namespace:   "team-a",
+		Name:        createdPayload.ConsumerKey.Name,
+		Version:     createdPayload.ConsumerKey.Version,
+		DisplayName: "研发测试密钥-停用",
+		Disabled:    true,
+		ExpiresAt:   nil,
 	})
 	if err != nil {
 		t.Fatalf("UpdateConsumerKey() error = %v, want nil", err)
 	}
 
-	if !updatedReply.GetConsumerKey().GetDisabled() || updatedReply.GetConsumerKey().GetExpiresAt() != nil || len(updatedReply.GetConsumerKey().GetAllowedModels()) != 2 {
-		t.Fatalf("UpdateConsumerKey() = %+v, want disabled=true, expiresAt=nil, 2 models", updatedReply.GetConsumerKey())
+	if !updatedReply.GetConsumerKey().GetDisabled() || updatedReply.GetConsumerKey().GetExpiresAt() != nil || updatedReply.GetConsumerKey().GetConsumerName() != consumerName {
+		t.Fatalf("UpdateConsumerKey() = %+v, want disabled=true, expiresAt=nil, original consumer", updatedReply.GetConsumerKey())
 	}
 
 	// 4. Delete 后再次 Get 返回 NotFound。
@@ -168,7 +225,7 @@ func TestModelRouteAuthenticationRoundTripViaAdminAPI(t *testing.T) {
 		"/api/admin/v1/namespaces/team-a/model-routes",
 		strings.NewReader(`{
 			"displayName":"受保护模型路由",
-			"authentication":{"mode":"CLIENT_AUTH_MODE_REQUIRED"},
+			"authentication":{"mode":"CLIENT_AUTH_MODE_REQUIRED","grants":[{"consumerName":"client-a","models":["coding"]}]},
 			"parentRefs":[{"name":"edge"}],
 			"rules":[{"backendRefs":[{"name":"deepseek"}]}]
 		}`),
@@ -193,15 +250,65 @@ func TestModelRouteAuthenticationRoundTripViaAdminAPI(t *testing.T) {
 		t.Errorf("stored Authentication = %+v, want Required", list.Items[0].Spec.Authentication)
 	}
 
-	// 验证 gRPC CreateConsumerKey 校验拦截空白 allowedModels。
+	grants := list.Items[0].Spec.Authentication.Grants
+	if len(grants) != 1 || grants[0].ConsumerName != "client-a" || len(grants[0].Models) != 1 || grants[0].Models[0] != "coding" {
+		t.Fatalf("stored route grants = %+v", grants)
+	}
+
+	// 验证 gRPC CreateConsumerKey 拦截缺少调用方引用的请求。
 	_, grpcServer, _ := newTestServers()
 	grpcClient := adminv1.NewConsumerKeyServiceClient(connectTestGRPCServer(t, grpcServer))
 	_, err = grpcClient.CreateConsumerKey(t.Context(), &adminv1.CreateConsumerKeyRequest{
-		Namespace:     "team-a",
-		AllowedModels: []string{""},
-		ExpiresAt:     timestamppb.New(time.Now().Add(time.Hour)),
+		Namespace: "team-a",
+		ExpiresAt: timestamppb.New(time.Now().Add(time.Hour)),
 	})
 	if status.Code(err) != codes.InvalidArgument {
-		t.Errorf("CreateConsumerKey(empty model entry) code = %v, want InvalidArgument", status.Code(err))
+		t.Errorf("CreateConsumerKey(missing consumer) code = %v, want InvalidArgument", status.Code(err))
+	}
+
+	_, err = grpcClient.CreateConsumerKey(t.Context(), &adminv1.CreateConsumerKeyRequest{
+		Namespace:    "team-a",
+		ConsumerName: "team-b/client-a",
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("CreateConsumerKey(cross namespace name) code = %v, want InvalidArgument", status.Code(err))
+	}
+}
+
+func TestModelRouteGrantsRequireExplicitAuthenticationMode(t *testing.T) {
+	httpServer, _, _ := newTestServers()
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/v1/namespaces/team-a/model-routes",
+		strings.NewReader(`{
+			"authentication":{"grants":[{"consumerName":"client-a"}]},
+			"parentRefs":[{"name":"edge"}],
+			"rules":[{"backendRefs":[{"name":"deepseek"}]}]
+		}`))
+	req.Header.Set("Content-Type", "application/json")
+
+	response := httptest.NewRecorder()
+	httpServer.ServeHTTP(response, req)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("create model route without authentication mode = %d, %s", response.Code, response.Body.String())
+	}
+}
+
+func TestConsumerKeyCannotBeIssuedToTerminatingConsumer(t *testing.T) {
+	_, grpcServer, client := newTestServers()
+	now := metav1.Now()
+	_, err := client.GatewayV1alpha1().Consumers("team-a").Create(t.Context(), &gatewayv1alpha1.Consumer{
+		ObjectMeta: metav1.ObjectMeta{Name: "terminating-client", UID: "terminating-uid", DeletionTimestamp: &now},
+		Spec:       gatewayv1alpha1.ConsumerSpec{DisplayName: "正在删除的调用方"},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatalf("create terminating consumer: %v", err)
+	}
+
+	grpcClient := adminv1.NewConsumerKeyServiceClient(connectTestGRPCServer(t, grpcServer))
+	_, err = grpcClient.CreateConsumerKey(t.Context(), &adminv1.CreateConsumerKeyRequest{
+		Namespace:    "team-a",
+		ConsumerName: "terminating-client",
+	})
+	if status.Code(err) != codes.NotFound {
+		t.Errorf("CreateConsumerKey(terminating owner) code = %v, want NotFound", status.Code(err))
 	}
 }

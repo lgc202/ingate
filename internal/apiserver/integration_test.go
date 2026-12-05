@@ -343,6 +343,22 @@ func TestModelRouteDefaultingAndValidation(t *testing.T) {
 		t.Errorf("Create(ModelRoute).headers mismatch (-want +got):\n%s", diff)
 	}
 
+	authWithoutMode := map[string]any{
+		"grants": []any{map[string]any{"consumerName": "client-a"}},
+	}
+	missingMode := route.DeepCopy()
+	missingMode.SetName("missing-auth-mode")
+	missingMode.Object["spec"].(map[string]any)["authentication"] = authWithoutMode
+	if _, err := resources.Create(t.Context(), missingMode, metav1.CreateOptions{}); !apierrors.IsInvalid(err) {
+		t.Errorf("Create(ModelRoute grants without mode) error = %v, want Invalid", err)
+	}
+
+	update := created.DeepCopy()
+	update.Object["spec"].(map[string]any)["authentication"] = authWithoutMode
+	if _, err := resources.Update(t.Context(), update, metav1.UpdateOptions{}); !apierrors.IsInvalid(err) {
+		t.Errorf("Update(ModelRoute grants without mode) error = %v, want Invalid", err)
+	}
+
 	invalid := route.DeepCopy()
 	invalid.SetName("unsupported-match")
 	invalidRules := invalid.Object["spec"].(map[string]any)["rules"].([]any)

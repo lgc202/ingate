@@ -24,6 +24,10 @@ func (c *FakeGatewayV1alpha1) BackendSecurityPolicies(namespace string) v1alpha1
 	return newFakeBackendSecurityPolicies(c, namespace)
 }
 
+func (c *FakeGatewayV1alpha1) Consumers(namespace string) v1alpha1.ConsumerInterface {
+	return newFakeConsumers(c, namespace)
+}
+
 func (c *FakeGatewayV1alpha1) ConsumerKeys(namespace string) v1alpha1.ConsumerKeyInterface {
 	return newFakeConsumerKeys(c, namespace)
 }

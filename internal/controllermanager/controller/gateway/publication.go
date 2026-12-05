@@ -42,7 +42,12 @@ func (s *compilationSource) readPublication() publication {
 
 	if s.consumerKeys != nil {
 		for _, key := range s.consumerKeys.projected.List() {
-			if key.valid {
+			if !key.valid {
+				continue
+			}
+
+			consumer := s.consumers.projected.GetKey(path.Join(key.key.Namespace, key.consumerName))
+			if consumer != nil && (*consumer).DeletionTimestamp.IsZero() && (*consumer).UID == key.consumerUID {
 				p.consumerKeys = append(p.consumerKeys, key)
 			}
 		}

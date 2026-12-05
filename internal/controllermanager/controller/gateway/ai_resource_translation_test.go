@@ -66,6 +66,54 @@ func TestAIResourceTranslationReusesUnaffectedRules(t *testing.T) {
 	})
 }
 
+func TestAIResourceTranslationPublishesAndWithdrawsRouteGrants(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fixtures := twoEntryFixtures()
+		route := &fixtures.modelRoutes.Items[0]
+		route.Spec.Authentication = &gatewayv1alpha1.ModelRouteAuthentication{
+			Mode: gatewayv1alpha1.ClientAuthModeRequired,
+			Grants: []gatewayv1alpha1.ModelRouteGrant{{
+				ConsumerName: "client-a",
+				Models:       []string{"coding"},
+			}},
+		}
+
+		source, producers := newCompilationTestSource(t, fixtures)
+		startCompilationTestSource(t, source)
+		synctest.Wait()
+
+		const authorizationName = "model-authorization/team-a/coding"
+		const ruleName = "model/team-a/coding/rule/0"
+		var empty aiResourceTranslation
+		before := compileTestAITranslation(t, empty, source.readPublication())
+		want := &aidataplanev1.ModelRouteAuthorization{
+			Namespace: "team-a",
+			RouteName: "coding",
+			Grants: []*aidataplanev1.ModelRouteGrant{{
+				ConsumerName: "client-a",
+				Models:       []string{"coding"},
+			}},
+		}
+		got := before.sources[authorizationName].resource.GetModelRouteAuthorization()
+		if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+			t.Fatalf("route authorization mismatch (-want +got):\n%s", diff)
+		}
+
+		route.Spec.Authentication.Grants = nil
+		producers[reflect.TypeFor[*gatewayv1alpha1.ModelRoute]()].Modify(route.DeepCopy())
+		synctest.Wait()
+
+		after := compileTestAITranslation(t, before, source.readPublication())
+		if _, found := after.sources[authorizationName]; found {
+			t.Error("route authorization still published after removing its last grant")
+		}
+
+		if rule := after.sources[ruleName].resource.GetModelRule(); !rule.GetRequireConsumerAuth() {
+			t.Errorf("route after withdrawing grants = %v, want protected route", rule)
+		}
+	})
+}
+
 func TestAIResourceTranslationChangesRemainScoped(t *testing.T) {
 	for _, tt := range []struct {
 		name     string

@@ -99,6 +99,11 @@ func (c *aiResourceCompilation) addEntry(table *entryTable) error {
 			continue
 		}
 
+		if len(version.model.grants) > 0 {
+			name := "model-authorization/" + version.model.ResourceName()
+			c.sources[name] = aiResourceSource{modelAuthorization: version.model}
+		}
+
 		for i, rule := range version.model.rules {
 			match, ok := models[rule.matches[0].Name]
 			if !ok {

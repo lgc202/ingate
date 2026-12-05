@@ -7,12 +7,13 @@ import { ResourceName } from '../components/ResourceName';
 import { CredentialName } from '../components/CredentialPicker';
 import { namespaceSearch, timestamp, title, type ModelRoute } from '../domain/resources';
 import {
-  consumerKeyCoversRoute,
+  consumerHasRouteGrant,
   consumerKeyState,
   consumerKeyTitle,
   credentialTitle,
   policyState,
   type BackendSecurityPolicy,
+  type Consumer,
   type ConsumerKey,
   type Credential,
   type SecurityKind,
@@ -24,6 +25,8 @@ export function SecurityDetail({
   kind,
   resource,
   relatedModels = [],
+  consumer,
+  onOpenKeys,
   onClose,
   onEdit,
 }: {
@@ -31,12 +34,15 @@ export function SecurityDetail({
   kind: SecurityKind;
   resource: SecurityResource;
   relatedModels?: string[];
+  consumer?: Consumer;
+  onOpenKeys: (name: string) => void;
   onClose: () => void;
   onEdit: () => void;
 }) {
   const policy =
     kind === 'backend-security-policies' ? (resource as BackendSecurityPolicy) : undefined;
   const consumerKey = kind === 'consumer-keys' ? (resource as ConsumerKey) : undefined;
+  const caller = kind === 'consumers' ? (resource as Consumer) : undefined;
   const state = policy ? policyState(policy) : undefined;
   const keyState = consumerKey ? consumerKeyState(consumerKey) : undefined;
 
@@ -49,7 +55,9 @@ export function SecurityDetail({
           ? '认证策略详情'
           : consumerKey
             ? consumerKeyTitle(consumerKey)
-            : credentialTitle(resource as Credential)
+            : caller
+              ? title(caller)
+              : credentialTitle(resource as Credential)
       }
       onClose={onClose}
       footer={
@@ -57,8 +65,19 @@ export function SecurityDetail({
           <button type="button" className="button" onClick={onClose}>
             关闭
           </button>
+          {caller && (
+            <button type="button" className="button" onClick={() => onOpenKeys(caller.name)}>
+              管理密钥
+            </button>
+          )}
           <button type="button" className="button primary" onClick={onEdit}>
-            {policy ? '编辑策略' : consumerKey ? '编辑调用密钥' : '编辑 / 轮转密钥'}
+            {policy
+              ? '编辑策略'
+              : consumerKey
+                ? '编辑调用密钥'
+                : caller
+                  ? '编辑调用方'
+                  : '编辑 / 轮转密钥'}
           </button>
         </>
       }
@@ -68,7 +87,7 @@ export function SecurityDetail({
           <>
             <div className="kv-list">
               <div className="kv-row">
-                <span>上游凭据</span>
+                <span>服务凭据</span>
                 <strong>
                   <CredentialName namespace={namespace} name={policy.spec.apiKey.secretRef.name} />
                 </strong>
@@ -147,23 +166,25 @@ export function SecurityDetail({
                 <span>创建时间</span>
                 <strong className="mono">{timestamp(consumerKey.createTime)}</strong>
               </div>
+              <div className="kv-row">
+                <span>所属调用方</span>
+                <strong>{consumer ? title(consumer) : consumerKey.consumerName}</strong>
+              </div>
             </div>
-            <section className="drawer-section">
-              <h3>对外模型权限</h3>
-              {consumerKey.allowedModels && consumerKey.allowedModels.length > 0 ? (
-                <div className="kv-list">
-                  {consumerKey.allowedModels.map((model) => (
-                    <div className="kv-row" key={model}>
-                      <span>对外模型名</span>
-                      <strong className="mono">{model}</strong>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="muted">当前命名空间内的全部受保护模型。</p>
-              )}
-            </section>
-            <ConsumerKeyRouteLinks consumerKey={consumerKey} />
+          </>
+        ) : caller ? (
+          <>
+            <div className="kv-list">
+              <div className="kv-row">
+                <span>调用方名称</span>
+                <strong>{title(caller)}</strong>
+              </div>
+              <div className="kv-row">
+                <span>创建时间</span>
+                <strong>{timestamp(caller.createTime)}</strong>
+              </div>
+            </div>
+            <ConsumerRouteLinks consumer={caller} />
           </>
         ) : (
           <>
@@ -217,14 +238,14 @@ export function SecurityDetail({
   );
 }
 
-function ConsumerKeyRouteLinks({ consumerKey }: { consumerKey: ConsumerKey }) {
+function ConsumerRouteLinks({ consumer }: { consumer: Consumer }) {
   const [result, setResult] = useState<{ routes: ModelRoute[] } | { error: string }>();
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     setResult(undefined);
-    listModelRoutes(consumerKey.namespace, controller.signal).then(
+    listModelRoutes(consumer.namespace, controller.signal).then(
       (routes) => {
         if (!controller.signal.aborted) setResult({ routes });
       },
@@ -234,11 +255,11 @@ function ConsumerKeyRouteLinks({ consumerKey }: { consumerKey: ConsumerKey }) {
     );
 
     return () => controller.abort();
-  }, [consumerKey.namespace, retry]);
+  }, [consumer.namespace, retry]);
 
   const routes =
     result && 'routes' in result
-      ? result.routes.filter((route) => consumerKeyCoversRoute(consumerKey, route))
+      ? result.routes.filter((route) => consumerHasRouteGrant(consumer, route))
       : undefined;
 
   return (
@@ -265,6 +286,11 @@ function ConsumerKeyRouteLinks({ consumerKey }: { consumerKey: ConsumerKey }) {
                 >
                   {title(route)}
                 </Link>
+                <span className="muted">
+                  {route.authentication?.grants
+                    ?.find((grant) => grant.consumerName === consumer.name)
+                    ?.models?.join('、') || '此路由的全部模型'}
+                </span>
               </li>
             ))}
           </ul>

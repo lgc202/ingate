@@ -90,8 +90,14 @@ export type ClientAuthMode =
   | 'CLIENT_AUTH_MODE_NONE'
   | 'CLIENT_AUTH_MODE_REQUIRED';
 
+export interface ModelRouteGrant {
+  consumerName: string;
+  models?: string[];
+}
+
 export interface ModelRouteAuthentication {
   mode?: ClientAuthMode;
+  grants?: ModelRouteGrant[];
 }
 
 export interface ModelRoute extends Resource {
@@ -99,11 +105,6 @@ export interface ModelRoute extends Resource {
   rules?: ModelRule[];
   authentication?: ModelRouteAuthentication | null;
 }
-
-export type ModelRouteAccessScope = Pick<
-  ModelRoute,
-  'namespace' | 'displayName' | 'rules' | 'authentication'
-> & { name?: string };
 
 export function isModelRouteAuthRequired(route?: {
   authentication?: ModelRouteAuthentication | null;
@@ -288,6 +289,10 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
           mode: isModelRouteAuthRequired(route)
             ? 'CLIENT_AUTH_MODE_REQUIRED'
             : 'CLIENT_AUTH_MODE_NONE',
+          grants: (route.authentication?.grants ?? []).map((grant) => ({
+            consumerName: grant.consumerName,
+            models: grant.models ?? [],
+          })),
         },
       };
       break;

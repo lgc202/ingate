@@ -63,9 +63,18 @@ func validateResource(resource *aidataplanev1.Resource) error {
 			}
 		}
 
-		for _, model := range key.AllowedModels {
-			if strings.TrimSpace(model) == "" {
-				return errors.New("consumer key allowed_models must not contain blank entries")
+	case *aidataplanev1.Resource_ModelRouteAuthorization:
+		seen := make(map[string]bool, len(payload.ModelRouteAuthorization.Grants))
+		for _, grant := range payload.ModelRouteAuthorization.Grants {
+			if seen[grant.ConsumerName] {
+				return errors.New("model route authorization contains duplicate consumers")
+			}
+
+			seen[grant.ConsumerName] = true
+			for _, model := range grant.Models {
+				if strings.TrimSpace(model) == "" {
+					return errors.New("model route authorization contains blank models")
+				}
 			}
 		}
 	}

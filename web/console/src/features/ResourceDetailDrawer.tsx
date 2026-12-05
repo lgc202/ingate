@@ -26,7 +26,6 @@ import {
 } from '../domain/resources';
 import { credentialSummaryState } from '../domain/security';
 import { formatBaseURL } from '../domain/url';
-import { RouteConsumerKeyEditor } from './ConsumerKeyEditor';
 import { ModelRouteAccess } from './ModelRouteAccess';
 
 export function ResourceDetailDrawer({
@@ -49,90 +48,74 @@ export function ResourceDetailDrawer({
   onViewBackendRoutes?: (backend: Backend, targetKind: 'http-routes' | 'mcp-routes') => void;
 }) {
   const modelRoute = kind === 'model-routes' ? (resource as ModelRoute) : undefined;
-  const [creatingKey, setCreatingKey] = useState(false);
-  const [keyRevision, setKeyRevision] = useState(0);
 
   return (
-    <>
-      <Drawer
-        namespace={namespace}
-        title={title(resource)}
-        active={!creatingKey}
-        onClose={onClose}
-        footer={
-          <>
-            <button type="button" className="button" onClick={onClose}>
-              关闭
-            </button>
-            <button type="button" className="button primary" onClick={onEdit}>
-              编辑{labels[kind]}
-            </button>
-          </>
-        }
-      >
-        <div className="drawer-detail">
-          <div className="kv-list">
-            <div className="kv-row">
-              <span>类型</span>
-              <strong>{labels[kind]}</strong>
-            </div>
-            <div className="kv-row">
-              <span>创建时间</span>
-              <strong className="mono">{timestamp(resource.createTime)}</strong>
-            </div>
+    <Drawer
+      namespace={namespace}
+      title={title(resource)}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="button" onClick={onClose}>
+            关闭
+          </button>
+          <button type="button" className="button primary" onClick={onEdit}>
+            编辑{labels[kind]}
+          </button>
+        </>
+      }
+    >
+      <div className="drawer-detail">
+        <div className="kv-list">
+          <div className="kv-row">
+            <span>类型</span>
+            <strong>{labels[kind]}</strong>
           </div>
-
-          {kind === 'gateways' && (
-            <GatewayDrawerBody gateway={resource as Gateway} onViewRoutes={onViewGatewayRoutes} />
-          )}
-          {kind === 'backends' && (
-            <BackendDrawerBody backend={resource as Backend} onViewRoutes={onViewBackendRoutes} />
-          )}
-          {kind === 'ai-backends' && (
-            <AIBackendDrawerBody
-              model={resource as AIBackend}
-              onViewRoutes={onViewAIBackendRoutes}
-            />
-          )}
-          {modelRoute && (
-            <>
-              <ModelRouteAccess
-                route={modelRoute}
-                revision={keyRevision}
-                onCreateKey={() => setCreatingKey(true)}
-              />
-              <ModelRouteDrawerBody namespace={namespace} route={modelRoute} />
-            </>
-          )}
-          {kind === 'http-routes' && (
-            <HTTPRouteDrawerBody namespace={namespace} route={resource as HTTPRoute} />
-          )}
-          {kind === 'mcp-routes' && (
-            <MCPRouteDrawerBody namespace={namespace} route={resource as MCPRoute} />
-          )}
-
-          <details className="technical">
-            <summary>技术标识</summary>
-            <dl>
-              <dt>命名空间</dt>
-              <dd>{resource.namespace}</dd>
-              <dt>稳定标识</dt>
-              <dd>{resource.name}</dd>
-              <dt>版本</dt>
-              <dd>{resource.version}</dd>
-            </dl>
-          </details>
+          <div className="kv-row">
+            <span>创建时间</span>
+            <strong className="mono">{timestamp(resource.createTime)}</strong>
+          </div>
         </div>
-      </Drawer>
-      {modelRoute && creatingKey && (
-        <RouteConsumerKeyEditor
-          route={modelRoute}
-          returnLabel="返回路由详情"
-          onClose={() => setCreatingKey(false)}
-          onCreated={() => setKeyRevision((current) => current + 1)}
-        />
-      )}
-    </>
+
+        {kind === 'gateways' && (
+          <GatewayDrawerBody gateway={resource as Gateway} onViewRoutes={onViewGatewayRoutes} />
+        )}
+        {kind === 'backends' && (
+          <BackendDrawerBody backend={resource as Backend} onViewRoutes={onViewBackendRoutes} />
+        )}
+        {kind === 'ai-backends' && (
+          <AIBackendDrawerBody model={resource as AIBackend} onViewRoutes={onViewAIBackendRoutes} />
+        )}
+        {modelRoute && (
+          <>
+            {isModelRouteAuthRequired(modelRoute) ? (
+              <ModelRouteAccess route={modelRoute} />
+            ) : (
+              <p className="muted">公开访问</p>
+            )}
+            <ModelRouteDrawerBody namespace={namespace} route={modelRoute} />
+          </>
+        )}
+        {kind === 'http-routes' && (
+          <HTTPRouteDrawerBody namespace={namespace} route={resource as HTTPRoute} />
+        )}
+        {kind === 'mcp-routes' && (
+          <MCPRouteDrawerBody namespace={namespace} route={resource as MCPRoute} />
+        )}
+
+        <details className="technical">
+          <summary>技术标识</summary>
+          <dl>
+            <dt>命名空间</dt>
+            <dd>{resource.namespace}</dd>
+            <dt>稳定标识</dt>
+            <dd>{resource.name}</dd>
+            <dt>版本</dt>
+            <dd>{resource.version}</dd>
+          </dl>
+        </details>
+      </div>
+    </Drawer>
   );
 }
 
@@ -179,7 +162,7 @@ function BackendDrawerBody({
   return (
     <section className="drawer-section">
       <div className="drawer-section-head">
-        <h3>上游连接</h3>
+        <h3>服务连接</h3>
         {onViewRoutes && (
           <div className="cell-links">
             <button
@@ -281,7 +264,7 @@ function AIBackendDrawerBody({
             </strong>
           </div>
           <div className="kv-row">
-            <span>上游地址</span>
+            <span>服务地址</span>
             <strong className="mono">{url || refName || '未配置'}</strong>
           </div>
           {backend?.tls?.sni && (
@@ -292,7 +275,7 @@ function AIBackendDrawerBody({
           )}
           {(backend?.endpoints?.length ?? 0) > 1 && (
             <div className="kv-row">
-              <span>上游节点</span>
+              <span>服务节点</span>
               <strong className="mono">
                 {backend!
                   .endpoints!.map((ep) => `${ep.address}:${ep.port} (w=${ep.weight})`)
@@ -301,7 +284,7 @@ function AIBackendDrawerBody({
             </div>
           )}
           <div className="kv-row">
-            <span>上游 API Key</span>
+            <span>服务凭据</span>
             <strong>
               {summary ? (
                 <span className="inline-status">
@@ -319,7 +302,7 @@ function AIBackendDrawerBody({
       </section>
       <section className="drawer-section">
         <div className="drawer-section-head">
-          <h3>上游可用模型</h3>
+          <h3>可用模型</h3>
           <button
             type="button"
             className="button small"
@@ -327,7 +310,7 @@ function AIBackendDrawerBody({
             onClick={() => void probeModels()}
           >
             <RefreshCw className={discovering ? 'spinning' : ''} />
-            {discovering ? '探测中…' : discovered ? '重新探测' : '探测 /models'}
+            {discovering ? '获取中…' : discovered ? '刷新列表' : '获取模型列表'}
           </button>
         </div>
         {discoverError ? (
@@ -348,10 +331,10 @@ function AIBackendDrawerBody({
               ))}
             </div>
           ) : (
-            <p className="muted">上游 /models 返回了空列表。</p>
+            <p className="muted">此服务暂无可用模型。</p>
           )
         ) : (
-          <p className="muted">点击「探测 /models」实时查看该上游提供商暴露的模型 ID。</p>
+          <p className="muted">可从服务读取当前支持的模型。</p>
         )}
       </section>
     </>

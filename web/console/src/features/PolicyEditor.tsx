@@ -95,7 +95,7 @@ export function PolicyEditor({
                 {error}
               </div>
             )}
-            <Section title="上游凭据">
+            <Section title="服务凭据">
               <Field
                 label="API Key"
                 help="策略与模型服务、凭据位于同一 Namespace。多个策略绑定同一模型服务时，Controller 将报告冲突。"

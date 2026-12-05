@@ -23,6 +23,7 @@ type resourceFixtures struct {
 	mcpRoutes    gatewayv1alpha1.MCPRouteList
 	policies     gatewayv1alpha1.BackendSecurityPolicyList
 	secrets      corev1.SecretList
+	consumers    gatewayv1alpha1.ConsumerList
 	consumerKeys gatewayv1alpha1.ConsumerKeyList
 }
 
@@ -81,6 +82,9 @@ func setTestResources(t *testing.T, reconciler *Reconciler, fixtures resourceFix
 		},
 		secrets: &resourceSource[*corev1.Secret, credentialSecret]{
 			projected: krt.NewStaticCollection(nil, compileTestObjects(fixtures.secrets.Items, compileCredentialSecret), stop),
+		},
+		consumers: &resourceSource[*gatewayv1alpha1.Consumer, gatewayv1alpha1.Consumer]{
+			projected: krt.NewStaticCollection(nil, compileTestObjects(fixtures.consumers.Items, projectConsumer), stop),
 		},
 		consumerKeys: &resourceSource[*gatewayv1alpha1.ConsumerKey, compiledConsumerKey]{
 			projected: krt.NewStaticCollection(nil, compileTestObjects(fixtures.consumerKeys.Items, compileConsumerKey), stop),

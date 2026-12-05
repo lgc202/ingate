@@ -36,9 +36,12 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1alpha1.BackendSpec{}.OpenAPIModelName():                  schema_pkg_apis_gateway_v1alpha1_BackendSpec(ref),
 		v1alpha1.BackendStatus{}.OpenAPIModelName():                schema_pkg_apis_gateway_v1alpha1_BackendStatus(ref),
 		v1alpha1.BackendTLSSettings{}.OpenAPIModelName():           schema_pkg_apis_gateway_v1alpha1_BackendTLSSettings(ref),
+		v1alpha1.Consumer{}.OpenAPIModelName():                     schema_pkg_apis_gateway_v1alpha1_Consumer(ref),
 		v1alpha1.ConsumerKey{}.OpenAPIModelName():                  schema_pkg_apis_gateway_v1alpha1_ConsumerKey(ref),
 		v1alpha1.ConsumerKeyList{}.OpenAPIModelName():              schema_pkg_apis_gateway_v1alpha1_ConsumerKeyList(ref),
 		v1alpha1.ConsumerKeySpec{}.OpenAPIModelName():              schema_pkg_apis_gateway_v1alpha1_ConsumerKeySpec(ref),
+		v1alpha1.ConsumerList{}.OpenAPIModelName():                 schema_pkg_apis_gateway_v1alpha1_ConsumerList(ref),
+		v1alpha1.ConsumerSpec{}.OpenAPIModelName():                 schema_pkg_apis_gateway_v1alpha1_ConsumerSpec(ref),
 		v1alpha1.Endpoint{}.OpenAPIModelName():                     schema_pkg_apis_gateway_v1alpha1_Endpoint(ref),
 		v1alpha1.Gateway{}.OpenAPIModelName():                      schema_pkg_apis_gateway_v1alpha1_Gateway(ref),
 		v1alpha1.GatewayList{}.OpenAPIModelName():                  schema_pkg_apis_gateway_v1alpha1_GatewayList(ref),
@@ -61,6 +64,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1alpha1.MCPRouteStatus{}.OpenAPIModelName():               schema_pkg_apis_gateway_v1alpha1_MCPRouteStatus(ref),
 		v1alpha1.ModelRoute{}.OpenAPIModelName():                   schema_pkg_apis_gateway_v1alpha1_ModelRoute(ref),
 		v1alpha1.ModelRouteAuthentication{}.OpenAPIModelName():     schema_pkg_apis_gateway_v1alpha1_ModelRouteAuthentication(ref),
+		v1alpha1.ModelRouteGrant{}.OpenAPIModelName():              schema_pkg_apis_gateway_v1alpha1_ModelRouteGrant(ref),
 		v1alpha1.ModelRouteList{}.OpenAPIModelName():               schema_pkg_apis_gateway_v1alpha1_ModelRouteList(ref),
 		v1alpha1.ModelRouteMatch{}.OpenAPIModelName():              schema_pkg_apis_gateway_v1alpha1_ModelRouteMatch(ref),
 		v1alpha1.ModelRouteRule{}.OpenAPIModelName():               schema_pkg_apis_gateway_v1alpha1_ModelRouteRule(ref),
@@ -1028,11 +1032,53 @@ func schema_pkg_apis_gateway_v1alpha1_BackendTLSSettings(ref common.ReferenceCal
 	}
 }
 
+func schema_pkg_apis_gateway_v1alpha1_Consumer(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "Consumer 标识同一命名空间内的下游调用方。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(metav1.ObjectMeta{}.OpenAPIModelName()),
+						},
+					},
+					"spec": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(v1alpha1.ConsumerSpec{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"spec"},
+			},
+		},
+		Dependencies: []string{
+			v1alpha1.ConsumerSpec{}.OpenAPIModelName(), metav1.ObjectMeta{}.OpenAPIModelName()},
+	}
+}
+
 func schema_pkg_apis_gateway_v1alpha1_ConsumerKey(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "ConsumerKey 声明签发给下游调用方的虚拟 API Key 哈希及模型访问权限，不保存明文密钥。",
+				Description: "ConsumerKey 保存下游调用方的密钥哈希与凭证状态。",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"kind": {
@@ -1122,7 +1168,7 @@ func schema_pkg_apis_gateway_v1alpha1_ConsumerKeySpec(ref common.ReferenceCallba
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "ConsumerKeySpec 定义虚拟 API Key 的不可变身份哈希与可编辑访问控制属性。",
+				Description: "ConsumerKeySpec 定义调用方引用及密钥的生命周期。",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"displayName": {
@@ -1156,23 +1202,12 @@ func schema_pkg_apis_gateway_v1alpha1_ConsumerKeySpec(ref common.ReferenceCallba
 							Format:      "",
 						},
 					},
-					"allowedModels": {
-						VendorExtensible: spec.VendorExtensible{
-							Extensions: spec.Extensions{
-								"x-kubernetes-list-type": "atomic",
-							},
-						},
+					"consumerName": {
 						SchemaProps: spec.SchemaProps{
-							Description: "AllowedModels 限制允许调用的客户端模型名；为空表示不限同空间内受保护模型。",
-							Type:        []string{"array"},
-							Items: &spec.SchemaOrArray{
-								Schema: &spec.Schema{
-									SchemaProps: spec.SchemaProps{
-										Type:   []string{"string"},
-										Format: "",
-									},
-								},
-							},
+							Description: "ConsumerName 引用同一命名空间的调用方，创建后不可变。",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
 						},
 					},
 					"expiresAt": {
@@ -1182,11 +1217,81 @@ func schema_pkg_apis_gateway_v1alpha1_ConsumerKeySpec(ref common.ReferenceCallba
 						},
 					},
 				},
-				Required: []string{"keyPrefix", "keyHash", "enabled"},
+				Required: []string{"keyPrefix", "keyHash", "enabled", "consumerName"},
 			},
 		},
 		Dependencies: []string{
 			metav1.Time{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_gateway_v1alpha1_ConsumerList(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ConsumerList 保存一页调用方。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(metav1.ListMeta{}.OpenAPIModelName()),
+						},
+					},
+					"items": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(v1alpha1.Consumer{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"items"},
+			},
+		},
+		Dependencies: []string{
+			v1alpha1.Consumer{}.OpenAPIModelName(), metav1.ListMeta{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_gateway_v1alpha1_ConsumerSpec(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ConsumerSpec 保存调用方的可编辑属性。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"displayName": {
+						SchemaProps: spec.SchemaProps{
+							Description: "DisplayName 用于控制台展示，路由与密钥通过资源名称引用调用方。",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"displayName"},
+			},
+		},
 	}
 }
 
@@ -2076,7 +2181,67 @@ func schema_pkg_apis_gateway_v1alpha1_ModelRouteAuthentication(ref common.Refere
 							Format:      "",
 						},
 					},
+					"grants": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Grants 授权同一命名空间的调用方访问本路由。Required 下省略授权则拒绝所有调用方。",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(v1alpha1.ModelRouteGrant{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
 				},
+			},
+		},
+		Dependencies: []string{
+			v1alpha1.ModelRouteGrant{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_gateway_v1alpha1_ModelRouteGrant(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ModelRouteGrant 保存一个调用方在当前模型路由内的权限。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"consumerName": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"models": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Models 按请求中的模型名精确匹配，省略时允许调用本路由匹配的所有模型。",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"consumerName"},
 			},
 		},
 	}

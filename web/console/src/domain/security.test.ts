@@ -1,10 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ModelRoute } from './resources.ts';
+import { resourceSpec, type ModelRoute } from './resources.ts';
 import {
-  consumerKeyCoversRoute,
+  consumerHasRouteGrant,
   consumerKeyState,
-  modelRouteKeyGrants,
   policyState,
   type BackendSecurityPolicy,
   type ConsumerKey,
@@ -85,6 +84,7 @@ test('调用密钥按停用与过期时间区分状态', () => {
   const base: ConsumerKey = {
     namespace: 'team-a',
     name: 'ck-1',
+    consumerName: 'client-a',
     displayName: '测试密钥',
     keyPrefix: 'sk-ig-123456',
     version: '1',
@@ -109,7 +109,10 @@ const route: ModelRoute = {
   namespace: 'dev',
   version: '1',
   displayName: '研发模型',
-  authentication: { mode: 'CLIENT_AUTH_MODE_REQUIRED' },
+  authentication: {
+    mode: 'CLIENT_AUTH_MODE_REQUIRED',
+    grants: [{ consumerName: 'client-a', models: ['coding'] }],
+  },
   rules: [
     {
       matches: [{ headers: [{ name: 'x-ai-eg-model', value: 'coding' }] }],
@@ -118,59 +121,32 @@ const route: ModelRoute = {
   ],
 };
 
-function makeKey(name: string, fields: Partial<ConsumerKey> = {}): ConsumerKey {
-  return {
-    name,
-    namespace: 'dev',
-    version: '1',
-    displayName: name,
-    keyPrefix: 'key-prefix',
-    ...fields,
-  };
-}
+test('授权按调用方和显式路由配置显示，同名模型不会自动获得授权', () => {
+  const consumer = { name: 'client-a', namespace: 'dev', version: '1', displayName: '研发客户端' };
 
-test('路由只展示同空间有效密钥，并按原始对外模型名分组', () => {
-  const now = new Date('2026-12-05T00:00:00Z');
-  const global = makeKey('global');
-  const coding = makeKey('coding', { allowedModels: ['coding'] });
-  const keys = [
-    global,
-    coding,
-    makeKey('upstream', { allowedModels: ['upstream-model'] }),
-    makeKey('case-mismatch', { allowedModels: ['Coding'] }),
-    makeKey('expired', { expiresAt: now.toISOString() }),
-    makeKey('disabled', { disabled: true }),
-    makeKey('other-namespace', { namespace: 'other' }),
-  ];
-
-  const grants = modelRouteKeyGrants(route, keys, now);
-
-  assert.equal(grants.matchesAll, false);
-  assert.deepEqual(grants.all, [global]);
-  assert.deepEqual([...grants.byModel], [['coding', [coding]]]);
-});
-
-test('同名受保护路由都匹配授权，通配路由展示密钥指定的模型名', () => {
-  const key = makeKey('limited', { allowedModels: ['coding', 'embedding'] });
-  const wildcard: ModelRoute = {
-    ...route,
-    rules: [{ matches: [{ headers: [] }], backendRefs: [{ name: 'backend' }] }],
-  };
-
-  assert.equal(consumerKeyCoversRoute(key, route), true);
-  assert.equal(consumerKeyCoversRoute(key, { ...route, name: 'same-alias' }), true);
-  assert.equal(consumerKeyCoversRoute(key, { ...route, authentication: null }), false);
-  assert.equal(consumerKeyCoversRoute(key, { ...route, namespace: 'other' }), false);
+  assert.equal(consumerHasRouteGrant(consumer, route), true);
+  assert.equal(consumerHasRouteGrant(consumer, { ...route, namespace: 'other' }), false);
+  assert.equal(consumerHasRouteGrant(consumer, { ...route, authentication: null }), false);
+  assert.equal(consumerHasRouteGrant({ ...consumer, name: 'client-b' }, route), false);
   assert.equal(
-    consumerKeyCoversRoute(makeKey('unknown', { allowedModels: ['Coding'] }), route),
+    consumerHasRouteGrant(consumer, {
+      ...route,
+      name: 'same-model',
+      authentication: { mode: 'CLIENT_AUTH_MODE_REQUIRED' },
+    }),
     false,
   );
-  assert.equal(consumerKeyCoversRoute(key, wildcard), true);
-  assert.deepEqual(
-    [...modelRouteKeyGrants(wildcard, [key]).byModel],
-    [
-      ['coding', [key]],
-      ['embedding', [key]],
-    ],
-  );
+});
+
+test('编辑模型路由保留已有授权并将省略的模型范围规范为空数组', () => {
+  const authentication = {
+    ...route.authentication!,
+    grants: [...route.authentication!.grants!, { consumerName: 'client-b' }],
+  };
+  const editable = resourceSpec('model-routes', { ...route, authentication });
+
+  assert.deepEqual(editable.authentication?.grants, [
+    { consumerName: 'client-a', models: ['coding'] },
+    { consumerName: 'client-b', models: [] },
+  ]);
 });

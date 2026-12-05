@@ -12,16 +12,28 @@ import (
 
 // ModelRoute 保存单行路由投影，JSON 数组保留配置的声明顺序。
 type ModelRoute struct {
-	ID          uint64             `gorm:"column:id;primaryKey;autoIncrement"`
-	Namespace   string             `gorm:"column:namespace"`
-	Name        string             `gorm:"column:name"`
-	DisplayName string             `gorm:"column:display_name"`
-	AuthMode    string             `gorm:"column:auth_mode"`
-	Version     string             `gorm:"column:version"`
-	CreatedAt   time.Time          `gorm:"column:created_at;autoCreateTime:false"`
-	UpdatedAt   time.Time          `gorm:"column:updated_at;autoCreateTime;autoUpdateTime"`
-	Parents     []ModelRouteParent `gorm:"column:parents;serializer:json"`
-	Rules       []ModelRouteRule   `gorm:"column:rules;serializer:json"`
+	ID             uint64                    `gorm:"column:id;primaryKey;autoIncrement"`
+	Namespace      string                    `gorm:"column:namespace"`
+	Name           string                    `gorm:"column:name"`
+	DisplayName    string                    `gorm:"column:display_name"`
+	Authentication *ModelRouteAuthentication `gorm:"column:authentication;serializer:json"`
+	Version        string                    `gorm:"column:version"`
+	CreatedAt      time.Time                 `gorm:"column:created_at;autoCreateTime:false"`
+	UpdatedAt      time.Time                 `gorm:"column:updated_at;autoCreateTime;autoUpdateTime"`
+	Parents        []ModelRouteParent        `gorm:"column:parents;serializer:json"`
+	Rules          []ModelRouteRule          `gorm:"column:rules;serializer:json"`
+}
+
+// ModelRouteAuthentication 保存路由鉴权与授权配置。
+type ModelRouteAuthentication struct {
+	Mode   string            `json:"mode"`
+	Grants []ModelRouteGrant `json:"grants,omitempty"`
+}
+
+// ModelRouteGrant 保存调用方在本路由可访问的模型。
+type ModelRouteGrant struct {
+	ConsumerName string   `json:"consumerName"`
+	Models       []string `json:"models,omitempty"`
 }
 
 // ModelRouteParent 保存路由 JSON 中的一个 Gateway 引用。
@@ -96,7 +108,7 @@ func (s *Store) UpsertModelRoute(ctx context.Context, route ModelRoute) error {
 		}
 
 		if err := tx.Model(&row).
-			Select("display_name", "auth_mode", "version", "created_at", "parents", "rules").
+			Select("display_name", "authentication", "version", "created_at", "parents", "rules").
 			Updates(&route).Error; err != nil {
 			return fmt.Errorf("update ModelRoute projection: %w", err)
 		}

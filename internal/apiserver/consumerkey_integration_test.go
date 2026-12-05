@@ -23,15 +23,32 @@ func TestConsumerKeyHTTPValidationAndImmutability(t *testing.T) {
 		t.Fatalf("create Gateway client: %v", err)
 	}
 
+	consumers := client.GatewayV1alpha1().Consumers("team-a")
+	owner, err := consumers.Create(t.Context(), &gatewayv1alpha1.Consumer{
+		ObjectMeta: metav1.ObjectMeta{Name: "client-a"},
+		Spec:       gatewayv1alpha1.ConsumerSpec{DisplayName: "客服客户端"},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatalf("Create(Consumer): %v", err)
+	}
+
 	resources := client.GatewayV1alpha1().ConsumerKeys("team-a")
 	key := &gatewayv1alpha1.ConsumerKey{
-		ObjectMeta: metav1.ObjectMeta{Name: "consumerkey-test"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "consumerkey-test",
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: gatewayv1alpha1.SchemeGroupVersion.String(),
+				Kind:       "Consumer",
+				Name:       owner.Name,
+				UID:        owner.UID,
+			}},
+		},
 		Spec: gatewayv1alpha1.ConsumerKeySpec{
-			DisplayName:   "客服生产密钥",
-			KeyPrefix:     "sk-ig-a8f3k2",
-			KeyHash:       "sha256:" + strings.Repeat("a", 64),
-			Enabled:       true,
-			AllowedModels: []string{"deepseek-test"},
+			DisplayName:  "客服生产密钥",
+			KeyPrefix:    "sk-ig-a8f3k2",
+			KeyHash:      "sha256:" + strings.Repeat("a", 64),
+			Enabled:      true,
+			ConsumerName: "client-a",
 		},
 	}
 
@@ -44,9 +61,33 @@ func TestConsumerKeyHTTPValidationAndImmutability(t *testing.T) {
 		t.Errorf("Create(ConsumerKey) = %+v, want team-a generation 1", created)
 	}
 
+	matching, err := resources.List(t.Context(), metav1.ListOptions{FieldSelector: "spec.consumerName=client-a"})
+	if err != nil || len(matching.Items) != 1 || matching.Items[0].Name != created.Name {
+		t.Fatalf("list ConsumerKey for owner = %v, %v", matching, err)
+	}
+
+	other, err := resources.List(t.Context(), metav1.ListOptions{FieldSelector: "spec.consumerName=client-b"})
+	if err != nil || len(other.Items) != 0 {
+		t.Fatalf("list ConsumerKey for another owner = %v, %v", other, err)
+	}
+
+	wrongOwner, err := resources.List(t.Context(), metav1.ListOptions{
+		FieldSelector: "spec.consumerName=client-a,metadata.ownerReferences.uid=another-uid",
+	})
+	if err != nil || len(wrongOwner.Items) != 0 {
+		t.Fatalf("list ConsumerKey for another owner instance = %v, %v", wrongOwner, err)
+	}
+
+	sameOwner, err := resources.List(t.Context(), metav1.ListOptions{
+		FieldSelector: "spec.consumerName=client-a,metadata.ownerReferences.uid=" + string(owner.UID),
+	})
+	if err != nil || len(sameOwner.Items) != 1 || sameOwner.Items[0].Name != created.Name {
+		t.Fatalf("list ConsumerKey for current owner instance = %v, %v", sameOwner, err)
+	}
+
 	mutable := created.DeepCopy()
 	mutable.Spec.Enabled = false
-	mutable.Spec.AllowedModels = []string{"deepseek-test", "deepseek-flash"}
+	mutable.Spec.DisplayName = "已停用"
 	updated, err := resources.Update(t.Context(), mutable, metav1.UpdateOptions{})
 	if err != nil {
 		t.Fatalf("Update(ConsumerKey mutable fields): %v", err)

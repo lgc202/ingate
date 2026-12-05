@@ -12,6 +12,7 @@ import (
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
+	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
 // aiResourceTranslation 由单个 Reconcile Worker 持有最近有效的只读转换结果。
@@ -40,17 +41,18 @@ type aiMCPTargetTranslation struct {
 // aiResourceSource 只记录生成一个命名资源所需的输入；领域结果来自只读计算图。
 // refs 由本次候选独立拥有，不能向上次消息追加入口引用。
 type aiResourceSource struct {
-	authentication *credentialSecret
-	consumerKey    *compiledConsumerKey
-	entry          *listenerEntry
-	model          *modelRoute
-	ruleIndex      int
-	modelTarget    *aidataplanev1.ModelTarget
-	mcp            *mcpRoute
-	mcpBackend     string
-	mcpTarget      string
-	refs           []aiEntryReference
-	resource       *aidataplanev1.Resource
+	authentication     *credentialSecret
+	consumerKey        *compiledConsumerKey
+	modelAuthorization *modelRoute
+	entry              *listenerEntry
+	model              *modelRoute
+	ruleIndex          int
+	modelTarget        *aidataplanev1.ModelTarget
+	mcp                *mcpRoute
+	mcpBackend         string
+	mcpTarget          string
+	refs               []aiEntryReference
+	resource           *aidataplanev1.Resource
 }
 
 type aiEntryReference struct {
@@ -135,6 +137,11 @@ func (s aiResourceSource) same(previous aiResourceSource) bool {
 		return previous.consumerKey != nil && sameConsumerKey(s.consumerKey, previous.consumerKey)
 	}
 
+	if s.modelAuthorization != nil {
+		return previous.modelAuthorization != nil &&
+			slices.EqualFunc(s.modelAuthorization.grants, previous.modelAuthorization.grants, sameModelRouteGrant)
+	}
+
 	if s.entry != nil {
 		return previous.entry != nil && s.entry.listener.Port == previous.entry.listener.Port &&
 			s.entry.ResourceName() == previous.entry.ResourceName() && s.entry.listener.Hostname == previous.entry.listener.Hostname
@@ -173,10 +180,10 @@ func (s aiResourceSource) compile(name string) *aidataplanev1.Resource {
 
 	if s.consumerKey != nil {
 		compiled := &aidataplanev1.ConsumerKey{
-			Namespace:     s.consumerKey.key.Namespace,
-			Name:          s.consumerKey.key.Name,
-			KeyHash:       s.consumerKey.keyHash,
-			AllowedModels: slices.Clone(s.consumerKey.allowedModels),
+			Namespace:    s.consumerKey.key.Namespace,
+			Name:         s.consumerKey.key.Name,
+			KeyHash:      s.consumerKey.keyHash,
+			ConsumerName: s.consumerKey.consumerName,
 		}
 		if s.consumerKey.expiresAt != nil {
 			compiled.ExpiresAt = timestamppb.New(*s.consumerKey.expiresAt)
@@ -185,6 +192,21 @@ func (s aiResourceSource) compile(name string) *aidataplanev1.Resource {
 		return &aidataplanev1.Resource{
 			Name:    name,
 			Payload: &aidataplanev1.Resource_ConsumerKey{ConsumerKey: compiled},
+		}
+	}
+
+	if route := s.modelAuthorization; route != nil {
+		authorization := &aidataplanev1.ModelRouteAuthorization{Namespace: route.Namespace, RouteName: route.Name}
+		for _, grant := range route.grants {
+			authorization.Grants = append(authorization.Grants, &aidataplanev1.ModelRouteGrant{
+				ConsumerName: grant.ConsumerName,
+				Models:       slices.Clone(grant.Models),
+			})
+		}
+
+		return &aidataplanev1.Resource{
+			Name:    name,
+			Payload: &aidataplanev1.Resource_ModelRouteAuthorization{ModelRouteAuthorization: authorization},
 		}
 	}
 
@@ -254,7 +276,7 @@ func compareAIEntryReferences(a, b aiEntryReference) int {
 }
 
 func sameConsumerKey(a, b *compiledConsumerKey) bool {
-	if a.key != b.key || a.keyHash != b.keyHash || !slices.Equal(a.allowedModels, b.allowedModels) {
+	if a.key != b.key || a.keyHash != b.keyHash || a.consumerName != b.consumerName {
 		return false
 	}
 
@@ -263,4 +285,8 @@ func sameConsumerKey(a, b *compiledConsumerKey) bool {
 	}
 
 	return a.expiresAt == nil || a.expiresAt.Equal(*b.expiresAt)
+}
+
+func sameModelRouteGrant(a, b gatewayv1alpha1.ModelRouteGrant) bool {
+	return a.ConsumerName == b.ConsumerName && slices.Equal(a.Models, b.Models)
 }

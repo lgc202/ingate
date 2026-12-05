@@ -227,6 +227,10 @@ export function App() {
     next.set('namespace', trimmed);
     next.delete('gatewayName');
     next.delete('backendName');
+    if (trimmed !== namespace && next.get('view') === 'consumer-keys') {
+      next.set('view', 'consumers');
+      next.delete('consumerName');
+    }
     setParams(next);
     namespaceMenu.current?.removeAttribute('open');
   };

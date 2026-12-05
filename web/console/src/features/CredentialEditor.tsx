@@ -49,7 +49,7 @@ export function CredentialEditor({
     <Drawer
       size="compact"
       namespace={namespace}
-      title={observed ? '编辑凭据' : '新建凭据'}
+      title={observed ? '编辑服务凭据' : '新建服务凭据'}
       onClose={close}
       footer={
         <>
@@ -79,7 +79,7 @@ export function CredentialEditor({
           </Field>
           <Field
             label={observed ? '新的 API Key（留空保持不变）' : 'API Key'}
-            help="仅用于保存或轮转上游提供商密钥，保存后不再明文展示。"
+            help="填写模型服务提供的 API Key，保存后无法查看明文。"
           >
             <input
               aria-label="API Key"
