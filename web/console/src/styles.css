@@ -2403,7 +2403,13 @@ dialog::backdrop {
 .curl-controls {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.call-example-head {
+  flex-wrap: wrap;
 }
 
 .segmented.compact {
@@ -2626,6 +2632,55 @@ dialog::backdrop {
   line-height: 1.55;
   overflow-x: auto;
   white-space: pre;
+}
+
+.model-test-options {
+  margin-bottom: 12px;
+}
+
+.model-test-form textarea {
+  width: 100%;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.model-test-actions,
+.model-test-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.model-test-actions {
+  margin-top: 12px;
+}
+
+.model-test-result {
+  display: grid;
+  gap: 8px;
+}
+
+.model-test-summary {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.model-test-summary strong {
+  color: var(--text);
+}
+
+.model-test-result .code-snippet {
+  max-height: 16rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 /* ===== Responsive ===== */

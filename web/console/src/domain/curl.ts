@@ -1,4 +1,4 @@
-import type { Gateway } from './resources.ts';
+import type { Listener } from './resources.ts';
 
 export type ModelEndpointKind = 'chat-completions' | 'responses';
 
@@ -7,28 +7,61 @@ export interface GatewayEndpoint {
   hostHeader?: string;
 }
 
+export const developmentGateway = {
+  listenerPort: 8080,
+  origin: 'http://127.0.0.1:18088',
+  proxyPath: '/__ingate/model-test',
+  hostHeader: 'x-ingate-model-test-host',
+};
+
 export function resolveGatewayAddress(
-  gateway: Gateway | undefined,
-  sectionName?: string,
-): GatewayEndpoint {
-  const listeners = gateway?.listeners ?? [];
-  const listener =
-    (sectionName ? listeners.find((item) => item.name === sectionName) : undefined) ?? listeners[0];
-  const port = listener?.port ?? 8080;
-  const hostname = listener?.hostname?.trim() ?? '';
-
-  if (!hostname || hostname === '*') {
-    return { baseURL: `http://127.0.0.1:${port}` };
-  }
-
-  if (hostname.startsWith('*.') && hostname.length > 2) {
+  listener: Listener,
+  localDevelopment = false,
+): GatewayEndpoint | undefined {
+  const { port } = listener;
+  const hostname = listener.hostname?.trim() ?? '';
+  const host = hostname.startsWith('*.') ? `api.${hostname.slice(2)}` : hostname;
+  if (localDevelopment && port === developmentGateway.listenerPort) {
     return {
-      baseURL: `http://127.0.0.1:${port}`,
-      hostHeader: `api.${hostname.slice(2)}`,
+      baseURL: developmentGateway.origin,
+      hostHeader: host && host !== '*' ? host : undefined,
     };
   }
 
-  return { baseURL: `http://${hostname}:${port}` };
+  if (!hostname || hostname === '*') {
+    return localDevelopment ? { baseURL: `http://127.0.0.1:${port}` } : undefined;
+  }
+
+  return { baseURL: `http://${host}:${port}` };
+}
+
+export function modelCallPath(endpoint: ModelEndpointKind): string {
+  return endpoint === 'responses' ? '/v1/responses' : '/v1/chat/completions';
+}
+
+export function modelCallBody(endpoint: ModelEndpointKind, model: string, prompt: string) {
+  return endpoint === 'responses'
+    ? { model, input: prompt }
+    : { model, messages: [{ role: 'user', content: prompt }] };
+}
+
+export function gatewayOrigin(value: string): string | undefined {
+  try {
+    const url = new URL(value);
+    if (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      !url.username &&
+      !url.password &&
+      url.pathname === '/' &&
+      !url.search &&
+      !url.hash
+    ) {
+      return url.origin;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
 
 function escapeSingleQuoted(value: string): string {
@@ -40,13 +73,11 @@ export function buildModelCurlCommand(options: {
   baseURL: string;
   hostHeader?: string;
   model: string;
+  prompt?: string;
   requireAuth?: boolean;
 }): string {
-  const path = options.endpoint === 'responses' ? '/v1/responses' : '/v1/chat/completions';
-  const payload =
-    options.endpoint === 'responses'
-      ? { model: options.model, input: 'Hello' }
-      : { model: options.model, messages: [{ role: 'user', content: 'Hello' }] };
+  const path = modelCallPath(options.endpoint);
+  const payload = modelCallBody(options.endpoint, options.model, options.prompt ?? 'Hello');
   const body = escapeSingleQuoted(JSON.stringify(payload, null, 2));
   const lines = [`curl -sS '${escapeSingleQuoted(options.baseURL + path)}' \\`];
 
