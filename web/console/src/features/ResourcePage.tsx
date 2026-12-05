@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, RefreshCw } from 'lucide-react';
 import { deleteResource, getResource, type ListQuery } from '../api/resources';
-import { listSecurityResources } from '../api/security';
 import { useResourcePage } from '../api/useResource';
 import { waitForProjection, type SavedChange } from '../api/projection';
 import { errorMessage } from '../api/client';
@@ -17,7 +16,6 @@ import {
   type Gateway,
   type Kind,
 } from '../domain/resources';
-import type { BackendSecurityPolicy } from '../domain/security';
 import { Confirm, InsetField, StatePanel, Tabs } from '../components/ui';
 import { ResourcePicker } from '../components/ResourcePicker';
 import { RowActions } from '../components/RowActions';
@@ -80,7 +78,6 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
   const [candidate, setCandidate] = useState<AnyResource>();
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
-  const [policies, setPolicies] = useState<BackendSecurityPolicy[]>([]);
 
   const syncController = useRef<AbortController | undefined>(undefined);
   const openController = useRef<AbortController | undefined>(undefined);
@@ -118,25 +115,8 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
     return () => clearTimeout(timer);
   }, [notice, noticeTone]);
 
-  // 模型服务列表统一拉一次策略用于展示 API Key 与状态，避免逐行重复请求。
-  useEffect(() => {
-    if (kind !== 'ai-backends') {
-      setPolicies([]);
-      return;
-    }
-    const controller = new AbortController();
-    listSecurityResources(namespace, 'backend-security-policies', 200, '', controller.signal).then(
-      (res) => {
-        if (!controller.signal.aborted) setPolicies(res.items);
-      },
-      () => {
-        if (!controller.signal.aborted) setPolicies([]);
-      },
-    );
-    return () => controller.abort();
-  }, [namespace, kind, revision]);
-
-  const result = useResourcePage(namespace, kind, query, revision);
+  const listQuery: ListQuery = kind === 'ai-backends' ? { ...query, includeSummary: true } : query;
+  const result = useResourcePage(namespace, kind, listQuery, revision);
 
   const changeKind = (next: Kind) => {
     if (next === kind) return;
@@ -230,7 +210,13 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
     setOpening(true);
     setNotice('');
     try {
-      const fresh = await getResource(namespace, kind, resource.name, controller.signal);
+      const fresh = await getResource(
+        namespace,
+        kind,
+        resource.name,
+        controller.signal,
+        kind === 'ai-backends' && !forEdit,
+      );
       if (controller.signal.aborted) return;
       if (forEdit) {
         setDetail(undefined);
@@ -450,7 +436,6 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
                         key={revision}
                         kind={kind}
                         resource={resource}
-                        policies={policies}
                         disabled={busy}
                         onDetail={() => void openResource(resource, false)}
                         onViewGatewayRoutes={kind === 'gateways' ? goGatewayRoutes : undefined}

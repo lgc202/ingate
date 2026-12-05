@@ -33,9 +33,25 @@ export interface Backend extends Resource {
 export interface BackendRef {
   name: string;
 }
+export type CredentialSummaryStatus =
+  | 'RESOLVED'
+  | 'CONFLICTED'
+  | 'REJECTED'
+  | 'INVALID_REF'
+  | 'PENDING';
+
+export interface AIBackendCredentialSummary {
+  policyName: string;
+  credentialName: string;
+  credentialDisplayName?: string;
+  status?: CredentialSummaryStatus;
+}
+
 export interface AIBackend extends Resource {
   backendRef?: BackendRef;
   schema?: { name: 'OpenAI'; prefix?: string };
+  backend?: Backend | null;
+  credentialSummary?: AIBackendCredentialSummary | null;
 }
 
 export interface ParentRef {

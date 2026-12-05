@@ -14,8 +14,17 @@ export function useResourcePage<K extends Kind>(
     loading: boolean;
     error?: unknown;
   }>({ loading: true });
-  const { pageNum, pageSize, displayName, gatewayName } = query;
-  const key = JSON.stringify([namespace, kind, pageNum, pageSize, displayName, gatewayName]);
+  const { pageNum, pageSize, displayName, gatewayName, backendName, includeSummary } = query;
+  const key = JSON.stringify([
+    namespace,
+    kind,
+    pageNum,
+    pageSize,
+    displayName,
+    gatewayName,
+    backendName,
+    includeSummary,
+  ]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -27,7 +36,7 @@ export function useResourcePage<K extends Kind>(
     listResources(
       namespace,
       kind,
-      { pageNum, pageSize, displayName, gatewayName },
+      { pageNum, pageSize, displayName, gatewayName, backendName, includeSummary },
       controller.signal,
     ).then(
       (page) => {
@@ -45,7 +54,18 @@ export function useResourcePage<K extends Kind>(
     );
 
     return () => controller.abort();
-  }, [namespace, kind, pageNum, pageSize, displayName, gatewayName, revision, key]);
+  }, [
+    namespace,
+    kind,
+    pageNum,
+    pageSize,
+    displayName,
+    gatewayName,
+    backendName,
+    includeSummary,
+    revision,
+    key,
+  ]);
 
   return state.key === key ? state : { loading: true };
 }

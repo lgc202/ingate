@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { listResources, saveResource, deleteResource } from './resources.ts';
+import { listResources, getResource, saveResource, deleteResource } from './resources.ts';
 import { APIError } from './client.ts';
+import { resourceSpec } from '../domain/resources.ts';
 
 const gateway = {
   name: 'edge',
@@ -54,8 +55,51 @@ test('非路由资源不附加 gatewayName 或 backendName 筛选参数', async 
     pageSize: 20,
     gatewayName: 'edge',
     backendName: 'orders-svc',
+    includeSummary: true,
   });
   assert.equal(page.total, 0);
+});
+
+test('模型服务列表和详情按需携带 includeSummary，且保存不回写只读摘要字段', async (t) => {
+  const urls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    urls.push(url);
+    if (url.includes('/ai-backends/ai-1')) {
+      return Response.json({
+        backend: {
+          namespace: 'team-a',
+          name: 'ai-1',
+          displayName: 'DeepSeek',
+          version: '3',
+          backendRef: { name: 'net-1' },
+          schema: { name: 'OpenAI', prefix: '/' },
+          backend: {
+            namespace: 'team-a',
+            name: 'net-1',
+            displayName: 'Net',
+            version: '2',
+            endpoints: [{ address: 'api.deepseek.com', port: 443, weight: 1 }],
+          },
+          credentialSummary: {
+            policyName: 'p-1',
+            credentialName: 'c-1',
+            credentialDisplayName: 'Key',
+            status: 'RESOLVED',
+          },
+        },
+      });
+    }
+    return Response.json({ backends: [], totalCount: '0' });
+  });
+
+  await listResources('team-a', 'ai-backends', { pageNum: 1, pageSize: 20, includeSummary: true });
+  const detail = await getResource('team-a', 'ai-backends', 'ai-1', undefined, true);
+
+  assert.match(urls[0], /\/ai-backends\?.*includeSummary=true/);
+  assert.equal(urls[1], '/api/admin/v1/namespaces/team-a/ai-backends/ai-1?includeSummary=true');
+  const spec = resourceSpec('ai-backends', detail) as Record<string, unknown>;
+  assert.equal('backend' in spec, false);
+  assert.equal('credentialSummary' in spec, false);
 });
 
 test('更新使用字符串版本，创建不自己生成 name', async (t) => {

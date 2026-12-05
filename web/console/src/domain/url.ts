@@ -82,7 +82,7 @@ export function applyBaseURLToBackend(
 }
 
 export function formatBaseURL(
-  backend: Pick<Backend, 'endpoints' | 'tls'> | undefined,
+  backend: Pick<Backend, 'endpoints' | 'tls'> | null | undefined,
   prefix?: string,
 ): string {
   const first: Endpoint | undefined = backend?.endpoints?.[0];

@@ -1,6 +1,3 @@
-import { useEffect, useState } from 'react';
-import { getResource } from '../api/resources';
-import { CredentialName } from '../components/CredentialPicker';
 import { ResourceName } from '../components/ResourceName';
 import {
   timestamp,
@@ -14,50 +11,8 @@ import {
   type ModelRoute,
   type MCPRoute,
 } from '../domain/resources';
-import { policyState, type BackendSecurityPolicy } from '../domain/security';
+import { credentialSummaryState } from '../domain/security';
 import { formatBaseURL } from '../domain/url';
-
-function ModelServiceURLCell({
-  namespace,
-  backendName,
-  prefix,
-}: {
-  namespace: string;
-  backendName: string;
-  prefix: string;
-}) {
-  const [backend, setBackend] = useState<Backend>();
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    if (!backendName) return;
-    const controller = new AbortController();
-    setFailed(false);
-    getResource(namespace, 'backends', backendName, controller.signal).then(
-      (found) => {
-        if (!controller.signal.aborted) setBackend(found);
-      },
-      () => {
-        if (!controller.signal.aborted) setFailed(true);
-      },
-    );
-    return () => controller.abort();
-  }, [namespace, backendName]);
-
-  if (!backendName) return <span className="muted">未配置</span>;
-  if (backend) {
-    const url = formatBaseURL(backend, prefix);
-    const extra = (backend.endpoints?.length ?? 0) - 1;
-    return (
-      <span className="mono">
-        {url || backendName}
-        {extra > 0 && <span className="muted"> (+{extra} 节点)</span>}
-      </span>
-    );
-  }
-  if (failed) return <span className="mono muted">{backendName}</span>;
-  return <span className="muted">读取中…</span>;
-}
 
 export function ResourceCells({
   kind,
@@ -66,7 +21,6 @@ export function ResourceCells({
   onViewGatewayRoutes,
   onViewAIBackendRoutes,
   onViewBackendRoutes,
-  policies = [],
   disabled = false,
 }: {
   kind: Kind;
@@ -75,7 +29,6 @@ export function ResourceCells({
   onViewGatewayRoutes?: (gateway: Gateway) => void;
   onViewAIBackendRoutes?: (model: AIBackend) => void;
   onViewBackendRoutes?: (backend: Backend, targetKind: 'http-routes' | 'mcp-routes') => void;
-  policies?: BackendSecurityPolicy[];
   disabled?: boolean;
 }) {
   const name = (
@@ -167,34 +120,32 @@ export function ResourceCells({
 
   if (kind === 'ai-backends') {
     const ai = resource as AIBackend;
-    const matched = policies.filter((policy) =>
-      policy.spec.targetRefs.some((target) => target.name === ai.name),
-    );
-    const primary = matched[0];
-    const state = primary ? policyState(primary) : undefined;
-    const statusText =
-      state?.tone === 'success' ? '正常' : state?.tone === 'error' ? '异常' : state?.label;
+    const prefix = ai.schema?.prefix || '/v1';
+    const url = ai.backend ? formatBaseURL(ai.backend, prefix) : '';
+    const extra = (ai.backend?.endpoints?.length ?? 0) - 1;
+    const summary = ai.credentialSummary;
+    const state = summary ? credentialSummaryState(summary.status) : undefined;
 
     return (
       <>
         {name}
         <td>
-          <ModelServiceURLCell
-            namespace={resource.namespace}
-            backendName={ai.backendRef?.name ?? ''}
-            prefix={ai.schema?.prefix || '/v1'}
-          />
+          {url ? (
+            <span className="mono">
+              {url}
+              {extra > 0 && <span className="muted"> (+{extra} 节点)</span>}
+            </span>
+          ) : ai.backendRef?.name ? (
+            <span className="mono muted">{ai.backendRef.name}</span>
+          ) : (
+            <span className="muted">未配置</span>
+          )}
         </td>
         <td>
-          {primary ? (
+          {summary ? (
             <div className="cell-auth">
-              <CredentialName
-                namespace={resource.namespace}
-                name={primary.spec.apiKey.secretRef.name}
-              />
-              {statusText && (
-                <span className={'status-dot ' + (state?.tone ?? 'neutral')}>{statusText}</span>
-              )}
+              <span>{summary.credentialDisplayName || summary.credentialName || '未命名凭据'}</span>
+              {state && <span className={'status-dot ' + state.tone}>{state.shortLabel}</span>}
             </div>
           ) : (
             <span className="status-dot muted">未配置</span>

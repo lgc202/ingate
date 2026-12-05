@@ -55,3 +55,22 @@ export function policyState(policy: BackendSecurityPolicy): {
 
   return { label: '待协调', tone: 'warning' };
 }
+
+export function credentialSummaryState(status?: string): {
+  label: string;
+  shortLabel: string;
+  tone: 'success' | 'warning' | 'error';
+} {
+  switch (status) {
+    case 'RESOLVED':
+      return { label: '引用已解析', shortLabel: '正常', tone: 'success' };
+    case 'CONFLICTED':
+      return { label: '策略冲突', shortLabel: '异常', tone: 'error' };
+    case 'REJECTED':
+      return { label: '未接受', shortLabel: '异常', tone: 'error' };
+    case 'INVALID_REF':
+      return { label: '引用异常', shortLabel: '异常', tone: 'error' };
+    default:
+      return { label: '待协调', shortLabel: '待协调', tone: 'warning' };
+  }
+}

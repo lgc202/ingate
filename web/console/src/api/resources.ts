@@ -7,6 +7,7 @@ export interface ListQuery {
   displayName?: string;
   gatewayName?: string;
   backendName?: string;
+  includeSummary?: boolean;
 }
 export interface Page<T> {
   items: T[];
@@ -49,6 +50,7 @@ export async function listResources<K extends Kind>(
   if (query.displayName) params.set('displayName', query.displayName);
   if (query.gatewayName && kind.endsWith('-routes')) params.set('gatewayName', query.gatewayName);
   if (query.backendName && kind.endsWith('-routes')) params.set('backendName', query.backendName);
+  if (query.includeSummary && kind === 'ai-backends') params.set('includeSummary', 'true');
   const reply = await request<Record<string, unknown>>(
     `${collectionPath(namespace, kind)}?${params}`,
     { signal },
@@ -66,9 +68,11 @@ export async function getResource<K extends Kind>(
   kind: K,
   name: string,
   signal?: AbortSignal,
+  includeSummary = false,
 ): Promise<Resources[K]> {
+  const suffix = includeSummary && kind === 'ai-backends' ? '?includeSummary=true' : '';
   const reply = await request<Record<string, unknown>>(
-    `${collectionPath(namespace, kind)}/${encodeURIComponent(name)}`,
+    `${collectionPath(namespace, kind)}/${encodeURIComponent(name)}${suffix}`,
     { signal },
   );
 
