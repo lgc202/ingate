@@ -2,6 +2,7 @@ import { request } from './client.ts';
 import type {
   BackendSecurityPolicy,
   BackendSecurityPolicySpec,
+  ConsumerKey,
   Credential,
   SecurityKind,
   SecurityResources,
@@ -12,8 +13,21 @@ export interface CursorPage<T> {
   nextPageToken: string;
 }
 
+export interface ConsumerKeyInput {
+  displayName: string;
+  disabled: boolean;
+  allowedModels: string[];
+  expiresAt: string | null;
+}
+
+export interface CreatedConsumerKey {
+  consumerKey: ConsumerKey;
+  plaintextKey: string;
+}
+
 const replyKeys: Record<SecurityKind, { item: string; list: string }> = {
   credentials: { item: 'credential', list: 'credentials' },
+  'consumer-keys': { item: 'consumerKey', list: 'consumerKeys' },
   'backend-security-policies': { item: 'policy', list: 'policies' },
 };
 
@@ -110,6 +124,52 @@ export async function saveBackendSecurityPolicy(
   );
 
   return unwrap('backend-security-policies', reply);
+}
+
+export async function createConsumerKey(
+  namespace: string,
+  input: ConsumerKeyInput,
+): Promise<CreatedConsumerKey> {
+  const path = collectionPath(namespace, 'consumer-keys');
+  const reply = await request<Record<string, unknown>>(path, {
+    method: 'POST',
+    body: JSON.stringify({
+      displayName: input.displayName,
+      disabled: input.disabled,
+      allowedModels: input.allowedModels,
+      expiresAt: input.expiresAt,
+    }),
+  });
+  const consumerKey = unwrap('consumer-keys', reply);
+  const plaintextKey = reply.plaintextKey;
+  if (typeof plaintextKey !== 'string' || !plaintextKey) {
+    throw new Error('管理 API 未返回一次性调用密钥明文。');
+  }
+
+  return { consumerKey, plaintextKey };
+}
+
+export async function updateConsumerKey(
+  namespace: string,
+  observed: ConsumerKey,
+  input: ConsumerKeyInput,
+): Promise<ConsumerKey> {
+  const path = collectionPath(namespace, 'consumer-keys');
+  const reply = await request<Record<string, unknown>>(
+    `${path}/${encodeURIComponent(observed.name)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        version: observed.version,
+        displayName: input.displayName,
+        disabled: input.disabled,
+        allowedModels: input.allowedModels,
+        expiresAt: input.expiresAt,
+      }),
+    },
+  );
+
+  return unwrap('consumer-keys', reply);
 }
 
 export async function deleteSecurityResource(

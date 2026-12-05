@@ -3,6 +3,14 @@ import type { Resource } from './resources.ts';
 // 凭据查询只包含元数据，原始密钥只作为写入参数传递。
 export type Credential = Resource;
 
+// 下游调用密钥只保存管理元数据与授权策略，明文仅在创建响应中返回一次。
+export interface ConsumerKey extends Resource {
+  keyPrefix: string;
+  disabled?: boolean;
+  allowedModels?: string[];
+  expiresAt?: string | null;
+}
+
 export interface BackendSecurityPolicySpec {
   targetRefs: { group: 'gateway.ingate.io'; kind: 'AIBackend'; name: string }[];
   type: 'APIKey';
@@ -26,6 +34,7 @@ export interface BackendSecurityPolicy extends Omit<Resource, 'displayName'> {
 
 export interface SecurityResources {
   credentials: Credential;
+  'consumer-keys': ConsumerKey;
   'backend-security-policies': BackendSecurityPolicy;
 }
 
@@ -34,6 +43,28 @@ export type SecurityResource = SecurityResources[SecurityKind];
 
 export function credentialTitle(credential: Credential): string {
   return credential.displayName || '未命名凭据';
+}
+
+export function consumerKeyTitle(key: ConsumerKey): string {
+  return key.displayName || key.keyPrefix || '未命名调用密钥';
+}
+
+export function consumerKeyState(
+  key: ConsumerKey,
+  now = new Date(),
+): {
+  label: string;
+  tone: 'success' | 'warning' | 'error';
+} {
+  if (key.disabled) return { label: '已停用', tone: 'warning' };
+  if (key.expiresAt) {
+    const expiry = new Date(key.expiresAt);
+    if (!Number.isNaN(expiry.getTime()) && expiry.getTime() <= now.getTime()) {
+      return { label: '已过期', tone: 'error' };
+    }
+  }
+
+  return { label: '启用中', tone: 'success' };
 }
 
 export function policyState(policy: BackendSecurityPolicy): {

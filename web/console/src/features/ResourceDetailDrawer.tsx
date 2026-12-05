@@ -10,6 +10,7 @@ import {
   type ModelEndpointKind,
 } from '../domain/curl';
 import {
+  isModelRouteAuthRequired,
   labels,
   timestamp,
   title,
@@ -333,11 +334,13 @@ function ModelRouteDrawerBody({ namespace, route }: { namespace: string; route: 
   }, [copied]);
 
   const address = resolveGatewayAddress(gateway, primaryParent?.sectionName);
+  const requireAuth = isModelRouteAuthRequired(route);
   const curlCommand = buildModelCurlCommand({
     endpoint,
     baseURL: address.baseURL,
     hostHeader: address.hostHeader,
     model: selectedModel,
+    requireAuth,
   });
 
   const copyCurl = async () => {
@@ -352,6 +355,21 @@ function ModelRouteDrawerBody({ namespace, route }: { namespace: string; route: 
   return (
     <>
       <ParentRefsList namespace={namespace} parents={route.parentRefs} />
+      <section className="drawer-section">
+        <h3>下游访问鉴权</h3>
+        <div className="kv-list">
+          <div className="kv-row">
+            <span>鉴权模式</span>
+            <strong>
+              {requireAuth ? (
+                <span className="badge success">需调用密钥（Bearer）</span>
+              ) : (
+                <span className="muted">公开访问（无需密钥）</span>
+              )}
+            </strong>
+          </div>
+        </div>
+      </section>
       <section className="drawer-section">
         <h3>模型规则</h3>
         <div className="kv-list">

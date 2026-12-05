@@ -1,5 +1,6 @@
 import { ResourceName } from '../components/ResourceName';
 import {
+  isModelRouteAuthRequired,
   timestamp,
   title,
   type AnyResource,
@@ -264,6 +265,13 @@ export function ResourceCells({
               ))}
             </div>
           ))}
+        </td>
+        <td>
+          {isModelRouteAuthRequired(model) ? (
+            <span className="badge success">需密钥</span>
+          ) : (
+            <span className="muted">公开</span>
+          )}
         </td>
         {created}
       </>

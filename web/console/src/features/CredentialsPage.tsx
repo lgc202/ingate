@@ -6,30 +6,41 @@ import {
   deleteSecurityResource,
   getSecurityResource,
   listSecurityResources,
+  updateConsumerKey,
+  type CreatedConsumerKey,
 } from '../api/security';
 import { useSecurityPage } from '../api/useSecurityPage';
-import { Breadcrumb, Confirm, StatePanel } from '../components/ui';
+import { Breadcrumb, Confirm, StatePanel, Tabs } from '../components/ui';
 import { RowActions } from '../components/RowActions';
 import { ResourceName } from '../components/ResourceName';
 import { CredentialName } from '../components/CredentialPicker';
 import {
+  consumerKeyState,
+  consumerKeyTitle,
   credentialTitle,
   policyState,
-  type Credential,
   type BackendSecurityPolicy,
+  type ConsumerKey,
+  type Credential,
   type SecurityKind,
   type SecurityResource,
 } from '../domain/security';
 import { timestamp } from '../domain/resources';
+import { ConsumerKeyEditor, ConsumerKeySecretModal } from './ConsumerKeyEditor';
 import { CredentialEditor } from './CredentialEditor';
 import { PolicyEditor } from './PolicyEditor';
 import { SecurityDetail } from './SecurityDetail';
 
 export function CredentialsPage({ namespace }: { namespace: string }) {
   const [params, setParams] = useSearchParams();
-  // 认证策略仅作为底层排障视图保留直达 URL（?view=policies），常规界面不暴露该概念。
+  // 认证策略仅作为底层排障视图保留直达 URL（?view=policies），常规界面展示上游凭据与调用密钥。
+  const view = params.get('view');
   const kind: SecurityKind =
-    params.get('view') === 'policies' ? 'backend-security-policies' : 'credentials';
+    view === 'policies'
+      ? 'backend-security-policies'
+      : view === 'consumer-keys'
+        ? 'consumer-keys'
+        : 'credentials';
 
   return (
     <SecurityCollection
@@ -38,9 +49,15 @@ export function CredentialsPage({ namespace }: { namespace: string }) {
       kind={kind}
       onKindChange={(next) => {
         if (next === kind) return;
+        const nextView =
+          next === 'backend-security-policies'
+            ? 'policies'
+            : next === 'consumer-keys'
+              ? 'consumer-keys'
+              : undefined;
         setParams({
           namespace,
-          ...(next === 'backend-security-policies' ? { view: 'policies' } : {}),
+          ...(nextView ? { view: nextView } : {}),
         });
       }}
     />
@@ -68,10 +85,13 @@ function SecurityCollection({
   const [candidate, setCandidate] = useState<SecurityResource>();
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [togglingName, setTogglingName] = useState('');
+  const [createdSecret, setCreatedSecret] = useState<CreatedConsumerKey>();
   const [policies, setPolicies] = useState<BackendSecurityPolicy[]>([]);
   const openingRequest = useRef<AbortController | undefined>(undefined);
   const result = useSecurityPage(namespace, kind, pageSize, tokens[pageIndex], revision);
-  const label = kind === 'credentials' ? '凭据' : '认证策略';
+  const label =
+    kind === 'credentials' ? '上游凭据' : kind === 'consumer-keys' ? '调用密钥' : '认证策略';
 
   useEffect(() => () => openingRequest.current?.abort(), []);
   useEffect(() => {
@@ -109,10 +129,38 @@ function SecurityCollection({
     setNoticeTone('success');
     setNotice(
       kind === 'credentials'
-        ? '已保存凭据「' + credentialTitle(resource as Credential) + '」'
-        : '认证策略已保存',
+        ? '已保存上游凭据「' + credentialTitle(resource as Credential) + '」'
+        : kind === 'consumer-keys'
+          ? '已保存调用密钥「' + consumerKeyTitle(resource as ConsumerKey) + '」'
+          : '认证策略已保存',
     );
     refresh();
+  };
+
+  const toggleConsumerKey = async (key: ConsumerKey) => {
+    if (togglingName || opening || deleting) return;
+    setTogglingName(key.name);
+    setNotice('');
+    try {
+      const current = await getSecurityResource(namespace, 'consumer-keys', key.name);
+      const nextDisabled = !current.disabled;
+      await updateConsumerKey(namespace, current, {
+        displayName: current.displayName,
+        disabled: nextDisabled,
+        allowedModels: current.allowedModels ?? [],
+        expiresAt: current.expiresAt ?? null,
+      });
+      setNoticeTone('success');
+      setNotice(
+        (nextDisabled ? '已停用调用密钥「' : '已启用调用密钥「') + consumerKeyTitle(current) + '」',
+      );
+      refresh();
+    } catch (cause) {
+      setNoticeTone('error');
+      setNotice(errorMessage(cause));
+    } finally {
+      setTogglingName('');
+    }
   };
 
   const open = async (resource: SecurityResource, editing: boolean) => {
@@ -177,7 +225,7 @@ function SecurityCollection({
           />
         )}
         <header className="page-heading">
-          <h1>{kind === 'credentials' ? '凭据' : '认证策略'}</h1>
+          <h1>{kind === 'backend-security-policies' ? '认证策略' : '凭据与密钥'}</h1>
           <div className="page-actions">
             {kind === 'backend-security-policies' && (
               <button
@@ -216,6 +264,18 @@ function SecurityCollection({
             </button>
           </div>
         </header>
+        {kind !== 'backend-security-policies' && (
+          <Tabs
+            label="凭据分类"
+            panelId="security-content"
+            value={kind}
+            onChange={onKindChange}
+            items={[
+              { value: 'credentials', label: '上游凭据' },
+              { value: 'consumer-keys', label: '调用密钥' },
+            ]}
+          />
+        )}
       </div>
 
       <div className="collection-body" id="security-content">
@@ -271,6 +331,15 @@ function SecurityCollection({
                         <th>关联模型服务</th>
                         <th>创建时间</th>
                       </>
+                    ) : kind === 'consumer-keys' ? (
+                      <>
+                        <th>密钥名称</th>
+                        <th>密钥前缀</th>
+                        <th>状态</th>
+                        <th>允许模型</th>
+                        <th>过期时间</th>
+                        <th>创建时间</th>
+                      </>
                     ) : (
                       <>
                         <th>模型服务</th>
@@ -318,6 +387,16 @@ function SecurityCollection({
                               )}
                             </td>
                           </>
+                        ) : kind === 'consumer-keys' ? (
+                          <ConsumerKeyCells
+                            key={resource.version}
+                            consumerKey={resource as ConsumerKey}
+                            disabled={
+                              opening || deleting || result.loading || Boolean(togglingName)
+                            }
+                            onDetail={() => void open(resource, false)}
+                            onToggle={() => void toggleConsumerKey(resource as ConsumerKey)}
+                          />
                         ) : (
                           <PolicyCells
                             key={revision}
@@ -402,6 +481,20 @@ function SecurityCollection({
               onClose={() => setEditor(undefined)}
               onSaved={saved}
             />
+          ) : kind === 'consumer-keys' ? (
+            <ConsumerKeyEditor
+              namespace={namespace}
+              observed={editor.resource as ConsumerKey | undefined}
+              onClose={() => setEditor(undefined)}
+              onCreated={(created) => {
+                setEditor(undefined);
+                setCreatedSecret(created);
+                setNoticeTone('success');
+                setNotice('已生成调用密钥「' + consumerKeyTitle(created.consumerKey) + '」');
+                refresh();
+              }}
+              onUpdated={saved}
+            />
           ) : (
             <PolicyEditor
               namespace={namespace}
@@ -410,6 +503,13 @@ function SecurityCollection({
               onSaved={saved}
             />
           ))}
+
+        {createdSecret && (
+          <ConsumerKeySecretModal
+            created={createdSecret}
+            onClose={() => setCreatedSecret(undefined)}
+          />
+        )}
 
         {detail && (
           <SecurityDetail
@@ -435,8 +535,10 @@ function SecurityCollection({
           >
             <p>
               {kind === 'credentials'
-                ? '确认删除凭据「' + credentialTitle(candidate as Credential) + '」？'
-                : '确认删除该认证策略？'}
+                ? '确认删除上游凭据「' + credentialTitle(candidate as Credential) + '」？'
+                : kind === 'consumer-keys'
+                  ? '确认删除调用密钥「' + consumerKeyTitle(candidate as ConsumerKey) + '」？'
+                  : '确认删除该认证策略？'}
             </p>
             <p className="mono muted">
               {namespace} · {candidate.name}
@@ -446,12 +548,64 @@ function SecurityCollection({
                 ? relatedModels(candidate.name).length > 0
                   ? `当前仍有 ${relatedModels(candidate.name).length} 个模型服务在使用此凭据，删除后相关模型请求将被拒绝。`
                   : '删除后不可恢复。'
-                : '删除将取消该策略的认证配置。'}
+                : kind === 'consumer-keys'
+                  ? '删除后数据面将立即撤销该调用密钥，使用该密钥的请求将返回 401。'
+                  : '删除将取消该策略的认证配置。'}
             </p>
           </Confirm>
         )}
       </div>
     </div>
+  );
+}
+
+function ConsumerKeyCells({
+  consumerKey,
+  disabled,
+  onDetail,
+  onToggle,
+}: {
+  consumerKey: ConsumerKey;
+  disabled: boolean;
+  onDetail: () => void;
+  onToggle: () => void;
+}) {
+  const state = consumerKeyState(consumerKey);
+  const models = consumerKey.allowedModels ?? [];
+
+  return (
+    <>
+      <td>
+        <button
+          type="button"
+          className="name-button"
+          title={consumerKey.name}
+          disabled={disabled}
+          onClick={onDetail}
+        >
+          <span>{consumerKeyTitle(consumerKey)}</span>
+        </button>
+      </td>
+      <td className="mono">{consumerKey.keyPrefix}…</td>
+      <td>
+        <div className="cell-auth">
+          <span className={'badge ' + state.tone}>{state.label}</span>
+          <button type="button" className="text-button" disabled={disabled} onClick={onToggle}>
+            {consumerKey.disabled ? '启用' : '停用'}
+          </button>
+        </div>
+      </td>
+      <td>
+        {models.length > 0 ? (
+          <span className="mono">{models.join(', ')}</span>
+        ) : (
+          <span className="muted">不限模型</span>
+        )}
+      </td>
+      <td className="timestamp">
+        {consumerKey.expiresAt ? timestamp(consumerKey.expiresAt) : '永不过期'}
+      </td>
+    </>
   );
 }
 

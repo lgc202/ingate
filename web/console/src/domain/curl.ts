@@ -60,6 +60,7 @@ export function buildModelCurlCommand(options: {
   baseURL: string;
   hostHeader?: string;
   model: string;
+  requireAuth?: boolean;
 }): string {
   const path = options.endpoint === 'responses' ? '/v1/responses' : '/v1/chat/completions';
   const payload =
@@ -71,6 +72,10 @@ export function buildModelCurlCommand(options: {
 
   if (options.hostHeader) {
     lines.push(`  -H 'Host: ${escapeSingleQuoted(options.hostHeader)}' \\`);
+  }
+
+  if (options.requireAuth) {
+    lines.push("  -H 'Authorization: Bearer <YOUR_VIRTUAL_KEY>' \\");
   }
 
   lines.push("  -H 'Content-Type: application/json' \\");

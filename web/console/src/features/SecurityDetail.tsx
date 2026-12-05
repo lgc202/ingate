@@ -3,10 +3,13 @@ import { ResourceName } from '../components/ResourceName';
 import { CredentialName } from '../components/CredentialPicker';
 import { timestamp } from '../domain/resources';
 import {
+  consumerKeyState,
+  consumerKeyTitle,
   credentialTitle,
   policyState,
-  type Credential,
   type BackendSecurityPolicy,
+  type ConsumerKey,
+  type Credential,
   type SecurityKind,
   type SecurityResource,
 } from '../domain/security';
@@ -28,13 +31,21 @@ export function SecurityDetail({
 }) {
   const policy =
     kind === 'backend-security-policies' ? (resource as BackendSecurityPolicy) : undefined;
+  const consumerKey = kind === 'consumer-keys' ? (resource as ConsumerKey) : undefined;
   const state = policy ? policyState(policy) : undefined;
+  const keyState = consumerKey ? consumerKeyState(consumerKey) : undefined;
 
   return (
     <Drawer
       size="compact"
       namespace={namespace}
-      title={policy ? '认证策略详情' : credentialTitle(resource as Credential)}
+      title={
+        policy
+          ? '认证策略详情'
+          : consumerKey
+            ? consumerKeyTitle(consumerKey)
+            : credentialTitle(resource as Credential)
+      }
       onClose={onClose}
       footer={
         <>
@@ -42,7 +53,7 @@ export function SecurityDetail({
             关闭
           </button>
           <button type="button" className="button primary" onClick={onEdit}>
-            {policy ? '编辑策略' : '编辑 / 轮转密钥'}
+            {policy ? '编辑策略' : consumerKey ? '编辑调用密钥' : '编辑 / 轮转密钥'}
           </button>
         </>
       }
@@ -103,6 +114,50 @@ export function SecurityDetail({
                 </div>
               </section>
             )}
+          </>
+        ) : consumerKey ? (
+          <>
+            <div className="kv-list">
+              <div className="kv-row">
+                <span>密钥名称</span>
+                <strong>{consumerKeyTitle(consumerKey)}</strong>
+              </div>
+              <div className="kv-row">
+                <span>密钥前缀</span>
+                <strong className="mono">{consumerKey.keyPrefix}…（明文仅创建时展示一次）</strong>
+              </div>
+              <div className="kv-row">
+                <span>状态</span>
+                <strong>
+                  <span className={'badge ' + keyState!.tone}>{keyState!.label}</span>
+                </strong>
+              </div>
+              <div className="kv-row">
+                <span>过期时间</span>
+                <strong className="mono">
+                  {consumerKey.expiresAt ? timestamp(consumerKey.expiresAt) : '永不过期'}
+                </strong>
+              </div>
+              <div className="kv-row">
+                <span>创建时间</span>
+                <strong className="mono">{timestamp(consumerKey.createTime)}</strong>
+              </div>
+            </div>
+            <section className="drawer-section">
+              <h3>允许调用的模型</h3>
+              {consumerKey.allowedModels && consumerKey.allowedModels.length > 0 ? (
+                <div className="kv-list">
+                  {consumerKey.allowedModels.map((model) => (
+                    <div className="kv-row" key={model}>
+                      <span>模型名</span>
+                      <strong className="mono">{model}</strong>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted">不限制模型，可访问同命名空间内所有开启鉴权的模型路由。</p>
+              )}
+            </section>
           </>
         ) : (
           <>

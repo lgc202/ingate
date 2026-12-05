@@ -2,11 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { APIError } from './client.ts';
 import {
-  listSecurityResources,
-  getSecurityResource,
-  saveCredential,
-  saveBackendSecurityPolicy,
+  createConsumerKey,
   deleteSecurityResource,
+  getSecurityResource,
+  listSecurityResources,
+  saveBackendSecurityPolicy,
+  saveCredential,
+  updateConsumerKey,
 } from './security.ts';
 
 const credential = {
@@ -120,4 +122,60 @@ test('详情和删除使用资源稳定标识，版本冲突保留一次失败�
     (cause) => cause instanceof APIError && cause.status === 409,
   );
   assert.equal(calls, 3);
+});
+
+test('调用密钥创建返回一次性明文，更新提交完整策略与版本', async (t) => {
+  const consumerKey = {
+    namespace: 'team-a',
+    name: 'consumerkey-abc',
+    displayName: '研发测试',
+    keyPrefix: 'sk-ig-123456',
+    disabled: false,
+    allowedModels: ['deepseek-chat'],
+    expiresAt: '2027-01-01T00:00:00Z',
+    version: '4',
+  };
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    if (options.method === 'POST') {
+      assert.equal(url, '/api/admin/v1/namespaces/team-a/consumer-keys');
+      assert.deepEqual(JSON.parse(options.body as string), {
+        displayName: '研发测试',
+        disabled: false,
+        allowedModels: ['deepseek-chat'],
+        expiresAt: '2027-01-01T00:00:00Z',
+      });
+      return Response.json({ consumerKey, plaintextKey: 'sk-ig-123456secret' });
+    }
+
+    assert.equal(url, '/api/admin/v1/namespaces/team-a/consumer-keys/consumerkey-abc');
+    assert.equal(options.method, 'PUT');
+    assert.deepEqual(JSON.parse(options.body as string), {
+      version: '4',
+      displayName: '研发测试-停用',
+      disabled: true,
+      allowedModels: [],
+      expiresAt: null,
+    });
+    return Response.json({
+      consumerKey: { ...consumerKey, displayName: '研发测试-停用', disabled: true, version: '5' },
+    });
+  });
+
+  const created = await createConsumerKey('team-a', {
+    displayName: '研发测试',
+    disabled: false,
+    allowedModels: ['deepseek-chat'],
+    expiresAt: '2027-01-01T00:00:00Z',
+  });
+  assert.equal(created.plaintextKey, 'sk-ig-123456secret');
+  assert.equal(created.consumerKey.keyPrefix, 'sk-ig-123456');
+
+  const updated = await updateConsumerKey('team-a', created.consumerKey, {
+    displayName: '研发测试-停用',
+    disabled: true,
+    allowedModels: [],
+    expiresAt: null,
+  });
+  assert.equal(updated.disabled, true);
+  assert.equal(updated.version, '5');
 });

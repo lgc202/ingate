@@ -2,7 +2,12 @@ import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 import { Field, Section } from '../../components/ui';
 import { ResourcePicker, type CreateResource } from '../../components/ResourcePicker';
 import { ParentsFields } from './ParentsFields';
-import type { ModelRoute, ModelRule, Spec } from '../../domain/resources';
+import {
+  isModelRouteAuthRequired,
+  type ModelRoute,
+  type ModelRule,
+  type Spec,
+} from '../../domain/resources';
 
 export function ModelRouteFields({
   namespace,
@@ -35,6 +40,29 @@ export function ModelRouteFields({
         parents={value.parentRefs ?? []}
         onChange={(parentRefs) => onChange({ ...value, parentRefs })}
       />
+      <Section title="下游访问鉴权">
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={isModelRouteAuthRequired(value)}
+            onChange={(event) =>
+              onChange({
+                ...value,
+                authentication: {
+                  mode: event.target.checked
+                    ? 'CLIENT_AUTH_MODE_REQUIRED'
+                    : 'CLIENT_AUTH_MODE_NONE',
+                },
+              })
+            }
+          />
+          要求调用密钥（Bearer Token）
+        </label>
+        <p className="muted">
+          开启后，客户端请求 /v1/chat/completions 或 /v1/responses
+          时必须携带同命名空间内有效的调用密钥（在「凭据与密钥 → 调用密钥」中创建）。
+        </p>
+      </Section>
       {rules.map((rule, index) => (
         <Section
           key={index}

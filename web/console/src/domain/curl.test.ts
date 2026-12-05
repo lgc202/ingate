@@ -70,8 +70,11 @@ test('buildModelCurlCommand 生成 Chat Completions 和 Responses 示例并转�
     baseURL: 'http://127.0.0.1:8080',
     hostHeader: 'api.ai.local',
     model: "o'model",
+    requireAuth: true,
   });
   assert.match(responses, /\/v1\/responses/);
   assert.match(responses, /-H 'Host: api\.ai\.local'/);
+  assert.match(responses, /-H 'Authorization: Bearer <YOUR_VIRTUAL_KEY>'/);
   assert.match(responses, /o'\\''model/);
+  assert.doesNotMatch(chat, /Authorization:/);
 });

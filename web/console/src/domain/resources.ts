@@ -85,9 +85,25 @@ export interface ModelRule {
   matches?: ModelMatch[];
   backendRefs?: AIBackendRef[];
 }
+export type ClientAuthMode =
+  | 'CLIENT_AUTH_MODE_UNSPECIFIED'
+  | 'CLIENT_AUTH_MODE_NONE'
+  | 'CLIENT_AUTH_MODE_REQUIRED';
+
+export interface ModelRouteAuthentication {
+  mode?: ClientAuthMode;
+}
+
 export interface ModelRoute extends Resource {
   parentRefs?: ParentRef[];
   rules?: ModelRule[];
+  authentication?: ModelRouteAuthentication | null;
+}
+
+export function isModelRouteAuthRequired(route?: {
+  authentication?: ModelRouteAuthentication | null;
+}): boolean {
+  return route?.authentication?.mode === 'CLIENT_AUTH_MODE_REQUIRED';
 }
 export interface MCPBackendRef {
   name: string;
@@ -223,13 +239,26 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
       };
       break;
     }
-    case 'http-routes':
-    case 'model-routes': {
-      const route = resource as HTTPRoute | ModelRoute;
+    case 'http-routes': {
+      const route = resource as HTTPRoute;
       result = {
         displayName,
         parentRefs: route.parentRefs ?? [],
         rules: route.rules ?? [],
+      };
+      break;
+    }
+    case 'model-routes': {
+      const route = resource as ModelRoute;
+      result = {
+        displayName,
+        parentRefs: route.parentRefs ?? [],
+        rules: route.rules ?? [],
+        authentication: {
+          mode: isModelRouteAuthRequired(route)
+            ? 'CLIENT_AUTH_MODE_REQUIRED'
+            : 'CLIENT_AUTH_MODE_NONE',
+        },
       };
       break;
     }
@@ -289,6 +318,7 @@ export function newSpec(kind: Kind): ResourceSpec {
     case 'model-routes':
       return {
         displayName,
+        authentication: { mode: 'CLIENT_AUTH_MODE_NONE' },
         parentRefs: [{ name: '' }],
         rules: [
           {
