@@ -1,9 +1,12 @@
 package aiconfig
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
@@ -13,6 +16,10 @@ var (
 	ErrModelRouteNotFound = errors.New("model route not found")
 	// ErrModelBackendUnavailable 表示首个命中路由的后端不可用，禁止跳到下一候选。
 	ErrModelBackendUnavailable = errors.New("model backend unavailable")
+	// ErrConsumerUnauthorized 表示下游调用方密钥缺失、格式非法、不存在、已停用或已过期。
+	ErrConsumerUnauthorized = errors.New("consumer key unauthorized")
+	// ErrConsumerForbidden 表示下游调用方密钥有效，但无权访问请求的模型。
+	ErrConsumerForbidden = errors.New("consumer key forbidden for model")
 	// ErrMCPRouteNotFound 表示指定入口没有路径完全相等的 MCP 路由。
 	ErrMCPRouteNotFound = errors.New("MCP route not found")
 	// ErrMCPBackendUnavailable 表示命中的 MCP 路由后端不可用，禁止回退到其他入口。
@@ -23,7 +30,8 @@ var (
 // 更新只替换实例，不修改已发布的入口 map 或 entryConfig；查询结果不携带可变引用。
 // Loader 保护指针交接，解锁后的安全性依赖此只读约束，不是继续持有 Loader 的锁。
 type Config struct {
-	entries map[hostKey]*entryConfig
+	entries      map[hostKey]*entryConfig
+	consumerKeys *consumerKeyTable
 }
 
 // ModelBackend 是一次模型匹配的完整协议与网络绑定，不包含可变引用或网络端点。
@@ -76,11 +84,32 @@ type hostKey struct {
 // 返回 OpenAI 协议、前缀 /v1、覆盖值 code-v2，以及网络后端 team-a/model-network。
 // 这里只选择目标，不解析或改写 HTTP 请求、不连接上游，也不重新读取领域资源。
 func (c *Config) ResolveModel(port int32, hostName, modelName string) (ModelBackend, error) {
+	return c.ResolveModelForRequest(port, hostName, modelName, nil, time.Now().UTC())
+}
+
+// ResolveModelForRequest 在 ResolveModel 的基础上校验下游调用密钥与模型白名单。
+//
+// 决策顺序固定为：先命中模型路由（未命中返回 ErrModelRouteNotFound）；若路由要求调用鉴权，
+// 再校验单条 Bearer 凭据、同 Namespace 哈希匹配与过期时间（失败返回 ErrConsumerUnauthorized）
+// 以及原始请求模型名的白名单（拒绝返回 ErrConsumerForbidden）；最后才检查后端是否不可用
+// （ErrModelBackendUnavailable），避免向未认证请求泄露后端健康状态。
+func (c *Config) ResolveModelForRequest(
+	port int32,
+	hostName, modelName string,
+	authorization []string,
+	now time.Time,
+) (ModelBackend, error) {
 	entry := c.entries[hostKey{port: port, name: hostName}]
 	if entry != nil {
 		for _, candidate := range entry.models {
 			if !candidate.all && candidate.model != modelName {
 				continue
+			}
+
+			if candidate.requireConsumerAuth {
+				if err := c.authorizeConsumer(candidate, modelName, authorization, now); err != nil {
+					return ModelBackend{}, err
+				}
 			}
 
 			if candidate.unavailable {
@@ -123,4 +152,61 @@ func (b ModelBackend) ApplyAuthentication(header http.Header) {
 	if b.apiKey != "" {
 		header.Set("Authorization", "Bearer "+b.apiKey)
 	}
+}
+
+func (c *Config) authorizeConsumer(
+	candidate modelCandidate,
+	modelName string,
+	authorization []string,
+	now time.Time,
+) error {
+	token, ok := parseBearerToken(authorization)
+	if !ok {
+		return fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerUnauthorized)
+	}
+
+	digest := sha256.Sum256([]byte(token))
+	key, found := c.lookupConsumerKey(candidate.origin.Namespace, digest)
+	if !found || (key.hasExpiry && !now.Before(key.expiresAt)) {
+		return fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerUnauthorized)
+	}
+
+	if len(key.allowedModels) > 0 && !key.allowedModels[modelName] {
+		return fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerForbidden)
+	}
+
+	return nil
+}
+
+func (c *Config) lookupConsumerKey(namespace string, digest [32]byte) (consumerKey, bool) {
+	if c.consumerKeys == nil {
+		return consumerKey{}, false
+	}
+
+	nsKeys := c.consumerKeys.byNamespace[namespace]
+	if nsKeys == nil {
+		return consumerKey{}, false
+	}
+
+	key, ok := nsKeys[digest]
+
+	return key, ok
+}
+
+func parseBearerToken(headers []string) (string, bool) {
+	if len(headers) != 1 {
+		return "", false
+	}
+
+	scheme, rest, ok := strings.Cut(strings.TrimSpace(headers[0]), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return "", false
+	}
+
+	token := strings.TrimSpace(rest)
+	if token == "" || strings.ContainsAny(token, " \t\r\n") {
+		return "", false
+	}
+
+	return token, true
 }

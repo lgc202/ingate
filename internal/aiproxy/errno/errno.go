@@ -41,6 +41,10 @@ var (
 	ErrMCPRequestReadFailed = kratoserrors.BadRequest("MCP_REQUEST_READ_FAILED", "cannot read MCP request body")
 	// ErrModelInvalidArgument 表示请求不符合模型入口契约。
 	ErrModelInvalidArgument = kratoserrors.BadRequest("MODEL_INVALID_ARGUMENT", "invalid model request")
+	// ErrModelUnauthorized 表示客户端调用密钥缺失、无效、已停用或已过期。
+	ErrModelUnauthorized = kratoserrors.Unauthorized("MODEL_UNAUTHORIZED", "invalid or expired API key")
+	// ErrModelForbidden 表示客户端调用密钥无权访问请求的模型。
+	ErrModelForbidden = kratoserrors.Forbidden("MODEL_FORBIDDEN", "API key is not authorized for this model")
 	// ErrModelNotFound 表示当前入口没有匹配请求模型的路由。
 	ErrModelNotFound = kratoserrors.NotFound("MODEL_NOT_FOUND", "model is not available at this entry")
 	// ErrModelUnavailable 表示模型配置或选中的后端不可用。

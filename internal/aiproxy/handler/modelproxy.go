@@ -99,10 +99,11 @@ func (h *ModelProxyHandler) proxyRequest(
 	}
 
 	upstream, err := operation(ctx, modelproxy.RequestParams{
-		ListenerPort: entry.port,
-		HostName:     entry.hostName,
-		Body:         body,
-		Accept:       request.Header.Values("Accept"),
+		ListenerPort:  entry.port,
+		HostName:      entry.hostName,
+		Body:          body,
+		Accept:        request.Header.Values("Accept"),
+		Authorization: request.Header.Values("Authorization"),
 	})
 	if err != nil {
 		return toModelTransportError(ctx, err, h.logger)
@@ -117,6 +118,10 @@ func toModelTransportError(ctx context.Context, err error, logger *slog.Logger) 
 	switch {
 	case errors.Is(err, modelproxy.ErrInvalidArgument):
 		return errno.ErrModelInvalidArgument.WithCause(err)
+	case errors.Is(err, modelproxy.ErrUnauthorized):
+		return errno.ErrModelUnauthorized.WithCause(err)
+	case errors.Is(err, modelproxy.ErrForbidden):
+		return errno.ErrModelForbidden.WithCause(err)
 	case errors.Is(err, modelproxy.ErrModelNotFound):
 		return errno.ErrModelNotFound.WithCause(err)
 	case errors.Is(err, modelproxy.ErrUnavailable):

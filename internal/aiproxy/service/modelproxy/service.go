@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"time"
 
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/aiconfig"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/endpointspec"
@@ -20,6 +21,10 @@ import (
 var (
 	// ErrInvalidArgument 表示请求体不符合当前模型入口的解析要求。
 	ErrInvalidArgument = errors.New("invalid model request argument")
+	// ErrUnauthorized 表示调用方密钥缺失、无效、已停用或已过期。
+	ErrUnauthorized = errors.New("model consumer unauthorized")
+	// ErrForbidden 表示调用方密钥无权访问请求的模型。
+	ErrForbidden = errors.New("model consumer forbidden")
 	// ErrModelNotFound 表示指定入口没有匹配请求模型的路由。
 	ErrModelNotFound = errors.New("model not found")
 	// ErrUnavailable 表示尚无可用配置，或首个匹配路由的后端不可用。
@@ -37,12 +42,15 @@ type RequestParams struct {
 	Body     []byte
 	// Accept 是允许透传的响应格式协商值；其他客户端 Header 不进入本用例。
 	Accept []string
+	// Authorization 仅用于本地校验调用方虚拟密钥，绝不透传给上游提供商。
+	Authorization []string
 }
 
 // Service 使用一次捕获的只读配置完成模型用例，Client 只能连接受限 Envoy 出口。
 type Service struct {
 	loader *aiconfig.Loader
 	client *http.Client
+	now    func() time.Time
 }
 
 // New 注入已构造的 Loader 和 envoyclient.New 返回的原生 Client。
@@ -111,9 +119,19 @@ func (s *Service) forward(
 	params RequestParams,
 	modelName, operationPath string,
 ) (*http.Response, error) {
-	backend, err := config.ResolveModel(params.ListenerPort, params.HostName, modelName)
+	backend, err := config.ResolveModelForRequest(
+		params.ListenerPort,
+		params.HostName,
+		modelName,
+		params.Authorization,
+		s.currentTime(),
+	)
 	if err != nil {
 		switch {
+		case errors.Is(err, aiconfig.ErrConsumerUnauthorized):
+			return nil, fmt.Errorf("%w: %w", ErrUnauthorized, err)
+		case errors.Is(err, aiconfig.ErrConsumerForbidden):
+			return nil, fmt.Errorf("%w: %w", ErrForbidden, err)
 		case errors.Is(err, aiconfig.ErrModelRouteNotFound):
 			return nil, fmt.Errorf("%w: %w", ErrModelNotFound, err)
 		case errors.Is(err, aiconfig.ErrModelBackendUnavailable):
@@ -145,6 +163,14 @@ func (s *Service) forward(
 	}
 
 	return response, nil
+}
+
+func (s *Service) currentTime() time.Time {
+	if s.now != nil {
+		return s.now().UTC()
+	}
+
+	return time.Now().UTC()
 }
 
 func newModelRequest(

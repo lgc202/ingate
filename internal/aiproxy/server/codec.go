@@ -31,6 +31,10 @@ func encodeModelError(w http.ResponseWriter, _ *http.Request, err error) {
 		Code:    new(public.Reason),
 	}}
 	w.Header().Set("Content-Type", "application/json")
+	if public.Code == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+	}
+
 	w.WriteHeader(int(public.Code))
 	// ErrorEncoder 没有错误返回值；写出失败后不能再写第二份错误响应。
 	// 此处仅含可编码的字符串字段，Encode 的失败来自响应写出，不重试或重复记录业务错误。

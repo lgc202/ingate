@@ -28,6 +28,8 @@ func TestModelErrorEncoder(t *testing.T) {
 		message string
 	}{
 		{name: "invalid request", err: errno.ErrModelInvalidArgument, status: 400, kind: "invalid_request_error", code: "MODEL_INVALID_ARGUMENT", message: "invalid model request"},
+		{name: "unauthorized", err: errno.ErrModelUnauthorized, status: 401, kind: "invalid_request_error", code: "MODEL_UNAUTHORIZED", message: "invalid or expired API key"},
+		{name: "forbidden", err: errno.ErrModelForbidden, status: 403, kind: "invalid_request_error", code: "MODEL_FORBIDDEN", message: "API key is not authorized for this model"},
 		{name: "missing model", err: errno.ErrModelNotFound, status: 404, kind: "invalid_request_error", code: "MODEL_NOT_FOUND", message: "model is not available at this entry"},
 		{name: "body limit", err: errno.ErrModelRequestTooLarge, status: 413, kind: "invalid_request_error", code: "MODEL_REQUEST_TOO_LARGE", message: "model request body is too large"},
 		{name: "encoding", err: errno.ErrModelEncodingUnsupported, status: 415, kind: "invalid_request_error", code: "MODEL_ENCODING_UNSUPPORTED", message: "compressed model requests are not supported"},
@@ -57,6 +59,15 @@ func TestModelErrorEncoder(t *testing.T) {
 
 			if response.Code != tt.status || response.Header().Get("Content-Type") != "application/json" {
 				t.Fatalf("error response status/type = %d/%q, want %d/application/json", response.Code, response.Header().Get("Content-Type"), tt.status)
+			}
+
+			wantAuthenticate := ""
+			if tt.status == http.StatusUnauthorized {
+				wantAuthenticate = "Bearer"
+			}
+
+			if got := response.Header().Get("WWW-Authenticate"); got != wantAuthenticate {
+				t.Errorf("WWW-Authenticate = %q, want %q", got, wantAuthenticate)
 			}
 
 			want := map[string]any{"error": map[string]any{

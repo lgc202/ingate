@@ -2,10 +2,12 @@ package aiconfig
 
 import (
 	"cmp"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	discoveryv3 "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
 	"google.golang.org/protobuf/proto"
@@ -22,6 +24,19 @@ type resourceState struct {
 	// byAuthentication 关联认证资源名与模型规则名，缺失的认证也保留使用者索引。
 	byAuthentication map[string]map[string]bool
 	views            map[hostKey]*entryConfig
+	consumerKeys     *consumerKeyTable
+}
+
+type consumerKeyTable struct {
+	byNamespace map[string]map[[32]byte]consumerKey
+}
+
+type consumerKey struct {
+	namespace     string
+	name          string
+	allowedModels map[string]bool
+	expiresAt     time.Time
+	hasExpiry     bool
 }
 
 type versionedResource struct {
@@ -35,13 +50,14 @@ type entryConfig struct {
 }
 
 type modelCandidate struct {
-	model       string
-	all         bool
-	unavailable bool
-	backend     ModelBackend
-	origin      *aidataplanev1.Origin
-	ruleIndex   uint32
-	matchIndex  int
+	model               string
+	all                 bool
+	unavailable         bool
+	requireConsumerAuth bool
+	backend             ModelBackend
+	origin              *aidataplanev1.Origin
+	ruleIndex           uint32
+	matchIndex          int
 }
 
 type mcpCandidate struct {
@@ -73,6 +89,7 @@ func (s *resourceState) apply(response *discoveryv3.DeltaDiscoveryResponse) (*re
 		byEntry:          make(map[hostKey]map[string]bool, len(s.byEntry)),
 		byAuthentication: make(map[string]map[string]bool, len(s.byAuthentication)),
 		views:            make(map[hostKey]*entryConfig, len(s.views)),
+		consumerKeys:     s.consumerKeys,
 	}
 	maps.Copy(next.resources, s.resources)
 	maps.Copy(next.byEntry, s.byEntry)
@@ -81,6 +98,7 @@ func (s *resourceState) apply(response *discoveryv3.DeltaDiscoveryResponse) (*re
 
 	affected := make(map[hostKey]bool)
 	changedReferences := make(map[string]bool)
+	consumerKeysChanged := false
 	for name, resource := range changes {
 		previous := s.resources[name]
 		if resource.message != nil {
@@ -91,6 +109,10 @@ func (s *resourceState) apply(response *discoveryv3.DeltaDiscoveryResponse) (*re
 
 		if proto.Equal(previous.message, resource.message) {
 			continue
+		}
+
+		if previous.message.GetConsumerKey() != nil || resource.message.GetConsumerKey() != nil {
+			consumerKeysChanged = true
 		}
 
 		oldReference := previous.message.GetModelRule().GetTarget().GetAuthenticationRef()
@@ -146,6 +168,15 @@ func (s *resourceState) apply(response *discoveryv3.DeltaDiscoveryResponse) (*re
 		} else {
 			next.views[key] = view
 		}
+	}
+
+	if consumerKeysChanged {
+		table, err := next.buildConsumerKeys()
+		if err != nil {
+			return nil, err
+		}
+
+		next.consumerKeys = table
 	}
 
 	return next, nil
@@ -287,7 +318,8 @@ func (s *resourceState) buildEntry(key hostKey) (*entryConfig, error) {
 func (v *entryConfig) addModelRule(rule *aidataplanev1.ModelRule, resources map[string]versionedResource) {
 	for index, match := range rule.Matches {
 		candidate := modelCandidate{
-			model: match.GetExact(), all: match.GetAll() != nil, unavailable: rule.GetUnavailable() != nil,
+			model: match.GetExact(), all: match.GetAll() != nil,
+			unavailable: rule.GetUnavailable() != nil, requireConsumerAuth: rule.RequireConsumerAuth,
 			origin: rule.Origin, ruleIndex: rule.RuleIndex, matchIndex: index,
 			backend: ModelBackend{RouteName: fmt.Sprintf("%s/%s/rule/%d/match/%d", rule.Origin.Namespace, rule.Origin.Name, rule.RuleIndex, index)},
 		}
@@ -327,6 +359,59 @@ func (v *entryConfig) addMCPRoute(route *aidataplanev1.MCPRoute) {
 	if !exists || compareOrigins(candidate.origin, previous.origin) < 0 {
 		v.mcp[route.Path] = candidate
 	}
+}
+
+func (s *resourceState) buildConsumerKeys() (*consumerKeyTable, error) {
+	var byNamespace map[string]map[[32]byte]consumerKey
+	for _, resource := range s.resources {
+		key := resource.message.GetConsumerKey()
+		if key == nil {
+			continue
+		}
+
+		var digest [32]byte
+		if _, err := hex.Decode(digest[:], []byte(key.KeyHash)); err != nil {
+			return nil, fmt.Errorf("decode consumer key %s/%s hash: %w", key.Namespace, key.Name, err)
+		}
+
+		if byNamespace == nil {
+			byNamespace = make(map[string]map[[32]byte]consumerKey)
+		}
+
+		nsKeys := byNamespace[key.Namespace]
+		if nsKeys == nil {
+			nsKeys = make(map[[32]byte]consumerKey)
+			byNamespace[key.Namespace] = nsKeys
+		}
+
+		if existing, exists := nsKeys[digest]; exists {
+			return nil, fmt.Errorf("duplicate consumer key hash in namespace %q (%q and %q)", key.Namespace, existing.name, key.Name)
+		}
+
+		entry := consumerKey{
+			namespace: key.Namespace,
+			name:      key.Name,
+		}
+		if len(key.AllowedModels) > 0 {
+			entry.allowedModels = make(map[string]bool, len(key.AllowedModels))
+			for _, model := range key.AllowedModels {
+				entry.allowedModels[model] = true
+			}
+		}
+
+		if key.ExpiresAt != nil {
+			entry.expiresAt = key.ExpiresAt.AsTime()
+			entry.hasExpiry = true
+		}
+
+		nsKeys[digest] = entry
+	}
+
+	if len(byNamespace) == 0 {
+		return nil, nil
+	}
+
+	return &consumerKeyTable{byNamespace: byNamespace}, nil
 }
 
 func resourceEntries(resource *aidataplanev1.Resource) []hostKey {

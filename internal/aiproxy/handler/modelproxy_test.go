@@ -19,6 +19,7 @@ import (
 	"github.com/go-kratos/kratos/v3/middleware"
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 
+	"github.com/lgc202/ingate/internal/aiproxy/errno"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/aiconfig"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/configtest"
 	"github.com/lgc202/ingate/internal/aiproxy/service/modelproxy"
@@ -399,6 +400,20 @@ func TestModelTransportErrorUsesInjectedLoggerOnce(t *testing.T) {
 
 	if output.Len() != 0 {
 		t.Errorf("toModelTransportError(canceled) wrote %q, want no request error log", output.String())
+	}
+
+	mapped = toModelTransportError(t.Context(), modelproxy.ErrUnauthorized, logger)
+	if !errors.Is(mapped, errno.ErrModelUnauthorized) || !errors.Is(mapped, modelproxy.ErrUnauthorized) {
+		t.Errorf("toModelTransportError(unauthorized) = %v, want ErrModelUnauthorized wrapping cause", mapped)
+	}
+
+	mapped = toModelTransportError(t.Context(), modelproxy.ErrForbidden, logger)
+	if !errors.Is(mapped, errno.ErrModelForbidden) || !errors.Is(mapped, modelproxy.ErrForbidden) {
+		t.Errorf("toModelTransportError(forbidden) = %v, want ErrModelForbidden wrapping cause", mapped)
+	}
+
+	if output.Len() != 0 {
+		t.Errorf("toModelTransportError(auth errors) wrote %q, want no error log", output.String())
 	}
 }
 

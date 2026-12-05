@@ -55,6 +55,19 @@ func validateResource(resource *aidataplanev1.Resource) error {
 				return errors.New("MCP target name must be a single header token")
 			}
 		}
+	case *aidataplanev1.Resource_ConsumerKey:
+		key := payload.ConsumerKey
+		if key.ExpiresAt != nil {
+			if err := key.ExpiresAt.CheckValid(); err != nil {
+				return fmt.Errorf("consumer key expires_at: %w", err)
+			}
+		}
+
+		for _, model := range key.AllowedModels {
+			if strings.TrimSpace(model) == "" {
+				return errors.New("consumer key allowed_models must not contain blank entries")
+			}
+		}
 	}
 
 	seen := make(map[hostKey]bool)
