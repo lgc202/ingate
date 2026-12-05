@@ -16,7 +16,7 @@ import (
 )
 
 // modelOperation 是两个已注册模型操作的 Service 方法，不是可动态注册的处理链。
-type modelOperation func(context.Context, modelproxy.RequestParams) (*http.Response, error)
+type modelOperation func(context.Context, modelproxy.RequestParams) (*modelproxy.Response, error)
 
 // ModelProxyHandler 读取模型请求并调用完整 Service 用例，将上游响应流式写回客户端。
 // 本 Handler 不创建 Transport、不注册路由，也不实现 Envoy 入口/出口身份协议。
@@ -28,7 +28,7 @@ type ModelProxyHandler struct {
 
 // NewModelProxy 保存已构造的模型用例和明确的请求体字节上限，不设置猜测性的默认值。
 // Server 注册 Chat Completions 和 Responses 创建路径，并负责 ErrorEncoder。
-// 请求错误与流写回使用注入的组件 Logger，不修改或依赖全局 Logger。
+// 响应清理使用注入的组件 Logger，不修改或依赖全局 Logger。
 func NewModelProxy(
 	service *modelproxy.Service,
 	maxRequestBodyBytes int64,
@@ -71,7 +71,7 @@ func (h *ModelProxyHandler) proxyRequest(
 	operation modelOperation,
 ) error {
 	if err := ctx.Err(); err != nil {
-		return toModelTransportError(ctx, err, h.logger)
+		return toModelTransportError(err)
 	}
 
 	entry, ok := entryFromContext(ctx)
@@ -92,7 +92,7 @@ func (h *ModelProxyHandler) proxyRequest(
 		}
 
 		if err := ctx.Err(); err != nil {
-			return toModelTransportError(ctx, err, h.logger)
+			return toModelTransportError(err)
 		}
 
 		return errno.ErrModelRequestReadFailed.WithCause(err)
@@ -106,15 +106,24 @@ func (h *ModelProxyHandler) proxyRequest(
 		Authorization: request.Header.Values("Authorization"),
 	})
 	if err != nil {
-		return toModelTransportError(ctx, err, h.logger)
+		return toModelTransportError(err)
 	}
 
-	writeUpstreamResponse(ctx, response, upstream, h.logger)
+	if record := ModelRequestLogFromContext(ctx); record != nil {
+		record.RouteName = upstream.RouteName
+		record.ConsumerName = upstream.ConsumerName
+		record.StatusCode = upstream.StatusCode
+	}
+
+	if err := writeUpstreamResponse(ctx, response, upstream.Response, h.logger); err != nil {
+		// Server 记录中断结果；net/http 负责终止已经开始的响应。
+		panic(http.ErrAbortHandler)
+	}
 
 	return nil
 }
 
-func toModelTransportError(ctx context.Context, err error, logger *slog.Logger) error {
+func toModelTransportError(err error) error {
 	switch {
 	case errors.Is(err, modelproxy.ErrInvalidArgument):
 		return errno.ErrModelInvalidArgument.WithCause(err)
@@ -131,11 +140,8 @@ func toModelTransportError(ctx context.Context, err error, logger *slog.Logger) 
 	case errors.Is(err, context.DeadlineExceeded):
 		return errno.ErrDeadlineExceeded.WithCause(err)
 	case errors.Is(err, modelproxy.ErrForwardFailed):
-		logger.ErrorContext(ctx, "AI Proxy model forwarding failed", "err", err)
 		return errno.ErrModelForwardFailed.WithCause(err)
 	default:
-		// 未知错误只在此入站边界记录；Service 不打印，Server 只编码安全的公开结果。
-		logger.ErrorContext(ctx, "AI Proxy model request failed", "err", err)
 		return errno.ErrInternal.WithCause(err)
 	}
 }

@@ -8,16 +8,22 @@ import (
 	kratoserrors "github.com/go-kratos/kratos/v3/errors"
 
 	"github.com/lgc202/ingate/internal/aiproxy/errno"
+	"github.com/lgc202/ingate/internal/aiproxy/handler"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/apischema/openai"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/mcpprotocol"
 )
 
 // encodeModelError 只编码入口和 Handler 已映射的公开错误，不读取 cause 或 metadata。
 // 上游响应不经过此编码器；流写出失败也不能在已开始的响应后追加 JSON。
-func encodeModelError(w http.ResponseWriter, _ *http.Request, err error) {
+func encodeModelError(w http.ResponseWriter, r *http.Request, err error) {
 	public, ok := errors.AsType[*kratoserrors.Error](err)
 	if !ok {
 		public = errno.ErrInternal
+	}
+
+	if record := handler.ModelRequestLogFromContext(r.Context()); record != nil {
+		record.StatusCode = int(public.Code)
+		record.Reason = public.Reason
 	}
 
 	kind := "server_error"

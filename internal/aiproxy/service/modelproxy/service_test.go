@@ -239,7 +239,7 @@ func TestModelOperationsBeforeConfigurationAndCancelled(t *testing.T) {
 
 	for _, tt := range []struct {
 		name string
-		call func(context.Context, RequestParams) (*http.Response, error)
+		call func(context.Context, RequestParams) (*Response, error)
 	}{
 		{name: "ChatCompletion", call: service.ChatCompletion},
 		{name: "CreateResponse", call: service.CreateResponse},
@@ -302,7 +302,7 @@ func TestChatCompletionTransfersResponseBodyWithoutReading(t *testing.T) {
 
 		response, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
 
-		if err != nil || response != upstream || body.reads != 0 || body.closes != 0 {
+		if err != nil || response == nil || response.Response != upstream || body.reads != 0 || body.closes != 0 {
 			t.Fatalf("ChatCompletion(stream response) = (%v, %v, reads %d, closes %d), want original response without consumption", response, err, body.reads, body.closes)
 		}
 
@@ -401,7 +401,7 @@ func modelParams(body []byte) RequestParams {
 	return RequestParams{ListenerPort: 8080, HostName: "gateway/team-a/public/listener/api", Body: body}
 }
 
-func readResponse(t *testing.T, response *http.Response) []byte {
+func readResponse(t *testing.T, response *Response) []byte {
 	t.Helper()
 	defer func() {
 		if err := response.Body.Close(); err != nil {

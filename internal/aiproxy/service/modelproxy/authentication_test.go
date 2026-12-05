@@ -42,7 +42,7 @@ func TestModelOperationsApplyConfiguredAuthentication(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("{}"))}, nil
 		})
 
-		for _, call := range []func(context.Context, RequestParams) (*http.Response, error){service.ChatCompletion, service.CreateResponse} {
+		for _, call := range []func(context.Context, RequestParams) (*Response, error){service.ChatCompletion, service.CreateResponse} {
 			response, err := call(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
 			if err != nil {
 				t.Fatalf("authenticated model operation: %v", err)

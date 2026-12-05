@@ -31,7 +31,9 @@ func TestWriteModelResponsePreservesStatusAndEndToEndHeaders(t *testing.T) {
 	upstream := &http.Response{StatusCode: http.StatusTooManyRequests, Header: headers, Body: body, ContentLength: 26}
 	response := httptest.NewRecorder()
 
-	writeUpstreamResponse(t.Context(), response, upstream, slog.Default())
+	if err := writeUpstreamResponse(t.Context(), response, upstream, slog.Default()); err != nil {
+		t.Fatal(err)
+	}
 
 	if response.Code != 429 || response.Body.String() != `{"error":"provider limit"}` || body.closes != 1 {
 		t.Errorf("writeUpstreamResponse(provider error) = (%d, %s, closes %d), want original response and one close", response.Code, response.Body, body.closes)
@@ -51,7 +53,9 @@ func TestWriteModelResponseFlushesSSE(t *testing.T) {
 	upstream := modelResponse(http.StatusOK, "data: first\n\ndata: [DONE]\n\n", http.Header{"Content-Type": {"text/event-stream; charset=utf-8"}})
 	response := httptest.NewRecorder()
 
-	writeUpstreamResponse(t.Context(), response, upstream, slog.Default())
+	if err := writeUpstreamResponse(t.Context(), response, upstream, slog.Default()); err != nil {
+		t.Fatal(err)
+	}
 
 	if !response.Flushed || response.Body.String() != "data: first\n\ndata: [DONE]\n\n" {
 		t.Errorf("writeUpstreamResponse(SSE) flushed/body = %t/%q, want flushed unchanged events", response.Flushed, response.Body.String())
@@ -67,7 +71,9 @@ func TestWriteModelResponseCopiesTrailersAfterEOF(t *testing.T) {
 	upstream := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Trailer: trailers, Body: body, ContentLength: -1}
 	response := httptest.NewRecorder()
 
-	writeUpstreamResponse(t.Context(), response, upstream, slog.Default())
+	if err := writeUpstreamResponse(t.Context(), response, upstream, slog.Default()); err != nil {
+		t.Fatal(err)
+	}
 
 	result := response.Result()
 	defer func() {
@@ -80,20 +86,16 @@ func TestWriteModelResponseCopiesTrailersAfterEOF(t *testing.T) {
 	}
 }
 
-func TestWriteModelResponseAbortsPartialBody(t *testing.T) {
+func TestWriteModelResponseReturnsPartialBodyError(t *testing.T) {
 	cause := errors.New("interrupted upstream stream")
 	body := &responseBody{reader: io.MultiReader(strings.NewReader("data: first\n\n"), &failingBody{err: cause})}
 	upstream := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: body, ContentLength: -1}
 	response := httptest.NewRecorder()
-	var interrupted any
 
-	func() {
-		defer func() { interrupted = recover() }()
-		writeUpstreamResponse(t.Context(), response, upstream, slog.Default())
-	}()
+	err := writeUpstreamResponse(t.Context(), response, upstream, slog.Default())
 
-	if interrupted != http.ErrAbortHandler || body.closes != 1 || response.Body.String() != "data: first\n\n" {
-		t.Errorf("writeUpstreamResponse(interrupted) panic/closes/body = %v/%d/%q, want HTTP abort, one close and no appended JSON", interrupted, body.closes, response.Body.String())
+	if !errors.Is(err, cause) || body.closes != 1 || response.Body.String() != "data: first\n\n" {
+		t.Errorf("writeUpstreamResponse(interrupted) error/closes/body = %v/%d/%q, want read error, one close and no appended JSON", err, body.closes, response.Body.String())
 	}
 }
 

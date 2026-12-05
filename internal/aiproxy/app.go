@@ -112,7 +112,7 @@ func NewHTTPServer(
 		return nil, nil, fmt.Errorf("create MCP handler: %w", err)
 	}
 
-	httpServer := server.New(listener, server.Handlers{ModelProxy: modelProxyHandler, MCPProxy: mcpProxyHandler})
+	httpServer := server.New(listener, server.Handlers{ModelProxy: modelProxyHandler, MCPProxy: mcpProxyHandler}, logger)
 
 	return httpServer, client.CloseIdleConnections, nil
 }

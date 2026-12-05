@@ -39,6 +39,8 @@ type Config struct {
 // Schema 与 ModelNameOverride 用于出站协议处理，网络连接仍由 Envoy 管理。
 type ModelBackend struct {
 	RouteName string
+	// ConsumerName 只在授权成功时填写，匿名路由保持为空。
+	ConsumerName string
 	// Name 是规则级协议后端的编译标识，不是 AIBackend 资源名称。
 	Name   string
 	Schema aidataplane.APISchema
@@ -106,17 +108,21 @@ func (c *Config) ResolveModelForRequest(
 				continue
 			}
 
+			backend := candidate.backend
 			if candidate.requireConsumerAuth {
-				if err := c.authorizeConsumer(candidate, modelName, authorization, now); err != nil {
+				consumerName, err := c.authorizeConsumer(candidate, modelName, authorization, now)
+				if err != nil {
 					return ModelBackend{}, err
 				}
+
+				backend.ConsumerName = consumerName
 			}
 
 			if candidate.unavailable {
 				return ModelBackend{}, fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrModelBackendUnavailable)
 			}
 
-			return candidate.backend, nil
+			return backend, nil
 		}
 	}
 
@@ -159,23 +165,23 @@ func (c *Config) authorizeConsumer(
 	modelName string,
 	authorization []string,
 	now time.Time,
-) error {
+) (string, error) {
 	token, ok := parseBearerToken(authorization)
 	if !ok {
-		return fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerUnauthorized)
+		return "", fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerUnauthorized)
 	}
 
 	digest := sha256.Sum256([]byte(token))
 	key, found := c.lookupConsumerKey(candidate.origin.Namespace, digest)
 	if !found || (key.hasExpiry && !now.Before(key.expiresAt)) {
-		return fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerUnauthorized)
+		return "", fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerUnauthorized)
 	}
 
 	if !c.modelAuthorized(candidate, key.consumerName, modelName) {
-		return fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerForbidden)
+		return "", fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerForbidden)
 	}
 
-	return nil
+	return key.consumerName, nil
 }
 
 func (c *Config) modelAuthorized(candidate modelCandidate, consumerName, modelName string) bool {

@@ -133,8 +133,6 @@ SSE 和未知长度响应先刷新响应头，再逐段刷新，不缓存完整�
 
 本地模型错误使用 OpenAI 形状的 error envelope，cause 与 metadata 不序列化；
 本地 MCP 错误使用 JSON-RPC 2.0。上游错误响应不经过本地错误编码。
-Service 只返回错误；Handler 消费并记录需要处理的转发失败，Server 不重复记录。
-成功及常规请求没有完整访问日志或可靠审计保证。
 
 每次请求只 Capture 一份不可变配置。更新不会修改已捕获视图，新请求使用新视图。
 两路 Delta ADS 分别传播，不比较每请求整份 revision，不提供跨代理原子提交。
@@ -143,6 +141,20 @@ Service 只返回错误；Handler 消费并记录需要处理的转发失败，S
 客户端取消沿请求 Context 传给原生 Client。普通测试覆盖本地链路取消，但真实 Envoy 到上游
 的取消效果仍需验收。代码关闭了模型 Route 的整体请求超时和 Go 整体请求超时，
 不代表 Envoy 其他空闲、连接或部署超时全部关闭。
+
+## 模型访问日志
+
+AI Proxy 在 Chat Completions 和 Responses 请求处理结束时写一条 `model request` 结构化日志。
+`operation` 是注册的 API 路径，`listener_port` 和 `entry` 来自可信入口，
+`latency` 是包含正文读取、代理和响应写回的耗时，单位是秒。
+收到上游响应后，`route` 记录命中的编译规则标识，`consumer` 记录通过授权的调用方标识。
+匿名请求的 `consumer` 为空。入口校验失败时，`listener_port` 为 0，`entry` 为空。
+
+`code` 记录准备写出的 HTTP 状态，`reason` 记录本地错误原因。
+如果 SSE 已开始后断开，日志可以是 `code=200`、`interrupted=true`、`reason=RESPONSE_INTERRUPTED`。
+正常完成、4xx 和客户端取消按 `debug` 记录，5xx 以及客户端未取消时的响应中断按 `error` 记录。
+日常排查可将 AI Proxy 的 `log.level` 设为 `debug`。访问日志只使用上述字段，
+不写请求正文、查询参数、调用密钥、上游凭据或底层错误内容。
 
 ## 部署与生命周期
 

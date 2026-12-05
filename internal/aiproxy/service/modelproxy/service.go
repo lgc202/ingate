@@ -46,6 +46,14 @@ type RequestParams struct {
 	Authorization []string
 }
 
+// Response 交付上游响应及本次匹配的路由和已授权调用方标识。
+type Response struct {
+	*http.Response
+
+	RouteName    string
+	ConsumerName string
+}
+
 // Service 使用一次捕获的只读配置完成模型用例，Client 只能连接受限 Envoy 出口。
 type Service struct {
 	loader *aiconfig.Loader
@@ -68,7 +76,7 @@ func New(loader *aiconfig.Loader, client *http.Client) *Service {
 func (s *Service) ChatCompletion(
 	ctx context.Context,
 	params RequestParams,
-) (*http.Response, error) {
+) (*Response, error) {
 	config, err := s.captureConfig(ctx)
 	if err != nil {
 		return nil, err
@@ -85,7 +93,7 @@ func (s *Service) ChatCompletion(
 // CreateResponse 代理 OpenAI Responses 创建操作，响应 Body 的交付约定与 ChatCompletion 相同。
 // 模型路由共用原始 model；不会把 Responses 请求或具名 SSE 事件转换为 Chat Completions。
 // background 为 true 时拒绝；提供商状态引用原样传递，不保证跨目标的会话亲和性。
-func (s *Service) CreateResponse(ctx context.Context, params RequestParams) (*http.Response, error) {
+func (s *Service) CreateResponse(ctx context.Context, params RequestParams) (*Response, error) {
 	config, err := s.captureConfig(ctx)
 	if err != nil {
 		return nil, err
@@ -118,7 +126,7 @@ func (s *Service) forward(
 	config *aiconfig.Config,
 	params RequestParams,
 	modelName, operationPath string,
-) (*http.Response, error) {
+) (*Response, error) {
 	backend, err := config.ResolveModelForRequest(
 		params.ListenerPort,
 		params.HostName,
@@ -162,7 +170,11 @@ func (s *Service) forward(
 		return nil, fmt.Errorf("%w: %w", ErrForwardFailed, cause)
 	}
 
-	return response, nil
+	return &Response{
+		Response:     response,
+		RouteName:    backend.RouteName,
+		ConsumerName: backend.ConsumerName,
+	}, nil
 }
 
 func (s *Service) currentTime() time.Time {

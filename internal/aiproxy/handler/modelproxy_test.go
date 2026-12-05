@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,7 +18,6 @@ import (
 	"github.com/go-kratos/kratos/v3/middleware"
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 
-	"github.com/lgc202/ingate/internal/aiproxy/errno"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/aiconfig"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/configtest"
 	"github.com/lgc202/ingate/internal/aiproxy/service/modelproxy"
@@ -325,6 +323,20 @@ func TestModelTransportError(t *testing.T) {
 			wantMessage: "request deadline exceeded",
 		},
 		{
+			name:        "unauthorized",
+			cause:       modelproxy.ErrUnauthorized,
+			wantStatus:  401,
+			wantReason:  "MODEL_UNAUTHORIZED",
+			wantMessage: "invalid or expired API key",
+		},
+		{
+			name:        "forbidden",
+			cause:       modelproxy.ErrForbidden,
+			wantStatus:  403,
+			wantReason:  "MODEL_FORBIDDEN",
+			wantMessage: "API key is not authorized for this model",
+		},
+		{
 			name:        "unknown protocol error",
 			cause:       kratoserrors.BadRequest("PRIVATE", "sensitive detail").WithMetadata(map[string]string{"secret": "private"}),
 			wantStatus:  500,
@@ -333,7 +345,7 @@ func TestModelTransportError(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			mapped := toModelTransportError(t.Context(), fmt.Errorf("private cause: %w", tt.cause), slog.Default())
+			mapped := toModelTransportError(fmt.Errorf("private cause: %w", tt.cause))
 			response := httptest.NewRecorder()
 			request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 
@@ -362,58 +374,6 @@ func TestModelTransportError(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestModelTransportErrorUsesInjectedLoggerOnce(t *testing.T) {
-	var output bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&output, nil)).With("service", "ai-proxy-test")
-	cause := errors.New("private failure")
-
-	mapped := toModelTransportError(t.Context(), cause, logger)
-
-	if !errors.Is(mapped, cause) {
-		t.Errorf("toModelTransportError(unknown failure) = %v, want preserved cause", mapped)
-	}
-
-	decoder := json.NewDecoder(&output)
-	var record map[string]any
-	if err := decoder.Decode(&record); err != nil {
-		t.Fatalf("Decode(injected error log) error = %v", err)
-	}
-
-	if record["service"] != "ai-proxy-test" || record["err"] != "private failure" {
-		t.Errorf("toModelTransportError(unknown failure) log = %v, want injected service and cause", record)
-	}
-
-	if err := decoder.Decode(&record); !errors.Is(err, io.EOF) {
-		t.Errorf("toModelTransportError(unknown failure) extra log = %v, want exactly one record", err)
-	}
-
-	output.Reset()
-
-	mapped = toModelTransportError(t.Context(), context.Canceled, logger)
-
-	if !errors.Is(mapped, context.Canceled) {
-		t.Errorf("toModelTransportError(canceled) = %v, want preserved cancellation", mapped)
-	}
-
-	if output.Len() != 0 {
-		t.Errorf("toModelTransportError(canceled) wrote %q, want no request error log", output.String())
-	}
-
-	mapped = toModelTransportError(t.Context(), modelproxy.ErrUnauthorized, logger)
-	if !errors.Is(mapped, errno.ErrModelUnauthorized) || !errors.Is(mapped, modelproxy.ErrUnauthorized) {
-		t.Errorf("toModelTransportError(unauthorized) = %v, want ErrModelUnauthorized wrapping cause", mapped)
-	}
-
-	mapped = toModelTransportError(t.Context(), modelproxy.ErrForbidden, logger)
-	if !errors.Is(mapped, errno.ErrModelForbidden) || !errors.Is(mapped, modelproxy.ErrForbidden) {
-		t.Errorf("toModelTransportError(forbidden) = %v, want ErrModelForbidden wrapping cause", mapped)
-	}
-
-	if output.Len() != 0 {
-		t.Errorf("toModelTransportError(auth errors) wrote %q, want no error log", output.String())
 	}
 }
 

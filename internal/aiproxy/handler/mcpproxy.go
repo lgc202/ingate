@@ -125,7 +125,14 @@ func (h *MCPProxyHandler) forwardRequest(
 		return toMCPTransportError(ctx, err, h.logger)
 	}
 
-	writeUpstreamResponse(ctx, response, upstream, h.logger)
+	if err := writeUpstreamResponse(ctx, response, upstream, h.logger); err != nil {
+		if ctx.Err() == nil {
+			h.logger.ErrorContext(ctx, "Failed to write upstream response", "err", err)
+		}
+
+		// 交给 net/http 终止已开始的响应，保留原生的 HTTP/2 流中断行为。
+		panic(http.ErrAbortHandler)
+	}
 
 	return nil
 }

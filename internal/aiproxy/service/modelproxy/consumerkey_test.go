@@ -115,7 +115,7 @@ func TestModelOperationsEnforceConsumerKeyAndIsolateHeaders(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("{}"))}, nil
 		})
 
-		for _, call := range []func(context.Context, RequestParams) (*http.Response, error){service.ChatCompletion, service.CreateResponse} {
+		for _, call := range []func(context.Context, RequestParams) (*Response, error){service.ChatCompletion, service.CreateResponse} {
 			params := modelParams([]byte(`{"model":"coding"}`))
 			params.Authorization = []string{"Bearer " + clientKey}
 			response, err := call(t.Context(), params)
@@ -124,6 +124,9 @@ func TestModelOperationsEnforceConsumerKeyAndIsolateHeaders(t *testing.T) {
 			}
 
 			readResponse(t, response)
+			if response.ConsumerName != "client-a" || response.RouteName != "team-a/coding/rule/0/match/0" {
+				t.Errorf("authorized response consumer/route = %q/%q, want client-a and the coding rule", response.ConsumerName, response.RouteName)
+			}
 		}
 
 		if calls != 2 {

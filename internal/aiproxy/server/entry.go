@@ -31,7 +31,13 @@ func trustedEntry(invalidEntry error, encode errorEncoder) func(next http.Handle
 				return
 			}
 
-			ctx := handler.WithEntry(r.Context(), int32(port), hosts[0])
+			listenerPort, entryName := int32(port), hosts[0]
+			if record := handler.ModelRequestLogFromContext(r.Context()); record != nil {
+				record.ListenerPort = listenerPort
+				record.EntryName = entryName
+			}
+
+			ctx := handler.WithEntry(r.Context(), listenerPort, entryName)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
