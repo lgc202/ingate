@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { listResources, getResource, saveResource, deleteResource } from './resources.ts';
+import {
+  listResources,
+  getResource,
+  saveResource,
+  deleteResource,
+  discoverAIBackendModels,
+} from './resources.ts';
 import { APIError } from './client.ts';
 import { resourceSpec } from '../domain/resources.ts';
 
@@ -170,4 +176,24 @@ test('传输中断不重试写入，并提示先确认结果', async (t) => {
   );
 
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('discoverAIBackendModels 调用自定义探测端点并过滤有效模型项', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    assert.equal(url, '/api/admin/v1/namespaces/team-a/ai-backends/ai-deepseek:discoverModels');
+    assert.equal(options.method, 'POST');
+    assert.equal(new Headers(options.headers).get('X-Ingate-Browser'), '1');
+    return Response.json({
+      models: [
+        { id: 'deepseek-chat', ownedBy: 'deepseek' },
+        { id: 'deepseek-reasoner', ownedBy: 'deepseek' },
+      ],
+    });
+  });
+
+  const models = await discoverAIBackendModels('team-a', 'ai-deepseek');
+  assert.deepEqual(models, [
+    { id: 'deepseek-chat', ownedBy: 'deepseek' },
+    { id: 'deepseek-reasoner', ownedBy: 'deepseek' },
+  ]);
 });

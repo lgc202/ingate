@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy } from 'lucide-react';
-import { getResource } from '../api/resources';
+import { Check, Copy, RefreshCw } from 'lucide-react';
+import { discoverAIBackendModels, getResource, type DiscoveredModel } from '../api/resources';
+import { errorMessage } from '../api/client';
 import { ResourceName } from '../components/ResourceName';
 import { Drawer } from '../components/ui';
 import {
@@ -209,63 +210,124 @@ function AIBackendDrawerBody({
   const url = formatBaseURL(backend, prefix);
   const summary = model.credentialSummary;
   const state = summary ? credentialSummaryState(summary.status) : undefined;
+  const [discovering, setDiscovering] = useState(false);
+  const [discovered, setDiscovered] = useState<DiscoveredModel[]>();
+  const [discoverError, setDiscoverError] = useState('');
+
+  useEffect(() => {
+    setDiscovered(undefined);
+    setDiscoverError('');
+  }, [model.namespace, model.name, model.version]);
+
+  const probeModels = async () => {
+    if (discovering) return;
+    setDiscovering(true);
+    setDiscoverError('');
+    try {
+      const models = await discoverAIBackendModels(model.namespace, model.name);
+      setDiscovered(models);
+    } catch (cause) {
+      setDiscoverError(errorMessage(cause));
+    } finally {
+      setDiscovering(false);
+    }
+  };
 
   return (
-    <section className="drawer-section">
-      <div className="drawer-section-head">
-        <h3>模型接入配置</h3>
-        {onViewRoutes && (
-          <button type="button" className="text-button" onClick={() => onViewRoutes(model)}>
-            查看关联路由 →
-          </button>
-        )}
-      </div>
-      <div className="kv-list">
-        <div className="kv-row">
-          <span>接口协议</span>
-          <strong>
-            {!model.schema?.name || model.schema.name === 'OpenAI'
-              ? 'OpenAI 兼容'
-              : model.schema.name}
-          </strong>
+    <>
+      <section className="drawer-section">
+        <div className="drawer-section-head">
+          <h3>模型接入配置</h3>
+          {onViewRoutes && (
+            <button type="button" className="text-button" onClick={() => onViewRoutes(model)}>
+              查看关联路由 →
+            </button>
+          )}
         </div>
-        <div className="kv-row">
-          <span>上游地址</span>
-          <strong className="mono">{url || refName || '未配置'}</strong>
-        </div>
-        {backend?.tls?.sni && (
+        <div className="kv-list">
           <div className="kv-row">
-            <span>TLS / SNI</span>
-            <strong className="mono">系统 CA · {backend.tls.sni}</strong>
-          </div>
-        )}
-        {(backend?.endpoints?.length ?? 0) > 1 && (
-          <div className="kv-row">
-            <span>上游节点</span>
-            <strong className="mono">
-              {backend!
-                .endpoints!.map((ep) => `${ep.address}:${ep.port} (w=${ep.weight})`)
-                .join(', ')}
+            <span>接口协议</span>
+            <strong>
+              {!model.schema?.name || model.schema.name === 'OpenAI'
+                ? 'OpenAI 兼容'
+                : model.schema.name}
             </strong>
           </div>
-        )}
-        <div className="kv-row">
-          <span>上游 API Key</span>
-          <strong>
-            {summary ? (
-              <span className="inline-status">
-                <span>
-                  {summary.credentialDisplayName || summary.credentialName || '未命名凭据'}
+          <div className="kv-row">
+            <span>上游地址</span>
+            <strong className="mono">{url || refName || '未配置'}</strong>
+          </div>
+          {backend?.tls?.sni && (
+            <div className="kv-row">
+              <span>TLS / SNI</span>
+              <strong className="mono">系统 CA · {backend.tls.sni}</strong>
+            </div>
+          )}
+          {(backend?.endpoints?.length ?? 0) > 1 && (
+            <div className="kv-row">
+              <span>上游节点</span>
+              <strong className="mono">
+                {backend!
+                  .endpoints!.map((ep) => `${ep.address}:${ep.port} (w=${ep.weight})`)
+                  .join(', ')}
+              </strong>
+            </div>
+          )}
+          <div className="kv-row">
+            <span>上游 API Key</span>
+            <strong>
+              {summary ? (
+                <span className="inline-status">
+                  <span>
+                    {summary.credentialDisplayName || summary.credentialName || '未命名凭据'}
+                  </span>
+                  {state && <span className={'badge ' + state.tone}>{state.label}</span>}
                 </span>
-                {state && <span className={'badge ' + state.tone}>{state.label}</span>}
-              </span>
-            ) : (
-              <span className="muted">未配置</span>
-            )}
-          </strong>
+              ) : (
+                <span className="muted">未配置</span>
+              )}
+            </strong>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+      <section className="drawer-section">
+        <div className="drawer-section-head">
+          <h3>上游可用模型</h3>
+          <button
+            type="button"
+            className="button small"
+            disabled={discovering}
+            onClick={() => void probeModels()}
+          >
+            <RefreshCw className={discovering ? 'spinning' : ''} />
+            {discovering ? '探测中…' : discovered ? '重新探测' : '探测 /models'}
+          </button>
+        </div>
+        {discoverError ? (
+          <div className="notice error" role="alert">
+            {discoverError}
+          </div>
+        ) : discovered ? (
+          discovered.length > 0 ? (
+            <div className="curl-model-chips">
+              {discovered.map((item) => (
+                <span
+                  key={item.id}
+                  className="ns-chip"
+                  title={item.ownedBy ? `owned_by: ${item.ownedBy}` : undefined}
+                >
+                  {item.id}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="muted">上游 /models 返回了空列表。</p>
+          )
+        ) : (
+          <p className="muted">点击「探测 /models」实时查看该上游提供商暴露的模型 ID。</p>
+        )}
+      </section>
+    </>
   );
 }
 

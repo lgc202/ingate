@@ -13,6 +13,10 @@ export interface Page<T> {
   items: T[];
   total: number;
 }
+export interface DiscoveredModel {
+  id: string;
+  ownedBy?: string;
+}
 
 const replyKeys: Record<Kind, { item: string; list: string }> = {
   gateways: { item: 'gateway', list: 'gateways' },
@@ -105,4 +109,25 @@ export async function deleteResource(namespace: string, kind: Kind, name: string
   await request(`${collectionPath(namespace, kind)}/${encodeURIComponent(name)}`, {
     method: 'DELETE',
   });
+}
+
+export async function discoverAIBackendModels(
+  namespace: string,
+  name: string,
+  signal?: AbortSignal,
+): Promise<DiscoveredModel[]> {
+  const reply = await request<{ models?: DiscoveredModel[] }>(
+    `${collectionPath(namespace, 'ai-backends')}/${encodeURIComponent(name)}:discoverModels`,
+    {
+      method: 'POST',
+      body: '{}',
+      signal,
+    },
+  );
+  const models = reply.models ?? [];
+  if (!Array.isArray(models)) {
+    throw new Error('管理 API 返回了无效的上游模型列表。');
+  }
+
+  return models.filter((item): item is DiscoveredModel => Boolean(item?.id));
 }

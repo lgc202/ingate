@@ -1,13 +1,19 @@
-import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
-import { Field, Section } from '../../components/ui';
+import { useEffect, useRef, useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { discoverAIBackendModels, type DiscoveredModel } from '../../api/resources';
+import { errorMessage } from '../../api/client';
+import { Section } from '../../components/ui';
+import { ModelCombobox } from '../../components/ModelCombobox';
 import { ResourcePicker, type CreateResource } from '../../components/ResourcePicker';
 import { ParentsFields } from './ParentsFields';
-import {
-  isModelRouteAuthRequired,
-  type ModelRoute,
-  type ModelRule,
-  type Spec,
-} from '../../domain/resources';
+import { modelRowsToRules, rulesToModelRows, type FlatModelRow } from '../../domain/modelRows';
+import { isModelRouteAuthRequired, type ModelRoute, type Spec } from '../../domain/resources';
+
+interface DiscoveryState {
+  loading: boolean;
+  models?: DiscoveredModel[];
+  error?: string;
+}
 
 export function ModelRouteFields({
   namespace,
@@ -20,17 +26,57 @@ export function ModelRouteFields({
   onChange: (value: Spec<ModelRoute>) => void;
   onCreate?: CreateResource;
 }) {
-  const rules = value.rules ?? [];
-  const update = (index: number, rule: ModelRule) =>
+  const [rows, setRows] = useState<FlatModelRow[]>(() => rulesToModelRows(value.rules ?? []));
+  const [discoveries, setDiscoveries] = useState<Record<string, DiscoveryState>>({});
+  const requestedBackends = useRef(new Set<string>());
+  const requireAuth = isModelRouteAuthRequired(value);
+
+  const commitRows = (nextRows: FlatModelRow[]) => {
+    setRows(nextRows);
     onChange({
       ...value,
-      rules: rules.map((item, current) => (current === index ? rule : item)),
+      rules: modelRowsToRules(nextRows),
     });
-  const move = (index: number, direction: number) => {
-    const next = [...rules];
-    [next[index], next[index + direction]] = [next[index + direction], next[index]];
-    onChange({ ...value, rules: next });
   };
+
+  const updateRow = (index: number, patch: Partial<FlatModelRow>) => {
+    commitRows(rows.map((row, current) => (current === index ? { ...row, ...patch } : row)));
+  };
+
+  const discover = async (backendName: string) => {
+    if (!backendName) return;
+    requestedBackends.current.add(backendName);
+    setDiscoveries((prev) => ({
+      ...prev,
+      [backendName]: { ...prev[backendName], loading: true, error: undefined },
+    }));
+    try {
+      const models = await discoverAIBackendModels(namespace, backendName);
+      setDiscoveries((prev) => ({
+        ...prev,
+        [backendName]: { loading: false, models },
+      }));
+    } catch (cause) {
+      setDiscoveries((prev) => ({
+        ...prev,
+        [backendName]: {
+          loading: false,
+          models: prev[backendName]?.models,
+          error: errorMessage(cause),
+        },
+      }));
+    }
+  };
+
+  const backendKey = [...new Set(rows.map((row) => row.backendName).filter(Boolean))].join(',');
+  useEffect(() => {
+    for (const name of backendKey.split(',').filter(Boolean)) {
+      if (!requestedBackends.current.has(name)) {
+        void discover(name);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [namespace, backendKey]);
 
   return (
     <>
@@ -40,226 +86,124 @@ export function ModelRouteFields({
         parents={value.parentRefs ?? []}
         onChange={(parentRefs) => onChange({ ...value, parentRefs })}
       />
-      <Section title="下游访问鉴权">
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={isModelRouteAuthRequired(value)}
-            onChange={(event) =>
-              onChange({
-                ...value,
-                authentication: {
-                  mode: event.target.checked
-                    ? 'CLIENT_AUTH_MODE_REQUIRED'
-                    : 'CLIENT_AUTH_MODE_NONE',
-                },
-              })
-            }
-          />
-          要求调用密钥（Bearer Token）
-        </label>
-        <p className="muted">
-          开启后，客户端请求 /v1/chat/completions 或 /v1/responses
-          时必须携带同命名空间内有效的调用密钥（在「凭据与密钥 → 调用密钥」中创建）。
-        </p>
-      </Section>
-      {rules.map((rule, index) => (
-        <Section
-          key={index}
-          title={`模型规则 ${index + 1}`}
-          action={
-            <div className="inline-actions">
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={`上移规则 ${index + 1}`}
-                disabled={index === 0}
-                onClick={() => move(index, -1)}
-              >
-                <ArrowUp />
-              </button>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={`下移规则 ${index + 1}`}
-                disabled={index === rules.length - 1}
-                onClick={() => move(index, 1)}
-              >
-                <ArrowDown />
-              </button>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={`删除模型规则 ${index + 1}`}
-                disabled={rules.length <= 1}
-                onClick={() =>
-                  onChange({
-                    ...value,
-                    rules: rules.filter((_, current) => current !== index),
-                  })
-                }
-              >
-                <Trash2 />
-              </button>
-            </div>
+
+      <div className="setting-toggle-row">
+        <div className="setting-toggle-copy">
+          <strong>要求调用密钥（Bearer）</strong>
+          <span>开启后，客户端调用模型时必须携带同命名空间有效的调用密钥。</span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={requireAuth}
+          aria-label="要求调用密钥"
+          className={requireAuth ? 'switch on' : 'switch'}
+          onClick={() =>
+            onChange({
+              ...value,
+              authentication: {
+                mode: requireAuth ? 'CLIENT_AUTH_MODE_NONE' : 'CLIENT_AUTH_MODE_REQUIRED',
+              },
+            })
           }
         >
-          <Field label="规则名称（可选）">
-            <input
-              aria-label={`规则名称 ${index + 1}`}
-              value={rule.name ?? ''}
-              onChange={(event) => update(index, { ...rule, name: event.target.value })}
-            />
-          </Field>
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={!rule.matches?.length}
-              onChange={(event) =>
-                update(index, {
-                  ...rule,
-                  matches: event.target.checked
-                    ? []
-                    : [
-                        {
-                          headers: [{ name: 'x-ai-eg-model', type: 'Exact', value: '' }],
-                        },
-                      ],
-                })
-              }
-            />
-            所有模型
-          </label>
-          {rule.matches?.map((match, matchIndex) => (
-            <div className="model-match" key={matchIndex}>
-              <Field
-                label="客户端模型名"
-                help="精确匹配请求正文里的 model，区分大小写且不自动删除空白。空匹配对象表示所有模型。"
-              >
-                <input
-                  aria-label={`客户端模型名 ${index + 1}-${matchIndex + 1}`}
-                  required={Boolean(match.headers?.length)}
-                  value={match.headers?.[0]?.value ?? ''}
-                  placeholder={
-                    match.headers?.length ? '如 coding' : '空匹配：所有模型；填写后改为精确匹配'
-                  }
-                  onChange={(event) =>
-                    update(index, {
-                      ...rule,
-                      matches: rule.matches!.map((item, current) =>
-                        current === matchIndex
-                          ? {
-                              headers: [
-                                {
-                                  name: 'x-ai-eg-model',
-                                  type: 'Exact',
-                                  value: event.target.value,
-                                },
-                              ],
-                            }
-                          : item,
-                      ),
-                    })
-                  }
-                />
-              </Field>
-              <button
-                className="icon-button"
-                type="button"
-                aria-label={`删除模型匹配 ${index + 1}-${matchIndex + 1}`}
-                onClick={() =>
-                  update(index, {
-                    ...rule,
-                    matches: rule.matches!.filter((_, current) => current !== matchIndex),
-                  })
-                }
-              >
-                <Trash2 />
-              </button>
-            </div>
-          ))}
-          {Boolean(rule.matches?.length) && (
-            <button
-              className="text-button"
-              type="button"
-              disabled={rule.matches!.length >= 128}
-              onClick={() =>
-                update(index, {
-                  ...rule,
-                  matches: [
-                    ...rule.matches!,
-                    {
-                      headers: [{ name: 'x-ai-eg-model', type: 'Exact', value: '' }],
-                    },
-                  ],
-                })
-              }
-            >
-              添加模型匹配
-            </button>
-          )}
-          <Field label="模型服务">
-            <ResourcePicker
-              onCreate={onCreate}
-              namespace={namespace}
-              kind="ai-backends"
-              label={`模型服务 ${index + 1}`}
-              value={rule.backendRefs?.[0]?.name ?? ''}
-              onChange={(name) =>
-                update(index, {
-                  ...rule,
-                  backendRefs: [{ ...rule.backendRefs?.[0], name }],
-                })
-              }
-            />
-          </Field>
-          <Field
-            label="上游模型名"
-            help="将客户端模型名改写成上游接收的名称，例如 coding → code-v2。留空保留客户端模型名。"
+          <span className="switch-thumb" />
+        </button>
+      </div>
+
+      <Section
+        title="模型映射"
+        action={
+          <button
+            type="button"
+            className="button small"
+            onClick={() =>
+              commitRows([
+                ...rows,
+                {
+                  clientModel: '',
+                  backendName: rows[rows.length - 1]?.backendName ?? '',
+                  upstreamModel: '',
+                },
+              ])
+            }
           >
-            <input
-              aria-label={`上游模型名 ${index + 1}`}
-              value={rule.backendRefs?.[0]?.modelNameOverride ?? ''}
-              placeholder="留空保留客户端模型名"
-              onChange={(event) =>
-                update(index, {
-                  ...rule,
-                  backendRefs: [
-                    {
-                      name: rule.backendRefs?.[0]?.name ?? '',
-                      modelNameOverride: event.target.value,
-                    },
-                  ],
-                })
-              }
-            />
-          </Field>
-        </Section>
-      ))}
-      <button
-        type="button"
-        className="button add-section"
-        disabled={rules.length >= 15}
-        onClick={() =>
-          onChange({
-            ...value,
-            rules: [
-              ...rules,
-              {
-                matches: [
-                  {
-                    headers: [{ name: 'x-ai-eg-model', type: 'Exact', value: '' }],
-                  },
-                ],
-                backendRefs: [{ name: '' }],
-              },
-            ],
-          })
+            <Plus />
+            添加模型
+          </button>
         }
       >
-        <Plus />
-        添加模型规则
-      </button>
+        <div className="model-table-head">
+          <span>对外模型名</span>
+          <span>模型服务</span>
+          <span>上游模型</span>
+          <span />
+        </div>
+
+        <div className="model-table-body">
+          {rows.map((row, index) => {
+            const discovery = row.backendName ? discoveries[row.backendName] : undefined;
+            const discoveredModels = discovery?.models ?? [];
+
+            return (
+              <div className="model-table-row" key={index}>
+                <ModelCombobox
+                  label={`对外模型名 ${index + 1}`}
+                  value={row.clientModel}
+                  placeholder="模型名或 *"
+                  models={discoveredModels}
+                  loading={discovery?.loading}
+                  error={discovery?.error}
+                  required
+                  onRefresh={row.backendName ? () => void discover(row.backendName) : undefined}
+                  onChange={(nextClient) => updateRow(index, { clientModel: nextClient })}
+                />
+                <ResourcePicker
+                  onCreate={onCreate}
+                  namespace={namespace}
+                  kind="ai-backends"
+                  label={`模型服务 ${index + 1}`}
+                  value={row.backendName}
+                  onChange={(name) => updateRow(index, { backendName: name })}
+                />
+                <ModelCombobox
+                  label={`上游模型 ${index + 1}`}
+                  value={row.upstreamModel}
+                  placeholder="同对外模型"
+                  emptyOptionLabel="与对外模型名相同"
+                  models={discoveredModels}
+                  loading={discovery?.loading}
+                  error={discovery?.error}
+                  onRefresh={row.backendName ? () => void discover(row.backendName) : undefined}
+                  onChange={(nextUpstream) => updateRow(index, { upstreamModel: nextUpstream })}
+                  onSelect={(selectedUpstream) => {
+                    const patch: Partial<FlatModelRow> = { upstreamModel: selectedUpstream };
+                    // 在空行从下拉点选上游模型时自动回填对外模型名，只需点一次。
+                    if (!row.clientModel.trim() && selectedUpstream) {
+                      patch.clientModel = selectedUpstream;
+                    }
+                    updateRow(index, patch);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={`删除模型行 ${index + 1}`}
+                  disabled={rows.length <= 1}
+                  onClick={() => commitRows(rows.filter((_, current) => current !== index))}
+                >
+                  <Trash2 />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <p className="model-table-hint">
+          对外模型名填 <code className="mono">*</code>{' '}
+          可匹配全部模型；上游模型留空则按对外模型名原样转发。
+        </p>
+      </Section>
     </>
   );
 }

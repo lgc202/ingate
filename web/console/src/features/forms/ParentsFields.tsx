@@ -1,6 +1,6 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { listResources } from '../../api/resources';
+import { getResource, listResources } from '../../api/resources';
 import { Field, Section } from '../../components/ui';
 import {
   ListenerPicker,
@@ -25,29 +25,43 @@ export function ParentsFields({
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
-    if (parents.length !== 1 || parents[0].name) return;
+    if (parents.length !== 1) return;
     const controller = new AbortController();
-    listResources(namespace, 'gateways', { pageNum: 1, pageSize: 2 }, controller.signal)
-      .then((page) => {
-        if (controller.signal.aborted) return;
-        if (page.total === 1 && page.items.length === 1) {
-          const only = page.items[0];
-          setAutoGateway(only);
-          onChange([
-            {
-              name: only.name,
-              sectionName: only.listeners?.length === 1 ? only.listeners[0].name : '',
-            },
-          ]);
-        }
+    const targetName = parents[0].name;
+
+    if (!targetName) {
+      // 新建且当前命名空间只有一个网关时，自动选中并收起为单行摘要。
+      listResources(namespace, 'gateways', { pageNum: 1, pageSize: 2 }, controller.signal)
+        .then((page) => {
+          if (controller.signal.aborted) return;
+          if (page.total === 1 && page.items.length === 1) {
+            const only = page.items[0];
+            setAutoGateway(only);
+            onChange([
+              {
+                name: only.name,
+                sectionName: only.listeners?.length === 1 ? only.listeners[0].name : '',
+              },
+            ]);
+          }
+        })
+        .catch(() => {
+          /* ignore auto-select errors; manual picker remains available */
+        });
+      return () => controller.abort();
+    }
+
+    // 编辑且仅挂载单个网关时，同样读取展示名并收起为单行摘要，减少表单噪音。
+    getResource(namespace, 'gateways', targetName, controller.signal)
+      .then((found) => {
+        if (!controller.signal.aborted) setAutoGateway(found);
       })
       .catch(() => {
-        /* ignore auto-select errors; manual picker remains available */
+        /* ignore lookup failure; falls back to full selector */
       });
     return () => controller.abort();
-    // 仅在新建且尚未选择网关时探测一次唯一网关。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [namespace]);
+  }, [namespace, parents.length, parents[0]?.name]);
 
   const update = (index: number, parent: ParentRef) =>
     onChange(parents.map((item, current) => (current === index ? parent : item)));

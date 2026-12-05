@@ -2398,6 +2398,159 @@ dialog::backdrop {
   gap: 6px;
 }
 
+.model-picker-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.setting-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.setting-toggle-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.setting-toggle-copy strong {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text);
+}
+
+.setting-toggle-copy span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.switch {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--line-strong);
+  flex-shrink: 0;
+  transition: background 0.16s ease;
+}
+
+.switch.on {
+  background: var(--primary);
+}
+
+.switch-thumb {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transform: translateX(0);
+  transition: transform 0.16s ease;
+}
+
+.switch.on .switch-thumb {
+  transform: translateX(16px);
+}
+
+.model-table-head,
+.model-table-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 32px;
+  gap: 8px;
+  align-items: center;
+}
+
+.model-table-head {
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.model-table-body {
+  display: grid;
+  gap: 10px;
+}
+
+.model-table-hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.model-checklist-card {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.model-chip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.model-checklist {
+  display: grid;
+  gap: 4px;
+  max-height: 184px;
+  overflow-y: auto;
+}
+
+.model-check-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  cursor: pointer;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
+}
+
+.model-check-item:hover {
+  border-color: var(--primary);
+}
+
+.model-check-item.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.model-check-item input[type='checkbox'] {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.model-check-item > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .code-snippet {
   margin: 0;
   padding: 12px 14px;
