@@ -1,9 +1,16 @@
 import { useEffect, useState } from 'react';
+import { Check, Copy } from 'lucide-react';
 import { getResource } from '../api/resources';
 import { listSecurityResources } from '../api/security';
 import { CredentialName } from '../components/CredentialPicker';
 import { ResourceName } from '../components/ResourceName';
 import { Drawer } from '../components/ui';
+import {
+  buildModelCurlCommand,
+  extractRouteModels,
+  resolveGatewayAddress,
+  type ModelEndpointKind,
+} from '../domain/curl';
 import {
   labels,
   timestamp,
@@ -27,6 +34,8 @@ export function ResourceDetailDrawer({
   onClose,
   onEdit,
   onViewGatewayRoutes,
+  onViewAIBackendRoutes,
+  onViewBackendRoutes,
 }: {
   namespace: string;
   kind: Kind;
@@ -34,6 +43,8 @@ export function ResourceDetailDrawer({
   onClose: () => void;
   onEdit: () => void;
   onViewGatewayRoutes?: (gateway: Gateway) => void;
+  onViewAIBackendRoutes?: (model: AIBackend) => void;
+  onViewBackendRoutes?: (backend: Backend, targetKind: 'http-routes' | 'mcp-routes') => void;
 }) {
   return (
     <Drawer
@@ -66,9 +77,15 @@ export function ResourceDetailDrawer({
         {kind === 'gateways' && (
           <GatewayDrawerBody gateway={resource as Gateway} onViewRoutes={onViewGatewayRoutes} />
         )}
-        {kind === 'backends' && <BackendDrawerBody backend={resource as Backend} />}
+        {kind === 'backends' && (
+          <BackendDrawerBody backend={resource as Backend} onViewRoutes={onViewBackendRoutes} />
+        )}
         {kind === 'ai-backends' && (
-          <AIBackendDrawerBody namespace={namespace} model={resource as AIBackend} />
+          <AIBackendDrawerBody
+            namespace={namespace}
+            model={resource as AIBackend}
+            onViewRoutes={onViewAIBackendRoutes}
+          />
         )}
         {kind === 'model-routes' && (
           <ModelRouteDrawerBody namespace={namespace} route={resource as ModelRoute} />
@@ -129,10 +146,36 @@ function GatewayDrawerBody({
   );
 }
 
-function BackendDrawerBody({ backend }: { backend: Backend }) {
+function BackendDrawerBody({
+  backend,
+  onViewRoutes,
+}: {
+  backend: Backend;
+  onViewRoutes?: (backend: Backend, targetKind: 'http-routes' | 'mcp-routes') => void;
+}) {
   return (
     <section className="drawer-section">
-      <h3>上游连接</h3>
+      <div className="drawer-section-head">
+        <h3>上游连接</h3>
+        {onViewRoutes && (
+          <div className="cell-links">
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => onViewRoutes(backend, 'http-routes')}
+            >
+              API 路由 →
+            </button>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => onViewRoutes(backend, 'mcp-routes')}
+            >
+              MCP 路由 →
+            </button>
+          </div>
+        )}
+      </div>
       <div className="kv-list">
         <div className="kv-row">
           <span>连接方式</span>
@@ -158,7 +201,15 @@ function BackendDrawerBody({ backend }: { backend: Backend }) {
   );
 }
 
-function AIBackendDrawerBody({ namespace, model }: { namespace: string; model: AIBackend }) {
+function AIBackendDrawerBody({
+  namespace,
+  model,
+  onViewRoutes,
+}: {
+  namespace: string;
+  model: AIBackend;
+  onViewRoutes?: (model: AIBackend) => void;
+}) {
   const refName = model.backendRef?.name ?? '';
   const [backend, setBackend] = useState<Backend>();
   const [policies, setPolicies] = useState<BackendSecurityPolicy[]>([]);
@@ -197,7 +248,14 @@ function AIBackendDrawerBody({ namespace, model }: { namespace: string; model: A
 
   return (
     <section className="drawer-section">
-      <h3>模型接入配置</h3>
+      <div className="drawer-section-head">
+        <h3>模型接入配置</h3>
+        {onViewRoutes && (
+          <button type="button" className="text-button" onClick={() => onViewRoutes(model)}>
+            查看关联路由 →
+          </button>
+        )}
+      </div>
       {loading ? (
         <p className="muted">正在读取连接与鉴权状态…</p>
       ) : (
@@ -274,6 +332,62 @@ function ParentRefsList({
 }
 
 function ModelRouteDrawerBody({ namespace, route }: { namespace: string; route: ModelRoute }) {
+  const models = extractRouteModels(route);
+  const [selectedModel, setSelectedModel] = useState(models[0] ?? 'your-model');
+  const [endpoint, setEndpoint] = useState<ModelEndpointKind>('chat-completions');
+  const [gateway, setGateway] = useState<Gateway>();
+  const [copied, setCopied] = useState(false);
+
+  const primaryParent = route.parentRefs?.[0];
+  const parentName = primaryParent?.name ?? '';
+
+  useEffect(() => {
+    setSelectedModel(models[0] ?? 'your-model');
+    setCopied(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route.name, route.version]);
+
+  useEffect(() => {
+    if (!parentName) {
+      setGateway(undefined);
+      return;
+    }
+
+    const controller = new AbortController();
+    getResource(namespace, 'gateways', parentName, controller.signal).then(
+      (found) => {
+        if (!controller.signal.aborted) setGateway(found);
+      },
+      () => {
+        if (!controller.signal.aborted) setGateway(undefined);
+      },
+    );
+    return () => controller.abort();
+  }, [namespace, parentName]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  const address = resolveGatewayAddress(gateway, primaryParent?.sectionName);
+  const curlCommand = buildModelCurlCommand({
+    endpoint,
+    baseURL: address.baseURL,
+    hostHeader: address.hostHeader,
+    model: selectedModel,
+  });
+
+  const copyCurl = async () => {
+    try {
+      await navigator.clipboard.writeText(curlCommand);
+      setCopied(true);
+    } catch {
+      /* clipboard may be unavailable outside secure context */
+    }
+  };
+
   return (
     <>
       <ParentRefsList namespace={namespace} parents={route.parentRefs} />
@@ -304,6 +418,62 @@ function ModelRouteDrawerBody({ namespace, route }: { namespace: string; route: 
             </div>
           ))}
         </div>
+      </section>
+
+      <section className="drawer-section">
+        <div className="drawer-section-head">
+          <h3>调用示例</h3>
+          <div className="curl-controls">
+            <div className="segmented compact" role="tablist" aria-label="接口格式">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={endpoint === 'chat-completions'}
+                className={endpoint === 'chat-completions' ? 'active' : ''}
+                onClick={() => setEndpoint('chat-completions')}
+              >
+                Chat
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={endpoint === 'responses'}
+                className={endpoint === 'responses' ? 'active' : ''}
+                onClick={() => setEndpoint('responses')}
+              >
+                Responses
+              </button>
+            </div>
+            <button type="button" className="button small" onClick={() => void copyCurl()}>
+              {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+              {copied ? '已复制' : '复制 curl'}
+            </button>
+          </div>
+        </div>
+
+        {models.length > 1 && (
+          <div className="curl-model-chips">
+            {models.map((item) => (
+              <button
+                key={item}
+                type="button"
+                className={item === selectedModel ? 'ns-chip active' : 'ns-chip'}
+                onClick={() => setSelectedModel(item)}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <pre className="code-snippet">
+          <code>{curlCommand}</code>
+        </pre>
+        {models.length === 0 && (
+          <p className="field-hint">
+            当前路由匹配所有模型，请将示例中的 your-model 替换为实际模型名。
+          </p>
+        )}
       </section>
     </>
   );

@@ -11,7 +11,9 @@ import {
   namespaceSearch,
   shortTabLabels,
   title,
+  type AIBackend,
   type AnyResource,
+  type Backend,
   type Gateway,
   type Kind,
 } from '../domain/resources';
@@ -39,8 +41,8 @@ const pageTitles: Record<Page, string> = {
 
 const columnsByKind: Record<Kind, string[]> = {
   gateways: ['名称', '监听端口', '域名', '挂载路由', '创建时间'],
-  backends: ['名称', '服务地址', '连接方式', '创建时间'],
-  'ai-backends': ['名称', '上游地址', 'API Key', '创建时间'],
+  backends: ['名称', '服务地址', '连接方式', '关联路由', '创建时间'],
+  'ai-backends': ['名称', '上游地址', 'API Key', '关联路由', '创建时间'],
   'http-routes': ['名称', '入口网关', '请求匹配', '后端服务', '创建时间'],
   'model-routes': ['名称', '入口网关', '模型映射', '模型服务', '创建时间'],
   'mcp-routes': ['名称', '入口网关', '入口路径', '后端服务', '创建时间'],
@@ -53,13 +55,19 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
   const urlKind = params.get('kind') as Kind | null;
   const kind: Kind = urlKind && kinds.includes(urlKind) ? urlKind : kinds[0];
   const urlGateway = page === 'routes' ? (params.get('gatewayName') ?? '') : '';
+  const urlBackend = page === 'routes' ? (params.get('backendName') ?? '') : '';
 
   const [query, setQuery] = useState<ListQuery>({
     pageNum: 1,
     pageSize: 20,
     gatewayName: urlGateway || undefined,
+    backendName: urlBackend || undefined,
   });
-  const [draft, setDraft] = useState({ displayName: '', gatewayName: urlGateway });
+  const [draft, setDraft] = useState({
+    displayName: '',
+    gatewayName: urlGateway,
+    backendName: urlBackend,
+  });
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState('');
   const [noticeTone, setNoticeTone] = useState<'success' | 'warning' | 'error'>('success');
@@ -77,18 +85,25 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
   const syncController = useRef<AbortController | undefined>(undefined);
   const openController = useRef<AbortController | undefined>(undefined);
 
-  // URL 中的 gatewayName 变化时（例如从网关列表点「查看路由」），同步筛选条件。
+  // URL 中的 gatewayName / backendName 变化时（例如从网关或服务列表点「查看路由」），同步筛选条件。
   useEffect(() => {
     if (page !== 'routes') return;
     setDraft((current) =>
-      current.gatewayName === urlGateway ? current : { ...current, gatewayName: urlGateway },
+      current.gatewayName === urlGateway && current.backendName === urlBackend
+        ? current
+        : { ...current, gatewayName: urlGateway, backendName: urlBackend },
     );
     setQuery((current) =>
-      (current.gatewayName ?? '') === urlGateway
+      (current.gatewayName ?? '') === urlGateway && (current.backendName ?? '') === urlBackend
         ? current
-        : { ...current, pageNum: 1, gatewayName: urlGateway || undefined },
+        : {
+            ...current,
+            pageNum: 1,
+            gatewayName: urlGateway || undefined,
+            backendName: urlBackend || undefined,
+          },
     );
-  }, [page, urlGateway]);
+  }, [page, urlGateway, urlBackend]);
 
   useEffect(() => {
     return () => {
@@ -132,7 +147,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
     setDetail(undefined);
     setEditor(undefined);
     setNotice('');
-    setDraft({ displayName: '', gatewayName: '' });
+    setDraft({ displayName: '', gatewayName: '', backendName: '' });
     setQuery({ pageNum: 1, pageSize: query.pageSize });
     setParams(
       {
@@ -147,13 +162,15 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
     event.preventDefault();
     const displayName = draft.displayName.trim() || undefined;
     const gatewayName = page === 'routes' ? draft.gatewayName || undefined : undefined;
-    setQuery({ pageNum: 1, pageSize: query.pageSize, displayName, gatewayName });
+    const backendName = page === 'routes' ? draft.backendName || undefined : undefined;
+    setQuery({ pageNum: 1, pageSize: query.pageSize, displayName, gatewayName, backendName });
     if (page === 'routes') {
       setParams(
         {
           namespace,
           ...(kind !== kinds[0] ? { kind } : {}),
           ...(gatewayName ? { gatewayName } : {}),
+          ...(backendName ? { backendName } : {}),
         },
         { replace: true },
       );
@@ -162,9 +179,9 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
   };
 
   const reset = () => {
-    setDraft({ displayName: '', gatewayName: '' });
+    setDraft({ displayName: '', gatewayName: '', backendName: '' });
     setQuery({ pageNum: 1, pageSize: query.pageSize });
-    if (page === 'routes' && urlGateway) {
+    if (page === 'routes' && (urlGateway || urlBackend)) {
       setParams(
         {
           namespace,
@@ -192,7 +209,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
         setNotice(message + '，查询视图同步较慢，请稍后刷新。');
       }
       if (resetFilters) {
-        setDraft({ displayName: '', gatewayName: '' });
+        setDraft({ displayName: '', gatewayName: '', backendName: '' });
         setQuery({ pageNum: 1, pageSize: query.pageSize });
       }
       setRevision((value) => value + 1);
@@ -265,10 +282,25 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
     navigate('/routes' + namespaceSearch(namespace, { gatewayName: gateway.name }));
   };
 
+  const goAIBackendRoutes = (model: AIBackend) => {
+    setDetail(undefined);
+    navigate('/routes' + namespaceSearch(namespace, { backendName: model.name }));
+  };
+
+  const goBackendRoutes = (backend: Backend, targetKind: 'http-routes' | 'mcp-routes') => {
+    setDetail(undefined);
+    navigate(
+      '/routes' + namespaceSearch(namespace, { kind: targetKind, backendName: backend.name }),
+    );
+  };
+
   const columns = columnsByKind[kind];
   const label = pageTitles[page];
   const createButtonLabel = '新建' + labels[kind];
   const busy = syncing || opening || deleting;
+  const hasFilters = Boolean(query.displayName || query.gatewayName || query.backendName);
+  const routeServiceKind = kind === 'model-routes' ? 'ai-backends' : 'backends';
+  const routeServiceLabel = kind === 'model-routes' ? '模型服务' : '后端服务';
 
   return (
     <div className="list-page">
@@ -313,7 +345,10 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
         role="tabpanel"
         aria-label={labels[kind]}
       >
-        <form className={'filter-bar' + (page === 'routes' ? '' : ' single')} onSubmit={apply}>
+        <form
+          className={'filter-bar' + (page === 'routes' ? ' routes' : ' single')}
+          onSubmit={apply}
+        >
           <InsetField label={label + '名称'}>
             <input
               aria-label={label + '名称查询'}
@@ -323,16 +358,29 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
             />
           </InsetField>
           {page === 'routes' && (
-            <InsetField label="入口网关" className="inset-picker">
-              <ResourcePicker
-                namespace={namespace}
-                kind="gateways"
-                label="入口网关"
-                required={false}
-                value={draft.gatewayName}
-                onChange={(gatewayName) => setDraft({ ...draft, gatewayName })}
-              />
-            </InsetField>
+            <>
+              <InsetField label="入口网关" className="inset-picker">
+                <ResourcePicker
+                  namespace={namespace}
+                  kind="gateways"
+                  label="入口网关"
+                  required={false}
+                  value={draft.gatewayName}
+                  onChange={(gatewayName) => setDraft({ ...draft, gatewayName })}
+                />
+              </InsetField>
+              <InsetField label={routeServiceLabel} className="inset-picker">
+                <ResourcePicker
+                  key={routeServiceKind}
+                  namespace={namespace}
+                  kind={routeServiceKind}
+                  label={routeServiceLabel}
+                  required={false}
+                  value={draft.backendName}
+                  onChange={(backendName) => setDraft({ ...draft, backendName })}
+                />
+              </InsetField>
+            </>
           )}
           <div className="filter-actions">
             <button type="button" className="button" onClick={reset}>
@@ -374,11 +422,9 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
             />
           ) : !result.page?.items.length ? (
             <StatePanel
-              title={
-                query.displayName || query.gatewayName ? '没有匹配的资源' : '暂无' + labels[kind]
-              }
+              title={hasFilters ? '没有匹配的资源' : '暂无' + labels[kind]}
               action={
-                !query.displayName && !query.gatewayName ? (
+                !hasFilters ? (
                   <button type="button" className="button primary" onClick={() => setEditor({})}>
                     <Plus />
                     {createButtonLabel}
@@ -408,6 +454,10 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
                         disabled={busy}
                         onDetail={() => void openResource(resource, false)}
                         onViewGatewayRoutes={kind === 'gateways' ? goGatewayRoutes : undefined}
+                        onViewAIBackendRoutes={
+                          kind === 'ai-backends' ? goAIBackendRoutes : undefined
+                        }
+                        onViewBackendRoutes={kind === 'backends' ? goBackendRoutes : undefined}
                       />
                       <td>
                         <RowActions
@@ -488,6 +538,8 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
             setEditor({ observed: target });
           }}
           onViewGatewayRoutes={kind === 'gateways' ? goGatewayRoutes : undefined}
+          onViewAIBackendRoutes={kind === 'ai-backends' ? goAIBackendRoutes : undefined}
+          onViewBackendRoutes={kind === 'backends' ? goBackendRoutes : undefined}
         />
       )}
 

@@ -64,6 +64,8 @@ export function ResourceCells({
   resource,
   onDetail,
   onViewGatewayRoutes,
+  onViewAIBackendRoutes,
+  onViewBackendRoutes,
   policies = [],
   disabled = false,
 }: {
@@ -71,6 +73,8 @@ export function ResourceCells({
   resource: AnyResource;
   onDetail: () => void;
   onViewGatewayRoutes?: (gateway: Gateway) => void;
+  onViewAIBackendRoutes?: (model: AIBackend) => void;
+  onViewBackendRoutes?: (backend: Backend, targetKind: 'http-routes' | 'mcp-routes') => void;
   policies?: BackendSecurityPolicy[];
   disabled?: boolean;
 }) {
@@ -132,6 +136,30 @@ export function ResourceCells({
           {extra > 0 && <span className="muted"> (+{extra} 节点)</span>}
         </td>
         <td>{backend.tls ? 'HTTPS · 系统 CA' : 'HTTP'}</td>
+        <td>
+          {onViewBackendRoutes ? (
+            <div className="cell-links">
+              <button
+                type="button"
+                className="text-button"
+                disabled={disabled}
+                onClick={() => onViewBackendRoutes(backend, 'http-routes')}
+              >
+                API 路由
+              </button>
+              <button
+                type="button"
+                className="text-button"
+                disabled={disabled}
+                onClick={() => onViewBackendRoutes(backend, 'mcp-routes')}
+              >
+                MCP 路由
+              </button>
+            </div>
+          ) : (
+            '—'
+          )}
+        </td>
         {created}
       </>
     );
@@ -170,6 +198,20 @@ export function ResourceCells({
             </div>
           ) : (
             <span className="status-dot muted">未配置</span>
+          )}
+        </td>
+        <td>
+          {onViewAIBackendRoutes ? (
+            <button
+              type="button"
+              className="text-button"
+              disabled={disabled}
+              onClick={() => onViewAIBackendRoutes(ai)}
+            >
+              查看路由
+            </button>
+          ) : (
+            '—'
           )}
         </td>
         {created}

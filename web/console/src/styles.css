@@ -314,6 +314,108 @@ input[type='checkbox'] {
   gap: 6px;
 }
 
+.ns-list-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ns-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ns-refresh-button {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.ns-refresh-button:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.ns-refresh-button svg {
+  width: 13px;
+  height: 13px;
+}
+
+.ns-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.ns-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-family: var(--mono);
+  text-align: left;
+}
+
+.ns-option:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.ns-option.active {
+  border-color: var(--primary-soft);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.ns-option svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.ns-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-option-phase {
+  font-family: var(--sans);
+  font-size: 11px;
+  color: var(--warn);
+  flex-shrink: 0;
+}
+
+.ns-empty {
+  margin: 0;
+  font-size: 12px;
+}
+
+.ns-inline-error {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--danger);
+  line-height: 1.4;
+}
+
 .ns-recent-label {
   font-size: 11.5px;
   font-weight: 500;
@@ -736,6 +838,10 @@ input[type='checkbox'] {
   gap: 10px;
   align-items: center;
   justify-content: start;
+}
+
+.filter-bar.routes {
+  grid-template-columns: minmax(180px, 230px) minmax(180px, 230px) minmax(180px, 230px) auto;
 }
 
 .filter-bar.single {
@@ -2236,6 +2342,76 @@ dialog::backdrop {
   color: var(--text);
 }
 
+.cell-links {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.curl-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.segmented.compact {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.segmented.compact button {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.segmented.compact button.active {
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+.button.small {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 12px;
+  gap: 5px;
+}
+
+.button.small svg {
+  width: 13px;
+  height: 13px;
+}
+
+.curl-model-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.code-snippet {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-x: auto;
+  white-space: pre;
+}
+
 /* ===== Responsive ===== */
 @media (max-width: 960px) {
   .shell {
@@ -2244,7 +2420,8 @@ dialog::backdrop {
   .content {
     padding: 22px 20px 36px;
   }
-  .filter-bar {
+  .filter-bar,
+  .filter-bar.routes {
     grid-template-columns: 1fr 1fr;
   }
   .filter-bar .filter-actions {
@@ -2268,6 +2445,7 @@ dialog::backdrop {
     overflow-x: auto;
   }
   .filter-bar,
+  .filter-bar.routes,
   .filter-bar.single,
   .grid-two,
   .kv-strip {

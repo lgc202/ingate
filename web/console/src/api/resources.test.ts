@@ -20,6 +20,7 @@ test('分页查询发送明确条件，不引入视觉稿中的未知筛选字�
     assert.equal(parsed.pathname, '/api/admin/v1/namespaces/team-a/http-routes');
     assert.equal(parsed.searchParams.get('displayName'), '订单%');
     assert.equal(parsed.searchParams.get('gatewayName'), 'edge');
+    assert.equal(parsed.searchParams.get('backendName'), 'orders-svc');
     assert.equal(parsed.searchParams.get('pageNum'), '2');
     assert.equal(parsed.searchParams.get('pageSize'), '20');
     assert.equal(parsed.searchParams.has('query'), false);
@@ -31,11 +32,30 @@ test('分页查询发送明确条件，不引入视觉稿中的未知筛选字�
     pageSize: 20,
     displayName: '订单%',
     gatewayName: 'edge',
+    backendName: 'orders-svc',
   });
 
   assert.equal(page.total, 32);
   assert.deepEqual(page.items, []);
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('非路由资源不附加 gatewayName 或 backendName 筛选参数', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const parsed = new URL(url, 'https://ingate.example');
+    assert.equal(parsed.pathname, '/api/admin/v1/namespaces/team-a/gateways');
+    assert.equal(parsed.searchParams.has('gatewayName'), false);
+    assert.equal(parsed.searchParams.has('backendName'), false);
+    return Response.json({ gateways: [], totalCount: '0' });
+  });
+
+  const page = await listResources('team-a', 'gateways', {
+    pageNum: 1,
+    pageSize: 20,
+    gatewayName: 'edge',
+    backendName: 'orders-svc',
+  });
+  assert.equal(page.total, 0);
 });
 
 test('更新使用字符串版本，创建不自己生成 name', async (t) => {

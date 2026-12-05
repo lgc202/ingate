@@ -11,10 +11,13 @@ import {
   Moon,
   Sun,
   ArrowRight,
+  Check,
+  RefreshCw,
 } from 'lucide-react';
 import { ResourcePage } from '../features/ResourcePage';
 import { CredentialsPage } from '../features/CredentialsPage';
 import { APIError, errorMessage, request } from '../api/client';
+import { createNamespace, listNamespaces, type NamespaceItem } from '../api/namespaces';
 import { Login } from '../features/Login';
 import { StatePanel } from '../components/ui';
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
@@ -74,6 +77,13 @@ export function App() {
   const namespace = params.get('namespace') ?? '';
   const [draftNamespace, setDraftNamespace] = useState(namespace);
   const [recentNamespaces, setRecentNamespaces] = useState<string[]>(loadRecentNamespaces);
+  const [namespaces, setNamespaces] = useState<NamespaceItem[]>([]);
+  const [namespacesLoading, setNamespacesLoading] = useState(false);
+  const [namespacesError, setNamespacesError] = useState('');
+  const [namespaceRevision, setNamespaceRevision] = useState(0);
+  const [newNamespaceName, setNewNamespaceName] = useState('');
+  const [creatingNamespace, setCreatingNamespace] = useState(false);
+  const [createNamespaceError, setCreateNamespaceError] = useState('');
   const namespaceMenu = useRef<HTMLDetailsElement>(null);
   const [account, setAccount] = useState('');
   const [checkingAccount, setCheckingAccount] = useState(true);
@@ -154,6 +164,51 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!account) {
+      setNamespaces([]);
+      setNamespacesError('');
+      return;
+    }
+
+    const controller = new AbortController();
+    setNamespacesLoading(true);
+    setNamespacesError('');
+    listNamespaces(200, '', controller.signal)
+      .then(
+        (page) => {
+          if (controller.signal.aborted) return;
+          const sorted = [...page.items].sort((a, b) => a.name.localeCompare(b.name));
+          setNamespaces(sorted);
+        },
+        (cause) => {
+          if (!controller.signal.aborted) setNamespacesError(errorMessage(cause));
+        },
+      )
+      .finally(() => {
+        if (!controller.signal.aborted) setNamespacesLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [account, namespaceRevision]);
+
+  useEffect(() => {
+    if (!account || namespace || namespaces.length === 0) return;
+    const active = namespaces.filter((item) => item.phase !== 'Terminating');
+    const candidates = active.length > 0 ? active : namespaces;
+    const recentMatch = recentNamespaces.find((name) =>
+      candidates.some((item) => item.name === name),
+    );
+    const preferred =
+      recentMatch ??
+      candidates.find((item) => !item.name.startsWith('kube-'))?.name ??
+      candidates[0].name;
+    if (!preferred) return;
+    const next = new URLSearchParams(params);
+    next.set('namespace', preferred);
+    setParams(next, { replace: true });
+  }, [account, namespace, namespaces, recentNamespaces, params, setParams]);
+
   if (checkingAccount) return <StatePanel title="正在验证会话" />;
   if (accountError)
     return (
@@ -170,6 +225,8 @@ export function App() {
     if (!trimmed) return;
     const next = new URLSearchParams(params);
     next.set('namespace', trimmed);
+    next.delete('gatewayName');
+    next.delete('backendName');
     setParams(next);
     namespaceMenu.current?.removeAttribute('open');
   };
@@ -177,6 +234,28 @@ export function App() {
   const selectNamespace = (event: FormEvent) => {
     event.preventDefault();
     switchNamespace(draftNamespace);
+  };
+
+  const handleCreateNamespace = async (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = newNamespaceName.trim();
+    if (!trimmed || creatingNamespace) return;
+    setCreatingNamespace(true);
+    setCreateNamespaceError('');
+    try {
+      const created = await createNamespace(trimmed);
+      setNewNamespaceName('');
+      setNamespaces((current) =>
+        current.some((item) => item.name === created.name)
+          ? current
+          : [...current, created].sort((a, b) => a.name.localeCompare(b.name)),
+      );
+      switchNamespace(created.name);
+    } catch (cause) {
+      setCreateNamespaceError(errorMessage(cause));
+    } finally {
+      setCreatingNamespace(false);
+    }
   };
 
   const navigation = [
@@ -215,39 +294,99 @@ export function App() {
                 <ChevronDown />
               </summary>
               <div className="namespace-popover">
-                {recentNamespaces.length > 0 && (
-                  <div className="ns-recent">
-                    <span className="ns-recent-label">最近使用</span>
-                    <div className="ns-recent-list">
-                      {recentNamespaces.map((item) => (
+                <div className="ns-list-section">
+                  <div className="ns-section-head">
+                    <span className="ns-recent-label">命名空间</span>
+                    <button
+                      type="button"
+                      className="ns-refresh-button"
+                      aria-label="刷新命名空间列表"
+                      title="刷新命名空间列表"
+                      disabled={namespacesLoading}
+                      onClick={() => setNamespaceRevision((value) => value + 1)}
+                    >
+                      <RefreshCw className={namespacesLoading ? 'spinning' : ''} />
+                    </button>
+                  </div>
+
+                  {namespacesError ? (
+                    <div className="ns-inline-error" role="alert">
+                      {namespacesError}
+                    </div>
+                  ) : namespacesLoading && namespaces.length === 0 ? (
+                    <p className="ns-empty muted">正在读取命名空间…</p>
+                  ) : namespaces.length > 0 ? (
+                    <div className="ns-list" role="listbox" aria-label="命名空间列表">
+                      {namespaces.map((item) => (
                         <button
-                          key={item}
+                          key={item.name}
                           type="button"
-                          className={item === namespace ? 'ns-chip active' : 'ns-chip'}
-                          onClick={() => switchNamespace(item)}
+                          role="option"
+                          aria-selected={item.name === namespace}
+                          className={item.name === namespace ? 'ns-option active' : 'ns-option'}
+                          onClick={() => switchNamespace(item.name)}
                         >
-                          {item}
+                          <span className="ns-option-name">{item.name}</span>
+                          {item.phase === 'Terminating' ? (
+                            <span className="ns-option-phase">删除中</span>
+                          ) : item.name === namespace ? (
+                            <Check aria-hidden="true" />
+                          ) : null}
                         </button>
                       ))}
                     </div>
-                  </div>
-                )}
-                <form className="namespace-form" onSubmit={selectNamespace}>
-                  <label htmlFor="namespace">切换命名空间</label>
+                  ) : (
+                    <p className="ns-empty muted">暂无命名空间，可在下方创建。</p>
+                  )}
+                </div>
+
+                <form
+                  className="namespace-form"
+                  onSubmit={(event) => void handleCreateNamespace(event)}
+                >
+                  <label htmlFor="new-namespace">新建命名空间</label>
                   <input
-                    id="namespace"
-                    value={draftNamespace}
+                    id="new-namespace"
+                    value={newNamespaceName}
                     required
                     maxLength={63}
                     pattern="[a-z0-9](([a-z0-9]|-)*[a-z0-9])?"
-                    placeholder="输入命名空间名称"
+                    placeholder="小写字母、数字或连字符"
                     autoComplete="off"
-                    onChange={(event) => setDraftNamespace(event.target.value)}
+                    disabled={creatingNamespace}
+                    onChange={(event) => {
+                      setNewNamespaceName(event.target.value);
+                      if (createNamespaceError) setCreateNamespaceError('');
+                    }}
                   />
-                  <button className="button primary" type="submit">
-                    切换
+                  <button className="button primary" type="submit" disabled={creatingNamespace}>
+                    {creatingNamespace ? '创建中' : '新建'}
                   </button>
+                  {createNamespaceError && (
+                    <div className="ns-inline-error" role="alert">
+                      {createNamespaceError}
+                    </div>
+                  )}
                 </form>
+
+                {namespacesError && (
+                  <form className="namespace-form" onSubmit={selectNamespace}>
+                    <label htmlFor="namespace">手动切换命名空间</label>
+                    <input
+                      id="namespace"
+                      value={draftNamespace}
+                      required
+                      maxLength={63}
+                      pattern="[a-z0-9](([a-z0-9]|-)*[a-z0-9])?"
+                      placeholder="输入命名空间名称"
+                      autoComplete="off"
+                      onChange={(event) => setDraftNamespace(event.target.value)}
+                    />
+                    <button className="button" type="submit">
+                      切换
+                    </button>
+                  </form>
+                )}
               </div>
             </details>
           </div>

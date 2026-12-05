@@ -6,6 +6,7 @@ export interface ListQuery {
   pageSize: number;
   displayName?: string;
   gatewayName?: string;
+  backendName?: string;
 }
 export interface Page<T> {
   items: T[];
@@ -47,6 +48,7 @@ export async function listResources<K extends Kind>(
   });
   if (query.displayName) params.set('displayName', query.displayName);
   if (query.gatewayName && kind.endsWith('-routes')) params.set('gatewayName', query.gatewayName);
+  if (query.backendName && kind.endsWith('-routes')) params.set('backendName', query.backendName);
   const reply = await request<Record<string, unknown>>(
     `${collectionPath(namespace, kind)}?${params}`,
     { signal },
