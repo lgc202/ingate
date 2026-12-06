@@ -203,6 +203,7 @@ services:
       ai-proxy: {condition: service_healthy}
     ports:
       - "127.0.0.1:18088:8080"
+      - "127.0.0.1:18444:8443"
       - "127.0.0.1:19000:19000"
     volumes:
       - ai-sockets:/run/ingate

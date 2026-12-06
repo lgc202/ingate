@@ -17,12 +17,46 @@ func TestValidateGateway(t *testing.T) {
 		},
 	}
 
+	tlsListener := gateway.Listener{
+		Name: "https", Protocol: gateway.ProtocolHTTPS, Port: 443, Hostname: "api.example.com",
+		TLS: &gateway.ListenerTLSConfig{CertificateRefs: []gateway.SecretObjectReference{{Name: "edge-certificate"}}},
+	}
+
 	tests := []struct {
 		name       string
 		update     func(*gateway.Gateway)
 		wantFields []string
 	}{
 		{name: "valid", wantFields: nil},
+		{
+			name:   "HTTPS with a certificate",
+			update: func(g *gateway.Gateway) { g.Spec.Listeners = append(g.Spec.Listeners, tlsListener) },
+		},
+		{
+			name: "HTTPS without a certificate",
+			update: func(g *gateway.Gateway) {
+				g.Spec.Listeners[0] = tlsListener
+				g.Spec.Listeners[0].TLS = nil
+			},
+			wantFields: []string{"spec.listeners[0].tls"},
+		},
+		{
+			name: "HTTPS with an IP address instead of a DNS hostname",
+			update: func(g *gateway.Gateway) {
+				g.Spec.Listeners[0] = tlsListener
+				g.Spec.Listeners[0].Hostname = "127.0.0.1"
+			},
+			wantFields: []string{"spec.listeners[0].hostname"},
+		},
+		{
+			name: "HTTP and HTTPS cannot share a port",
+			update: func(g *gateway.Gateway) {
+				g.Spec.Listeners[0].Hostname = "plain.example.com"
+				g.Spec.Listeners[0].Port = 443
+				g.Spec.Listeners = append(g.Spec.Listeners, tlsListener)
+			},
+			wantFields: []string{"spec.listeners[1]"},
+		},
 		{
 			name:       "missing namespace",
 			update:     func(g *gateway.Gateway) { g.Namespace = "" },
@@ -63,7 +97,7 @@ func TestValidateGateway(t *testing.T) {
 		},
 		{
 			name:       "unsupported protocol",
-			update:     func(g *gateway.Gateway) { g.Spec.Listeners[0].Protocol = "HTTPS" },
+			update:     func(g *gateway.Gateway) { g.Spec.Listeners[0].Protocol = "TCP" },
 			wantFields: []string{"spec.listeners[0].protocol"},
 		},
 		{

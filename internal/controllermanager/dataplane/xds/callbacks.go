@@ -152,7 +152,8 @@ func (c *callbacks) responseForRequest(
 
 func supportedResourceType(typeURL string) bool {
 	switch typeURL {
-	case resourcev3.ListenerType, resourcev3.RouteType, resourcev3.ClusterType, resourcev3.EndpointType, aidataplanev1.ResourceType:
+	case resourcev3.ListenerType, resourcev3.RouteType, resourcev3.ClusterType, resourcev3.EndpointType,
+		resourcev3.SecretType, aidataplanev1.ResourceType:
 		return true
 	default:
 		return false

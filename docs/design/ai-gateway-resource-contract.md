@@ -67,9 +67,9 @@ parentRefs:
 | --- | --- |
 | spec.displayName | 可修改、允许重复的展示名称，不参与引用和匹配 |
 | spec.listeners[].name | Gateway 内唯一，供 sectionName 引用 |
-| spec.listeners[].protocol | 本次 HTTP 资源替换阶段只接受现有 HTTP；HTTPS 需完成证书与权限契约后接入 |
+| spec.listeners[].protocol | HTTP 或由 Envoy 终止 TLS 的 HTTPS。HTTPS 的证书引用见 [0020](../decisions/0020-gateway-https.md) |
 | spec.listeners[].port | 1..65535 |
-| spec.listeners[].hostname | 保留空值或精确 DNS 名称；空值表示该端口任意 Host |
+| spec.listeners[].hostname | HTTP 可留空匹配任意 Host；HTTPS 必须填写精确 DNS 主机名 |
 
 模型和 MCP 是 HTTP 之上的业务协议，不把 `Model` 或 `MCP` 添加为 Listener 网络协议。公网入站 TLS、AI 客户端认证和 Listener 的路由附着授权需要单独完成安全设计；当前管理员 Session 不承担这些职责。
 
@@ -435,8 +435,8 @@ Gateway 和 HTTPRoute 当前由协调器写回已观测的接纳与引用结果�
 MySQL 事务、Namespace 自动清理、真实 Envoy 转发与 TLS、跨进程恢复需要各自环境验收，
 不能用 sqlmock 或 protobuf 检查替代。
 
-未实施的资源能力包括上游凭据运行时解析与注入、安全策略附着裁决、跨 Namespace 授权、
-入口 HTTPS 和多目标协议路由；这些仍是独立设计范围。当前 MCP 版本已固定，但外部客户端兼容性
+入口 HTTPS 的证书引用和分发见 [0020](../decisions/0020-gateway-https.md)。跨 Namespace 授权
+和多目标协议路由仍是独立设计范围。当前 MCP 版本已固定，但外部客户端兼容性
 尚未验收。不采用历史全局实例确认、每请求整份 revision 相等或双版本发布候选。
 不提供未测量的 QPS、容量或撤销时限承诺。
 

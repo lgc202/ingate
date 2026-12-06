@@ -245,6 +245,10 @@ func (f publisherFunc) PublishAI(context.Context, aidataplane.Config, []*aidatap
 	return nil
 }
 
+func (f publisherFunc) SupportsHTTPS() bool {
+	return true
+}
+
 func newTestReconciler(
 	t *testing.T,
 	apiClient client.Client,

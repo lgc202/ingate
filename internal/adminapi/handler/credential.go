@@ -39,6 +39,7 @@ func (h *CredentialHandler) CreateCredential(
 		Namespace:   req.GetNamespace(),
 		DisplayName: req.GetDisplayName(),
 		APIKey:      req.GetApiKey(),
+		TLS:         tlsCertificateFromProto(req.GetTlsCertificate()),
 	})
 	if err != nil {
 		return nil, toCredentialError(err)
@@ -70,6 +71,10 @@ func (h *CredentialHandler) ListCredentials(
 		PageSize:  req.GetPageSize(),
 		PageToken: req.GetPageToken(),
 	}
+	if req.GetType() == adminv1.CredentialType_CREDENTIAL_TYPE_TLS_CERTIFICATE {
+		params.Type = repository.CredentialTypeTLS
+	}
+
 	if params.PageSize == 0 {
 		params.PageSize = defaultCredentialPageSize
 	}
@@ -98,6 +103,7 @@ func (h *CredentialHandler) UpdateCredential(
 		Version:     req.GetVersion(),
 		DisplayName: req.GetDisplayName(),
 		APIKey:      req.ApiKey,
+		TLS:         tlsCertificateFromProto(req.GetTlsCertificate()),
 	})
 	if err != nil {
 		return nil, toCredentialError(err)
@@ -119,13 +125,27 @@ func (h *CredentialHandler) DeleteCredential(
 }
 
 func credentialToProto(credential repository.CredentialInfo) *adminv1.Credential {
+	kind := adminv1.CredentialType_CREDENTIAL_TYPE_API_KEY
+	if credential.Type == repository.CredentialTypeTLS {
+		kind = adminv1.CredentialType_CREDENTIAL_TYPE_TLS_CERTIFICATE
+	}
+
 	return &adminv1.Credential{
 		Namespace:   credential.Namespace,
 		Name:        credential.Name,
 		DisplayName: credential.DisplayName,
 		CreateTime:  timestamppb.New(credential.CreateTime),
 		Version:     credential.Version,
+		Type:        kind,
 	}
+}
+
+func tlsCertificateFromProto(certificate *adminv1.TLSCertificate) *credentialservice.TLSCertificate {
+	if certificate == nil {
+		return nil
+	}
+
+	return &credentialservice.TLSCertificate{Certificate: certificate.GetCertificate(), PrivateKey: certificate.GetPrivateKey()}
 }
 
 func toCredentialError(err error) error {

@@ -1,4 +1,4 @@
-import type { Listener } from './resources.ts';
+import { listenerProtocol, type Listener } from './resources.ts';
 
 export type ModelEndpointKind = 'chat-completions' | 'responses';
 
@@ -14,14 +14,17 @@ export const developmentGateway = {
   hostHeader: 'x-ingate-model-test-host',
 };
 
+const developmentHTTPS = { listenerPort: 8443, publishedPort: 18444 };
+
 export function resolveGatewayAddress(
   listener: Listener,
   localDevelopment = false,
 ): GatewayEndpoint | undefined {
   const { port } = listener;
+  const scheme = listenerProtocol(listener).toLowerCase();
   const hostname = listener.hostname?.trim() ?? '';
   const host = hostname.startsWith('*.') ? `api.${hostname.slice(2)}` : hostname;
-  if (localDevelopment && port === developmentGateway.listenerPort) {
+  if (localDevelopment && scheme === 'http' && port === developmentGateway.listenerPort) {
     return {
       baseURL: developmentGateway.origin,
       hostHeader: host && host !== '*' ? host : undefined,
@@ -29,10 +32,16 @@ export function resolveGatewayAddress(
   }
 
   if (!hostname || hostname === '*') {
-    return localDevelopment ? { baseURL: `http://127.0.0.1:${port}` } : undefined;
+    return localDevelopment && scheme === 'http'
+      ? { baseURL: `http://127.0.0.1:${port}` }
+      : undefined;
   }
 
-  return { baseURL: `http://${host}:${port}` };
+  const publicPort =
+    localDevelopment && scheme === 'https' && port === developmentHTTPS.listenerPort
+      ? developmentHTTPS.publishedPort
+      : port;
+  return { baseURL: `${scheme}://${host}:${publicPort}` };
 }
 
 export function modelCallPath(endpoint: ModelEndpointKind): string {

@@ -109,8 +109,8 @@ Envoy 先匹配已注册的模型方法和路径，再匹配 MCP 精确路径。
 普通 JSON、SSE 与上游错误响应均按原样交付，不由网关改成方法结果。
 
 Origin 缺失时放行；存在时必须是单一合法来源，并与 Envoy 匹配后保留的外部 authority 同源。
-当前公共 Listener 只有 HTTP，所以 scheme 固定为 http，不采信 Forwarded/X-Forwarded-*。
-公网 HTTPS 接入必须同时确定可信 scheme 来源，现有校验不能直接套用于 TLS 终止后的入口。
+公共 Listener 支持 HTTP 和 HTTPS。Envoy 按已匹配入口覆盖写入协议，由 AI Proxy 从受保护的 Unix 入口读取。
+同源判断比较协议、主机与规范化端口。客户端提供的 Forwarded/X-Forwarded-* 不参与判断。
 
 [Handler](../../internal/aiproxy/handler/mcpproxy.go) 负责 Origin、方法、有界读取与 JSON-RPC
 错误写回；[Service](../../internal/aiproxy/service/mcpproxy/service.go) 捕获一次配置、
@@ -205,7 +205,7 @@ Envoy 读取固定系统 bundle `/etc/ssl/certs/ca-certificates.crt`，不是读
 上游端口必须显式配置，不自动改为 443；普通 HTTP Host 不因 SNI 自动改写。
 
 完整更新主动省略 tls 可以恢复明文期望；证书或连接失败不会触发明文重试。
-这不提供入口 HTTPS、ADS 加密或凭据管理。CA 文件、实际握手、错名/不受信任证书拒绝
+入口 HTTPS 独立配置，见 [0020](../decisions/0020-gateway-https.md)。上游 CA 文件、实际握手、错名/不受信任证书拒绝
 及旧连接行为，仍需真实 Envoy 环境验收。
 
 ## 验证与未实现范围

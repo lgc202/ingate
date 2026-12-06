@@ -4,10 +4,13 @@ import (
 	"context"
 	"testing"
 
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -90,7 +93,7 @@ func TestStatusUpdatesConfirmOnlyCompiledGeneration(t *testing.T) {
 				message:   "attached",
 			}}
 
-			if err := r.updateGatewayStatuses(t.Context(), []gatewayv1alpha1.Gateway{compiledGateway}, nil); err != nil {
+			if err := r.updateGatewayStatuses(t.Context(), []gatewayv1alpha1.Gateway{compiledGateway}, nil, nil, true); err != nil {
 				t.Fatalf("updateGatewayStatuses(%s) error = %v, want nil", tt.name, err)
 			}
 
@@ -102,5 +105,36 @@ func TestStatusUpdatesConfirmOnlyCompiledGeneration(t *testing.T) {
 				t.Errorf("status writes(%s) = %d, want %d", tt.name, writes, tt.wantWrites)
 			}
 		})
+	}
+}
+
+func TestGatewayStatusReportsHTTPSBlockedWithoutSecureADS(t *testing.T) {
+	secure := listener("https", 443, "example.com")
+	secure.Protocol = gatewayv1alpha1.ProtocolHTTPS
+	gateway := gatewayResource("edge", 1, listener("http", 8080, ""), secure)
+	entry := listenerEntry{origin: gateway.ObjectMeta, listener: secure}
+	certificates := map[string]*dataplane.ListenerTLSSettings{
+		entry.ResourceName(): {Name: "tls/team-a/edge"},
+	}
+	reconciler := New(newFakeClient(t, &gateway), nil)
+	compiled := []gatewayv1alpha1.Gateway{*projectGateway(&gateway)}
+
+	if err := reconciler.updateGatewayStatuses(t.Context(), compiled, nil, certificates, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := reconciler.client.Get(t.Context(), client.ObjectKeyFromObject(&gateway), &gateway); err != nil {
+		t.Fatal(err)
+	}
+
+	conditions := gateway.Status.Conditions
+	if !meta.IsStatusConditionTrue(conditions, gatewayv1alpha1.ConditionAccepted) ||
+		!meta.IsStatusConditionTrue(conditions, "ResolvedRefs") {
+		t.Fatal("the admitted Gateway and valid certificate reference should remain visible")
+	}
+
+	if programmed := meta.FindStatusCondition(conditions, "Programmed"); programmed == nil ||
+		programmed.Status != metav1.ConditionFalse || programmed.Reason != "SecureADSRequired" {
+		t.Errorf("Programmed = %v, want False with reason SecureADSRequired", programmed)
 	}
 }

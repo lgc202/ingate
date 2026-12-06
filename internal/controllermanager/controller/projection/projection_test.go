@@ -642,8 +642,8 @@ func expectProjectedKeys(mock sqlmock.Sqlmock, table string, keys ...types.Names
 
 func expectGatewayListeners(mock sqlmock.Sqlmock) {
 	mock.ExpectExec("DELETE FROM `gateway_listeners` WHERE gateway_id = ?").WithArgs(41).WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("INSERT INTO `gateway_listeners` (`gateway_id`,`name`,`protocol`,`port`,`hostname`) VALUES (?,?,?,?,?)").
-		WithArgs(41, "http", "HTTP", 8080, "example.com").WillReturnResult(sqlmock.NewResult(51, 1))
+	mock.ExpectExec("INSERT INTO `gateway_listeners` (`gateway_id`,`name`,`protocol`,`port`,`hostname`,`certificate_name`) VALUES (?,?,?,?,?,?)").
+		WithArgs(41, "http", "HTTP", 8080, "example.com", "").WillReturnResult(sqlmock.NewResult(51, 1))
 }
 
 func expectBackendEndpoints(mock sqlmock.Sqlmock) {

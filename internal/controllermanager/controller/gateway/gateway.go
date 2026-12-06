@@ -10,6 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -57,6 +58,8 @@ func (r *Reconciler) updateGatewayStatuses(
 	ctx context.Context,
 	gateways []gatewayv1alpha1.Gateway,
 	conflicts []gatewayConflict,
+	certificates map[string]*dataplane.ListenerTLSSettings,
+	httpsSupported bool,
 ) error {
 	byKey := make(map[client.ObjectKey]gatewayConflict, len(conflicts))
 	for _, conflict := range conflicts {
@@ -90,7 +93,15 @@ func (r *Reconciler) updateGatewayStatuses(
 			)
 		}
 
-		if !meta.SetStatusCondition(&gateway.Status.Conditions, condition) {
+		changed := meta.SetStatusCondition(&gateway.Status.Conditions, condition)
+		if condition.Status == metav1.ConditionTrue {
+			changed = updateHTTPSConditions(&gateway, certificates, httpsSupported) || changed
+		} else {
+			changed = meta.RemoveStatusCondition(&gateway.Status.Conditions, "ResolvedRefs") || changed
+			changed = meta.RemoveStatusCondition(&gateway.Status.Conditions, "Programmed") || changed
+		}
+
+		if !changed {
 			continue
 		}
 
@@ -102,6 +113,49 @@ func (r *Reconciler) updateGatewayStatuses(
 	return nil
 }
 
+func updateHTTPSConditions(
+	gateway *gatewayv1alpha1.Gateway,
+	certificates map[string]*dataplane.ListenerTLSSettings,
+	httpsSupported bool,
+) bool {
+	condition := metav1.Condition{
+		Type: "ResolvedRefs", Status: metav1.ConditionTrue, ObservedGeneration: gateway.Generation,
+		Reason: "ResolvedRefs", Message: "HTTPS certificate references are valid",
+	}
+	hasHTTPS := false
+	for _, listener := range gateway.Spec.Listeners {
+		if listener.Protocol != gatewayv1alpha1.ProtocolHTTPS {
+			continue
+		}
+
+		hasHTTPS = true
+		entry := listenerEntry{origin: gateway.ObjectMeta, listener: listener}
+		if certificates[entry.ResourceName()] == nil {
+			condition.Status = metav1.ConditionFalse
+			condition.Reason = "InvalidCertificateRef"
+			condition.Message = fmt.Sprintf("listener %q requires a valid certificate for %q", listener.Name, listener.Hostname)
+
+			break
+		}
+	}
+
+	var changed bool
+	if hasHTTPS {
+		changed = meta.SetStatusCondition(&gateway.Status.Conditions, condition)
+	} else {
+		changed = meta.RemoveStatusCondition(&gateway.Status.Conditions, condition.Type)
+	}
+
+	if hasHTTPS && !httpsSupported {
+		return meta.SetStatusCondition(&gateway.Status.Conditions, metav1.Condition{
+			Type: "Programmed", Status: metav1.ConditionFalse, ObservedGeneration: gateway.Generation,
+			Reason: "SecureADSRequired", Message: "HTTPS listeners require mTLS for ADS certificate delivery",
+		}) || changed
+	}
+
+	return meta.RemoveStatusCondition(&gateway.Status.Conditions, "Programmed") || changed
+}
+
 func findListenerConflict(candidate *gatewayv1alpha1.Gateway, bindings []listenerBinding) (gatewayConflict, bool) {
 	for _, listener := range candidate.Spec.Listeners {
 		for _, binding := range bindings {
@@ -109,7 +163,7 @@ func findListenerConflict(candidate *gatewayv1alpha1.Gateway, bindings []listene
 				continue
 			}
 
-			if listener.Hostname != "" && binding.listener.Hostname != "" && listener.Hostname != binding.listener.Hostname {
+			if listener.Protocol == binding.listener.Protocol && listener.Hostname != "" && binding.listener.Hostname != "" && listener.Hostname != binding.listener.Hostname {
 				continue
 			}
 
@@ -123,4 +177,8 @@ func findListenerConflict(candidate *gatewayv1alpha1.Gateway, bindings []listene
 	}
 
 	return gatewayConflict{}, false
+}
+
+func isHTTPProtocol(protocol gatewayv1alpha1.Protocol) bool {
+	return protocol == gatewayv1alpha1.ProtocolHTTP || protocol == gatewayv1alpha1.ProtocolHTTPS
 }

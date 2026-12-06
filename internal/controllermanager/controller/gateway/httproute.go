@@ -98,7 +98,7 @@ func (r *resolution) attachHTTPRouteParent(
 	}
 
 	for _, listener := range gateway.Spec.Listeners {
-		if listener.Protocol != gatewayv1alpha1.ProtocolHTTP {
+		if !isHTTPProtocol(listener.Protocol) {
 			continue
 		}
 

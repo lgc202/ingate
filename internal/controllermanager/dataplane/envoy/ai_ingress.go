@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	clusterv3 "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
@@ -48,7 +49,8 @@ func (t *ingressTranslation) merge(
 	for _, config := range routes {
 		matched := make(map[string][]*routev3.Route)
 		for _, host := range config.VirtualHosts {
-			key := entryKey{routeName: config.Name, hostName: host.Name}
+			route, _, _ := strings.Cut(config.Name, "/https/")
+			key := entryKey{routeName: route, hostName: host.Name}
 			if len(entries[key]) != 0 {
 				matched[host.Name] = entries[key]
 			}
@@ -147,10 +149,35 @@ func newAIIngressRoute(port int32, hostName, entryPath, protocol string, accessL
 // 不凭 AI 配置单独开放。不修改传入 proto，防止更新污染已发布的 Snapshot 或积累重复路由。
 func mergeAIIngress(config *routev3.RouteConfiguration, entries map[string][]*routev3.Route) *routev3.RouteConfiguration {
 	merged := proto.Clone(config).(*routev3.RouteConfiguration)
+	scheme := "http"
+	if strings.Contains(config.Name, "/https/") {
+		scheme = "https"
+	}
+
 	for _, host := range merged.VirtualHosts {
-		if matched := entries[host.Name]; len(matched) != 0 {
-			host.Routes = slices.Concat(matched, host.Routes)
+		matched := entries[host.Name]
+		if len(matched) == 0 {
+			continue
 		}
+
+		routes := make([]*routev3.Route, 0, len(matched)+len(host.Routes))
+		for _, route := range matched {
+			if slices.ContainsFunc(route.RequestHeadersToAdd, func(option *corev3.HeaderValueOption) bool {
+				header := option.GetHeader()
+
+				return header.GetKey() == aidataplane.EntryProtocolHeader && header.GetValue() == "mcp"
+			}) {
+				route = proto.CloneOf(route)
+				route.RequestHeadersToAdd = append(route.RequestHeadersToAdd, &corev3.HeaderValueOption{
+					Header:       &corev3.HeaderValue{Key: aidataplane.EntrySchemeHeader, Value: scheme},
+					AppendAction: corev3.HeaderValueOption_OVERWRITE_IF_EXISTS_OR_ADD,
+				})
+			}
+
+			routes = append(routes, route)
+		}
+
+		host.Routes = append(routes, host.Routes...)
 	}
 
 	return merged

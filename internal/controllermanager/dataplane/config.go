@@ -18,9 +18,17 @@ type Host struct {
 	// Name 是包含来源资源作用域的编译标识，不是用户展示名称。
 	Name     string
 	Hostname string
+	TLS      *ListenerTLSSettings
 
 	// Routes 已按创建时间、Namespace、资源名称和规则列表顺序排列；适配器稳定排序路径优先级。
 	Routes []Route
+}
+
+// ListenerTLSSettings 保存 Envoy SDS 所需的服务端证书和稳定引用。
+type ListenerTLSSettings struct {
+	Name        string
+	Certificate string
+	PrivateKey  string
 }
 
 // Route 将一个 Host 上的路径匹配关联到后端。

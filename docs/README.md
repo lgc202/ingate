@@ -58,5 +58,6 @@ Envoy 与 AI Proxy 分别确认资源，不提供跨进程原子切换。
 | [0016](decisions/0016-gocanon-template-alignment.md) | GoCanon 对齐与既有验证记录 |
 | [0017](decisions/0017-client-startup-probes.md) | 客户端启动探测 |
 | [0018](decisions/0018-upstream-api-key.md) | 上游 Secret、认证策略与分阶段接入 |
+| [0020](decisions/0020-gateway-https.md) | 网关入口 HTTPS、TLS Secret 与 Envoy SDS 热更新 |
 
 开发和代码评审以 [AGENTS.md](../AGENTS.md) 为入口。

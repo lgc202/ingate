@@ -108,6 +108,7 @@ func (p *Publisher) publish(ctx context.Context, http httpTranslation, ai aiTran
 		routes:    append(slices.Clone(ingress.routes), aiResources.routes...),
 		clusters:  append(slices.Clone(httpResources.clusters), aiResources.clusters...),
 		endpoints: append(slices.Clone(httpResources.endpoints), aiResources.endpoints...),
+		secrets:   httpResources.secrets,
 	}
 	snapshot, err := newSnapshot(resources)
 	if err != nil {

@@ -55,6 +55,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1alpha1.HTTPRouteSpec{}.OpenAPIModelName():                schema_pkg_apis_gateway_v1alpha1_HTTPRouteSpec(ref),
 		v1alpha1.HTTPRouteStatus{}.OpenAPIModelName():              schema_pkg_apis_gateway_v1alpha1_HTTPRouteStatus(ref),
 		v1alpha1.Listener{}.OpenAPIModelName():                     schema_pkg_apis_gateway_v1alpha1_Listener(ref),
+		v1alpha1.ListenerTLSConfig{}.OpenAPIModelName():            schema_pkg_apis_gateway_v1alpha1_ListenerTLSConfig(ref),
 		v1alpha1.LocalPolicyTargetReference{}.OpenAPIModelName():   schema_pkg_apis_gateway_v1alpha1_LocalPolicyTargetReference(ref),
 		v1alpha1.LocalSecretReference{}.OpenAPIModelName():         schema_pkg_apis_gateway_v1alpha1_LocalSecretReference(ref),
 		v1alpha1.MCPBackendReference{}.OpenAPIModelName():          schema_pkg_apis_gateway_v1alpha1_MCPBackendReference(ref),
@@ -73,6 +74,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1alpha1.ParentReference{}.OpenAPIModelName():              schema_pkg_apis_gateway_v1alpha1_ParentReference(ref),
 		v1alpha1.PathMatch{}.OpenAPIModelName():                    schema_pkg_apis_gateway_v1alpha1_PathMatch(ref),
 		v1alpha1.RouteParentStatus{}.OpenAPIModelName():            schema_pkg_apis_gateway_v1alpha1_RouteParentStatus(ref),
+		v1alpha1.SecretObjectReference{}.OpenAPIModelName():        schema_pkg_apis_gateway_v1alpha1_SecretObjectReference(ref),
 		v1.AWSElasticBlockStoreVolumeSource{}.OpenAPIModelName():   schema_k8sio_api_core_v1_AWSElasticBlockStoreVolumeSource(ref),
 		v1.Affinity{}.OpenAPIModelName():                           schema_k8sio_api_core_v1_Affinity(ref),
 		v1.AppArmorProfile{}.OpenAPIModelName():                    schema_k8sio_api_core_v1_AppArmorProfile(ref),
@@ -1836,10 +1838,50 @@ func schema_pkg_apis_gateway_v1alpha1_Listener(ref common.ReferenceCallback) com
 							Format: "",
 						},
 					},
+					"tls": {
+						SchemaProps: spec.SchemaProps{
+							Ref: ref(v1alpha1.ListenerTLSConfig{}.OpenAPIModelName()),
+						},
+					},
 				},
 				Required: []string{"name", "protocol", "port"},
 			},
 		},
+		Dependencies: []string{
+			v1alpha1.ListenerTLSConfig{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_gateway_v1alpha1_ListenerTLSConfig(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ListenerTLSConfig 按 Gateway API 的证书引用配置入口 TLS 终止。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"certificateRefs": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(v1alpha1.SecretObjectReference{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"certificateRefs"},
+			},
+		},
+		Dependencies: []string{
+			v1alpha1.SecretObjectReference{}.OpenAPIModelName()},
 	}
 }
 
@@ -2578,6 +2620,27 @@ func schema_pkg_apis_gateway_v1alpha1_RouteParentStatus(ref common.ReferenceCall
 		},
 		Dependencies: []string{
 			v1alpha1.ParentReference{}.OpenAPIModelName(), metav1.Condition{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_gateway_v1alpha1_SecretObjectReference(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "SecretObjectReference 引用 Listener 所在命名空间的原生 Secret。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+				},
+				Required: []string{"name"},
+			},
+		},
 	}
 }
 

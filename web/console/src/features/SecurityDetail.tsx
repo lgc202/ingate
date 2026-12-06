@@ -43,6 +43,8 @@ export function SecurityDetail({
     kind === 'backend-security-policies' ? (resource as BackendSecurityPolicy) : undefined;
   const consumerKey = kind === 'consumer-keys' ? (resource as ConsumerKey) : undefined;
   const caller = kind === 'consumers' ? (resource as Consumer) : undefined;
+  const certificate =
+    kind === 'credentials' && (resource as Credential).type === 'CREDENTIAL_TYPE_TLS_CERTIFICATE';
   const state = policy ? policyState(policy) : undefined;
   const keyState = consumerKey ? consumerKeyState(consumerKey) : undefined;
 
@@ -77,7 +79,9 @@ export function SecurityDetail({
                 ? '编辑调用密钥'
                 : caller
                   ? '编辑调用方'
-                  : '编辑 / 轮转密钥'}
+                  : certificate
+                    ? '编辑 / 轮换证书'
+                    : '编辑 / 轮转密钥'}
           </button>
         </>
       }
@@ -195,32 +199,34 @@ export function SecurityDetail({
               </div>
               <div className="kv-row">
                 <span>类型</span>
-                <strong>API Key（密钥不回显）</strong>
+                <strong>{certificate ? 'TLS 证书' : 'API Key（密钥不回显）'}</strong>
               </div>
               <div className="kv-row">
                 <span>创建时间</span>
                 <strong className="mono">{timestamp(resource.createTime)}</strong>
               </div>
             </div>
-            <section className="drawer-section">
-              <h3>关联的模型服务</h3>
-              {relatedModels.length > 0 ? (
-                <div className="kv-list">
-                  {relatedModels.map((name) => (
-                    <div className="kv-row" key={name}>
-                      <span>模型服务</span>
-                      <strong>
-                        <ResourceName namespace={namespace} kind="ai-backends" name={name} />
-                      </strong>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="muted">
-                  暂未绑定任何模型服务，可在「服务 → 模型服务」中直接选择此凭据。
-                </p>
-              )}
-            </section>
+            {!certificate && (
+              <section className="drawer-section">
+                <h3>关联的模型服务</h3>
+                {relatedModels.length > 0 ? (
+                  <div className="kv-list">
+                    {relatedModels.map((name) => (
+                      <div className="kv-row" key={name}>
+                        <span>模型服务</span>
+                        <strong>
+                          <ResourceName namespace={namespace} kind="ai-backends" name={name} />
+                        </strong>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="muted">
+                    暂未绑定任何模型服务，可在「服务 → 模型服务」中直接选择此凭据。
+                  </p>
+                )}
+              </section>
+            )}
           </>
         )}
 

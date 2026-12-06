@@ -117,7 +117,7 @@ make dev-admin
 | Controller metrics / health | `127.0.0.1:18080` / `127.0.0.1:18081` |
 | MySQL / Redis / etcd | `127.0.0.1:13306` / `127.0.0.1:16379` / `127.0.0.1:12379` |
 | 前端 | `127.0.0.1:5173` |
-| Envoy 网关入口 / 本地管理口 | `127.0.0.1:18088` / `127.0.0.1:19000` |
+| Envoy 网关 HTTP / HTTPS 入口及本地管理口 | `127.0.0.1:18088` / `127.0.0.1:18444` / `127.0.0.1:19000` |
 
 所有宿主入口限定回环。依赖端口避开数据库常用端口，但同时运行第二套仍会端口冲突，
 启动报错时不要借用其他项目的库。Compose 项目名按检出目录的绝对路径计算，网络和卷不与
@@ -178,7 +178,8 @@ Controller 默认下发上述 Socket 路径。Envoy 和 AI Proxy 通过 `host.do
 连接宿主的 mTLS Delta ADS；该接线已在 macOS/OrbStack 验证。其他容器运行时仍需确认能访问
 宿主回环监听，不因容器内 `127.0.0.1` 与宿主相同而假设可用，脚本不把 ADS 暴露到所有网卡。
 
-本地仅映射 Gateway Listener 的 `8080` 到宿主 `18088`；创建网关时选 HTTP 端口 8080。
+本地映射 Gateway Listener 的 `8080` 到宿主 `18088`，`8443` 到宿主 `18444`。
+创建开发网关时使用 HTTP 端口 8080 或 HTTPS 端口 8443。
 添加其他入口端口需显式修改 Compose 的端口映射。Envoy 管理口 `19000` 只发布到回环，
 `/ready` 是进程及配置初始化检查，不代表某个业务后端已经可达。
 
@@ -191,6 +192,10 @@ make dev-up EXCLUDE=data-plane
 
 数据面作为一个容器组操作，`dev-start` 重新编译 AI Proxy、ALS 和 Sink Worker 并启动容器。本机 IDE 不能直接
 代替 Linux 容器中的 UDS 服务；远程调试需在同一 Linux 环境配置。
+
+验证 HTTPS 时，在「凭据 → TLS 证书」导入 PEM 证书链和私钥。在同一命名空间的网关监听器中选择 HTTPS，填写证书覆盖的精确域名和端口 8443，然后选中该证书。证书配置与轮换约定见 [网关入口 HTTPS](decisions/0020-gateway-https.md)。
+
+开发证书使用测试 CA 时，可以通过 `curl --cacert ./test-ca.crt --resolve api.example.test:18444:127.0.0.1 https://api.example.test:18444/` 验证域名和证书。替换同一凭据的证书与私钥后，使用新的连接检查证书序列号。
 
 访问日志由 ALS 投递 Kafka，Sink Worker 去重后写入 ClickHouse。开发 Compose 预建 Kafka Topic。ClickHouse 启动时补齐日志表、物化视图和读取权限。已有卷的保留期调整和历史分组补算按设计文档执行。控制台在「可观测性」下分别展示网关流量、模型用量和请求日志。趋势支持今天、近 7 天、近 15 天和近 30 天，明细保留 8 个 UTC 自然日。
 

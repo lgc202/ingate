@@ -2,9 +2,12 @@ package server_test
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -75,19 +78,86 @@ func TestCredentialCreateHTTPReturnsOnlySavedMetadata(t *testing.T) {
 	}
 }
 
+func TestCreateTLSCredentialStoresKubernetesTLSSecret(t *testing.T) {
+	fixture := httptest.NewTLSServer(nil)
+	defer fixture.Close()
+
+	pair := fixture.TLS.Certificates[0]
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: pair.Certificate[0]})
+	keyDER, err := x509.MarshalPKCS8PrivateKey(pair.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	key := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+	requestFor := func(chain string) string {
+		t.Helper()
+
+		request, err := json.Marshal(map[string]any{"tlsCertificate": map[string]string{
+			"certificate": chain, "privateKey": string(key),
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return string(request)
+	}
+
+	httpServer, _, core, _ := credentialTestServers(allowCredentialRequest)
+	created := false
+	core.PrependReactor("create", "secrets", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		created = true
+		secret := action.(clienttesting.CreateAction).GetObject().(*corev1.Secret)
+		if secret.Type != corev1.SecretTypeTLS || secret.Labels[repository.CredentialTypeLabel] != repository.CredentialTypeTLS ||
+			string(secret.Data[corev1.TLSCertKey]) != string(cert) || string(secret.Data[corev1.TLSPrivateKeyKey]) != string(key) {
+			t.Error("certificate import did not produce the expected TLS Secret")
+		}
+
+		return true, secret, nil
+	})
+
+	const endpoint = "/api/admin/v1/namespaces/team-a/credentials"
+	invalidDER := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("invalid intermediate")})
+	invalidBegin := strings.TrimPrefix(string(cert), "-")
+	const missingEnd = "-----BEGIN CERTIFICATE-----\nAAAA\n"
+	for _, chain := range []string{
+		string(cert) + string(invalidDER),
+		string(cert) + missingEnd,
+		string(cert) + missingEnd + string(cert),
+		string(cert) + invalidBegin + string(cert),
+	} {
+		invalid := requestResource(httpServer, http.MethodPost, endpoint, requestFor(chain))
+		requireHTTPStatus(t, invalid, http.StatusBadRequest)
+	}
+
+	if created {
+		t.Error("invalid certificate reached Secret storage")
+	}
+
+	response := requestResource(httpServer, http.MethodPost, endpoint, requestFor(string(cert)+string(key)))
+	requireHTTPStatus(t, response, http.StatusOK)
+	var reply adminv1.CreateCredentialReply
+	decodeReply(t, response, &reply)
+
+	if !created || reply.GetCredential().GetType() != adminv1.CredentialType_CREDENTIAL_TYPE_TLS_CERTIFICATE ||
+		strings.Contains(response.Body.String(), "PRIVATE KEY") || strings.Contains(response.Body.String(), "BEGIN CERTIFICATE") {
+		t.Error("credential import should return only TLS Secret metadata")
+	}
+}
+
 func TestCredentialHTTPMetadataQueryAndOptionalRotation(t *testing.T) {
 	httpServer, _, core, meta := credentialTestServers(allowCredentialRequest)
 	meta.PrependReactor("get", "secrets", func(clienttesting.Action) (bool, runtime.Object, error) {
 		return true, credentialServerMetadata(), nil
 	})
 	meta.PrependReactor("list", "secrets", func(clienttesting.Action) (bool, runtime.Object, error) {
-		other := credentialServerMetadata()
-		other.Name = "foreign"
-		other.Labels = nil
+		certificate := credentialServerMetadata()
+		certificate.Name = "certificate"
+		certificate.Labels[repository.CredentialTypeLabel] = repository.CredentialTypeTLS
 
 		return true, &metav1.List{
 			ListMeta: metav1.ListMeta{Continue: "next"},
-			Items:    []runtime.RawExtension{{Object: credentialServerMetadata()}, {Object: other}},
+			Items:    []runtime.RawExtension{{Object: credentialServerMetadata()}, {Object: certificate}},
 		}, nil
 	})
 
@@ -100,6 +170,16 @@ func TestCredentialHTTPMetadataQueryAndOptionalRotation(t *testing.T) {
 	decodeReply(t, list, &page)
 	if len(page.GetCredentials()) != 1 || page.GetCredentials()[0].GetName() != "key" || page.GetNextPageToken() != "next" {
 		t.Errorf("ListCredentials() = %v, want one managed credential and next cursor", &page)
+	}
+
+	tlsList := requestResource(httpServer, http.MethodGet,
+		"/api/admin/v1/namespaces/team-a/credentials?type=CREDENTIAL_TYPE_TLS_CERTIFICATE", "")
+	requireHTTPStatus(t, tlsList, http.StatusOK)
+	var tlsPage adminv1.ListCredentialsReply
+	decodeReply(t, tlsList, &tlsPage)
+	if len(tlsPage.GetCredentials()) != 1 || tlsPage.GetCredentials()[0].GetName() != "certificate" ||
+		tlsPage.GetCredentials()[0].GetType() != adminv1.CredentialType_CREDENTIAL_TYPE_TLS_CERTIFICATE {
+		t.Errorf("ListCredentials(TLS) = %v, want only the certificate", &tlsPage)
 	}
 
 	patches := 0

@@ -177,7 +177,7 @@ message Listener {
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
   }];
   // protocol 是监听入口处理的应用层协议。
-  ListenerProtocol protocol = 2 [(buf.validate.field).enum.const = 1];
+  ListenerProtocol protocol = 2 [(buf.validate.field).enum = {in: [1, 2]}];
   // port 是数据面对外监听的端口。
   int32 port = 3 [(buf.validate.field).int32 = {
     gte: 1
@@ -191,6 +191,20 @@ message Listener {
       pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
     }
   ];
+  ListenerTLSConfig tls = 5;
+}
+
+// ListenerTLSConfig 引用同一命名空间的 TLS Secret。
+message ListenerTLSConfig {
+  repeated SecretObjectReference certificate_refs = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 1
+  }];
+}
+
+// SecretObjectReference 引用同一命名空间下的核心 Secret。
+message SecretObjectReference {
+  string name = 1 [(buf.validate.field).string = {min_len: 1, max_len: 253}];
 }
 
 // ListenerProtocol 表示 Listener 处理的应用层协议。
@@ -199,4 +213,6 @@ enum ListenerProtocol {
   LISTENER_PROTOCOL_UNSPECIFIED = 0;
   // LISTENER_PROTOCOL_HTTP 表示明文 HTTP 流量。
   LISTENER_PROTOCOL_HTTP = 1;
+  // LISTENER_PROTOCOL_HTTPS 表示由 Envoy 终止 TLS 的 HTTP 流量。
+  LISTENER_PROTOCOL_HTTPS = 2;
 }

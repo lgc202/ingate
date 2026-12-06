@@ -34,10 +34,22 @@ type GatewaySpec struct {
 
 // Listener 定义数据面对外暴露的一个入口。
 type Listener struct {
-	Name     string   `json:"name"`
-	Protocol Protocol `json:"protocol"`
-	Port     int32    `json:"port"`
-	Hostname string   `json:"hostname,omitempty"`
+	Name     string             `json:"name"`
+	Protocol Protocol           `json:"protocol"`
+	Port     int32              `json:"port"`
+	Hostname string             `json:"hostname,omitempty"`
+	TLS      *ListenerTLSConfig `json:"tls,omitempty"`
+}
+
+// ListenerTLSConfig 按 Gateway API 的证书引用配置入口 TLS 终止。
+type ListenerTLSConfig struct {
+	// +listType=atomic
+	CertificateRefs []SecretObjectReference `json:"certificateRefs"`
+}
+
+// SecretObjectReference 引用 Listener 所在命名空间的原生 Secret。
+type SecretObjectReference struct {
+	Name string `json:"name"`
 }
 
 // Protocol 表示 Listener 处理的应用层协议。
@@ -46,6 +58,8 @@ type Protocol string
 const (
 	// ProtocolHTTP 表示明文 HTTP 流量。
 	ProtocolHTTP Protocol = "HTTP"
+	// ProtocolHTTPS 表示由 Envoy 终止 TLS 的 HTTP 流量。
+	ProtocolHTTPS Protocol = "HTTPS"
 )
 
 // ConditionAccepted 表示 Controller 是否把资源接纳进共享数据面配置。

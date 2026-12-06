@@ -37,6 +37,7 @@ export function CredentialsPage({ namespace }: { namespace: string }) {
   const [params, setParams] = useSearchParams();
   const view = params.get('view');
   const consumerName = params.get('consumerName') ?? '';
+  const certificateView = view === 'certificates';
   const kind: SecurityKind =
     view === 'policies'
       ? 'backend-security-policies'
@@ -48,13 +49,15 @@ export function CredentialsPage({ namespace }: { namespace: string }) {
 
   return (
     <SecurityCollection
-      key={JSON.stringify([namespace, kind, consumerName])}
+      key={JSON.stringify([namespace, kind, consumerName, certificateView])}
       namespace={namespace}
       kind={kind}
       consumerName={consumerName}
+      certificateView={certificateView}
       onKindChange={(next) => {
-        if (next === kind) return;
-        setParams({ namespace, ...(next === 'consumers' ? { view: 'consumers' } : {}) });
+        if (next === (certificateView ? 'certificates' : kind)) return;
+        const nextView = next === 'consumers' || next === 'certificates' ? next : undefined;
+        setParams({ namespace, ...(nextView ? { view: nextView } : {}) });
       }}
       onOpenKeys={(name) => setParams({ namespace, view: 'consumer-keys', consumerName: name })}
     />
@@ -72,13 +75,15 @@ function SecurityCollection({
   namespace,
   kind,
   consumerName,
+  certificateView,
   onKindChange,
   onOpenKeys,
 }: {
   namespace: string;
   kind: SecurityKind;
   consumerName: string;
-  onKindChange: (kind: SecurityKind) => void;
+  certificateView: boolean;
+  onKindChange: (kind: SecurityKind | 'certificates') => void;
   onOpenKeys: (name: string) => void;
 }) {
   const [tokens, setTokens] = useState(['']);
@@ -106,8 +111,9 @@ function SecurityCollection({
     tokens[pageIndex],
     revision,
     consumerName,
+    certificateView ? 'CREDENTIAL_TYPE_TLS_CERTIFICATE' : undefined,
   );
-  const label = labels[kind];
+  const label = certificateView ? 'TLS 证书' : labels[kind];
   const canCreate = kind !== 'consumer-keys' || consumer !== undefined;
 
   useEffect(() => {
@@ -139,7 +145,7 @@ function SecurityCollection({
 
   // 凭据列表自动反查被哪些模型服务引用，避免用户去单独查策略表。
   useEffect(() => {
-    if (kind !== 'credentials') {
+    if (kind !== 'credentials' || certificateView) {
       setPolicies([]);
       return;
     }
@@ -153,7 +159,7 @@ function SecurityCollection({
       },
     );
     return () => controller.abort();
-  }, [namespace, kind, revision]);
+  }, [namespace, kind, revision, certificateView]);
 
   const refresh = () => {
     setTokens(['']);
@@ -314,10 +320,11 @@ function SecurityCollection({
           <Tabs
             label="凭据分类"
             panelId="security-content"
-            value={kind}
+            value={certificateView ? 'certificates' : kind}
             onChange={onKindChange}
             items={[
               { value: 'credentials', label: '服务凭据' },
+              { value: 'certificates', label: 'TLS 证书' },
               { value: 'consumers', label: '调用方' },
             ]}
           />
@@ -379,7 +386,7 @@ function SecurityCollection({
                     {kind === 'credentials' ? (
                       <>
                         <th>凭据名称</th>
-                        <th>关联模型服务</th>
+                        {!certificateView && <th>关联模型服务</th>}
                         <th>创建时间</th>
                       </>
                     ) : kind === 'consumer-keys' ? (
@@ -423,23 +430,25 @@ function SecurityCollection({
                                 <span>{credentialTitle(resource as Credential)}</span>
                               </button>
                             </td>
-                            <td>
-                              {models.length > 0 ? (
-                                <div className="cell-models">
-                                  {models.map((modelName) => (
-                                    <div key={modelName}>
-                                      <ResourceName
-                                        namespace={namespace}
-                                        kind="ai-backends"
-                                        name={modelName}
-                                      />
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : (
-                                <span className="muted">暂未绑定</span>
-                              )}
-                            </td>
+                            {!certificateView && (
+                              <td>
+                                {models.length > 0 ? (
+                                  <div className="cell-models">
+                                    {models.map((modelName) => (
+                                      <div key={modelName}>
+                                        <ResourceName
+                                          namespace={namespace}
+                                          kind="ai-backends"
+                                          name={modelName}
+                                        />
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span className="muted">暂未绑定</span>
+                                )}
+                              </td>
+                            )}
                           </>
                         ) : kind === 'consumer-keys' ? (
                           <ConsumerKeyCells
@@ -579,6 +588,7 @@ function SecurityCollection({
         {editor &&
           (kind === 'credentials' ? (
             <CredentialEditor
+              tls={certificateView}
               namespace={namespace}
               observed={editor.resource as Credential | undefined}
               onClose={() => setEditor(undefined)}
@@ -649,7 +659,7 @@ function SecurityCollection({
           >
             <p>
               {kind === 'credentials'
-                ? '确认删除服务凭据「' + credentialTitle(candidate as Credential) + '」？'
+                ? '确认删除' + label + '「' + credentialTitle(candidate as Credential) + '」？'
                 : kind === 'consumer-keys'
                   ? '确认删除调用密钥「' + consumerKeyTitle(candidate as ConsumerKey) + '」？'
                   : kind === 'consumers'
@@ -661,9 +671,11 @@ function SecurityCollection({
             </p>
             <p className="muted">
               {kind === 'credentials'
-                ? relatedModels(candidate.name).length > 0
-                  ? `当前仍有 ${relatedModels(candidate.name).length} 个模型服务在使用此凭据，删除后相关模型请求将被拒绝。`
-                  : '删除后不可恢复。'
+                ? certificateView
+                  ? '引用此证书的 HTTPS 入口将停止接收新连接。'
+                  : relatedModels(candidate.name).length > 0
+                    ? `当前仍有 ${relatedModels(candidate.name).length} 个模型服务在使用此凭据，删除后相关模型请求将被拒绝。`
+                    : '删除后不可恢复。'
                 : kind === 'consumer-keys'
                   ? '删除后该密钥将失效。'
                   : kind === 'consumers'

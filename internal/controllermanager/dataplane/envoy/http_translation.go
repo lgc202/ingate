@@ -24,8 +24,9 @@ type httpTranslation struct {
 }
 
 type httpRouteTranslation struct {
-	source   dataplane.Listener
-	resource *routev3.RouteConfiguration
+	source       dataplane.Listener
+	resource     *routev3.RouteConfiguration
+	secureRoutes []*routev3.RouteConfiguration
 }
 
 type httpBackendTranslation struct {
@@ -51,30 +52,46 @@ func (t *httpTranslation) compile(config dataplane.Config) (httpTranslation, err
 		next.resources.clusters = append(next.resources.clusters, cluster)
 	}
 
+	secrets := make(map[string]bool)
 	for _, listener := range config.Listeners {
-		route := t.routes[listener.Port]
-		if route.resource == nil || !sameHTTPListener(route.source, listener) {
-			resource, err := newRouteConfiguration(listener)
-			if err != nil {
-				return httpTranslation{}, err
-			}
-
-			route = httpRouteTranslation{source: cloneHTTPListener(listener), resource: resource}
-		}
-
+		previous := t.routes[listener.Port]
 		resource := t.listeners[listener.Port]
-		if resource == nil {
+		if resource == nil || !sameListenerTLS(previous.source, listener) {
 			var err error
-			resource, err = newListener(listener.Port, next.accessLogSocket != "")
+			if isHTTPS(listener) {
+				resource, err = newHTTPSListener(listener, next.accessLogSocket != "")
+			} else {
+				resource, err = newListener(listener.Port, next.accessLogSocket != "")
+			}
+
 			if err != nil {
 				return httpTranslation{}, err
 			}
 		}
 
+		route := previous
+		if resource != t.listeners[listener.Port] || !sameHTTPListener(previous.source, listener) {
+			var err error
+			route, err = translateHTTPRoutes(listener)
+			if err != nil {
+				return httpTranslation{}, err
+			}
+		}
+
+		if route.resource != nil {
+			next.resources.routes = append(next.resources.routes, route.resource)
+		}
+
+		next.resources.routes = append(next.resources.routes, route.secureRoutes...)
 		next.routes[listener.Port] = route
 		next.listeners[listener.Port] = resource
-		next.resources.routes = append(next.resources.routes, route.resource)
 		next.resources.listeners = append(next.resources.listeners, resource)
+		for _, host := range listener.Hosts {
+			if host.TLS != nil && !secrets[host.TLS.Name] {
+				secrets[host.TLS.Name] = true
+				next.resources.secrets = append(next.resources.secrets, newTLSSecret(*host.TLS))
+			}
+		}
 	}
 
 	for _, backend := range config.Backends {
@@ -98,6 +115,46 @@ func (t *httpTranslation) compile(config dataplane.Config) (httpTranslation, err
 	return next, nil
 }
 
+func translateHTTPRoutes(listener dataplane.Listener) (httpRouteTranslation, error) {
+	route := httpRouteTranslation{source: cloneHTTPListener(listener)}
+	if !isHTTPS(listener) {
+		resource, err := newRouteConfiguration(listener)
+		if err != nil {
+			return httpRouteTranslation{}, err
+		}
+
+		route.resource = resource
+
+		return route, nil
+	}
+
+	for _, host := range listener.Hosts {
+		resource, err := newNamedRouteConfiguration(httpsRouteName(listener.Port, host.Hostname), []dataplane.Host{host})
+		if err != nil {
+			return httpRouteTranslation{}, err
+		}
+
+		resource.VirtualHosts = append(resource.VirtualHosts, misdirectedHost())
+		route.secureRoutes = append(route.secureRoutes, resource)
+	}
+
+	return route, nil
+}
+
+func isHTTPS(listener dataplane.Listener) bool {
+	return len(listener.Hosts) != 0 && listener.Hosts[0].TLS != nil
+}
+
+func sameListenerTLS(a, b dataplane.Listener) bool {
+	if !isHTTPS(a) && !isHTTPS(b) {
+		return true
+	}
+
+	return slices.EqualFunc(a.Hosts, b.Hosts, func(a, b dataplane.Host) bool {
+		return a.TLS != nil && b.TLS != nil && a.Hostname == b.Hostname && a.TLS.Name == b.TLS.Name
+	})
+}
+
 func sameHTTPListener(a, b dataplane.Listener) bool {
 	return a.Port == b.Port && slices.EqualFunc(a.Hosts, b.Hosts, func(a, b dataplane.Host) bool {
 		return a.Name == b.Name && a.Hostname == b.Hostname && slices.Equal(a.Routes, b.Routes)
@@ -108,6 +165,9 @@ func cloneHTTPListener(listener dataplane.Listener) dataplane.Listener {
 	listener.Hosts = slices.Clone(listener.Hosts)
 	for i := range listener.Hosts {
 		listener.Hosts[i].Routes = slices.Clone(listener.Hosts[i].Routes)
+		if tls := listener.Hosts[i].TLS; tls != nil {
+			listener.Hosts[i].TLS = &dataplane.ListenerTLSSettings{Name: tls.Name}
+		}
 	}
 
 	return listener

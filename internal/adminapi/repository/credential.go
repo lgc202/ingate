@@ -19,6 +19,8 @@ const (
 	CredentialTypeLabel = "gateway.ingate.io/credential-type"
 	// CredentialTypeAPIKey 标识上游 Bearer API Key 凭据。
 	CredentialTypeAPIKey = "api-key"
+	// CredentialTypeTLS 标识由控制台管理的 TLS 证书。
+	CredentialTypeTLS = "tls"
 	// CredentialDisplayNameAnnotation 保存可修改、可重复的展示名称。
 	CredentialDisplayNameAnnotation = "gateway.ingate.io/display-name"
 )
@@ -36,6 +38,7 @@ type CredentialInfo struct {
 	DisplayName string
 	CreateTime  time.Time
 	Version     string
+	Type        string
 }
 
 // CredentialPage 保留原生 continue 游标。
@@ -49,6 +52,7 @@ type CredentialListParams struct {
 	Namespace string
 	PageSize  int32
 	PageToken string
+	Type      string
 }
 
 // credentialStorageError 屏蔽可能含密钥的外部错误文本，同时保留错误分类和原因链。
@@ -80,7 +84,7 @@ func (r *Credential) Get(ctx context.Context, namespace, name string) (Credentia
 		return CredentialInfo{}, translateCredentialError(err)
 	}
 
-	if current.Labels[CredentialTypeLabel] != CredentialTypeAPIKey {
+	if !isManagedCredential(current.Labels[CredentialTypeLabel]) {
 		return CredentialInfo{}, ErrNotFound
 	}
 
@@ -108,8 +112,13 @@ func (r *Credential) ReadAPIKey(ctx context.Context, namespace, name string) (st
 
 // List 使用原生标签筛选、Limit 和 Continue，不读取 Secret.data。
 func (r *Credential) List(ctx context.Context, params CredentialListParams) (CredentialPage, error) {
+	kind := params.Type
+	if kind == "" {
+		kind = CredentialTypeAPIKey
+	}
+
 	list, err := r.metadata.Resource(secretResource).Namespace(params.Namespace).List(ctx, metav1.ListOptions{
-		LabelSelector: CredentialTypeLabel + "=" + CredentialTypeAPIKey,
+		LabelSelector: CredentialTypeLabel + "=" + kind,
 		Limit:         int64(params.PageSize),
 		Continue:      params.PageToken,
 	})
@@ -131,6 +140,10 @@ func (r *Credential) Update(ctx context.Context, secret *corev1.Secret) (Credent
 	current, err := r.Get(ctx, secret.Namespace, secret.Name)
 	if err != nil {
 		return CredentialInfo{}, err
+	}
+
+	if kind := secret.Labels[CredentialTypeLabel]; kind != "" && kind != current.Type {
+		return CredentialInfo{}, ErrInvalid
 	}
 
 	if current.Version != secret.ResourceVersion {
@@ -168,7 +181,7 @@ func (r *Credential) Delete(ctx context.Context, namespace, name string) error {
 		return translateCredentialError(err)
 	}
 
-	if current.Labels[CredentialTypeLabel] != CredentialTypeAPIKey {
+	if !isManagedCredential(current.Labels[CredentialTypeLabel]) {
 		return ErrNotFound
 	}
 
@@ -196,7 +209,12 @@ func credentialFromMetadata(meta metav1.ObjectMeta) CredentialInfo {
 		DisplayName: meta.Annotations[CredentialDisplayNameAnnotation],
 		CreateTime:  meta.CreationTimestamp.Time,
 		Version:     meta.ResourceVersion,
+		Type:        meta.Labels[CredentialTypeLabel],
 	}
+}
+
+func isManagedCredential(kind string) bool {
+	return kind == CredentialTypeAPIKey || kind == CredentialTypeTLS
 }
 
 func translateCredentialError(err error) error {

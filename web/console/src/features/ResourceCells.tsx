@@ -1,3 +1,4 @@
+import { listenerProtocol } from '../domain/resources';
 import { ResourceName } from '../components/ResourceName';
 import {
   isModelRouteAuthRequired,
@@ -49,7 +50,7 @@ export function ResourceCells({
         <td className="mono">
           {gateway.listeners?.map((listener) => (
             <div key={listener.name}>
-              HTTP :{listener.port}
+              {listenerProtocol(listener)} :{listener.port}
               {gateway.listeners && gateway.listeners.length > 1 ? ` · ${listener.name}` : ''}
             </div>
           ))}

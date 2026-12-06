@@ -144,6 +144,7 @@ func forwardableMCPHeaders(source http.Header) http.Header {
 		"Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade",
 		"Content-Length", "Host", "Authorization", "Cookie",
 		aidataplane.ListenerPortHeader, aidataplane.HostNameHeader, aidataplane.EntryProtocolHeader, aidataplane.TargetHeader,
+		aidataplane.EntrySchemeHeader,
 		accesslog.StartTimeHeader,
 	} {
 		headers.Del(name)

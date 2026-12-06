@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"path"
+	"reflect"
 	"slices"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -93,7 +94,7 @@ func (e *listenerEntry) gateway() gatewayv1alpha1.Gateway {
 }
 
 func (e *listenerEntry) matches(namespace string, parents []gatewayv1alpha1.ParentReference) bool {
-	if namespace != e.origin.Namespace || e.listener.Protocol != gatewayv1alpha1.ProtocolHTTP {
+	if namespace != e.origin.Namespace || !isHTTPProtocol(e.listener.Protocol) {
 		return false
 	}
 
@@ -129,7 +130,7 @@ func (r *routeParents) entriesCurrent(queried map[string]*listenerEntry, byGatew
 
 	for name, entry := range queried {
 		current := expected[name]
-		if current == nil || current.listener != entry.listener || current.index != entry.index ||
+		if current == nil || !reflect.DeepEqual(current.listener, entry.listener) || current.index != entry.index ||
 			compareMeta(current.origin, entry.origin) != 0 {
 			return false
 		}

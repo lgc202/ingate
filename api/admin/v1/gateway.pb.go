@@ -32,6 +32,8 @@ const (
 	ListenerProtocol_LISTENER_PROTOCOL_UNSPECIFIED ListenerProtocol = 0
 	// LISTENER_PROTOCOL_HTTP 表示明文 HTTP 流量。
 	ListenerProtocol_LISTENER_PROTOCOL_HTTP ListenerProtocol = 1
+	// LISTENER_PROTOCOL_HTTPS 表示由 Envoy 终止 TLS 的 HTTP 流量。
+	ListenerProtocol_LISTENER_PROTOCOL_HTTPS ListenerProtocol = 2
 )
 
 // Enum value maps for ListenerProtocol.
@@ -39,10 +41,12 @@ var (
 	ListenerProtocol_name = map[int32]string{
 		0: "LISTENER_PROTOCOL_UNSPECIFIED",
 		1: "LISTENER_PROTOCOL_HTTP",
+		2: "LISTENER_PROTOCOL_HTTPS",
 	}
 	ListenerProtocol_value = map[string]int32{
 		"LISTENER_PROTOCOL_UNSPECIFIED": 0,
 		"LISTENER_PROTOCOL_HTTP":        1,
+		"LISTENER_PROTOCOL_HTTPS":       2,
 	}
 )
 
@@ -788,7 +792,8 @@ type Listener struct {
 	// port 是数据面对外监听的端口。
 	Port int32 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
 	// hostname 限制 Listener 接受的 Host；为空时接受任意 Host。
-	Hostname      string `protobuf:"bytes,4,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	Hostname      string             `protobuf:"bytes,4,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	Tls           *ListenerTLSConfig `protobuf:"bytes,5,opt,name=tls,proto3" json:"tls,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -851,6 +856,103 @@ func (x *Listener) GetHostname() string {
 	return ""
 }
 
+func (x *Listener) GetTls() *ListenerTLSConfig {
+	if x != nil {
+		return x.Tls
+	}
+	return nil
+}
+
+// ListenerTLSConfig 引用同一命名空间的 TLS Secret。
+type ListenerTLSConfig struct {
+	state           protoimpl.MessageState   `protogen:"open.v1"`
+	CertificateRefs []*SecretObjectReference `protobuf:"bytes,1,rep,name=certificate_refs,json=certificateRefs,proto3" json:"certificate_refs,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ListenerTLSConfig) Reset() {
+	*x = ListenerTLSConfig{}
+	mi := &file_admin_v1_gateway_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListenerTLSConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListenerTLSConfig) ProtoMessage() {}
+
+func (x *ListenerTLSConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_gateway_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListenerTLSConfig.ProtoReflect.Descriptor instead.
+func (*ListenerTLSConfig) Descriptor() ([]byte, []int) {
+	return file_admin_v1_gateway_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ListenerTLSConfig) GetCertificateRefs() []*SecretObjectReference {
+	if x != nil {
+		return x.CertificateRefs
+	}
+	return nil
+}
+
+// SecretObjectReference 引用同一命名空间下的核心 Secret。
+type SecretObjectReference struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SecretObjectReference) Reset() {
+	*x = SecretObjectReference{}
+	mi := &file_admin_v1_gateway_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SecretObjectReference) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SecretObjectReference) ProtoMessage() {}
+
+func (x *SecretObjectReference) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_gateway_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SecretObjectReference.ProtoReflect.Descriptor instead.
+func (*SecretObjectReference) Descriptor() ([]byte, []int) {
+	return file_admin_v1_gateway_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *SecretObjectReference) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 var File_admin_v1_gateway_proto protoreflect.FileDescriptor
 
 const file_admin_v1_gateway_proto_rawDesc = "" +
@@ -899,15 +1001,24 @@ const file_admin_v1_gateway_proto_rawDesc = "" +
 	"\tnamespace\x18\x06 \x01(\tR\tnamespace\"Q\n" +
 	"\x0fParentReference\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12!\n" +
-	"\fsection_name\x18\x02 \x01(\tR\vsectionName\"\x97\x02\n" +
+	"\fsection_name\x18\x02 \x01(\tR\vsectionName\"\xc8\x02\n" +
 	"\bListener\x12<\n" +
-	"\x04name\x18\x01 \x01(\tB(\xbaH%r#\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\x04name\x12@\n" +
-	"\bprotocol\x18\x02 \x01(\x0e2\x1a.admin.v1.ListenerProtocolB\b\xbaH\x05\x82\x01\x02\b\x01R\bprotocol\x12\x1f\n" +
+	"\x04name\x18\x01 \x01(\tB(\xbaH%r#\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\x04name\x12B\n" +
+	"\bprotocol\x18\x02 \x01(\x0e2\x1a.admin.v1.ListenerProtocolB\n" +
+	"\xbaH\a\x82\x01\x04\x18\x01\x18\x02R\bprotocol\x12\x1f\n" +
 	"\x04port\x18\x03 \x01(\x05B\v\xbaH\b\x1a\x06\x18\xff\xff\x03(\x01R\x04port\x12j\n" +
-	"\bhostname\x18\x04 \x01(\tBN\xbaHK\xd8\x01\x01rF\x18\xfd\x012A^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$R\bhostname*Q\n" +
+	"\bhostname\x18\x04 \x01(\tBN\xbaHK\xd8\x01\x01rF\x18\xfd\x012A^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$R\bhostname\x12-\n" +
+	"\x03tls\x18\x05 \x01(\v2\x1b.admin.v1.ListenerTLSConfigR\x03tls\"k\n" +
+	"\x11ListenerTLSConfig\x12V\n" +
+	"\x10certificate_refs\x18\x01 \x03(\v2\x1f.admin.v1.SecretObjectReferenceB\n" +
+	"\xbaH\a\x92\x01\x04\b\x01\x10\x01R\x0fcertificateRefs\"7\n" +
+	"\x15SecretObjectReference\x12\x1e\n" +
+	"\x04name\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\xfd\x01R\x04name*n\n" +
 	"\x10ListenerProtocol\x12!\n" +
 	"\x1dLISTENER_PROTOCOL_UNSPECIFIED\x10\x00\x12\x1a\n" +
-	"\x16LISTENER_PROTOCOL_HTTP\x10\x012\xc2\x05\n" +
+	"\x16LISTENER_PROTOCOL_HTTP\x10\x01\x12\x1b\n" +
+	"\x17LISTENER_PROTOCOL_HTTPS\x10\x022\xc2\x05\n" +
 	"\x0eGatewayService\x12\x87\x01\n" +
 	"\rCreateGateway\x12\x1e.admin.v1.CreateGatewayRequest\x1a\x1c.admin.v1.CreateGatewayReply\"8\x82\xd3\xe4\x93\x022:\x01*\"-/api/admin/v1/namespaces/{namespace}/gateways\x12\x82\x01\n" +
 	"\n" +
@@ -929,7 +1040,7 @@ func file_admin_v1_gateway_proto_rawDescGZIP() []byte {
 }
 
 var file_admin_v1_gateway_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_admin_v1_gateway_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_admin_v1_gateway_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_admin_v1_gateway_proto_goTypes = []any{
 	(ListenerProtocol)(0),         // 0: admin.v1.ListenerProtocol
 	(*CreateGatewayRequest)(nil),  // 1: admin.v1.CreateGatewayRequest
@@ -945,7 +1056,9 @@ var file_admin_v1_gateway_proto_goTypes = []any{
 	(*Gateway)(nil),               // 11: admin.v1.Gateway
 	(*ParentReference)(nil),       // 12: admin.v1.ParentReference
 	(*Listener)(nil),              // 13: admin.v1.Listener
-	(*timestamppb.Timestamp)(nil), // 14: google.protobuf.Timestamp
+	(*ListenerTLSConfig)(nil),     // 14: admin.v1.ListenerTLSConfig
+	(*SecretObjectReference)(nil), // 15: admin.v1.SecretObjectReference
+	(*timestamppb.Timestamp)(nil), // 16: google.protobuf.Timestamp
 }
 var file_admin_v1_gateway_proto_depIdxs = []int32{
 	13, // 0: admin.v1.CreateGatewayRequest.listeners:type_name -> admin.v1.Listener
@@ -955,23 +1068,25 @@ var file_admin_v1_gateway_proto_depIdxs = []int32{
 	13, // 4: admin.v1.UpdateGatewayRequest.listeners:type_name -> admin.v1.Listener
 	11, // 5: admin.v1.UpdateGatewayReply.gateway:type_name -> admin.v1.Gateway
 	13, // 6: admin.v1.Gateway.listeners:type_name -> admin.v1.Listener
-	14, // 7: admin.v1.Gateway.create_time:type_name -> google.protobuf.Timestamp
+	16, // 7: admin.v1.Gateway.create_time:type_name -> google.protobuf.Timestamp
 	0,  // 8: admin.v1.Listener.protocol:type_name -> admin.v1.ListenerProtocol
-	1,  // 9: admin.v1.GatewayService.CreateGateway:input_type -> admin.v1.CreateGatewayRequest
-	3,  // 10: admin.v1.GatewayService.GetGateway:input_type -> admin.v1.GetGatewayRequest
-	5,  // 11: admin.v1.GatewayService.ListGateways:input_type -> admin.v1.ListGatewaysRequest
-	7,  // 12: admin.v1.GatewayService.UpdateGateway:input_type -> admin.v1.UpdateGatewayRequest
-	9,  // 13: admin.v1.GatewayService.DeleteGateway:input_type -> admin.v1.DeleteGatewayRequest
-	2,  // 14: admin.v1.GatewayService.CreateGateway:output_type -> admin.v1.CreateGatewayReply
-	4,  // 15: admin.v1.GatewayService.GetGateway:output_type -> admin.v1.GetGatewayReply
-	6,  // 16: admin.v1.GatewayService.ListGateways:output_type -> admin.v1.ListGatewaysReply
-	8,  // 17: admin.v1.GatewayService.UpdateGateway:output_type -> admin.v1.UpdateGatewayReply
-	10, // 18: admin.v1.GatewayService.DeleteGateway:output_type -> admin.v1.DeleteGatewayReply
-	14, // [14:19] is the sub-list for method output_type
-	9,  // [9:14] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	14, // 9: admin.v1.Listener.tls:type_name -> admin.v1.ListenerTLSConfig
+	15, // 10: admin.v1.ListenerTLSConfig.certificate_refs:type_name -> admin.v1.SecretObjectReference
+	1,  // 11: admin.v1.GatewayService.CreateGateway:input_type -> admin.v1.CreateGatewayRequest
+	3,  // 12: admin.v1.GatewayService.GetGateway:input_type -> admin.v1.GetGatewayRequest
+	5,  // 13: admin.v1.GatewayService.ListGateways:input_type -> admin.v1.ListGatewaysRequest
+	7,  // 14: admin.v1.GatewayService.UpdateGateway:input_type -> admin.v1.UpdateGatewayRequest
+	9,  // 15: admin.v1.GatewayService.DeleteGateway:input_type -> admin.v1.DeleteGatewayRequest
+	2,  // 16: admin.v1.GatewayService.CreateGateway:output_type -> admin.v1.CreateGatewayReply
+	4,  // 17: admin.v1.GatewayService.GetGateway:output_type -> admin.v1.GetGatewayReply
+	6,  // 18: admin.v1.GatewayService.ListGateways:output_type -> admin.v1.ListGatewaysReply
+	8,  // 19: admin.v1.GatewayService.UpdateGateway:output_type -> admin.v1.UpdateGatewayReply
+	10, // 20: admin.v1.GatewayService.DeleteGateway:output_type -> admin.v1.DeleteGatewayReply
+	16, // [16:21] is the sub-list for method output_type
+	11, // [11:16] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_admin_v1_gateway_proto_init() }
@@ -985,7 +1100,7 @@ func file_admin_v1_gateway_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_admin_v1_gateway_proto_rawDesc), len(file_admin_v1_gateway_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   13,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

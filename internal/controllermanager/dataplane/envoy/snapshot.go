@@ -28,6 +28,7 @@ func newSnapshot(resources resourceSet) (*cachev3.Snapshot, error) {
 		{typeURL: resourcev3.EndpointType, items: make([]cachetypes.Resource, 0, len(resources.endpoints))},
 		{typeURL: resourcev3.ListenerType, items: make([]cachetypes.Resource, 0, len(resources.listeners))},
 		{typeURL: resourcev3.RouteType, items: make([]cachetypes.Resource, 0, len(resources.routes))},
+		{typeURL: resourcev3.SecretType, items: make([]cachetypes.Resource, 0, len(resources.secrets))},
 	}
 	for _, resource := range resources.clusters {
 		groups[0].items = append(groups[0].items, resource)
@@ -43,6 +44,10 @@ func newSnapshot(resources resourceSet) (*cachev3.Snapshot, error) {
 
 	for _, resource := range resources.routes {
 		groups[3].items = append(groups[3].items, resource)
+	}
+
+	for _, resource := range resources.secrets {
+		groups[4].items = append(groups[4].items, resource)
 	}
 
 	snapshot := &cachev3.Snapshot{}
@@ -84,7 +89,7 @@ func newSnapshot(resources resourceSet) (*cachev3.Snapshot, error) {
 // 名称属于类型内的标识；只有同类型、同名、同内容版本才可共享消息。
 func reuseSnapshotResources(current cachev3.ResourceSnapshot, next *cachev3.Snapshot) {
 	for _, typeURL := range []resourcev3.Type{
-		resourcev3.ClusterType, resourcev3.EndpointType, resourcev3.ListenerType, resourcev3.RouteType,
+		resourcev3.ClusterType, resourcev3.EndpointType, resourcev3.ListenerType, resourcev3.RouteType, resourcev3.SecretType,
 	} {
 		previous := current.GetResources(typeURL)
 		versions := current.GetVersionMap(typeURL)
@@ -100,7 +105,7 @@ func reuseSnapshotResources(current cachev3.ResourceSnapshot, next *cachev3.Snap
 
 func sameVersions(current cachev3.ResourceSnapshot, next *cachev3.Snapshot) bool {
 	for _, typeURL := range []resourcev3.Type{
-		resourcev3.ClusterType, resourcev3.EndpointType, resourcev3.ListenerType, resourcev3.RouteType,
+		resourcev3.ClusterType, resourcev3.EndpointType, resourcev3.ListenerType, resourcev3.RouteType, resourcev3.SecretType,
 	} {
 		if current.GetVersion(typeURL) != next.GetVersion(typeURL) {
 			return false

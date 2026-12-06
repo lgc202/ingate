@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 
 	cachev3 "github.com/envoyproxy/go-control-plane/pkg/cache/v3"
+	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
@@ -54,6 +56,17 @@ func NewPublisher(aiIngressSocket, aiEgressSocket string, security *Security, op
 
 // Publish 更新普通 HTTP 输出，不改动 AI Proxy 资源。
 func (p *Publisher) Publish(ctx context.Context, config dataplane.Config) error {
+	if !p.SupportsHTTPS() {
+		var listeners []dataplane.Listener
+		for _, listener := range config.Listeners {
+			if !slices.ContainsFunc(listener.Hosts, func(host dataplane.Host) bool { return host.TLS != nil }) {
+				listeners = append(listeners, listener)
+			}
+		}
+
+		config.Listeners = listeners
+	}
+
 	return p.envoy.Publish(ctx, config)
 }
 
@@ -93,6 +106,11 @@ func (p *Publisher) PublishAI(
 	return errors.Join(envoyErr, aiErr)
 }
 
+// SupportsHTTPS 表示 Envoy 可以通过已认证的 ADS 通道获取入口证书。
+func (p *Publisher) SupportsHTTPS() bool {
+	return p.security != nil
+}
+
 func (p *Publisher) checkReady() error {
 	if err := p.envoy.CheckReady(); err != nil {
 		return err
@@ -109,6 +127,10 @@ func (p *Publisher) checkReady() error {
 // AI Proxy 首次编译前拒绝订阅，避免将未初始化的空缓存解释为有效空配置。
 func (p *Publisher) classify(typeURL, cluster string) string {
 	if cluster != sharedDataPlaneCluster || !supportedResourceType(typeURL) {
+		return ""
+	}
+
+	if typeURL == resourcev3.SecretType && p.security == nil {
 		return ""
 	}
 

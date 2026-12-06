@@ -24,12 +24,13 @@ type Gateway struct {
 
 // GatewayListener 对应 MySQL gateway_listeners 表中的监听入口。
 type GatewayListener struct {
-	ID        uint64 `gorm:"column:id;primaryKey;autoIncrement"`
-	GatewayID uint64 `gorm:"column:gateway_id"`
-	Name      string `gorm:"column:name"`
-	Protocol  string `gorm:"column:protocol"`
-	Port      uint16 `gorm:"column:port"`
-	Hostname  string `gorm:"column:hostname"`
+	ID              uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	GatewayID       uint64 `gorm:"column:gateway_id"`
+	Name            string `gorm:"column:name"`
+	Protocol        string `gorm:"column:protocol"`
+	Port            uint16 `gorm:"column:port"`
+	Hostname        string `gorm:"column:hostname"`
+	CertificateName string `gorm:"column:certificate_name"`
 }
 
 // GatewayPage 保存一次列表查询的结果和总数。
@@ -59,11 +60,12 @@ func (s *Store) UpsertGateway(ctx context.Context, gateway Gateway) error {
 		listeners := make([]GatewayListener, len(gateway.Listeners))
 		for i, listener := range gateway.Listeners {
 			listeners[i] = GatewayListener{
-				GatewayID: id,
-				Name:      listener.Name,
-				Protocol:  listener.Protocol,
-				Port:      listener.Port,
-				Hostname:  listener.Hostname,
+				GatewayID:       id,
+				Name:            listener.Name,
+				Protocol:        listener.Protocol,
+				Port:            listener.Port,
+				Hostname:        listener.Hostname,
+				CertificateName: listener.CertificateName,
 			}
 		}
 

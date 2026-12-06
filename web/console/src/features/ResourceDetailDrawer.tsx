@@ -1,3 +1,4 @@
+import { listenerProtocol } from '../domain/resources';
 import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { discoverAIBackendModels, type DiscoveredModel } from '../api/resources';
@@ -163,7 +164,7 @@ function GatewayDrawerBody({
             <div className="kv-row" key={listener.name}>
               <span>{listener.name}</span>
               <strong className="mono">
-                HTTP :{listener.port} · {listener.hostname || '全部域名'}
+                {listenerProtocol(listener)} :{listener.port} · {listener.hostname || '全部域名'}
               </strong>
             </div>
           ))}

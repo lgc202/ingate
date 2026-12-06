@@ -9,6 +9,8 @@ const (
 	// HostNameHeader 标识 Envoy 已匹配的 Host 完整编译名称，不是客户端 Host。
 	// 与 ListenerPortHeader 一起定位入口，不授予访问权限。
 	HostNameHeader = "x-ingate-ai-host"
+	// EntrySchemeHeader 由 Envoy 覆盖，用于 MCP 校验外部 Origin。
+	EntrySchemeHeader = "x-ingate-ai-entry-scheme"
 )
 
 const (

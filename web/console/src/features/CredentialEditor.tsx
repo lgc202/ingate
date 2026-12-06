@@ -10,15 +10,19 @@ export function CredentialEditor({
   onClose,
   onSaved,
   returnLabel,
+  tls = false,
 }: {
   namespace: string;
   observed?: Credential;
   onClose: () => void;
   onSaved: (credential: Credential) => void;
   returnLabel?: string;
+  tls?: boolean;
 }) {
   const [displayName, setDisplayName] = useState(observed?.displayName ?? '');
   const [apiKey, setAPIKey] = useState('');
+  const [certificate, setCertificate] = useState('');
+  const [privateKey, setPrivateKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const formID = useId();
@@ -34,9 +38,15 @@ export function CredentialEditor({
     setError('');
 
     try {
-      const nextKey = observed ? (apiKey ? apiKey : undefined) : apiKey;
-      const credential = await saveCredential(namespace, displayName, nextKey, observed);
+      const material = tls
+        ? certificate || privateKey || !observed
+          ? { certificate, privateKey }
+          : undefined
+        : apiKey || undefined;
+      const credential = await saveCredential(namespace, displayName, material, observed);
       setAPIKey('');
+      setCertificate('');
+      setPrivateKey('');
       onSaved(credential);
     } catch (cause) {
       setError(errorMessage(cause));
@@ -49,7 +59,7 @@ export function CredentialEditor({
     <Drawer
       size="compact"
       namespace={namespace}
-      title={observed ? '编辑服务凭据' : '新建服务凭据'}
+      title={(observed ? '编辑' : '新建') + (tls ? ' TLS 证书' : '服务凭据')}
       onClose={close}
       footer={
         <>
@@ -77,23 +87,49 @@ export function CredentialEditor({
               onChange={(event) => setDisplayName(event.target.value)}
             />
           </Field>
-          <Field
-            label={observed ? '新的 API Key（留空保持不变）' : 'API Key'}
-            help="填写模型服务提供的 API Key，保存后无法查看明文。"
-          >
-            <input
-              aria-label="API Key"
-              name="upstream-api-key"
-              type="password"
-              required={!observed}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={apiKey}
-              placeholder={observed ? '如需轮转密钥请在此输入新 Key' : 'sk-...'}
-              onChange={(event) => setAPIKey(event.target.value)}
-            />
-          </Field>
+          {tls ? (
+            <>
+              <Field
+                label="证书链 PEM"
+                help={observed ? '轮换时同时填写新证书和私钥。' : '首张证书应对应网关主机名。'}
+              >
+                <textarea
+                  aria-label="证书链 PEM"
+                  required={!observed || Boolean(privateKey)}
+                  spellCheck={false}
+                  value={certificate}
+                  onChange={(event) => setCertificate(event.target.value)}
+                />
+              </Field>
+              <Field label="私钥 PEM">
+                <textarea
+                  aria-label="私钥 PEM"
+                  required={!observed || Boolean(certificate)}
+                  spellCheck={false}
+                  value={privateKey}
+                  onChange={(event) => setPrivateKey(event.target.value)}
+                />
+              </Field>
+            </>
+          ) : (
+            <Field
+              label={observed ? '新的 API Key（留空保持不变）' : 'API Key'}
+              help="填写模型服务提供的 API Key，保存后无法查看明文。"
+            >
+              <input
+                aria-label="API Key"
+                name="upstream-api-key"
+                type="password"
+                required={!observed}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={apiKey}
+                placeholder={observed ? '如需轮转密钥请在此输入新 Key' : 'sk-...'}
+                onChange={(event) => setAPIKey(event.target.value)}
+              />
+            </Field>
+          )}
         </fieldset>
       </form>
     </Drawer>

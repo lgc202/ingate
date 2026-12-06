@@ -30,7 +30,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// CredentialService 管理 Namespace 内的上游 API Key，响应只返回凭据元数据。
+// CredentialService 管理 Namespace 内的上游 API Key 与入口 TLS 证书，响应只返回凭据元数据。
 type CredentialServiceClient interface {
 	// CreateCredential 创建上游凭据，技术标识由服务端生成。
 	CreateCredential(ctx context.Context, in *CreateCredentialRequest, opts ...grpc.CallOption) (*CreateCredentialReply, error)
@@ -106,7 +106,7 @@ func (c *credentialServiceClient) DeleteCredential(ctx context.Context, in *Dele
 // All implementations must embed UnimplementedCredentialServiceServer
 // for forward compatibility.
 //
-// CredentialService 管理 Namespace 内的上游 API Key，响应只返回凭据元数据。
+// CredentialService 管理 Namespace 内的上游 API Key 与入口 TLS 证书，响应只返回凭据元数据。
 type CredentialServiceServer interface {
 	// CreateCredential 创建上游凭据，技术标识由服务端生成。
 	CreateCredential(context.Context, *CreateCredentialRequest) (*CreateCredentialReply, error)

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	discoveryv3 "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
+	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/peer"
@@ -94,6 +95,10 @@ func (s *Security) authenticate(ctx context.Context) (map[string]bool, error) {
 
 func (c *callbacks) authorizeRequest(streamID int64, request *discoveryv3.DeltaDiscoveryRequest) error {
 	if c.security == nil {
+		if request.TypeUrl == resourcev3.SecretType {
+			return status.Error(codes.PermissionDenied, "secret discovery requires mTLS")
+		}
+
 		return nil
 	}
 

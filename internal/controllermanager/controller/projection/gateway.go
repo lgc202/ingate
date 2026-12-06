@@ -114,6 +114,9 @@ func gatewayToMySQL(gateway *gatewayv1alpha1.Gateway) mysql.Gateway {
 			Port:     uint16(listener.Port),
 			Hostname: listener.Hostname,
 		}
+		if listener.TLS != nil && len(listener.TLS.CertificateRefs) == 1 {
+			listeners[i].CertificateName = listener.TLS.CertificateRefs[0].Name
+		}
 	}
 
 	return mysql.Gateway{

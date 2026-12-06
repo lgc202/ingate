@@ -9,9 +9,14 @@ export interface Resource {
 
 export interface Listener {
   name: string;
-  protocol: 'LISTENER_PROTOCOL_HTTP';
+  protocol: 'LISTENER_PROTOCOL_HTTP' | 'LISTENER_PROTOCOL_HTTPS';
+  tls?: { certificateRefs: { name: string }[] };
   port: number;
   hostname?: string;
+}
+
+export function listenerProtocol(listener: Listener): 'HTTP' | 'HTTPS' {
+  return listener.protocol === 'LISTENER_PROTOCOL_HTTPS' ? 'HTTPS' : 'HTTP';
 }
 
 export interface Gateway extends Resource {

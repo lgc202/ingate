@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { listSecurityResources, type CursorPage } from './security';
-import type { SecurityKind, SecurityResources } from '../domain/security';
+import type { CredentialType, SecurityKind, SecurityResources } from '../domain/security';
 
 export function useSecurityPage<K extends SecurityKind>(
   namespace: string,
@@ -9,8 +9,9 @@ export function useSecurityPage<K extends SecurityKind>(
   pageToken: string,
   revision: number,
   consumerName?: string,
+  credentialType?: CredentialType,
 ) {
-  const key = JSON.stringify([namespace, kind, pageSize, pageToken, consumerName]);
+  const key = JSON.stringify([namespace, kind, pageSize, pageToken, consumerName, credentialType]);
   const [state, setState] = useState<{
     key?: string;
     page?: CursorPage<SecurityResources[K]>;
@@ -33,6 +34,7 @@ export function useSecurityPage<K extends SecurityKind>(
       pageToken,
       controller.signal,
       consumerName,
+      credentialType,
     ).then(
       (page) => {
         if (!controller.signal.aborted) setState({ key, page, loading: false });
@@ -50,7 +52,7 @@ export function useSecurityPage<K extends SecurityKind>(
     );
 
     return () => controller.abort();
-  }, [namespace, kind, pageSize, pageToken, revision, key, consumerName]);
+  }, [namespace, kind, pageSize, pageToken, revision, key, consumerName, credentialType]);
 
   return state.key === key ? state : { loading: true };
 }

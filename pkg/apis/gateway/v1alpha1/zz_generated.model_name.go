@@ -186,6 +186,11 @@ func (in Listener) OpenAPIModelName() string {
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
+func (in ListenerTLSConfig) OpenAPIModelName() string {
+	return "io.ingate.pkg.apis.gateway.v1alpha1.ListenerTLSConfig"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
 func (in LocalPolicyTargetReference) OpenAPIModelName() string {
 	return "io.ingate.pkg.apis.gateway.v1alpha1.LocalPolicyTargetReference"
 }
@@ -273,4 +278,9 @@ func (in PathMatch) OpenAPIModelName() string {
 // OpenAPIModelName returns the OpenAPI model name for this type.
 func (in RouteParentStatus) OpenAPIModelName() string {
 	return "io.ingate.pkg.apis.gateway.v1alpha1.RouteParentStatus"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in SecretObjectReference) OpenAPIModelName() string {
+	return "io.ingate.pkg.apis.gateway.v1alpha1.SecretObjectReference"
 }

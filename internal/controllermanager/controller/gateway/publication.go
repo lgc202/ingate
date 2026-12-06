@@ -6,25 +6,30 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"reflect"
 	"slices"
+	"time"
 
 	"istio.io/istio/pkg/kube/krt"
 
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
+	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
 // publication 是一次发布捕获的只读结果；校验中间集合的收敛后才允许发布和确认状态。
 // 读取不构成跨资源事务；校验排除已观察到的不匹配，后续变化仍由事件驱动协调。
 type publication struct {
-	selection         *gatewaySelection
-	tables            []*entryTable
-	statuses          []*httpRouteStatus
-	networks          map[string]*networkBackend
-	authentications   map[string]*modelAuthentication
-	authenticationErr error
-	consumerKeys      []*compiledConsumerKey
-	err               error
+	selection            *gatewaySelection
+	tables               []*entryTable
+	statuses             []*httpRouteStatus
+	networks             map[string]*networkBackend
+	authentications      map[string]*modelAuthentication
+	authenticationErr    error
+	consumerKeys         []*compiledConsumerKey
+	certificates         map[string]*dataplane.ListenerTLSSettings
+	nextCertificateCheck time.Time
+	err                  error
 }
 
 var errCompilationPending = errors.New("entry compilation is still converging")
@@ -62,6 +67,7 @@ func (s *compilationSource) readPublication() publication {
 	})
 
 	p.err = s.checkEntryVersions(p)
+	p.certificates, p.nextCertificateCheck = s.readListenerCertificates(p.tables, time.Now())
 	p.authentications, p.authenticationErr = s.readAuthentications()
 
 	return p
@@ -139,7 +145,7 @@ func (s *compilationSource) checkEntryVersions(p publication) error {
 	for _, table := range p.tables {
 		key := table.ResourceName()
 		expected := expectedEntries[key]
-		if expected == nil || expected.listener != table.entry.listener || expected.index != table.entry.index ||
+		if expected == nil || !reflect.DeepEqual(expected.listener, table.entry.listener) || expected.index != table.entry.index ||
 			compareMeta(expected.origin, table.entry.origin) != 0 {
 			return errCompilationPending
 		}
@@ -169,6 +175,52 @@ func (s *compilationSource) checkEntryVersions(p publication) error {
 	return nil
 }
 
+func (s *compilationSource) readListenerCertificates(
+	tables []*entryTable,
+	now time.Time,
+) (map[string]*dataplane.ListenerTLSSettings, time.Time) {
+	certificates := make(map[string]*dataplane.ListenerTLSSettings)
+	secrets := make(map[string]*credentialSecret)
+	var nextCheck time.Time
+	for _, table := range tables {
+		listener := table.entry.listener
+		if listener.TLS == nil || len(listener.TLS.CertificateRefs) != 1 {
+			continue
+		}
+
+		name := path.Join(table.entry.origin.Namespace, listener.TLS.CertificateRefs[0].Name)
+		secret, found := secrets[name]
+		if !found {
+			if current := s.secrets.projected.GetKey(name); current != nil {
+				secret = *current
+			}
+
+			secrets[name] = secret
+		}
+
+		if secret == nil || secret.leaf == nil {
+			continue
+		}
+
+		if !now.Before(secret.notAfter) || secret.leaf.VerifyHostname(listener.Hostname) != nil {
+			continue
+		}
+
+		checkAt := secret.notAfter
+		if now.Before(secret.notBefore) {
+			checkAt = secret.notBefore
+		} else {
+			certificates[table.ResourceName()] = secret.tls
+		}
+
+		if nextCheck.IsZero() || checkAt.Before(nextCheck) {
+			nextCheck = checkAt
+		}
+	}
+
+	return certificates, nextCheck
+}
+
 func (p publication) httpConfig() (dataplane.Config, error) {
 	if p.err != nil {
 		return dataplane.Config{}, p.err
@@ -179,11 +231,18 @@ func (p publication) httpConfig() (dataplane.Config, error) {
 	used := make(map[string]bool)
 	for _, table := range p.tables {
 		port := table.entry.listener.Port
+		host := table.http
+		if table.entry.listener.Protocol == gatewayv1alpha1.ProtocolHTTPS {
+			host.TLS = p.certificates[table.ResourceName()]
+			if host.TLS == nil {
+				continue
+			}
+		}
+
 		if listeners[port] == nil {
 			listeners[port] = &dataplane.Listener{Port: port}
 		}
 
-		host := table.http
 		host.Routes = slices.Clone(host.Routes)
 		listeners[port].Hosts = append(listeners[port].Hosts, host)
 		for _, name := range table.httpNetworks {

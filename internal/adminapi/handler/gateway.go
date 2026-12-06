@@ -122,6 +122,7 @@ func gatewayListenersFromProto(items []*adminv1.Listener) []gatewayv1alpha1.List
 			Protocol: gatewayProtocolFromProto(listener.GetProtocol()),
 			Port:     listener.GetPort(),
 			Hostname: listener.GetHostname(),
+			TLS:      listenerTLSFromProto(listener.GetTls()),
 		}
 	}
 
@@ -131,6 +132,10 @@ func gatewayListenersFromProto(items []*adminv1.Listener) []gatewayv1alpha1.List
 func gatewayProtocolFromProto(protocol adminv1.ListenerProtocol) gatewayv1alpha1.Protocol {
 	if protocol == adminv1.ListenerProtocol_LISTENER_PROTOCOL_HTTP {
 		return gatewayv1alpha1.ProtocolHTTP
+	}
+
+	if protocol == adminv1.ListenerProtocol_LISTENER_PROTOCOL_HTTPS {
+		return gatewayv1alpha1.ProtocolHTTPS
 	}
 
 	return ""
@@ -144,6 +149,7 @@ func gatewayToProto(gateway repository.GatewayInfo) *adminv1.Gateway {
 			Protocol: gatewayProtocolToProto(listener.Protocol),
 			Port:     listener.Port,
 			Hostname: listener.Hostname,
+			Tls:      listenerTLSToProto(listener.TLS),
 		}
 	}
 
@@ -162,7 +168,37 @@ func gatewayProtocolToProto(protocol gatewayv1alpha1.Protocol) adminv1.ListenerP
 		return adminv1.ListenerProtocol_LISTENER_PROTOCOL_HTTP
 	}
 
+	if protocol == gatewayv1alpha1.ProtocolHTTPS {
+		return adminv1.ListenerProtocol_LISTENER_PROTOCOL_HTTPS
+	}
+
 	return adminv1.ListenerProtocol_LISTENER_PROTOCOL_UNSPECIFIED
+}
+
+func listenerTLSFromProto(config *adminv1.ListenerTLSConfig) *gatewayv1alpha1.ListenerTLSConfig {
+	if config == nil {
+		return nil
+	}
+
+	result := &gatewayv1alpha1.ListenerTLSConfig{}
+	for _, ref := range config.GetCertificateRefs() {
+		result.CertificateRefs = append(result.CertificateRefs, gatewayv1alpha1.SecretObjectReference{Name: ref.GetName()})
+	}
+
+	return result
+}
+
+func listenerTLSToProto(config *gatewayv1alpha1.ListenerTLSConfig) *adminv1.ListenerTLSConfig {
+	if config == nil {
+		return nil
+	}
+
+	result := &adminv1.ListenerTLSConfig{}
+	for _, ref := range config.CertificateRefs {
+		result.CertificateRefs = append(result.CertificateRefs, &adminv1.SecretObjectReference{Name: ref.Name})
+	}
+
+	return result
 }
 
 func toGatewayError(err error) error {

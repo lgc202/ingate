@@ -110,7 +110,9 @@ function ResourceForm({
   let fields;
   switch (kind) {
     case 'gateways':
-      fields = <GatewayFields value={draft as Spec<Gateway>} onChange={setDraft} />;
+      fields = (
+        <GatewayFields namespace={namespace} value={draft as Spec<Gateway>} onChange={setDraft} />
+      );
       break;
     case 'backends':
       fields = <BackendFields value={draft as Spec<Backend>} onChange={setDraft} />;

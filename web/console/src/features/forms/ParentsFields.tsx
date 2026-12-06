@@ -7,7 +7,7 @@ import {
   ResourcePicker,
   type CreateResource,
 } from '../../components/ResourcePicker';
-import { title, type ParentRef, type Gateway } from '../../domain/resources';
+import { listenerProtocol, title, type ParentRef, type Gateway } from '../../domain/resources';
 
 export function ParentsFields({
   namespace,
@@ -75,7 +75,7 @@ export function ParentsFields({
   if (showCompact) {
     const listener = autoGateway.listeners?.find((item) => item.name === parents[0].sectionName);
     const portLabel = listener
-      ? `HTTP :${listener.port}`
+      ? `${listenerProtocol(listener)} :${listener.port}`
       : autoGateway.listeners?.length
         ? `${autoGateway.listeners.length} 个入口`
         : '';
@@ -131,10 +131,7 @@ export function ParentsFields({
               onChange={(name) => update(index, { name, sectionName: '' })}
             />
           </Field>
-          <Field
-            label="监听入口"
-            help="选择具体入口，或选择该网关的全部合格 HTTP 入口。引用不跨 Namespace。"
-          >
+          <Field label="监听入口" help="选择该网关的一个入口，或使用它的全部入口。">
             <ListenerPicker
               namespace={namespace}
               created={createdGateways.get(parent.name)}

@@ -5,6 +5,8 @@ import {
   type Consumer,
   type ConsumerKey,
   type Credential,
+  type CredentialType,
+  type TLSCertificate,
   type SecurityKind,
   type SecurityResources,
 } from '../domain/security.ts';
@@ -57,10 +59,12 @@ export async function listSecurityResources<K extends SecurityKind>(
   pageToken: string,
   signal?: AbortSignal,
   consumerName?: string,
+  credentialType?: CredentialType,
 ): Promise<CursorPage<SecurityResources[K]>> {
   const params = new URLSearchParams({ pageSize: String(pageSize) });
   if (pageToken) params.set('pageToken', pageToken);
   if (kind === 'consumer-keys' && consumerName) params.set('consumerName', consumerName);
+  if (kind === 'credentials' && credentialType) params.set('type', credentialType);
   const reply = await request<Record<string, unknown>>(
     `${collectionPath(namespace, kind)}?${params}`,
     {
@@ -122,7 +126,7 @@ export async function getSecurityResource<K extends SecurityKind>(
 export async function saveCredential(
   namespace: string,
   displayName: string,
-  apiKey: string | undefined,
+  material: string | TLSCertificate | undefined,
   observed?: Credential,
 ): Promise<Credential> {
   const path = collectionPath(namespace, 'credentials');
@@ -132,7 +136,7 @@ export async function saveCredential(
       method: observed ? 'PUT' : 'POST',
       body: JSON.stringify({
         displayName,
-        apiKey,
+        ...(typeof material === 'string' ? { apiKey: material } : { tlsCertificate: material }),
         ...(observed ? { version: observed.version } : {}),
       }),
     },

@@ -49,6 +49,20 @@ test('resolveGatewayAddress 使用所选监听器，开发端口映射保留 Hos
   );
 });
 
+test('HTTPS 示例保留 SNI 域名并使用开发环境发布端口', () => {
+  const listener: Listener = {
+    name: 'https',
+    protocol: 'LISTENER_PROTOCOL_HTTPS',
+    hostname: 'api.example.com',
+    port: 8443,
+  };
+
+  assert.deepEqual(resolveGatewayAddress(listener, true), {
+    baseURL: 'https://api.example.com:18444',
+  });
+  assert.deepEqual(resolveGatewayAddress(listener), { baseURL: 'https://api.example.com:8443' });
+});
+
 test('gatewayOrigin 只接受 HTTP(S) 源地址', () => {
   assert.equal(gatewayOrigin('https://ai.example.com/'), 'https://ai.example.com');
   assert.equal(gatewayOrigin('file:///tmp/ai'), undefined);

@@ -18,6 +18,7 @@ CREATE TABLE gateway_listeners (
     protocol VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '监听协议',
     port SMALLINT UNSIGNED NOT NULL COMMENT '监听端口',
     hostname VARCHAR(253) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '匹配的主机名，空字符串表示任意主机',
+    certificate_name VARCHAR(253) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '' COMMENT 'TLS 证书 Secret 名称，HTTP 监听入口为空',
     PRIMARY KEY (id),
     UNIQUE KEY uk_gateway_listeners_gateway_name (gateway_id, name)
 ) ENGINE = InnoDB DEFAULT CHARACTER SET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '网关监听入口';

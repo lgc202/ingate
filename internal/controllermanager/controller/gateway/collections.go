@@ -18,6 +18,7 @@ import (
 // compilationSource 统一拥有领域资源、Secret 和跨资源派生集合，创建全部依赖后等待初始同步。
 // 所有集合受同一个 Manager Context 管理，不另建 Informer 或后台发布循环。
 type compilationSource struct {
+	queue            workqueue.TypedDelayingInterface[reconcile.Request]
 	gateways         *resourceSource[*gatewayv1alpha1.Gateway, gatewayv1alpha1.Gateway]
 	httpRoutes       *resourceSource[*gatewayv1alpha1.HTTPRoute, httpRoute]
 	backends         *resourceSource[*gatewayv1alpha1.Backend, networkBackend]
@@ -68,6 +69,7 @@ func (s *compilationSource) Start(
 	ctx context.Context,
 	queue workqueue.TypedRateLimitingInterface[reconcile.Request],
 ) error {
+	s.queue = queue
 	for _, resource := range s.sources() {
 		if err := resource.Start(ctx, queue); err != nil {
 			return err

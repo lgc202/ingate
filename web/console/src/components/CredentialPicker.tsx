@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { getSecurityResource } from '../api/security';
 import { useSecurityPage } from '../api/useSecurityPage';
 import { APIError, errorMessage } from '../api/client';
-import { credentialTitle, type Credential } from '../domain/security';
+import { credentialTitle, type Credential, type CredentialType } from '../domain/security';
 import { ResourceSelect } from './ResourceSelect';
 
 export function CredentialPicker({
@@ -10,18 +10,29 @@ export function CredentialPicker({
   value,
   onChange,
   onCreate,
+  credentialType,
 }: {
   namespace: string;
   value: string;
   onChange: (value: string) => void;
   onCreate?: (select: (credential: Credential) => void) => void;
+  credentialType?: CredentialType;
 }) {
   const [tokens, setTokens] = useState(['']);
   const [pageIndex, setPageIndex] = useState(0);
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<Credential>();
   const [selectionError, setSelectionError] = useState('');
-  const result = useSecurityPage(namespace, 'credentials', 20, tokens[pageIndex], revision);
+  const result = useSecurityPage(
+    namespace,
+    'credentials',
+    20,
+    tokens[pageIndex],
+    revision,
+    undefined,
+    credentialType,
+  );
+  const isTLS = credentialType === 'CREDENTIAL_TYPE_TLS_CERTIFICATE';
   const items = result.page?.items ?? [];
 
   useEffect(() => {
@@ -51,12 +62,14 @@ export function CredentialPicker({
     detail:
       items.filter((item) => credentialTitle(item) === credentialTitle(credential)).length > 1
         ? credential.name
-        : 'API Key',
+        : isTLS
+          ? 'TLS 证书'
+          : 'API Key',
   });
 
   return (
     <ResourceSelect
-      label="服务凭据"
+      label={isTLS ? 'TLS 证书' : '服务凭据'}
       value={value}
       options={items.map(option)}
       selected={selected?.name === value ? option(selected) : undefined}

@@ -1,19 +1,28 @@
 package gateway
 
 import (
+	"crypto/x509"
 	"path"
 	"regexp"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
+	"github.com/lgc202/ingate/internal/pkg/tlscert"
 )
 
 // credentialSecret 保存已校验的只读凭据；状态只读取 valid，认证资源编译读取 apiKey。
 // 私有密钥字段不能写入日志或调试转储。
 type credentialSecret struct {
-	key    client.ObjectKey
-	valid  bool
-	apiKey string
+	key       client.ObjectKey
+	valid     bool
+	apiKey    string
+	tls       *dataplane.ListenerTLSSettings
+	leaf      *x509.Certificate
+	notBefore time.Time
+	notAfter  time.Time
 }
 
 // Bearer token 的字符与尾部填充规则来自 RFC 6750 第 2.1 节。
@@ -28,6 +37,19 @@ func compileCredentialSecret(secret *corev1.Secret) *credentialSecret {
 
 	if compiled.valid {
 		compiled.apiKey = string(secret.Data["apiKey"])
+	}
+
+	if secret.Type == corev1.SecretTypeTLS && secret.DeletionTimestamp.IsZero() {
+		cert := secret.Data[corev1.TLSCertKey]
+		key := secret.Data[corev1.TLSPrivateKeyKey]
+		if chain, err := tlscert.Parse(cert, key); err == nil {
+			compiled.leaf = chain.Leaf
+			compiled.notBefore = chain.NotBefore
+			compiled.notAfter = chain.NotAfter
+			compiled.tls = &dataplane.ListenerTLSSettings{
+				Name: path.Join("tls", compiled.ResourceName()), Certificate: string(chain.PEM), PrivateKey: string(key),
+			}
+		}
 	}
 
 	return compiled

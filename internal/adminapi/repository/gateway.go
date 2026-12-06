@@ -151,6 +151,11 @@ func gatewayFromMySQL(gateway mysql.Gateway) GatewayInfo {
 			Port:     int32(listener.Port),
 			Hostname: listener.Hostname,
 		}
+		if listener.CertificateName != "" {
+			listeners[i].TLS = &gatewayv1alpha1.ListenerTLSConfig{
+				CertificateRefs: []gatewayv1alpha1.SecretObjectReference{{Name: listener.CertificateName}},
+			}
+		}
 	}
 
 	return GatewayInfo{

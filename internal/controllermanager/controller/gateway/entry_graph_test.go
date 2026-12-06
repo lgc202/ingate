@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"crypto/x509"
 	"errors"
 	"reflect"
 	"sync/atomic"
@@ -11,7 +12,9 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"istio.io/istio/pkg/kube/krt"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -265,6 +268,56 @@ func TestEntryGraphChecksAICollisionsWithinEachEntry(t *testing.T) {
 
 		assertEntryConfigs(t, s, fixtures)
 	})
+}
+
+func TestListenerCertificateValidityBoundaries(t *testing.T) {
+	const hostname = "api.example.com"
+	starts := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	expires := starts.Add(time.Hour)
+	certificate := &credentialSecret{
+		key: types.NamespacedName{Namespace: "team-a", Name: "edge"},
+		tls: &dataplane.ListenerTLSSettings{Name: "tls/team-a/edge"},
+		leaf: &x509.Certificate{
+			DNSNames:  []string{hostname},
+			NotBefore: starts.Add(-time.Hour),
+			NotAfter:  expires.Add(time.Hour),
+		},
+		notBefore: starts,
+		notAfter:  expires,
+	}
+	source := newCompilationSource(nil)
+	source.secrets.projected = krt.NewStaticCollection(nil, []*credentialSecret{certificate}, krt.WithStop(t.Context().Done()))
+	entry := &entryTable{entry: &listenerEntry{
+		origin: metav1.ObjectMeta{Namespace: "team-a", Name: "public"},
+		listener: gatewayv1alpha1.Listener{
+			Name: "https", Protocol: gatewayv1alpha1.ProtocolHTTPS, Port: 443, Hostname: hostname,
+			TLS: &gatewayv1alpha1.ListenerTLSConfig{
+				CertificateRefs: []gatewayv1alpha1.SecretObjectReference{{Name: "edge"}},
+			},
+		},
+	}}
+
+	for _, tt := range []struct {
+		name      string
+		now       time.Time
+		nextCheck time.Time
+		published bool
+	}{
+		{name: "not yet valid", now: starts.Add(-time.Second), nextCheck: starts},
+		{name: "valid", now: starts, nextCheck: expires, published: true},
+		{name: "expired", now: expires},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			certificates, nextCheck := source.readListenerCertificates([]*entryTable{entry}, tt.now)
+			if published := certificates[entry.ResourceName()] != nil; published != tt.published {
+				t.Errorf("published = %t, want %t", published, tt.published)
+			}
+
+			if !nextCheck.Equal(tt.nextCheck) {
+				t.Errorf("next check = %v, want %v", nextCheck, tt.nextCheck)
+			}
+		})
+	}
 }
 
 func twoEntryFixtures() resourceFixtures {

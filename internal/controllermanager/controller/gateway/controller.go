@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -34,6 +35,7 @@ const (
 type Publisher interface {
 	Publish(context.Context, dataplane.Config) error
 	PublishAI(context.Context, aidataplane.Config, []*aidataplanev1.Resource) error
+	SupportsHTTPS() bool
 }
 
 // Reconciler 协调网关领域资源与 Secret，分别发布共享 HTTP 与 AI 配置并回写资源状态。
@@ -74,6 +76,10 @@ func (r *Reconciler) SetupWithManager(manager ctrl.Manager) error {
 // 两路输出不是事务，一路失败不阻断另一路；错误交给工作队列限速重试。
 func (r *Reconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result, error) {
 	snapshot := r.sources.readPublication()
+	if !snapshot.nextCertificateCheck.IsZero() {
+		// 同一个队列合并证书定时事件与资源事件，错误退避不改变证书到期检查时间。
+		r.sources.queue.AddAfter(sharedRequest(), time.Until(snapshot.nextCertificateCheck))
+	}
 
 	httpErr := r.reconcileHTTP(ctx, snapshot)
 	aiErr := r.reconcileAI(ctx, snapshot)
@@ -92,7 +98,9 @@ func (r *Reconciler) reconcileHTTP(ctx context.Context, snapshot publication) er
 		return fmt.Errorf("publish HTTP data plane configuration: %w", err)
 	}
 
-	if err := r.updateGatewayStatuses(ctx, snapshot.selection.gateways, snapshot.selection.conflicts); err != nil {
+	if err := r.updateGatewayStatuses(
+		ctx, snapshot.selection.gateways, snapshot.selection.conflicts, snapshot.certificates, r.publisher.SupportsHTTPS(),
+	); err != nil {
 		return err
 	}
 

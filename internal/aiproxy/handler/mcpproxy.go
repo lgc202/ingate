@@ -18,6 +18,7 @@ import (
 	"github.com/lgc202/ingate/internal/aiproxy/errno"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/mcpprotocol"
 	"github.com/lgc202/ingate/internal/aiproxy/service/mcpproxy"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
 // MCPProxyHandler 读取 MCP 请求并调用完整 Service 用例，将上游响应流式写回客户端。
@@ -138,8 +139,8 @@ func (h *MCPProxyHandler) forwardRequest(
 }
 
 // sameOriginMCP 校验 Origin 与可信外部入口同源。可信 authority 只有 Envoy 已匹配的请求 Host；
-// 不采信客户端 Forwarded/X-Forwarded-*。首版公网 Listener 只有 HTTP，因此 scheme 固定 http；
-// 引入公网 TLS/scheme 契约时必须同步扩展。未使用 net/http.CrossOriginProtection：它跳过 safe
+// scheme 由 Envoy 写入受保护的 Unix 入口。不采信客户端 Forwarded/X-Forwarded-*。
+// 未使用 net/http.CrossOriginProtection：它跳过 safe
 // 方法、忽略 scheme，也不规范化默认端口与大小写，不满足本入口的完整来源校验。
 func sameOriginMCP(request *http.Request) bool {
 	origins := request.Header.Values("Origin")
@@ -156,25 +157,30 @@ func sameOriginMCP(request *http.Request) bool {
 		return false
 	}
 
-	if parsed.Scheme != "http" || parsed.Host == "" || parsed.User != nil ||
+	scheme := "http"
+	if request.Header.Get(aidataplane.EntrySchemeHeader) == "https" {
+		scheme = "https"
+	}
+
+	if parsed.Scheme != scheme || parsed.Host == "" || parsed.User != nil ||
 		parsed.Path != "" || parsed.RawQuery != "" || parsed.ForceQuery || strings.Contains(origins[0], "#") {
 		return false
 	}
 
-	return sameAuthority(parsed.Host, request.Host)
+	return sameAuthority(scheme, parsed.Host, request.Host)
 }
 
-func sameAuthority(origin, authority string) bool {
-	originHost, originPort, originOK := httpAuthority(origin)
-	entryHost, entryPort, entryOK := httpAuthority(authority)
+func sameAuthority(scheme, origin, authority string) bool {
+	originHost, originPort, originOK := httpAuthority(scheme, origin)
+	entryHost, entryPort, entryOK := httpAuthority(scheme, authority)
 
 	return originOK && entryOK && originHost == entryHost && originPort == entryPort
 }
 
 // httpAuthority 只接受合法 HTTP authority，补齐默认端口并规范化 IP 字面量。
 // net/url 负责方括号与端口语法；不从 Forwarded 等客户端字段猜测外部入口。
-func httpAuthority(authority string) (string, uint64, bool) {
-	parsed, err := url.Parse("http://" + authority)
+func httpAuthority(scheme, authority string) (string, uint64, bool) {
+	parsed, err := url.Parse(scheme + "://" + authority)
 	if err != nil || parsed.Host != authority || parsed.User != nil || parsed.Hostname() == "" {
 		return "", 0, false
 	}
@@ -189,6 +195,10 @@ func httpAuthority(authority string) (string, uint64, bool) {
 	}
 
 	port := uint64(80)
+	if scheme == "https" {
+		port = 443
+	}
+
 	if parsed.Port() != "" {
 		port, err = strconv.ParseUint(parsed.Port(), 10, 16)
 		if err != nil || port == 0 {

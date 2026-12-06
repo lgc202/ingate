@@ -2,6 +2,7 @@
 package validation
 
 import (
+	"net"
 	"strings"
 
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
@@ -79,7 +80,7 @@ func validateSpec(spec *gateway.GatewaySpec, path *field.Path) field.ErrorList {
 
 		for _, existing := range validListeners {
 			if existing.Port == listener.Port &&
-				(existing.Hostname == "" || listener.Hostname == "" || existing.Hostname == listener.Hostname) {
+				(existing.Protocol != listener.Protocol || existing.Hostname == "" || listener.Hostname == "" || existing.Hostname == listener.Hostname) {
 				errs = append(errs, field.Invalid(
 					listenerPath,
 					listener,
@@ -103,9 +104,20 @@ func validateListener(listener gateway.Listener, path *field.Path) field.ErrorLi
 		errs = append(errs, field.Invalid(path.Child("name"), listener.Name, strings.Join(messages, "; ")))
 	}
 
-	if listener.Protocol != gateway.ProtocolHTTP {
+	switch listener.Protocol {
+	case gateway.ProtocolHTTP:
+		if listener.TLS != nil {
+			errs = append(errs, field.Forbidden(path.Child("tls"), "requires HTTPS"))
+		}
+	case gateway.ProtocolHTTPS:
+		if listener.Hostname == "" {
+			errs = append(errs, field.Required(path.Child("hostname"), "required for HTTPS"))
+		}
+
+		errs = append(errs, validateListenerTLS(listener.TLS, path.Child("tls"))...)
+	default:
 		errs = append(errs, field.NotSupported(
-			path.Child("protocol"), listener.Protocol, []string{string(gateway.ProtocolHTTP)},
+			path.Child("protocol"), listener.Protocol, []string{string(gateway.ProtocolHTTP), string(gateway.ProtocolHTTPS)},
 		))
 	}
 
@@ -118,8 +130,28 @@ func validateListener(listener gateway.Listener, path *field.Path) field.ErrorLi
 			errs = append(errs, field.Invalid(
 				path.Child("hostname"), listener.Hostname, strings.Join(messages, "; "),
 			))
+		} else if listener.Protocol == gateway.ProtocolHTTPS && net.ParseIP(listener.Hostname) != nil {
+			errs = append(errs, field.Invalid(path.Child("hostname"), listener.Hostname, "HTTPS requires a DNS hostname for SNI"))
 		}
 	}
 
 	return errs
+}
+
+func validateListenerTLS(config *gateway.ListenerTLSConfig, path *field.Path) field.ErrorList {
+	if config == nil {
+		return field.ErrorList{field.Required(path, "required for HTTPS")}
+	}
+
+	refs := path.Child("certificateRefs")
+	if len(config.CertificateRefs) != 1 {
+		return field.ErrorList{field.Invalid(refs, len(config.CertificateRefs), "must reference one Secret")}
+	}
+
+	name := config.CertificateRefs[0].Name
+	if messages := validation.IsDNS1123Subdomain(name); len(messages) > 0 {
+		return field.ErrorList{field.Invalid(refs.Index(0).Child("name"), name, strings.Join(messages, "; "))}
+	}
+
+	return nil
 }

@@ -34,8 +34,9 @@ Delta ADS 服务分别向 Envoy 和 AI Proxy 下发独立资源；不再通过 C
 ```
 
 当前模型接口为 `POST /v1/chat/completions` 与 `POST /v1/responses`，支持同协议
-模型名映射、普通响应和 SSE；MCP 支持单后端 POST 转发。上游 TLS 仅支持显式 SNI
-与系统 CA，不含入口 HTTPS、私有 CA 或 mTLS。具体约束见[运行设计](docs/design/ai-model-operations-and-deployment.md)。
+模型名映射、普通响应和 SSE；MCP 支持单后端 POST 转发。网关入口支持 HTTPS 和证书热更新。
+上游 TLS 使用显式 SNI 与系统 CA。具体约束见[运行设计](docs/design/ai-model-operations-and-deployment.md)
+和[入口 HTTPS](docs/decisions/0020-gateway-https.md)。
 
 增量已覆盖依赖计算、部分转换结果复用和资源级下发；最终组装、引用校验与部分版本
 计算仍遍历完整结果。当前只有一组共享数据面，Manager 只能单副本部署。
@@ -68,8 +69,8 @@ Go 组件和前端在本机运行。`make dev-up` 一键准备并启动，`make 
 
 完整运行需要 etcd、MySQL、Redis 和 Envoy，以及明确指向 Ingate API Server 的
 kubeconfig；不应把宿主 Kubernetes 集群的连接误用为 Ingate 连接。
-`configs/` 是配置示例，不是可以直接用于生产的安装包。ADS 当前没有通道加密或
-服务身份鉴权，必须限制在受保护网络；AI Proxy 的入口和出口使用两个不同的 UDS。
+`configs/` 是配置示例，部署时按环境配置。ADS 支持 mTLS 和角色授权，开发环境默认启用。
+AI Proxy 的入口和出口使用两个不同的 UDS。
 
 ```sh
 ./bin/ingate-admin-api --migrate --conf /absolute/path/to/admin-api.yaml

@@ -16,6 +16,7 @@ import (
 	routev3 "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
 	routerv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/router/v3"
 	hcmv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/network/http_connection_manager/v3"
+	tlsv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/transport_sockets/tls/v3"
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
@@ -35,16 +36,21 @@ type resourceSet struct {
 	routes    []*routev3.RouteConfiguration
 	clusters  []*clusterv3.Cluster
 	endpoints []*endpointv3.ClusterLoadAssignment
+	secrets   []*tlsv3.Secret
 	// 模型与 MCP 入口在发布时合入 HTTP 拥有的公共 VirtualHost，不另建重复 Listener。
 	ingressRoutes map[entryKey][]*routev3.Route
 }
 
 func newRouteConfiguration(listener dataplane.Listener) (*routev3.RouteConfiguration, error) {
+	return newNamedRouteConfiguration(routeName(listener.Port), listener.Hosts)
+}
+
+func newNamedRouteConfiguration(name string, hosts []dataplane.Host) (*routev3.RouteConfiguration, error) {
 	config := &routev3.RouteConfiguration{
-		Name:                     routeName(listener.Port),
+		Name:                     name,
 		IgnorePortInHostMatching: true,
 	}
-	for _, host := range listener.Hosts {
+	for _, host := range hosts {
 		virtualHost, err := newVirtualHost(host)
 		if err != nil {
 			return nil, err
@@ -134,6 +140,24 @@ func newRouteMatch(route dataplane.Route) (*routev3.RouteMatch, error) {
 }
 
 func newListener(port int32, accessLogEnabled bool) (*listenerv3.Listener, error) {
+	filter, err := newHTTPFilter(port, routeName(port), accessLogEnabled)
+	if err != nil {
+		return nil, err
+	}
+
+	listener := &listenerv3.Listener{
+		Name:         "listener/" + strconv.FormatInt(int64(port), 10),
+		Address:      socketAddress(listenerAddress, port),
+		FilterChains: []*listenerv3.FilterChain{{Filters: []*listenerv3.Filter{filter}}},
+	}
+	if err := listener.ValidateAll(); err != nil {
+		return nil, fmt.Errorf("validate listener %q: %w", listener.Name, err)
+	}
+
+	return listener, nil
+}
+
+func newHTTPFilter(port int32, route string, accessLogEnabled bool) (*listenerv3.Filter, error) {
 	routerConfig, err := anypb.New(&routerv3.Router{})
 	if err != nil {
 		return nil, fmt.Errorf("marshal router filter: %w", err)
@@ -143,7 +167,7 @@ func newListener(port int32, accessLogEnabled bool) (*listenerv3.Listener, error
 		StatPrefix: "listener_" + strconv.FormatInt(int64(port), 10),
 		RouteSpecifier: &hcmv3.HttpConnectionManager_Rds{Rds: &hcmv3.Rds{
 			ConfigSource:    adsConfigSource(),
-			RouteConfigName: routeName(port),
+			RouteConfigName: route,
 		}},
 		HttpFilters: []*hcmv3.HttpFilter{{
 			Name:       routerFilterName,
@@ -165,22 +189,10 @@ func newListener(port int32, accessLogEnabled bool) (*listenerv3.Listener, error
 		return nil, fmt.Errorf("marshal HTTP connection manager: %w", err)
 	}
 
-	hcmFilter := &listenerv3.Filter{
+	return &listenerv3.Filter{
 		Name:       hcmFilterName,
 		ConfigType: &listenerv3.Filter_TypedConfig{TypedConfig: hcmConfig},
-	}
-	listener := &listenerv3.Listener{
-		Name:    "listener/" + strconv.FormatInt(int64(port), 10),
-		Address: socketAddress(listenerAddress, port),
-		FilterChains: []*listenerv3.FilterChain{{
-			Filters: []*listenerv3.Filter{hcmFilter},
-		}},
-	}
-	if err := listener.ValidateAll(); err != nil {
-		return nil, fmt.Errorf("validate listener %q: %w", listener.Name, err)
-	}
-
-	return listener, nil
+	}, nil
 }
 
 func newCluster(backend dataplane.Backend) (*clusterv3.Cluster, *endpointv3.ClusterLoadAssignment, error) {

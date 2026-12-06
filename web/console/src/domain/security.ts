@@ -1,7 +1,9 @@
 import { isModelRouteAuthRequired, type ModelRoute, type Resource } from './resources.ts';
 
 // 凭据查询只包含元数据，原始密钥只作为写入参数传递。
-export type Credential = Resource;
+export type CredentialType = 'CREDENTIAL_TYPE_API_KEY' | 'CREDENTIAL_TYPE_TLS_CERTIFICATE';
+export type Credential = Resource & { type?: CredentialType };
+export type TLSCertificate = { certificate: string; privateKey: string };
 
 export type Consumer = Resource;
 

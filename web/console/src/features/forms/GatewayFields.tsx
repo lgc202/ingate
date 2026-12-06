@@ -1,11 +1,14 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { Field, Section } from '../../components/ui';
+import { CredentialPicker } from '../../components/CredentialPicker';
 import type { Gateway, Listener, Spec } from '../../domain/resources';
 
 export function GatewayFields({
+  namespace,
   value,
   onChange,
 }: {
+  namespace: string;
   value: Spec<Gateway>;
   onChange: (value: Spec<Gateway>) => void;
 }) {
@@ -78,7 +81,20 @@ export function GatewayFields({
               />
             </Field>
             <Field label="协议">
-              <div className="readonly-control">HTTP</div>
+              <select
+                aria-label={`入口协议 ${index + 1}`}
+                value={listener.protocol}
+                onChange={(event) => {
+                  const protocol = event.target.value as Listener['protocol'];
+                  update(index, {
+                    protocol,
+                    tls: protocol === 'LISTENER_PROTOCOL_HTTP' ? undefined : listener.tls,
+                  });
+                }}
+              >
+                <option value="LISTENER_PROTOCOL_HTTP">HTTP</option>
+                <option value="LISTENER_PROTOCOL_HTTPS">HTTPS</option>
+              </select>
             </Field>
             <Field
               label="端口"
@@ -102,11 +118,25 @@ export function GatewayFields({
             <input
               aria-label={`主机名 ${index + 1}`}
               maxLength={253}
-              placeholder="api.example.com；留空匹配全部主机名"
+              required={listener.protocol === 'LISTENER_PROTOCOL_HTTPS'}
+              placeholder="api.example.com"
               value={listener.hostname ?? ''}
               onChange={(event) => update(index, { hostname: event.target.value })}
             />
           </Field>
+          {listener.protocol === 'LISTENER_PROTOCOL_HTTPS' && (
+            <Field
+              label="TLS 证书"
+              help="使用当前命名空间的证书。可在「凭据 → TLS 证书」中导入或轮换。"
+            >
+              <CredentialPicker
+                namespace={namespace}
+                credentialType="CREDENTIAL_TYPE_TLS_CERTIFICATE"
+                value={listener.tls?.certificateRefs[0]?.name ?? ''}
+                onChange={(name) => update(index, { tls: { certificateRefs: [{ name }] } })}
+              />
+            </Field>
+          )}
         </section>
       ))}
     </Section>

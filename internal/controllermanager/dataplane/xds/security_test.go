@@ -14,6 +14,7 @@ import (
 	"time"
 
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
+	tlsv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/transport_sockets/tls/v3"
 	discoveryv3 "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
 	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
 	"github.com/go-logr/logr"
@@ -24,8 +25,11 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
+	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/pkg/testcert"
 )
+
+const testSDSSecret = "tls/team-a/edge"
 
 func TestServerMutualTLSAuthorization(t *testing.T) {
 	ca := testcert.NewAuthority(t)
@@ -64,6 +68,8 @@ func TestServerMutualTLSAuthorization(t *testing.T) {
 		want       codes.Code
 	}{
 		{name: "Envoy native resources", dnsName: "envoy.ingate.internal", typeURL: resourcev3.ClusterType, want: codes.OK},
+		{name: "Envoy certificates", dnsName: "envoy.ingate.internal", typeURL: resourcev3.SecretType, want: codes.OK},
+		{name: "AI Proxy cannot read certificates", dnsName: "ai-proxy.ingate.internal", typeURL: resourcev3.SecretType, want: codes.PermissionDenied},
 		{name: "AI Proxy resources", dnsName: "ai-proxy.ingate.internal", typeURL: aidataplanev1.ResourceType, want: codes.OK},
 		{name: "AI Proxy cannot claim Envoy", dnsName: "ai-proxy.ingate.internal", typeURL: resourcev3.ClusterType, want: codes.PermissionDenied},
 		{name: "Envoy cannot read AI resources", dnsName: "envoy.ingate.internal", typeURL: aidataplanev1.ResourceType, want: codes.PermissionDenied},
@@ -109,6 +115,9 @@ func TestServerMutualTLSAuthorization(t *testing.T) {
 				Node:    &corev3.Node{Id: "claimed-envoy", Cluster: cluster},
 				TypeUrl: tt.typeURL,
 			}
+			if tt.typeURL == resourcev3.SecretType {
+				request.ResourceNamesSubscribe = []string{testSDSSecret}
+			}
 
 			response, err := secureTestRequest(t, listener, transport, request)
 
@@ -118,6 +127,21 @@ func TestServerMutualTLSAuthorization(t *testing.T) {
 
 			if tt.want == codes.OK && response.GetTypeUrl() != tt.typeURL {
 				t.Errorf("Delta ADS type = %q, want %q", response.GetTypeUrl(), tt.typeURL)
+			}
+
+			if tt.want == codes.OK && tt.typeURL == resourcev3.SecretType {
+				if len(response.GetResources()) != 1 {
+					t.Fatalf("Envoy received %d SDS resources, want 1", len(response.GetResources()))
+				}
+
+				secret := new(tlsv3.Secret)
+				if err := response.GetResources()[0].GetResource().UnmarshalTo(secret); err != nil {
+					t.Fatalf("decode SDS Secret: %v", err)
+				}
+
+				if secret.GetName() != testSDSSecret || secret.GetTlsCertificate().GetPrivateKey().GetInlineString() != "example key" {
+					t.Error("authenticated Envoy did not receive the requested TLS Secret")
+				}
 			}
 
 			if tt.want == codes.OK && tt.typeURL == aidataplanev1.ResourceType {
@@ -232,7 +256,13 @@ func startSecureTestADS(t *testing.T, security *Security) *bufconn.Listener {
 		t.Fatalf("publish initial AI configuration: %v", err)
 	}
 
-	if err := publisher.Publish(t.Context(), twoPortConfig()); err != nil {
+	config := twoPortConfig()
+	host := &config.Listeners[0].Hosts[0]
+	host.Hostname = "api.example.com"
+	host.TLS = &dataplane.ListenerTLSSettings{
+		Name: testSDSSecret, Certificate: "example certificate", PrivateKey: "example key",
+	}
+	if err := publisher.Publish(t.Context(), config); err != nil {
 		t.Fatalf("publish initial Envoy configuration: %v", err)
 	}
 

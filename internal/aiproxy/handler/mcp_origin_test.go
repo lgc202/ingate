@@ -4,13 +4,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
 func TestSameOriginMCP(t *testing.T) {
 	for _, tt := range []struct {
-		name, host string
-		origins    []string
-		want       bool
+		name, host, scheme string
+		origins            []string
+		want               bool
 	}{
 		{name: "absent", host: "example.com", want: true},
 		{name: "same", host: "example.com", origins: []string{"http://example.com"}, want: true},
@@ -21,6 +23,8 @@ func TestSameOriginMCP(t *testing.T) {
 		{name: "ipv6 canonical", host: "[0:0:0:0:0:0:0:1]", origins: []string{"http://[::1]:80"}, want: true},
 		{name: "cross host", host: "example.com", origins: []string{"http://evil.example"}},
 		{name: "cross scheme", host: "example.com", origins: []string{"https://example.com"}},
+		{name: "HTTPS default port", host: "example.com:443", scheme: "https", origins: []string{"https://example.com"}, want: true},
+		{name: "HTTPS rejects HTTP origin", host: "example.com", scheme: "https", origins: []string{"http://example.com"}},
 		{name: "cross port", host: "example.com:8080", origins: []string{"http://example.com"}},
 		{name: "null", host: "example.com", origins: []string{"null"}},
 		{name: "empty", host: "example.com", origins: []string{""}},
@@ -43,6 +47,7 @@ func TestSameOriginMCP(t *testing.T) {
 
 			request.Header.Set("Forwarded", "proto=https;host=evil.example")
 			request.Header.Set("Sec-Fetch-Site", "same-origin")
+			request.Header.Set(aidataplane.EntrySchemeHeader, tt.scheme)
 
 			got := sameOriginMCP(request)
 

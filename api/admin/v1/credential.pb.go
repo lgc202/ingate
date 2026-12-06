@@ -24,15 +24,66 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type CredentialType int32
+
+const (
+	CredentialType_CREDENTIAL_TYPE_UNSPECIFIED     CredentialType = 0
+	CredentialType_CREDENTIAL_TYPE_API_KEY         CredentialType = 1
+	CredentialType_CREDENTIAL_TYPE_TLS_CERTIFICATE CredentialType = 2
+)
+
+// Enum value maps for CredentialType.
+var (
+	CredentialType_name = map[int32]string{
+		0: "CREDENTIAL_TYPE_UNSPECIFIED",
+		1: "CREDENTIAL_TYPE_API_KEY",
+		2: "CREDENTIAL_TYPE_TLS_CERTIFICATE",
+	}
+	CredentialType_value = map[string]int32{
+		"CREDENTIAL_TYPE_UNSPECIFIED":     0,
+		"CREDENTIAL_TYPE_API_KEY":         1,
+		"CREDENTIAL_TYPE_TLS_CERTIFICATE": 2,
+	}
+)
+
+func (x CredentialType) Enum() *CredentialType {
+	p := new(CredentialType)
+	*p = x
+	return p
+}
+
+func (x CredentialType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CredentialType) Descriptor() protoreflect.EnumDescriptor {
+	return file_admin_v1_credential_proto_enumTypes[0].Descriptor()
+}
+
+func (CredentialType) Type() protoreflect.EnumType {
+	return &file_admin_v1_credential_proto_enumTypes[0]
+}
+
+func (x CredentialType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CredentialType.Descriptor instead.
+func (CredentialType) EnumDescriptor() ([]byte, []int) {
+	return file_admin_v1_credential_proto_rawDescGZIP(), []int{0}
+}
+
 // CreateCredentialRequest 只在写入时接收原始 API Key。
 type CreateCredentialRequest struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Namespace   string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	DisplayName string                 `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// api_key 使用 RFC 6750 Bearer token 语法，原文保存到 Secret.data.apiKey。
-	ApiKey        string `protobuf:"bytes,3,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ApiKey string `protobuf:"bytes,3,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
+	// tls_certificate 与 api_key 二选一。
+	TlsCertificate *TLSCertificate `protobuf:"bytes,4,opt,name=tls_certificate,json=tlsCertificate,proto3" json:"tls_certificate,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *CreateCredentialRequest) Reset() {
@@ -86,6 +137,66 @@ func (x *CreateCredentialRequest) GetApiKey() string {
 	return ""
 }
 
+func (x *CreateCredentialRequest) GetTlsCertificate() *TLSCertificate {
+	if x != nil {
+		return x.TlsCertificate
+	}
+	return nil
+}
+
+// TLSCertificate 对应 Kubernetes TLS Secret 的 PEM 内容。
+type TLSCertificate struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Certificate   string                 `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	PrivateKey    string                 `protobuf:"bytes,2,opt,name=private_key,json=privateKey,proto3" json:"private_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TLSCertificate) Reset() {
+	*x = TLSCertificate{}
+	mi := &file_admin_v1_credential_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TLSCertificate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TLSCertificate) ProtoMessage() {}
+
+func (x *TLSCertificate) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_credential_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TLSCertificate.ProtoReflect.Descriptor instead.
+func (*TLSCertificate) Descriptor() ([]byte, []int) {
+	return file_admin_v1_credential_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *TLSCertificate) GetCertificate() string {
+	if x != nil {
+		return x.Certificate
+	}
+	return ""
+}
+
+func (x *TLSCertificate) GetPrivateKey() string {
+	if x != nil {
+		return x.PrivateKey
+	}
+	return ""
+}
+
 // CreateCredentialReply 返回创建后的元数据。
 type CreateCredentialReply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -96,7 +207,7 @@ type CreateCredentialReply struct {
 
 func (x *CreateCredentialReply) Reset() {
 	*x = CreateCredentialReply{}
-	mi := &file_admin_v1_credential_proto_msgTypes[1]
+	mi := &file_admin_v1_credential_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -108,7 +219,7 @@ func (x *CreateCredentialReply) String() string {
 func (*CreateCredentialReply) ProtoMessage() {}
 
 func (x *CreateCredentialReply) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_credential_proto_msgTypes[1]
+	mi := &file_admin_v1_credential_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -121,7 +232,7 @@ func (x *CreateCredentialReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCredentialReply.ProtoReflect.Descriptor instead.
 func (*CreateCredentialReply) Descriptor() ([]byte, []int) {
-	return file_admin_v1_credential_proto_rawDescGZIP(), []int{1}
+	return file_admin_v1_credential_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *CreateCredentialReply) GetCredential() *Credential {
@@ -142,7 +253,7 @@ type GetCredentialRequest struct {
 
 func (x *GetCredentialRequest) Reset() {
 	*x = GetCredentialRequest{}
-	mi := &file_admin_v1_credential_proto_msgTypes[2]
+	mi := &file_admin_v1_credential_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -154,7 +265,7 @@ func (x *GetCredentialRequest) String() string {
 func (*GetCredentialRequest) ProtoMessage() {}
 
 func (x *GetCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_credential_proto_msgTypes[2]
+	mi := &file_admin_v1_credential_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -167,7 +278,7 @@ func (x *GetCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCredentialRequest.ProtoReflect.Descriptor instead.
 func (*GetCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_admin_v1_credential_proto_rawDescGZIP(), []int{2}
+	return file_admin_v1_credential_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *GetCredentialRequest) GetNamespace() string {
@@ -194,7 +305,7 @@ type GetCredentialReply struct {
 
 func (x *GetCredentialReply) Reset() {
 	*x = GetCredentialReply{}
-	mi := &file_admin_v1_credential_proto_msgTypes[3]
+	mi := &file_admin_v1_credential_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -206,7 +317,7 @@ func (x *GetCredentialReply) String() string {
 func (*GetCredentialReply) ProtoMessage() {}
 
 func (x *GetCredentialReply) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_credential_proto_msgTypes[3]
+	mi := &file_admin_v1_credential_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -219,7 +330,7 @@ func (x *GetCredentialReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCredentialReply.ProtoReflect.Descriptor instead.
 func (*GetCredentialReply) Descriptor() ([]byte, []int) {
-	return file_admin_v1_credential_proto_rawDescGZIP(), []int{3}
+	return file_admin_v1_credential_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *GetCredentialReply) GetCredential() *Credential {
@@ -231,17 +342,19 @@ func (x *GetCredentialReply) GetCredential() *Credential {
 
 // ListCredentialsRequest 的 page_token 直接透传 Kubernetes continue 游标。
 type ListCredentialsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	PageSize      int32                  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	PageToken     string                 `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Namespace string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	PageSize  int32                  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken string                 `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// type 省略时列出上游 API Key。
+	Type          CredentialType `protobuf:"varint,4,opt,name=type,proto3,enum=admin.v1.CredentialType" json:"type,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListCredentialsRequest) Reset() {
 	*x = ListCredentialsRequest{}
-	mi := &file_admin_v1_credential_proto_msgTypes[4]
+	mi := &file_admin_v1_credential_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -253,7 +366,7 @@ func (x *ListCredentialsRequest) String() string {
 func (*ListCredentialsRequest) ProtoMessage() {}
 
 func (x *ListCredentialsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_credential_proto_msgTypes[4]
+	mi := &file_admin_v1_credential_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -266,7 +379,7 @@ func (x *ListCredentialsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCredentialsRequest.ProtoReflect.Descriptor instead.
 func (*ListCredentialsRequest) Descriptor() ([]byte, []int) {
-	return file_admin_v1_credential_proto_rawDescGZIP(), []int{4}
+	return file_admin_v1_credential_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListCredentialsRequest) GetNamespace() string {
@@ -290,6 +403,13 @@ func (x *ListCredentialsRequest) GetPageToken() string {
 	return ""
 }
 
+func (x *ListCredentialsRequest) GetType() CredentialType {
+	if x != nil {
+		return x.Type
+	}
+	return CredentialType_CREDENTIAL_TYPE_UNSPECIFIED
+}
+
 // ListCredentialsReply 的空 next_page_token 表示已到最后一页。
 type ListCredentialsReply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -301,7 +421,7 @@ type ListCredentialsReply struct {
 
 func (x *ListCredentialsReply) Reset() {
 	*x = ListCredentialsReply{}
-	mi := &file_admin_v1_credential_proto_msgTypes[5]
+	mi := &file_admin_v1_credential_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -313,7 +433,7 @@ func (x *ListCredentialsReply) String() string {
 func (*ListCredentialsReply) ProtoMessage() {}
 
 func (x *ListCredentialsReply) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_credential_proto_msgTypes[5]
+	mi := &file_admin_v1_credential_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -326,7 +446,7 @@ func (x *ListCredentialsReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCredentialsReply.ProtoReflect.Descriptor instead.
 func (*ListCredentialsReply) Descriptor() ([]byte, []int) {
-	return file_admin_v1_credential_proto_rawDescGZIP(), []int{5}
+	return file_admin_v1_credential_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListCredentialsReply) GetCredentials() []*Credential {
@@ -351,14 +471,16 @@ type UpdateCredentialRequest struct {
 	Version     string                 `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
 	DisplayName string                 `protobuf:"bytes,4,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// 省略 api_key 保留原密钥；显式提交时按 Bearer 语法校验并替换。
-	ApiKey        *string `protobuf:"bytes,5,opt,name=api_key,json=apiKey,proto3,oneof" json:"api_key,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ApiKey *string `protobuf:"bytes,5,opt,name=api_key,json=apiKey,proto3,oneof" json:"api_key,omitempty"`
+	// 提交一对新的证书和私钥可轮换原 TLS Secret。
+	TlsCertificate *TLSCertificate `protobuf:"bytes,6,opt,name=tls_certificate,json=tlsCertificate,proto3" json:"tls_certificate,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *UpdateCredentialRequest) Reset() {
 	*x = UpdateCredentialRequest{}
-	mi := &file_admin_v1_credential_proto_msgTypes[6]
+	mi := &file_admin_v1_credential_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -370,7 +492,7 @@ func (x *UpdateCredentialRequest) String() string {
 func (*UpdateCredentialRequest) ProtoMessage() {}
 
 func (x *UpdateCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_credential_proto_msgTypes[6]
+	mi := &file_admin_v1_credential_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -383,7 +505,7 @@ func (x *UpdateCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateCredentialRequest.ProtoReflect.Descriptor instead.
 func (*UpdateCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_admin_v1_credential_proto_rawDescGZIP(), []int{6}
+	return file_admin_v1_credential_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *UpdateCredentialRequest) GetNamespace() string {
@@ -421,6 +543,13 @@ func (x *UpdateCredentialRequest) GetApiKey() string {
 	return ""
 }
 
+func (x *UpdateCredentialRequest) GetTlsCertificate() *TLSCertificate {
+	if x != nil {
+		return x.TlsCertificate
+	}
+	return nil
+}
+
 // UpdateCredentialReply 返回保存后的元数据。
 type UpdateCredentialReply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -431,7 +560,7 @@ type UpdateCredentialReply struct {
 
 func (x *UpdateCredentialReply) Reset() {
 	*x = UpdateCredentialReply{}
-	mi := &file_admin_v1_credential_proto_msgTypes[7]
+	mi := &file_admin_v1_credential_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -443,7 +572,7 @@ func (x *UpdateCredentialReply) String() string {
 func (*UpdateCredentialReply) ProtoMessage() {}
 
 func (x *UpdateCredentialReply) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_credential_proto_msgTypes[7]
+	mi := &file_admin_v1_credential_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -456,7 +585,7 @@ func (x *UpdateCredentialReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateCredentialReply.ProtoReflect.Descriptor instead.
 func (*UpdateCredentialReply) Descriptor() ([]byte, []int) {
-	return file_admin_v1_credential_proto_rawDescGZIP(), []int{7}
+	return file_admin_v1_credential_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *UpdateCredentialReply) GetCredential() *Credential {
@@ -477,7 +606,7 @@ type DeleteCredentialRequest struct {
 
 func (x *DeleteCredentialRequest) Reset() {
 	*x = DeleteCredentialRequest{}
-	mi := &file_admin_v1_credential_proto_msgTypes[8]
+	mi := &file_admin_v1_credential_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -489,7 +618,7 @@ func (x *DeleteCredentialRequest) String() string {
 func (*DeleteCredentialRequest) ProtoMessage() {}
 
 func (x *DeleteCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_credential_proto_msgTypes[8]
+	mi := &file_admin_v1_credential_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -502,7 +631,7 @@ func (x *DeleteCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCredentialRequest.ProtoReflect.Descriptor instead.
 func (*DeleteCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_admin_v1_credential_proto_rawDescGZIP(), []int{8}
+	return file_admin_v1_credential_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *DeleteCredentialRequest) GetNamespace() string {
@@ -528,7 +657,7 @@ type DeleteCredentialReply struct {
 
 func (x *DeleteCredentialReply) Reset() {
 	*x = DeleteCredentialReply{}
-	mi := &file_admin_v1_credential_proto_msgTypes[9]
+	mi := &file_admin_v1_credential_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -540,7 +669,7 @@ func (x *DeleteCredentialReply) String() string {
 func (*DeleteCredentialReply) ProtoMessage() {}
 
 func (x *DeleteCredentialReply) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_credential_proto_msgTypes[9]
+	mi := &file_admin_v1_credential_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -553,7 +682,7 @@ func (x *DeleteCredentialReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCredentialReply.ProtoReflect.Descriptor instead.
 func (*DeleteCredentialReply) Descriptor() ([]byte, []int) {
-	return file_admin_v1_credential_proto_rawDescGZIP(), []int{9}
+	return file_admin_v1_credential_proto_rawDescGZIP(), []int{10}
 }
 
 // Credential 只保存展示与后续写入所需的元数据。
@@ -564,13 +693,14 @@ type Credential struct {
 	DisplayName   string                 `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
 	Version       string                 `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
+	Type          CredentialType         `protobuf:"varint,6,opt,name=type,proto3,enum=admin.v1.CredentialType" json:"type,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Credential) Reset() {
 	*x = Credential{}
-	mi := &file_admin_v1_credential_proto_msgTypes[10]
+	mi := &file_admin_v1_credential_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -582,7 +712,7 @@ func (x *Credential) String() string {
 func (*Credential) ProtoMessage() {}
 
 func (x *Credential) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_credential_proto_msgTypes[10]
+	mi := &file_admin_v1_credential_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -595,7 +725,7 @@ func (x *Credential) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Credential.ProtoReflect.Descriptor instead.
 func (*Credential) Descriptor() ([]byte, []int) {
-	return file_admin_v1_credential_proto_rawDescGZIP(), []int{10}
+	return file_admin_v1_credential_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Credential) GetNamespace() string {
@@ -633,15 +763,27 @@ func (x *Credential) GetVersion() string {
 	return ""
 }
 
+func (x *Credential) GetType() CredentialType {
+	if x != nil {
+		return x.Type
+	}
+	return CredentialType_CREDENTIAL_TYPE_UNSPECIFIED
+}
+
 var File_admin_v1_credential_proto protoreflect.FileDescriptor
 
 const file_admin_v1_credential_proto_rawDesc = "" +
 	"\n" +
-	"\x19admin/v1/credential.proto\x12\badmin.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc0\x01\n" +
+	"\x19admin/v1/credential.proto\x12\badmin.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x84\x02\n" +
 	"\x17CreateCredentialRequest\x12H\n" +
 	"\tnamespace\x18\x01 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12!\n" +
-	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x128\n" +
-	"\aapi_key\x18\x03 \x01(\tB\x1f\xbaH\x1cr\x1a\x10\x012\x16^[A-Za-z0-9._~+/-]+=*$R\x06apiKey\"M\n" +
+	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x129\n" +
+	"\aapi_key\x18\x03 \x01(\tB \xbaH\x1d\xd8\x01\x01r\x182\x16^[A-Za-z0-9._~+/-]+=*$R\x06apiKey\x12A\n" +
+	"\x0ftls_certificate\x18\x04 \x01(\v2\x18.admin.v1.TLSCertificateR\x0etlsCertificate\"m\n" +
+	"\x0eTLSCertificate\x12-\n" +
+	"\vcertificate\x18\x01 \x01(\tB\v\xbaH\br\x06\x10\x01(\x80\x80 R\vcertificate\x12,\n" +
+	"\vprivate_key\x18\x02 \x01(\tB\v\xbaH\br\x06\x10\x01(\x80\x80\x04R\n" +
+	"privateKey\"M\n" +
 	"\x15CreateCredentialReply\x124\n" +
 	"\n" +
 	"credential\x18\x01 \x01(\v2\x14.admin.v1.CredentialR\n" +
@@ -652,22 +794,24 @@ const file_admin_v1_credential_proto_rawDesc = "" +
 	"\x12GetCredentialReply\x124\n" +
 	"\n" +
 	"credential\x18\x01 \x01(\v2\x14.admin.v1.CredentialR\n" +
-	"credential\"\xaa\x01\n" +
+	"credential\"\xe2\x01\n" +
 	"\x16ListCredentialsRequest\x12H\n" +
 	"\tnamespace\x18\x01 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12'\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\n" +
 	"\xbaH\a\x1a\x05\x18\xc8\x01(\x00R\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x03 \x01(\tR\tpageToken\"v\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\x126\n" +
+	"\x04type\x18\x04 \x01(\x0e2\x18.admin.v1.CredentialTypeB\b\xbaH\x05\x82\x01\x02\x10\x01R\x04type\"v\n" +
 	"\x14ListCredentialsReply\x126\n" +
 	"\vcredentials\x18\x01 \x03(\v2\x14.admin.v1.CredentialR\vcredentials\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x91\x02\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xd4\x02\n" +
 	"\x17UpdateCredentialRequest\x12H\n" +
 	"\tnamespace\x18\x01 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12\x1b\n" +
 	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12!\n" +
 	"\aversion\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aversion\x12!\n" +
 	"\fdisplay_name\x18\x04 \x01(\tR\vdisplayName\x12=\n" +
-	"\aapi_key\x18\x05 \x01(\tB\x1f\xbaH\x1cr\x1a\x10\x012\x16^[A-Za-z0-9._~+/-]+=*$H\x00R\x06apiKey\x88\x01\x01B\n" +
+	"\aapi_key\x18\x05 \x01(\tB\x1f\xbaH\x1cr\x1a\x10\x012\x16^[A-Za-z0-9._~+/-]+=*$H\x00R\x06apiKey\x88\x01\x01\x12A\n" +
+	"\x0ftls_certificate\x18\x06 \x01(\v2\x18.admin.v1.TLSCertificateR\x0etlsCertificateB\n" +
 	"\n" +
 	"\b_api_key\"M\n" +
 	"\x15UpdateCredentialReply\x124\n" +
@@ -677,7 +821,7 @@ const file_admin_v1_credential_proto_rawDesc = "" +
 	"\x17DeleteCredentialRequest\x12H\n" +
 	"\tnamespace\x18\x01 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12\x1b\n" +
 	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\"\x17\n" +
-	"\x15DeleteCredentialReply\"\xb8\x01\n" +
+	"\x15DeleteCredentialReply\"\xe6\x01\n" +
 	"\n" +
 	"Credential\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x12\n" +
@@ -685,7 +829,12 @@ const file_admin_v1_credential_proto_rawDesc = "" +
 	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12;\n" +
 	"\vcreate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x12\x18\n" +
-	"\aversion\x18\x05 \x01(\tR\aversion2\x81\x06\n" +
+	"\aversion\x18\x05 \x01(\tR\aversion\x12,\n" +
+	"\x04type\x18\x06 \x01(\x0e2\x18.admin.v1.CredentialTypeR\x04type*s\n" +
+	"\x0eCredentialType\x12\x1f\n" +
+	"\x1bCREDENTIAL_TYPE_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17CREDENTIAL_TYPE_API_KEY\x10\x01\x12#\n" +
+	"\x1fCREDENTIAL_TYPE_TLS_CERTIFICATE\x10\x022\x81\x06\n" +
 	"\x11CredentialService\x12\x93\x01\n" +
 	"\x10CreateCredential\x12!.admin.v1.CreateCredentialRequest\x1a\x1f.admin.v1.CreateCredentialReply\";\x82\xd3\xe4\x93\x025:\x01*\"0/api/admin/v1/namespaces/{namespace}/credentials\x12\x8e\x01\n" +
 	"\rGetCredential\x12\x1e.admin.v1.GetCredentialRequest\x1a\x1c.admin.v1.GetCredentialReply\"?\x82\xd3\xe4\x93\x029\x127/api/admin/v1/namespaces/{namespace}/credentials/{name}\x12\x8d\x01\n" +
@@ -705,42 +854,49 @@ func file_admin_v1_credential_proto_rawDescGZIP() []byte {
 	return file_admin_v1_credential_proto_rawDescData
 }
 
-var file_admin_v1_credential_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_admin_v1_credential_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_admin_v1_credential_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_admin_v1_credential_proto_goTypes = []any{
-	(*CreateCredentialRequest)(nil), // 0: admin.v1.CreateCredentialRequest
-	(*CreateCredentialReply)(nil),   // 1: admin.v1.CreateCredentialReply
-	(*GetCredentialRequest)(nil),    // 2: admin.v1.GetCredentialRequest
-	(*GetCredentialReply)(nil),      // 3: admin.v1.GetCredentialReply
-	(*ListCredentialsRequest)(nil),  // 4: admin.v1.ListCredentialsRequest
-	(*ListCredentialsReply)(nil),    // 5: admin.v1.ListCredentialsReply
-	(*UpdateCredentialRequest)(nil), // 6: admin.v1.UpdateCredentialRequest
-	(*UpdateCredentialReply)(nil),   // 7: admin.v1.UpdateCredentialReply
-	(*DeleteCredentialRequest)(nil), // 8: admin.v1.DeleteCredentialRequest
-	(*DeleteCredentialReply)(nil),   // 9: admin.v1.DeleteCredentialReply
-	(*Credential)(nil),              // 10: admin.v1.Credential
-	(*timestamppb.Timestamp)(nil),   // 11: google.protobuf.Timestamp
+	(CredentialType)(0),             // 0: admin.v1.CredentialType
+	(*CreateCredentialRequest)(nil), // 1: admin.v1.CreateCredentialRequest
+	(*TLSCertificate)(nil),          // 2: admin.v1.TLSCertificate
+	(*CreateCredentialReply)(nil),   // 3: admin.v1.CreateCredentialReply
+	(*GetCredentialRequest)(nil),    // 4: admin.v1.GetCredentialRequest
+	(*GetCredentialReply)(nil),      // 5: admin.v1.GetCredentialReply
+	(*ListCredentialsRequest)(nil),  // 6: admin.v1.ListCredentialsRequest
+	(*ListCredentialsReply)(nil),    // 7: admin.v1.ListCredentialsReply
+	(*UpdateCredentialRequest)(nil), // 8: admin.v1.UpdateCredentialRequest
+	(*UpdateCredentialReply)(nil),   // 9: admin.v1.UpdateCredentialReply
+	(*DeleteCredentialRequest)(nil), // 10: admin.v1.DeleteCredentialRequest
+	(*DeleteCredentialReply)(nil),   // 11: admin.v1.DeleteCredentialReply
+	(*Credential)(nil),              // 12: admin.v1.Credential
+	(*timestamppb.Timestamp)(nil),   // 13: google.protobuf.Timestamp
 }
 var file_admin_v1_credential_proto_depIdxs = []int32{
-	10, // 0: admin.v1.CreateCredentialReply.credential:type_name -> admin.v1.Credential
-	10, // 1: admin.v1.GetCredentialReply.credential:type_name -> admin.v1.Credential
-	10, // 2: admin.v1.ListCredentialsReply.credentials:type_name -> admin.v1.Credential
-	10, // 3: admin.v1.UpdateCredentialReply.credential:type_name -> admin.v1.Credential
-	11, // 4: admin.v1.Credential.create_time:type_name -> google.protobuf.Timestamp
-	0,  // 5: admin.v1.CredentialService.CreateCredential:input_type -> admin.v1.CreateCredentialRequest
-	2,  // 6: admin.v1.CredentialService.GetCredential:input_type -> admin.v1.GetCredentialRequest
-	4,  // 7: admin.v1.CredentialService.ListCredentials:input_type -> admin.v1.ListCredentialsRequest
-	6,  // 8: admin.v1.CredentialService.UpdateCredential:input_type -> admin.v1.UpdateCredentialRequest
-	8,  // 9: admin.v1.CredentialService.DeleteCredential:input_type -> admin.v1.DeleteCredentialRequest
-	1,  // 10: admin.v1.CredentialService.CreateCredential:output_type -> admin.v1.CreateCredentialReply
-	3,  // 11: admin.v1.CredentialService.GetCredential:output_type -> admin.v1.GetCredentialReply
-	5,  // 12: admin.v1.CredentialService.ListCredentials:output_type -> admin.v1.ListCredentialsReply
-	7,  // 13: admin.v1.CredentialService.UpdateCredential:output_type -> admin.v1.UpdateCredentialReply
-	9,  // 14: admin.v1.CredentialService.DeleteCredential:output_type -> admin.v1.DeleteCredentialReply
-	10, // [10:15] is the sub-list for method output_type
-	5,  // [5:10] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	2,  // 0: admin.v1.CreateCredentialRequest.tls_certificate:type_name -> admin.v1.TLSCertificate
+	12, // 1: admin.v1.CreateCredentialReply.credential:type_name -> admin.v1.Credential
+	12, // 2: admin.v1.GetCredentialReply.credential:type_name -> admin.v1.Credential
+	0,  // 3: admin.v1.ListCredentialsRequest.type:type_name -> admin.v1.CredentialType
+	12, // 4: admin.v1.ListCredentialsReply.credentials:type_name -> admin.v1.Credential
+	2,  // 5: admin.v1.UpdateCredentialRequest.tls_certificate:type_name -> admin.v1.TLSCertificate
+	12, // 6: admin.v1.UpdateCredentialReply.credential:type_name -> admin.v1.Credential
+	13, // 7: admin.v1.Credential.create_time:type_name -> google.protobuf.Timestamp
+	0,  // 8: admin.v1.Credential.type:type_name -> admin.v1.CredentialType
+	1,  // 9: admin.v1.CredentialService.CreateCredential:input_type -> admin.v1.CreateCredentialRequest
+	4,  // 10: admin.v1.CredentialService.GetCredential:input_type -> admin.v1.GetCredentialRequest
+	6,  // 11: admin.v1.CredentialService.ListCredentials:input_type -> admin.v1.ListCredentialsRequest
+	8,  // 12: admin.v1.CredentialService.UpdateCredential:input_type -> admin.v1.UpdateCredentialRequest
+	10, // 13: admin.v1.CredentialService.DeleteCredential:input_type -> admin.v1.DeleteCredentialRequest
+	3,  // 14: admin.v1.CredentialService.CreateCredential:output_type -> admin.v1.CreateCredentialReply
+	5,  // 15: admin.v1.CredentialService.GetCredential:output_type -> admin.v1.GetCredentialReply
+	7,  // 16: admin.v1.CredentialService.ListCredentials:output_type -> admin.v1.ListCredentialsReply
+	9,  // 17: admin.v1.CredentialService.UpdateCredential:output_type -> admin.v1.UpdateCredentialReply
+	11, // 18: admin.v1.CredentialService.DeleteCredential:output_type -> admin.v1.DeleteCredentialReply
+	14, // [14:19] is the sub-list for method output_type
+	9,  // [9:14] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_admin_v1_credential_proto_init() }
@@ -748,19 +904,20 @@ func file_admin_v1_credential_proto_init() {
 	if File_admin_v1_credential_proto != nil {
 		return
 	}
-	file_admin_v1_credential_proto_msgTypes[6].OneofWrappers = []any{}
+	file_admin_v1_credential_proto_msgTypes[7].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_admin_v1_credential_proto_rawDesc), len(file_admin_v1_credential_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   11,
+			NumEnums:      1,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_admin_v1_credential_proto_goTypes,
 		DependencyIndexes: file_admin_v1_credential_proto_depIdxs,
+		EnumInfos:         file_admin_v1_credential_proto_enumTypes,
 		MessageInfos:      file_admin_v1_credential_proto_msgTypes,
 	}.Build()
 	File_admin_v1_credential_proto = out.File
