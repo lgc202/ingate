@@ -216,7 +216,7 @@ func TestAppStopTimeoutCancelsOpenStream(t *testing.T) {
 		Discovery: &conf.Discovery{NodeId: "shutdown"},
 		Envoy:     &conf.Envoy{EgressSocket: egress.Addr().String()},
 	}
-	app, closeIdle, err := newApp(ctx, config, ingress, loader, logger)
+	app, closeIdle, err := newApp(ctx, config, ingress, loader, logger, nil)
 	if err != nil {
 		t.Fatalf("newApp(shutdown test) error = %v", err)
 	}

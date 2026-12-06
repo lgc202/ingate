@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
+	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
@@ -85,7 +86,11 @@ func TestAIIngressSharesHTTPListener(t *testing.T) {
 					t.Errorf("model entry(%s) action = %v, want fixed AI Proxy cluster without total timeout or retries", operation.path, entry.GetRoute())
 				}
 
-				wantHeaders := map[string]string{aidataplane.ListenerPortHeader: "8080", aidataplane.HostNameHeader: hostName, aidataplane.EntryProtocolHeader: "model"}
+				wantHeaders := map[string]string{
+					aidataplane.ListenerPortHeader:  "8080",
+					aidataplane.HostNameHeader:      hostName,
+					aidataplane.EntryProtocolHeader: "model",
+				}
 				if len(entry.RequestHeadersToAdd) != len(wantHeaders) {
 					t.Fatalf("model entry(%s) headers = %v, want exactly protocol, port and host", operation.path, entry.RequestHeadersToAdd)
 				}
@@ -97,8 +102,8 @@ func TestAIIngressSharesHTTPListener(t *testing.T) {
 					}
 				}
 
-				if !slices.Equal(entry.RequestHeadersToRemove, []string{aidataplane.TargetHeader}) {
-					t.Errorf("model entry(%s) removed headers = %v, want client target removed", operation.path, entry.RequestHeadersToRemove)
+				if !slices.Equal(entry.RequestHeadersToRemove, []string{aidataplane.TargetHeader, accesslog.StartTimeHeader}) {
+					t.Errorf("model entry(%s) removed headers = %v, want client target and untrusted log time removed", operation.path, entry.RequestHeadersToRemove)
 				}
 			}
 
@@ -111,8 +116,8 @@ func TestAIIngressSharesHTTPListener(t *testing.T) {
 				t.Errorf("MCP entry action = %v, want fixed AI Proxy cluster without total timeout", mcpEntry.GetRoute())
 			}
 
-			if !slices.Equal(mcpEntry.RequestHeadersToRemove, []string{aidataplane.TargetHeader}) {
-				t.Errorf("MCP entry removed headers = %v, want client target removed", mcpEntry.RequestHeadersToRemove)
+			if !slices.Equal(mcpEntry.RequestHeadersToRemove, []string{aidataplane.TargetHeader, accesslog.StartTimeHeader}) {
+				t.Errorf("MCP entry removed headers = %v, want client target and log time removed", mcpEntry.RequestHeadersToRemove)
 			}
 
 			if host.Routes[4].Name != "ordinary exact" || host.Routes[5].Name != "ordinary Responses" || host.Routes[6].Name != "ordinary prefix" {

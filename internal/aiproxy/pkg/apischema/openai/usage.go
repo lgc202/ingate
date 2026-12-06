@@ -11,10 +11,10 @@ import (
 // maxUsageCaptureBytes 限制用于提取用量的单个 JSON 正文或 SSE 事件大小。
 const maxUsageCaptureBytes = 1 << 20
 
-// TokenUsage 保存上游明确报告的输入和输出 Token 数量。
+// TokenUsage 保存上游明确报告的用量。nil 字段表示该项未上报。
 type TokenUsage struct {
-	InputTokens  uint64
-	OutputTokens uint64
+	InputTokens  *uint64
+	OutputTokens *uint64
 }
 
 // UsageReader 在读取上游响应时提取用量，保留 Body 的字节、读取错误和关闭语义。
@@ -164,9 +164,9 @@ func responseEventUsage(body []byte) *TokenUsage {
 }
 
 func tokenUsage(inputTokens, outputTokens *uint64) *TokenUsage {
-	if inputTokens == nil || outputTokens == nil {
+	if inputTokens == nil && outputTokens == nil {
 		return nil
 	}
 
-	return &TokenUsage{InputTokens: *inputTokens, OutputTokens: *outputTokens}
+	return &TokenUsage{InputTokens: inputTokens, OutputTokens: outputTokens}
 }

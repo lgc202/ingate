@@ -70,7 +70,7 @@ func TestModelOperationsEnforceConsumerKeyAndIsolateHeaders(t *testing.T) {
 
 		// 缺少调用密钥时直接拒绝，不触发上游调用。
 		service.client.Transport = rejectUnexpectedRequest(t)
-		if _, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`))); !errors.Is(err, ErrUnauthorized) {
+		if _, _, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`))); !errors.Is(err, ErrUnauthorized) {
 			t.Fatalf("missing consumer key error = %v, want ErrUnauthorized", err)
 		}
 
@@ -91,7 +91,7 @@ func TestModelOperationsEnforceConsumerKeyAndIsolateHeaders(t *testing.T) {
 
 		disallowed := modelParams([]byte(`{"model":"coding"}`))
 		disallowed.Authorization = []string{"Bearer " + restrictedKey}
-		if _, err := service.ChatCompletion(t.Context(), disallowed); !errors.Is(err, ErrForbidden) {
+		if _, _, err := service.ChatCompletion(t.Context(), disallowed); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("disallowed model error = %v, want ErrForbidden", err)
 		}
 
@@ -115,17 +115,17 @@ func TestModelOperationsEnforceConsumerKeyAndIsolateHeaders(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("{}"))}, nil
 		})
 
-		for _, call := range []func(context.Context, RequestParams) (*Response, error){service.ChatCompletion, service.CreateResponse} {
+		for _, call := range []func(context.Context, RequestParams) (*http.Response, ResolvedRoute, error){service.ChatCompletion, service.CreateResponse} {
 			params := modelParams([]byte(`{"model":"coding"}`))
 			params.Authorization = []string{"Bearer " + clientKey}
-			response, err := call(t.Context(), params)
+			response, route, err := call(t.Context(), params)
 			if err != nil {
 				t.Fatalf("authorized model operation error = %v, want nil", err)
 			}
 
 			readResponse(t, response)
-			if response.ConsumerName != "client-a" || response.RouteName != "team-a/coding/rule/0/match/0" {
-				t.Errorf("authorized response consumer/route = %q/%q, want client-a and the coding rule", response.ConsumerName, response.RouteName)
+			if route.ConsumerName != "client-a" || route.RouteName != "team-a/coding/rule/0/match/0" {
+				t.Errorf("authorized response consumer/route = %q/%q, want client-a and the coding rule", route.ConsumerName, route.RouteName)
 			}
 		}
 
@@ -139,7 +139,7 @@ func TestModelOperationsEnforceConsumerKeyAndIsolateHeaders(t *testing.T) {
 		service.client.Transport = rejectUnexpectedRequest(t)
 		revoked := modelParams([]byte(`{"model":"coding"}`))
 		revoked.Authorization = []string{"Bearer " + clientKey}
-		if _, err := service.ChatCompletion(t.Context(), revoked); !errors.Is(err, ErrUnauthorized) {
+		if _, _, err := service.ChatCompletion(t.Context(), revoked); !errors.Is(err, ErrUnauthorized) {
 			t.Errorf("revoked consumer key error = %v, want ErrUnauthorized", err)
 		}
 	})

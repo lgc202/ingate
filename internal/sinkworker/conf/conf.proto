@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package sinkworker.conf;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+import "pkg/accesslog/conf/connections.proto";
+
+option go_package = "github.com/lgc202/ingate/internal/sinkworker/conf;conf";
+
+// Bootstrap 配置访问日志消费的三个外部依赖及去重窗口。
+message Bootstrap {
+  pkg.accesslog.conf.Kafka kafka = 1 [(buf.validate.field).required = true];
+  pkg.accesslog.conf.ClickHouse clickhouse = 2 [(buf.validate.field).required = true];
+  Redis redis = 3 [(buf.validate.field).required = true];
+  google.protobuf.Duration dedup_ttl = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {seconds: 1}
+  ];
+}
+
+message Redis {
+  repeated string addresses = 1 [(buf.validate.field).repeated.min_items = 1];
+  string username = 2;
+  string password = 3;
+  string master_name = 4;
+  bool cluster_mode = 5;
+  bool tls = 6;
+  string tls_server_name = 7;
+  string sentinel_username = 8;
+  string sentinel_password = 9;
+}

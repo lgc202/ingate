@@ -133,7 +133,7 @@ func newRouteMatch(route dataplane.Route) (*routev3.RouteMatch, error) {
 	return match, nil
 }
 
-func newListener(port int32) (*listenerv3.Listener, error) {
+func newListener(port int32, accessLogEnabled bool) (*listenerv3.Listener, error) {
 	routerConfig, err := anypb.New(&routerv3.Router{})
 	if err != nil {
 		return nil, fmt.Errorf("marshal router filter: %w", err)
@@ -150,6 +150,12 @@ func newListener(port int32) (*listenerv3.Listener, error) {
 			ConfigType: &hcmv3.HttpFilter_TypedConfig{TypedConfig: routerConfig},
 		}},
 	}
+	if accessLogEnabled {
+		if err := configureAccessLog(hcm); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := hcm.ValidateAll(); err != nil {
 		return nil, fmt.Errorf("validate HTTP connection manager for port %d: %w", port, err)
 	}

@@ -36,9 +36,12 @@ init_config() {
     umask 077
     config_dir=$(mktemp -d "$repo_dir/.ingate-dev.XXXXXX")
     trap 'rm -rf "$config_dir"' EXIT
-    local mysql_password root_password
+    local mysql_password root_password clickhouse_setup_password clickhouse_reader_password clickhouse_writer_password
     mysql_password=$(openssl rand -hex 24)
     root_password=$(openssl rand -hex 24)
+    clickhouse_setup_password=$(openssl rand -hex 24)
+    clickhouse_reader_password=$(openssl rand -hex 24)
+    clickhouse_writer_password=$(openssl rand -hex 24)
 
     cat > "$config_dir/ca.cnf" <<'EOF'
 [req]
@@ -104,6 +107,9 @@ EOF
     cat > "$config_dir/compose.env" <<EOF
 MYSQL_ROOT_PASSWORD=$root_password
 MYSQL_PASSWORD=$mysql_password
+CLICKHOUSE_SETUP_PASSWORD=$clickhouse_setup_password
+CLICKHOUSE_READER_PASSWORD=$clickhouse_reader_password
+CLICKHOUSE_WRITER_PASSWORD=$clickhouse_writer_password
 EOF
     cat > "$config_dir/admin-api.yaml" <<EOF
 server:
@@ -122,7 +128,24 @@ redis:
   addrs: ['127.0.0.1:16379']
   db: 0
   ping_timeout: 3s
+clickhouse:
+  addresses: ['127.0.0.1:19090']
+  database: ingate
+  username: ingate_reader
+  password: '$clickhouse_reader_password'
 log: {level: debug, format: text, outputs: [stdout]}
+EOF
+    cat > "$config_dir/sink-worker.yaml" <<EOF
+kafka:
+  brokers: ['kafka:9092']
+clickhouse:
+  addresses: ['clickhouse:9000']
+  database: ingate
+  username: ingate_writer
+  password: '$clickhouse_writer_password'
+redis:
+  addresses: ['redis:6379']
+dedup_ttl: 691500s
 EOF
     cat > "$config_dir/controller-manager.yaml" <<EOF
 mysql:
@@ -229,6 +252,7 @@ case "${1:-help}" in
         exec ./bin/ingate-controller-manager --kubeconfig "$dev_dir/ingate.kubeconfig" \
             --config .dev/controller-manager.yaml --xds-bind-address 127.0.0.1:18000 \
             --ai-ingress-socket /run/ingate/ingress.sock --ai-egress-socket /run/ingate/egress.sock \
+            --access-log-socket /run/ingate/als.sock \
             --metrics-bind-address 127.0.0.1:18080 --health-probe-bind-address 127.0.0.1:18081
         ;;
     admin)

@@ -21,15 +21,16 @@ import (
 // 目标名称覆盖绑定与网络的全部内容，端点排序也与网络转换一致，可以直接按名称复用。
 // 每次候选仅保留当前使用的键，消息发布后只读，不保存调用方的可变集合。
 type aiTranslation struct {
-	resources      resourceSet
-	entries        map[entryKey]aiEntryTranslation
-	targets        map[string]aiTargetTranslation
-	ingressSocket  string
-	ingressCluster *clusterv3.Cluster
-	egressSocket   string
-	egressListener *listenerv3.Listener
-	egressTargets  []string
-	egressRoutes   *routev3.RouteConfiguration
+	accessLogEnabled bool
+	resources        resourceSet
+	entries          map[entryKey]aiEntryTranslation
+	targets          map[string]aiTargetTranslation
+	ingressSocket    string
+	ingressCluster   *clusterv3.Cluster
+	egressSocket     string
+	egressListener   *listenerv3.Listener
+	egressTargets    []string
+	egressRoutes     *routev3.RouteConfiguration
 }
 
 type aiEntryTranslation struct {
@@ -51,16 +52,17 @@ func (t *aiTranslation) compile(config aidataplane.Config, ingressSocket, egress
 	}
 
 	next := aiTranslation{
-		resources: resourceSet{ingressRoutes: make(map[entryKey][]*routev3.Route)},
-		entries:   make(map[entryKey]aiEntryTranslation),
-		targets:   make(map[string]aiTargetTranslation),
+		accessLogEnabled: t.accessLogEnabled,
+		resources:        resourceSet{ingressRoutes: make(map[entryKey][]*routev3.Route)},
+		entries:          make(map[entryKey]aiEntryTranslation),
+		targets:          make(map[string]aiTargetTranslation),
 	}
 	usedBackends := make(map[string]bool)
 	usedNetworks := make(map[string]bool)
 	for _, listener := range config.Listeners {
 		for _, host := range listener.Hosts {
 			key := entryKey{routeName: routeName(listener.Port), hostName: host.Name}
-			entry, err := t.entries[key].compile(listener.Port, host)
+			entry, err := t.entries[key].compile(listener.Port, host, t.accessLogEnabled)
 			if err != nil {
 				return aiTranslation{}, err
 			}
@@ -205,7 +207,7 @@ func (t *aiTranslation) addTarget(previous *aiTranslation, target string, networ
 }
 
 // compile 忽略由 AI Proxy 解释的模型匹配、上游路径等字段；Envoy 只需要固定接口和 MCP 精确路径。
-func (t aiEntryTranslation) compile(port int32, host aidataplane.Host) (aiEntryTranslation, error) {
+func (t aiEntryTranslation) compile(port int32, host aidataplane.Host, accessLogEnabled bool) (aiEntryTranslation, error) {
 	model := len(host.ModelRoutes) != 0
 	var paths []string
 	seen := make(map[string]bool, len(host.MCPRoutes))
@@ -227,14 +229,14 @@ func (t aiEntryTranslation) compile(port int32, host aidataplane.Host) (aiEntryT
 	next := aiEntryTranslation{model: model, paths: paths}
 	if model {
 		next.routes = append(next.routes,
-			newAIIngressRoute(port, host.Name, aidataplane.ModelChatCompletionsPath, "model"),
-			newAIIngressRoute(port, host.Name, aidataplane.ModelResponsesPath, "model"),
-			newAIIngressRoute(port, host.Name, aidataplane.ModelListPath, "model"),
+			newAIIngressRoute(port, host.Name, aidataplane.ModelChatCompletionsPath, "model", accessLogEnabled),
+			newAIIngressRoute(port, host.Name, aidataplane.ModelResponsesPath, "model", accessLogEnabled),
+			newAIIngressRoute(port, host.Name, aidataplane.ModelListPath, "model", false),
 		)
 	}
 
 	for _, path := range paths {
-		next.routes = append(next.routes, newAIIngressRoute(port, host.Name, path, "mcp"))
+		next.routes = append(next.routes, newAIIngressRoute(port, host.Name, path, "mcp", false))
 	}
 
 	return next, nil

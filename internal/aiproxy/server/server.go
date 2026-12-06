@@ -8,15 +8,25 @@ import (
 
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 
+	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/errno"
 	"github.com/lgc202/ingate/internal/aiproxy/handler"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
-// Handlers 保存当前实际实现的 AI Proxy HTTP 入口。
+// ModelLogReporter 接收模型日志，并统计缺少公网请求标识而无法关联的记录。
+type ModelLogReporter interface {
+	Begin() bool
+	End()
+	Enqueue(*alsv1.ModelLog)
+	SkipMissingIdentity()
+}
+
+// Handlers 保存 AI Proxy 的入站处理器与可选日志上报端。
 type Handlers struct {
 	ModelProxy *handler.ModelProxyHandler
 	MCPProxy   *handler.MCPProxyHandler
+	ModelLogs  ModelLogReporter
 }
 
 // New 注册模型固定操作与 MCP 通配入口，但不开始接受请求或运行 Loader。
@@ -28,17 +38,17 @@ func New(listener *net.UnixListener, handlers Handlers, logger *slog.Logger) *kr
 	routes.POST(
 		aidataplane.ModelChatCompletionsPath,
 		dispatchModel(handlers.ModelProxy.ChatCompletion, handlers.MCPProxy),
-		modelEntry(logger, aidataplane.ModelChatCompletionsPath),
+		modelEntry(logger, aidataplane.ModelChatCompletionsPath, handlers.ModelLogs),
 	)
 	routes.POST(
 		aidataplane.ModelResponsesPath,
 		dispatchModel(handlers.ModelProxy.CreateResponse, handlers.MCPProxy),
-		modelEntry(logger, aidataplane.ModelResponsesPath),
+		modelEntry(logger, aidataplane.ModelResponsesPath, handlers.ModelLogs),
 	)
 	routes.GET(
 		aidataplane.ModelListPath,
 		dispatchModel(handlers.ModelProxy.ListModels, handlers.MCPProxy),
-		modelEntry(logger, aidataplane.ModelListPath),
+		modelEntry(logger, aidataplane.ModelListPath, nil),
 	)
 	// MCP 入口路径由配置决定；固定模型路径也依赖 Envoy 已选择的协议，避免遮蔽 MCP-only 入口。
 	// 不限定方法，让精确路径整体接管：非 POST 由 Handler 返回 405，不落普通 HTTP 兜底。
@@ -59,10 +69,10 @@ func dispatchModel(model kratoshttp.HandlerFunc, mcp *handler.MCPProxyHandler) k
 }
 
 // modelEntry 根据 Envoy 的可信标记选择入口错误协议。模型访问记录覆盖入口校验。
-func modelEntry(logger *slog.Logger, operation string) kratoshttp.FilterFunc {
+func modelEntry(logger *slog.Logger, operation string, report ModelLogReporter) kratoshttp.FilterFunc {
 	return func(next http.Handler) http.Handler {
 		model := trustedEntry(errno.ErrInvalidModelEntry, encodeModelError)(next)
-		model = modelRequestLogging(logger, operation, model)
+		model = modelRequestLogging(logger, operation, model, report)
 		mcp := trustedEntry(errno.ErrInvalidMCPEntry, encodeMCPError)(next)
 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

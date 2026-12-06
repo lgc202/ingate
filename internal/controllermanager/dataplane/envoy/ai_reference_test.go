@@ -29,9 +29,9 @@ func buildAIResourcesReference(config aidataplane.Config, ingressSocket, egressS
 			key := entryKey{routeName: routeName(listener.Port), hostName: host.Name}
 			if len(host.ModelRoutes) != 0 {
 				resources.ingressRoutes[key] = append(resources.ingressRoutes[key],
-					newAIIngressRoute(listener.Port, host.Name, aidataplane.ModelChatCompletionsPath, "model"),
-					newAIIngressRoute(listener.Port, host.Name, aidataplane.ModelResponsesPath, "model"),
-					newAIIngressRoute(listener.Port, host.Name, aidataplane.ModelListPath, "model"),
+					newAIIngressRoute(listener.Port, host.Name, aidataplane.ModelChatCompletionsPath, "model", false),
+					newAIIngressRoute(listener.Port, host.Name, aidataplane.ModelResponsesPath, "model", false),
+					newAIIngressRoute(listener.Port, host.Name, aidataplane.ModelListPath, "model", false),
 				)
 			}
 
@@ -51,7 +51,7 @@ func buildAIResourcesReference(config aidataplane.Config, ingressSocket, egressS
 				if !entryPaths[route.Path] {
 					entryPaths[route.Path] = true
 					resources.ingressRoutes[key] = append(resources.ingressRoutes[key],
-						newAIIngressRoute(listener.Port, host.Name, route.Path, "mcp"),
+						newAIIngressRoute(listener.Port, host.Name, route.Path, "mcp", false),
 					)
 				}
 

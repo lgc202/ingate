@@ -13,4 +13,5 @@ discovery:
     private_key_file: /etc/ingate/discovery/tls.key
 envoy:
   egress_socket: /run/ingate/egress.sock
+access_log_socket: /run/ingate/als.sock
 log: {level: info, format: json, outputs: [stdout]}

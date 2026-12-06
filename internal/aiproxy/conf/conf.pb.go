@@ -33,9 +33,11 @@ type Bootstrap struct {
 	// envoy 配置模型请求使用的本地 Envoy 出口。
 	Envoy *Envoy `protobuf:"bytes,3,opt,name=envoy,proto3" json:"envoy,omitempty"`
 	// log 配置普通运行日志；省略时使用 info、JSON 和 stdout。
-	Log           *Log `protobuf:"bytes,4,opt,name=log,proto3" json:"log,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Log *Log `protobuf:"bytes,4,opt,name=log,proto3" json:"log,omitempty"`
+	// access_log_socket 配置本地 ALS。省略时不向采集服务上报。
+	AccessLogSocket string `protobuf:"bytes,5,opt,name=access_log_socket,json=accessLogSocket,proto3" json:"access_log_socket,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Bootstrap) Reset() {
@@ -94,6 +96,13 @@ func (x *Bootstrap) GetLog() *Log {
 		return x.Log
 	}
 	return nil
+}
+
+func (x *Bootstrap) GetAccessLogSocket() string {
+	if x != nil {
+		return x.AccessLogSocket
+	}
+	return ""
 }
 
 // Log 配置启动时固定的原生 slog 输出，不包含请求正文或上游响应。
@@ -516,12 +525,13 @@ var File_aiproxy_conf_conf_proto protoreflect.FileDescriptor
 
 const file_aiproxy_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x17aiproxy/conf/conf.proto\x12\faiproxy.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\xd8\x01\n" +
+	"\x17aiproxy/conf/conf.proto\x12\faiproxy.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\x84\x02\n" +
 	"\tBootstrap\x124\n" +
 	"\x06server\x18\x01 \x01(\v2\x14.aiproxy.conf.ServerB\x06\xbaH\x03\xc8\x01\x01R\x06server\x12=\n" +
 	"\tdiscovery\x18\x02 \x01(\v2\x17.aiproxy.conf.DiscoveryB\x06\xbaH\x03\xc8\x01\x01R\tdiscovery\x121\n" +
 	"\x05envoy\x18\x03 \x01(\v2\x13.aiproxy.conf.EnvoyB\x06\xbaH\x03\xc8\x01\x01R\x05envoy\x12#\n" +
-	"\x03log\x18\x04 \x01(\v2\x11.aiproxy.conf.LogR\x03log\"\xb7\x04\n" +
+	"\x03log\x18\x04 \x01(\v2\x11.aiproxy.conf.LogR\x03log\x12*\n" +
+	"\x11access_log_socket\x18\x05 \x01(\tR\x0faccessLogSocket\"\xb7\x04\n" +
 	"\x03Log\x127\n" +
 	"\x05level\x18\x01 \x01(\tB!\xbaH\x1er\x1cR\x00R\x05debugR\x04infoR\x04warnR\x05errorR\x05level\x12+\n" +
 	"\x06format\x18\x02 \x01(\tB\x13\xbaH\x10r\x0eR\x00R\x04jsonR\x04textR\x06format\x12<\n" +

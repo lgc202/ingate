@@ -30,10 +30,10 @@ type Publisher struct {
 }
 
 // NewPublisher 创建两类内存缓存，不监听网络或启动后台任务。
-func NewPublisher(aiIngressSocket, aiEgressSocket string, security *Security) *Publisher {
+func NewPublisher(aiIngressSocket, aiEgressSocket string, security *Security, options ...envoy.PublisherOption) *Publisher {
 	p := &Publisher{
 		security:    security,
-		envoy:       envoy.NewPublisher(aiIngressSocket, aiEgressSocket),
+		envoy:       envoy.NewPublisher(aiIngressSocket, aiEgressSocket, options...),
 		aiResources: newAIResourceCache(),
 	}
 	p.cache = &cachev3.MuxCache{

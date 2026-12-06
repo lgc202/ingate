@@ -10,6 +10,7 @@ import (
 
 // Handlers 保存 Admin API 需要注册的业务 Handler。
 type Handlers struct {
+	AccessLog             *handler.AccessLogHandler
 	Gateway               *handler.GatewayHandler
 	HTTPRoute             *handler.HTTPRouteHandler
 	Backend               *handler.BackendHandler
@@ -68,6 +69,9 @@ func New(
 
 	adminv1.RegisterBackendSecurityPolicyServiceHTTPServer(httpServer, handlers.BackendSecurityPolicy)
 	adminv1.RegisterBackendSecurityPolicyServiceServer(grpcServer, handlers.BackendSecurityPolicy)
+
+	adminv1.RegisterAccessLogServiceHTTPServer(httpServer, handlers.AccessLog)
+	adminv1.RegisterAccessLogServiceServer(grpcServer, handlers.AccessLog)
 
 	return httpServer, grpcServer
 }

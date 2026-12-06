@@ -17,6 +17,8 @@ message Bootstrap {
   Envoy envoy = 3 [(buf.validate.field).required = true];
   // log 配置普通运行日志；省略时使用 info、JSON 和 stdout。
   Log log = 4;
+  // access_log_socket 配置本地 ALS。省略时不向采集服务上报。
+  string access_log_socket = 5;
 }
 
 // Log 配置启动时固定的原生 slog 输出，不包含请求正文或上游响应。

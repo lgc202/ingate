@@ -14,12 +14,14 @@ import (
 
 	"github.com/lgc202/ingate/internal/aiproxy/conf"
 	"github.com/lgc202/ingate/internal/aiproxy/handler"
+	"github.com/lgc202/ingate/internal/aiproxy/pkg/accessreport"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/aiconfig"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/envoyclient"
 	"github.com/lgc202/ingate/internal/aiproxy/server"
 	"github.com/lgc202/ingate/internal/aiproxy/service/mcpproxy"
 	"github.com/lgc202/ingate/internal/aiproxy/service/modelproxy"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
+	"github.com/lgc202/ingate/internal/pkg/unixsocket"
 	"github.com/lgc202/ingate/internal/pkg/version"
 )
 
@@ -61,12 +63,28 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		}
 	}()
 
-	listener, err := listenUnix(config.GetServer().GetSocket())
+	var report server.ModelLogReporter
+	if socket := config.GetAccessLogSocket(); socket != "" {
+		reporter, err := accessreport.New(socket, logger)
+		if err != nil {
+			return err
+		}
+
+		reporter.Start(ctx)
+		defer func() {
+			if err := reporter.Close(); err != nil {
+				runErr = errors.Join(runErr, fmt.Errorf("close ALS client: %w", err))
+			}
+		}()
+		report = reporter
+	}
+
+	listener, err := unixsocket.Listen(config.GetServer().GetSocket())
 	if err != nil {
 		return err
 	}
 
-	app, closeIdle, err := newApp(ctx, config, listener, loader, logger)
+	app, closeIdle, err := newApp(ctx, config, listener, loader, logger, report)
 	if err != nil {
 		// 尚未移交给 Server；监听器的失败清理仍由取得它的 Run 负责。
 		return errors.Join(err, listener.Close())
@@ -92,6 +110,7 @@ func NewHTTPServer(
 	egressSocket string,
 	maxRequestBodyBytes int64,
 	logger *slog.Logger,
+	report server.ModelLogReporter,
 ) (*kratoshttp.Server, func(), error) {
 	client, err := envoyclient.New(egressSocket)
 	if err != nil {
@@ -112,7 +131,9 @@ func NewHTTPServer(
 		return nil, nil, fmt.Errorf("create MCP handler: %w", err)
 	}
 
-	httpServer := server.New(listener, server.Handlers{ModelProxy: modelProxyHandler, MCPProxy: mcpProxyHandler}, logger)
+	httpServer := server.New(listener, server.Handlers{
+		ModelProxy: modelProxyHandler, MCPProxy: mcpProxyHandler, ModelLogs: report,
+	}, logger)
 
 	return httpServer, client.CloseIdleConnections, nil
 }
@@ -123,6 +144,7 @@ func newApp(
 	listener *net.UnixListener,
 	loader *aiconfig.Loader,
 	logger *slog.Logger,
+	report server.ModelLogReporter,
 ) (*kratos.App, func(), error) {
 	httpServer, closeIdle, err := NewHTTPServer(
 		listener,
@@ -130,6 +152,7 @@ func newApp(
 		config.GetEnvoy().GetEgressSocket(),
 		config.GetServer().GetMaxRequestBodyBytes(),
 		logger,
+		report,
 	)
 	if err != nil {
 		return nil, nil, err

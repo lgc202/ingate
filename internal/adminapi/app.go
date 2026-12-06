@@ -17,6 +17,7 @@ import (
 	mysqlstore "github.com/lgc202/ingate/internal/adminapi/repository/mysql"
 	redisstore "github.com/lgc202/ingate/internal/adminapi/repository/redis"
 	"github.com/lgc202/ingate/internal/adminapi/server"
+	accesslogservice "github.com/lgc202/ingate/internal/adminapi/service/accesslog"
 	accountservice "github.com/lgc202/ingate/internal/adminapi/service/account"
 	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
 	backendservice "github.com/lgc202/ingate/internal/adminapi/service/backend"
@@ -29,6 +30,7 @@ import (
 	mcprouteservice "github.com/lgc202/ingate/internal/adminapi/service/mcproute"
 	modelrouteservice "github.com/lgc202/ingate/internal/adminapi/service/modelroute"
 	namespaceservice "github.com/lgc202/ingate/internal/adminapi/service/namespace"
+	"github.com/lgc202/ingate/internal/pkg/accesslog/clickhouse"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 	mysqlclient "github.com/lgc202/ingate/internal/pkg/mysql"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
@@ -117,7 +119,22 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		return fmt.Errorf("bootstrap initial admin: %w", err)
 	}
 
-	app := newApp(ctx, config, apiServerStore, mysqlStore, accountService, logger)
+	var accessLogStore repository.AccessLogStore
+	if logConfig := config.GetClickhouse(); logConfig != nil {
+		logDB, err := clickhouse.Open(logConfig)
+		if err != nil {
+			return fmt.Errorf("open access log reader: %w", err)
+		}
+
+		defer func() {
+			if err := logDB.Close(); err != nil {
+				runErr = errors.Join(runErr, fmt.Errorf("close access log reader: %w", err))
+			}
+		}()
+		accessLogStore = clickhouse.NewReader(logDB)
+	}
+
+	app := newApp(ctx, config, apiServerStore, mysqlStore, accountService, accessLogStore, logger)
 	if err := app.Run(); err != nil {
 		return fmt.Errorf("run Admin API: %w", err)
 	}
@@ -131,6 +148,7 @@ func newApp(
 	apiServerStore *apiserverstore.Store,
 	mysqlStore *mysqlstore.Store,
 	accountService *accountservice.Service,
+	accessLogStore repository.AccessLogStore,
 	logger *slog.Logger,
 ) *kratos.App {
 	gateways := repository.NewGateway(apiServerStore, mysqlStore)
@@ -171,6 +189,7 @@ func newApp(
 	accountHandler := handler.NewAccount(accountService)
 
 	handlers := server.Handlers{
+		AccessLog:             handler.NewAccessLog(accesslogservice.New(repository.NewAccessLog(accessLogStore))),
 		Gateway:               gatewayHandler,
 		HTTPRoute:             httpRouteHandler,
 		Backend:               backendHandler,

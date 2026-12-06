@@ -18,7 +18,7 @@ import (
 )
 
 // modelOperation 是模型创建操作共用的 Service 方法签名。
-type modelOperation func(context.Context, modelproxy.RequestParams) (*modelproxy.Response, error)
+type modelOperation func(context.Context, modelproxy.RequestParams) (*http.Response, modelproxy.ResolvedRoute, error)
 
 // ModelProxyHandler 读取模型请求并调用完整 Service 用例，将上游响应流式写回客户端。
 // 本 Handler 不创建 Transport、不注册路由，也不实现 Envoy 入口/出口身份协议。
@@ -141,34 +141,39 @@ func (h *ModelProxyHandler) proxyRequest(
 		return errno.ErrModelRequestReadFailed.WithCause(err)
 	}
 
-	upstream, err := operation(ctx, modelproxy.RequestParams{
+	params := modelproxy.RequestParams{
 		ListenerPort:  entry.port,
 		HostName:      entry.hostName,
 		Body:          body,
 		Accept:        request.Header.Values("Accept"),
 		Authorization: request.Header.Values("Authorization"),
-	})
-	if err != nil {
-		return toModelTransportError(err)
 	}
 
 	record := ModelRequestLogFromContext(ctx)
+	upstream, route, err := operation(ctx, params)
+	if err != nil {
+		if record != nil {
+			record.ResolvedRoute = route
+		}
+
+		return toModelTransportError(err)
+	}
+
 	if record != nil {
-		record.RouteName = upstream.RouteName
-		record.ConsumerName = upstream.ConsumerName
+		record.ResolvedRoute = route
 		record.StatusCode = upstream.StatusCode
 	}
 
-	// 常规请求日志使用 debug，只在该级别开启时观察响应中的用量。
-	if record != nil && h.logger.Enabled(ctx, slog.LevelDebug) {
+	// 采集服务与 debug 日志共享同一次用量读取。
+	if record != nil && record.CaptureUsage {
 		chatCompletion := request.URL.Path == aidataplane.ModelChatCompletionsPath
-		if usageReader := openai.NewUsageReader(upstream.Response, chatCompletion); usageReader != nil {
+		if usageReader := openai.NewUsageReader(upstream, chatCompletion); usageReader != nil {
 			upstream.Body = usageReader
 			defer func() { record.Usage = usageReader.Usage() }()
 		}
 	}
 
-	if err := writeUpstreamResponse(ctx, response, upstream.Response, h.logger); err != nil {
+	if err := writeUpstreamResponse(ctx, response, upstream, h.logger); err != nil {
 		// Server 记录中断结果；net/http 负责终止已经开始的响应。
 		panic(http.ErrAbortHandler)
 	}

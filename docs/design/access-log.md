@@ -1,0 +1,280 @@
+# 网关访问日志设计
+
+## 1. 目标与方案
+
+控制台按命名空间查询公网请求，展示入口响应、耗时、路由和上游。模型请求附带调用方、模型映射、流中断状态和已上报的 Token。概览使用预聚合数据展示请求趋势、HTTP 错误率、平均耗时和 Token 用量。首版面向运行监控和排障。计费与结算需要独立的计量及修正契约。
+
+| 决策 | 依据 |
+| --- | --- |
+| 公网 Envoy 和 AI Proxy 分别上报，由旁路 ALS 收集 | 两者各自知道入口结果和模型用量。共享请求 ID 即可关联，日志积压留在旁路。Agent Router 的示例从 Envoy 动态元数据取模型字段，适合其 Envoy 内的处理位置。 [Agent Router 访问日志示例](https://github.com/theagentrouter/agent-router/blob/2631be5128ff02d58ebcd10c1beb0b4a273308ef/examples/access-log/basic.yaml#L39-L62) |
+| ALS 内存直发 Kafka，断连时用本地磁盘缓冲 | 内存路径省一次磁盘写入，Kafka 和磁盘分别接住下游变慢、Broker 不可达时的积压。代价是落盘或投递前的内存记录可能随进程退出丢失。 [rsyslog 磁盘辅助队列](https://docs.rsyslog.com/doc/concepts/queues.html) |
+| 独立 Go 消费进程按分区串行组批，使用 Redis 去重 | OpenMeter 在写 ClickHouse 前去掉重复事件，写入确认后更新去重标记和 Kafka 位点。独立进程便于按分区扩容，也能直接控制 Redis、ClickHouse 和提交之间的顺序。Kafka Connect 自带消费与批写，采用它要另行适配这里的事件校验、去重和失败处理。 [OpenMeter 的方案演进](https://openmeter.io/blog/consistent-kafka-consumer) |
+| ClickHouse 在写入时聚合，异常时按日补算 | 预聚合避免看板扫描明细，也使晚到事件在入库后立即进入对应时间桶。常态去重交给消费者。低概率的统计偏差按范围修复，日常无需反复扫描留存明细。 [ClickHouse 增量物化视图](https://clickhouse.com/docs/concepts/features/materialized-views/incremental-materialized-view) |
+
+## 2. 总体架构
+
+```text
+HTTP   Client ─── Envoy (public) ────────────────────────── HTTP backend
+Model  Client ─── Envoy (public) ─── AI Proxy ─── Envoy (egress) ─── Model backend
+
+                  Envoy (public)       AI Proxy
+                        │                 │
+                    Envoy ALS v3      ModelLog RPC
+                        │                 │
+                        └─────┐     ┌─────┘
+                              ▼     ▼
+     Local disk queue ◀───── ingate-als ─────▶ Kafka
+          recovery └────────────▲                │
+                                                 ▼
+                         Redis ◀──────── ingate-sink-worker
+                                                 │
+                                                 ▼
+                                          ClickHouse events ───▶ ClickHouse minute stats
+                                                 │                        │
+                                                 └────────────┐   ┌───────┘
+                                                              ▼   ▼
+                                                             Admin API
+                                                                  │
+                                                                  ▼
+                                                               Console
+```
+
+每组数据面就近部署 `ingate-als`，Envoy 与 AI Proxy 经受保护的 Unix socket 上报日志。Controller 只给公网 Envoy 监听器配置 ALS。模型请求虽经过两次 Envoy，入口访问事件仍由公网 Envoy 产生一次。AI Proxy 使用自己的异步队列提交模型详情。日志接收、Kafka 投递和 ClickHouse 写入均在公网请求处理之外。未匹配路由的请求没有所属命名空间，命名空间日志与统计仅纳入可归属的入口请求。 [现有 Envoy ALS 接线](../../internal/controllermanager/dataplane/envoy/accesslog.go) · [现有 AI Proxy 上报](../../internal/aiproxy/pkg/accessreport/reporter.go)
+
+`ingate-sink-worker` 和 ALS 独立部署。Kafka 承接跨进程传输和积压，Redis 保存已入库事件的去重标记，ClickHouse 提供明细与预聚合结果。Admin API 沿用管理端鉴权和命名空间查询边界，使用独立的 ClickHouse 只读账号。 [管理端鉴权决策](../decisions/0004-admin-authentication.md) · [命名空间决策](../decisions/0013-namespaced-resources.md)
+
+## 3. 事件与 Kafka 契约
+
+### 3.1 请求和事件身份
+
+公网 Envoy 清除调用方传入的 `X-Request-ID`，生成 UUID，用于内部转发、公网响应和日志。命名空间来自 Controller 编译后的路由归属。AI Proxy 从受保护的入口取得这两个值。
+
+两类事件共用公网请求开始时间 `start_time`。公网入口启用 ALS 时，Envoy 为模型转发覆盖写入 `x-ingate-request-start-time`，值取 `%START_TIME%`。关闭 ALS 时移除该请求头，AI Proxy 缺少有效标识或可信时间时跳过该条模型日志。时间统一为 UTC 毫秒。 [Envoy 格式化指令](https://www.envoyproxy.io/docs/envoy/latest/configuration/advanced/substitution_formatter#supported-commands)
+
+| 对象 | 标识与语义 |
+| --- | --- |
+| 一次公网请求 | `namespace + request_id`。列表以它关联入口和模型详情。 |
+| 一条访问日志事件 | `namespace + request_id + access_log`。来源为公网 Envoy，记录 HTTP 状态及总耗时。 |
+| 一条模型日志事件 | `namespace + request_id + model_log`。来源为 AI Proxy，记录实际模型、已知 Token 和流结束结果。 |
+| Kafka 分区键 | `<namespace>/<request_id>`。同一请求的两类日志进入同一分区，各自保留事件身份。 |
+
+一次请求最多产生上述两种事件各一条。重试沿用原来的事件身份、开始时间和载荷。普通 HTTP 请求只有入口事件。模型日志可能先到或晚到。公网 HTTP 200 可与模型流中断同时出现。Token 未上报时保持缺失，已上报的 0 仍是有效值。
+
+### 3.2 消息格式与分区
+
+Topic 为 `ingate.access-logs.v1`，消费组为 `ingate-sink-worker`。一条消息保存一个 protobuf 事件。公共字段为 `namespace`、`request_id` 和 `google.protobuf.Timestamp start_time`，载荷使用 `oneof` 区分 `access_log` 和 `model_log`。两类载荷字段与明细表对应，Token 使用 `optional uint64`。本地 `ReportModelLogs` 协议同步增加公网请求开始时间。 [现有模型批量协议](../../api/als/v1/model_log.proto)
+
+生产端和磁盘回放共用同一个分区键及分区器。Topic v1 的分区数在使用期间固定，扩分区先规划 Topic 切换并排空旧链路，避免同一键在切换期间落入两个分区。同一分区按位点处理，两类事件的关联仍允许乱序到达。Topic 采用 `cleanup.policy=delete`，因为共享分区键下允许保留两条不同事件，生产部署预建 Topic，并用 TLS、SASL 和独立账号限制访问。 [Kafka 分区与顺序](https://kafka.apache.org/intro) · [OpenMeter 分区策略](https://openmeter.io/blog/consistent-kafka-consumer#idempotent-processing)
+
+ALS 从 Envoy 和模型载荷提取明细表所需字段。请求路径去掉查询字符串并按现有规则截断，事件只携带表中列出的诊断字段。消费端校验协议、命名空间、UUID、开始时间、事件类型和分区键。原始载荷留在源 Topic 的保留期内供故障排查。 [现有 ALS 字段处理](../../internal/als/server.go)
+
+## 4. ALS 投递与磁盘队列
+
+1. ALS 校验并把记录交给有界队列。模型 RPC 成功表示整批被接收，队列无法为整批预留空间时返回可重试错误。AI Proxy 继续使用异步上报及有限重试。Envoy ALS 流没有逐批持久化确认，队列用尽时新到事件计数后丢弃。 [Envoy ALS v3 协议](https://www.envoyproxy.io/docs/envoy/latest/api-v3/service/accesslog/v3/als.proto)
+2. ALS 一次向 `franz-go` 提交一个有界批次。Kafka 客户端按分区组批，使用幂等生产并逐条返回投递结果。按生产基线配置 `acks=all`、三副本、`min.insync.replicas=2`。Kafka 确认后释放内存中的对应事件。队列预算包含已接收、在途、待写盘事件及客户端缓冲。 [Kafka 生产者配置](https://kafka.apache.org/41/configuration/producer-configs/) · [Kafka Topic 配置](https://kafka.apache.org/41/configuration/topic-configs/)
+3. 退避重试、已有磁盘积压或内存达到高水位时，待投递事件写入 ALS 独占持久卷上的 bbolt 队列。等待正常确认期间，低水位的新批次仍留在内存。发送端优先按磁盘序号读取，积压清空且内存低于高水位后返回直发。 [bbolt 事务实现](https://github.com/etcd-io/bbolt/blob/v1.5.0/tx.go) · [仓库依赖](../../go.mod)
+4. bbolt 按递增序号保存编码后的消息键和值。同步提交写事务后释放内存副本。ALS 同时只发送一批，Kafka 异步回调与磁盘入队各自推进。发送前用短读事务复制一批记录，Kafka 确认后才删除对应条目。写盘失败时保留待发记录，磁盘没有更早的积压时可以直接重试 Kafka。ALS 和 Sink Worker 的死信生产均允许取消在途确认。Kafka 已接收但调用方未收到确认，或确认后在删盘前退出，恢复时可能再次发布同一事件。 [franz-go 投递取消](https://github.com/twmb/franz-go/blob/v1.22.4/pkg/kgo/config.go#L1240-L1268)
+
+磁盘满或写盘失败时优先保留已有磁盘积压，新事件使用剩余内存额度，耗尽后按协议拒收或丢弃。删除 bbolt 条目可复用页，告警依据卷的可写空间与文件物理占用。开发环境按 Envoy、AI Proxy、ALS、Sink Worker 的顺序停止。ALS 持有本地队列的独占锁后，检查私有目录中同用户且已无法连接的残留 socket，再重新绑定。正常停止先停止接收，再收集在途投递结果并尝试落盘。突然退出可能丢失仍仅存在于内存中的记录。
+
+## 5. Kafka 消费与写入确认
+
+### 5.1 按分区串行消费
+
+`ingate-sink-worker` 直接使用 `franz-go` 管理批次和位点，使用 `clickhouse-go/v2` 批量写入。Redis 复用项目的 `UniversalClient`，Redis Cluster 下以每条 key 一个命令的 pipeline 执行批查和批写，并按命令结果区分不存在、成功和错误。组合根负责连接探测与关闭。 [franz-go 消费组](https://pkg.go.dev/github.com/twmb/franz-go/pkg/kgo) · [ClickHouse Go 驱动](https://clickhouse.com/integrations/go) · [项目 Redis 客户端](../../internal/pkg/redis/redis.go) · [Redis 接入决策](../decisions/0007-redis-client-lifecycle.md)
+
+同一个分区一次只处理一批，正常持有期间由消费组分配给一个消费者。相同事件进入同一分区后，同批副本可在内存中去重，后续批次可以看到前一批写入的 Redis 标记。如果两个副本落入不同分区，两个进程可能同时查到 Redis 中没有该 key，随后各自写入 ClickHouse。不同请求可分布到不同分区并行处理，同一请求的两类事件仍分别去重。 [OpenMeter 生产分区键与去重约束](https://github.com/openmeterio/openmeter/blob/main/openmeter/ingest/kafkaingest/collector.go#L132-L163)
+
+### 5.2 批次处理
+
+1. 拉取有界批次，关闭自动提交。同一分区按位点校验，以完整事件身份在批内去重，再从 Redis 查已写入标记。可以确定为永久无效的记录发到 `ingate.access-logs.dlq.v1`，保存源 Topic、分区、位点和错误类别，等待 Kafka 确认。Redis 读取失败时该批暂不落库，等待有界重试或让进程退出后重新消费。
+2. 将新事件批量写入明细表。使用 `async_insert=0` 同步 INSERT，并设置 `materialized_views_ignore_errors=0` 保留视图写入错误。使用复制表时按配置等待写入确认，相同逻辑分片的 worker 使用同一组表。ClickHouse 拒绝写入、响应超时或成功状态无法确认时，保留原 Redis 状态和受影响位点，等待重试。
+3. ClickHouse 确认后，写入 Redis 标记 `ingate:access-log:v1:<namespace>/<request_id>/<event_type>` 并设置 TTL。标记表示事件已写入。Redis 批写失败时，已完成 ClickHouse 写入及死信确认的批次仍尝试同步提交 Kafka 位点，并记录失败的标记范围。这样可以保住正常消费组进度。缺标记的事件若随后由上报端重新发布，仍有重复风险。
+4. 只提交该分区已处理的连续前缀。若位点 410 已处理、411 未确认，即使 412 已写入，Kafka 的下一读取位置最多是 411。带 `BlockRebalanceOnPoll` 的拉取、写入和同步提交使用同一个有界处理预算，处理完成或放弃后释放重平衡阻塞。失败退出后的接任实例从 Kafka 已提交位点恢复。保留期导致位点越界时停止并告警。
+
+```mermaid
+sequenceDiagram
+    participant K as Kafka
+    participant W as Sink Worker
+    participant R as Redis
+    participant C as ClickHouse
+    W->>K: 拉取同一分区的一批事件
+    W->>W: 校验并按事件身份去重
+    W->>R: 批查已入库标记
+    R-->>W: 返回命中结果
+    W->>C: 同步写入未命中的事件
+    Note right of C: 插入块增量聚合到分钟表
+    C-->>W: 确认写入
+    W->>R: 写入带 TTL 的标记
+    R-->>W: 返回各标记的结果
+    W->>K: 提交已完成的连续位点
+```
+
+Worker 只接受保留期内及最多快于当前时钟 5 分钟的事件。Redis 去重 TTL 至少为 8 天 5 分钟，覆盖这些事件可能自动重放的完整窗口。上线前按实测每天的事件量估算标记容量。历史回放超过该窗口时按维护作业处理。Redis 淘汰和故障切换可能使标记消失，生产为去重数据预留独立容量并配置 `noeviction`。 [OpenMeter 批次确认与异常处理](https://github.com/openmeterio/openmeter/blob/f4015e466d486b41285a8e247d80a09664fcb756/openmeter/sink/sink.go#L319-L369)
+
+### 5.3 失败后的可见结果
+
+| 故障位置 | 恢复与影响 |
+| --- | --- |
+| ClickHouse 写入前失败或不可达 | Redis 和位点保持原状。Kafka 保存积压，恢复后重新消费。 |
+| ClickHouse 已接收，INSERT 响应丢失或明细与视图写入结果不一致 | 重试已提交状态不明的批次，明细或统计可能发生部分写入。记录批次并核对受影响的时间范围。 |
+| ClickHouse 成功，Redis 标记成功，Kafka 提交失败 | 重读时命中 Redis，标记在有效期内可跳过已入库事件。 |
+| ClickHouse 成功，Redis 标记与 Kafka 位点都未保存 | 重读时可能写入第二次。明细列表仍按请求归并，增量统计可能多计。已知故障记录批次，突然退出由进程重启和消费组恢复线索排查。 |
+| Redis 标记失败，Kafka 提交成功 | 原位点通常无需重读。随后重新发布到另一位点的同一事件，可能再次入库。 |
+| ALS 或 AI Proxy 突然退出 | 仍在内存且尚未落盘或投递的记录可能缺失。已到达的入口事件照常展示，缺少模型详情时留空。 |
+| ALS 确认 Kafka 写入后暂时无法删除磁盘条目 | 当前进程保留已确认的磁盘序号并重试删除。处理到该位置时会等待磁盘恢复。 |
+
+正常停机停止拉取后，已拉取的批次仍可在 25 秒处理预算内完成确认。这条链路按至少一次交付处理已进入 Kafka 的有效事件，重复由分区内串行和 Redis 标记控制。ClickHouse INSERT 与依赖视图的超时可能留下不确定结果，后台合并明细也不会撤销已经写入分钟表的计数。 [ClickHouse INSERT 重试限制](https://clickhouse.com/docs/concepts/features/operations/insert/deduplicating-inserts-on-retries#limitations)
+
+## 6. ClickHouse 存储与查询
+
+### 6.1 事件明细
+
+明细一行保存一个事件，字段对应 [Admin API 访问日志协议](../../api/admin/v1/accesslog.proto)。HTTP 方法、路径、状态、耗时、集群和响应原因来自公网 Envoy。模型路由、调用方、模型服务、模型名、用量和流结果来自 AI Proxy。`route_name` 按类型保存各自观察到的路由。类型无关字段使用默认值，未知 Token 保持 `NULL`，HTTP 状态码 `0` 表示未记录到响应状态。
+
+```sql
+CREATE TABLE access_log_events
+(
+    namespace LowCardinality(String),
+    request_id UUID,
+    start_time DateTime64(3, 'UTC'),
+    event_type Enum8('access_log' = 1, 'model_log' = 2),
+    method LowCardinality(String),
+    path String,
+    status_code UInt16,
+    duration_ms UInt64,
+    route_name String,
+    upstream_cluster String,
+    response_detail String,
+    consumer_name String,
+    backend_name String,
+    requested_model String,
+    upstream_model String,
+    input_tokens Nullable(UInt64),
+    output_tokens Nullable(UInt64),
+    interrupted Bool,
+    reason String
+)
+ENGINE = ReplacingMergeTree
+PARTITION BY toDate(start_time)
+ORDER BY (namespace, start_time, request_id, event_type)
+TTL toDateTime(toDate(start_time), 'UTC') + INTERVAL 8 DAY;
+```
+
+DDL 使用单分片本地表语法。明细示例保留当天与之前七个完整 UTC 日，生产按查询和补算需求定值。消费端对已超出明细保留期的事件登记死信原因，避免旧记录写入后立即过期。自建多副本部署分别使用复制版表引擎。`ReplacingMergeTree` 以完整排序键合并重复行，共享的公网开始时间保证同一事件重放仍命中相同分区与排序键。需要立即读去重后的明细时，用查询归并或按范围使用 `FINAL`。 [ReplacingMergeTree](https://clickhouse.com/docs/engines/table-engines/mergetree-family/replacingmergetree)
+
+### 6.2 分钟统计
+
+统计粒度为 `namespace + UTC 分钟`，时间取公网请求开始时间。公网事件贡献请求数、状态次数和总耗时，模型事件贡献已上报 Token。模型日志独立到达也可贡献用量，晚到事件在写入时补进原来的分钟。每项 Token 分别保存总量和已知样本数，以区分「上报了 0」和「没有上报」。
+
+```sql
+CREATE TABLE access_log_minute_stats
+(
+    namespace LowCardinality(String),
+    minute_start DateTime('UTC'),
+    request_count UInt64,
+    response_4xx_count UInt64,
+    response_5xx_count UInt64,
+    duration_ms_sum UInt64,
+    input_tokens_sum UInt64,
+    input_tokens_count UInt64,
+    output_tokens_sum UInt64,
+    output_tokens_count UInt64
+)
+ENGINE = SummingMergeTree
+PARTITION BY toDate(minute_start)
+ORDER BY (namespace, minute_start)
+TTL toDateTime(toDate(minute_start), 'UTC') + INTERVAL 31 DAY;
+
+CREATE MATERIALIZED VIEW access_log_minute_mv
+TO access_log_minute_stats
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT
+    namespace,
+    toDateTime(toStartOfMinute(start_time), 'UTC') AS minute_start,
+    countIf(event_type = 'access_log') AS request_count,
+    countIf(event_type = 'access_log' AND status_code BETWEEN 400 AND 499) AS response_4xx_count,
+    countIf(event_type = 'access_log' AND status_code BETWEEN 500 AND 599) AS response_5xx_count,
+    sumIf(duration_ms, event_type = 'access_log') AS duration_ms_sum,
+    sumIf(ifNull(input_tokens, toUInt64(0)), event_type = 'model_log') AS input_tokens_sum,
+    countIf(event_type = 'model_log' AND isNotNull(input_tokens)) AS input_tokens_count,
+    sumIf(ifNull(output_tokens, toUInt64(0)), event_type = 'model_log') AS output_tokens_sum,
+    countIf(event_type = 'model_log' AND isNotNull(output_tokens)) AS output_tokens_count
+FROM access_log_events
+GROUP BY namespace, minute_start
+HAVING request_count > 0 OR input_tokens_count > 0 OR output_tokens_count > 0;
+```
+
+物化视图对每个新写入块计算局部和，`SummingMergeTree` 在后台合并相同分钟的行。查询用 `sum` 合并尚未后台合并的部分结果。使用有权读取明细和写入统计表的固定账号安装视图，Worker 账号只需向明细表插入。分钟统计保留 31 个 UTC 自然日，覆盖浏览器时区下近 30 个自然日可能跨越的 UTC 分区。已有库通过 `ALTER TABLE access_log_minute_stats MODIFY TTL toDateTime(toDate(minute_start), 'UTC') + INTERVAL 31 DAY` 更新保留期。已过期的统计无法通过调整 TTL 恢复。 [ClickHouse 增量物化视图](https://clickhouse.com/docs/concepts/features/materialized-views/incremental-materialized-view) · [修改 TTL](https://clickhouse.com/docs/reference/statements/alter/ttl)
+
+### 6.3 控制台查询
+
+- **请求列表。** 沿用 `GET /api/admin/v1/namespaces/{namespace}/access-logs`。查询强制执行明细留存边界，再按命名空间、`[start_time, end_time)`、游标及筛选条件缩小范围。普通查询先按 `start_time DESC, request_id DESC` 选取一页去重后的入口请求。按模型或调用方筛选时，ClickHouse 按排序键前缀归并候选，保留入口和模型条件均匹配的请求再分页。两种查询都只为页内候选读取详情。模型趋势和用量分组跳转会预填请求类型、时间或相应模型筛选项，用户可以直接修改。游标用毫秒时间与 UUID 编码为 32 字符的 Base64URL。
+- **概览。** 新增 `GET /api/admin/v1/namespaces/{namespace}/access-log-stats`，接收 `start_time`、`end_time`、`granularity`（分钟、小时、日）和用于自然日分组的 IANA `time_zone`，默认 UTC。返回区间汇总和按时间排序的统计桶。区间首尾以整分钟为界，自然日按控制台时区确定边界并换算为 UTC。请求和各类状态次数求和，平均耗时用 `sum(duration_ms_sum) / sum(request_count)`，错误率用对应状态次数除以请求数。请求数为 0 时平均耗时与错误率留空。Token 样本数为 0 时对应总量留空。控制台名称使用「已上报 Token」。
+
+请求列表默认每页 20 条，控制台可选 10、20 或 50 条。切换每页条数时保留筛选条件，并从第一页重新查询。
+
+例如 `dev` 的 `R1` 先到模型事件，携带 120 输入与 30 输出 Token。分钟统计先显示这笔用量。入口事件到达后，列表显示 HTTP 200、320 毫秒和 120／30 Token，分钟统计的请求数加一。两类事件的写入顺序不影响最终结果。
+
+网关流量和模型用量默认查询浏览器时区的当天，按小时展示。近 7、15、30 天均包含当天，按浏览器时区的自然日分组。图表只为仍有明细保留的时间段提供请求日志入口。
+
+### 6.4 模型用量分组
+
+`model_usage_minute_stats` 按命名空间、UTC 分钟、对外模型、上游模型和调用方预聚合。物化视图只处理上报了输入或输出 Token 的模型事件，分别累加两种 Token 及各自样本数。样本数为零时该项显示为空。统计保留 31 个 UTC 自然日。
+
+`GET /api/admin/v1/namespaces/{namespace}/model-usage` 接收整分钟的 `[start_time, end_time)` 和一个 `group_by`。页面沿用模型用量趋势的日期范围，按对外模型、上游模型或调用方展示已上报总 Token 最多的 20 组。调用方按资源标识聚合，使用当前展示名称。点击分组查看同一维度值在明细留存期内的请求。
+
+已有库升级时先安装新增统计表、物化视图和读取权限，再恢复写入。需要补齐仍在留存期的历史分组时，按第 7 节从 `access_log_events FINAL` 重建分区。较早日期没有可用于恢复维度的明细，原有总量仍可查询。
+
+## 7. 异常定位与按需补算
+
+运维在 ClickHouse 写入状态不明、Redis 标记与 Kafka 提交异常、消费者异常退出或人工回放后检查影响范围。消费者可记录 Topic、分区、批次位点范围、最早和最晚的请求时间、失败阶段。突然退出可能来不及记录当批，结合容器退出时间、Kafka 已提交位点和恢复后的消费范围缩小查询区间。告警提示可能不一致，需比对后才能确认。首版把检测放在故障排查和回放流程中。
+
+1. **先核对明细。** 消费追平后优雅停止该逻辑分片的写入者，确认没有在途 INSERT，并核对目标 UTC 日的明细完整性和副本状态。事件漏入库且 Kafka 源消息仍保留时，先按分区和位点补齐有效事件，再追平并暂停写入。
+2. **重算两张统计表。** [单日对账 SQL](../../deploy/clickhouse/reconcile-access-log-day.sql) 接收 `day`、`stage` 和 `usage_stage`。它读取所有命名空间的该日去重明细，分别写入总量和分组暂存表，并返回两个结果集中有差异的行。重跑时使用新的暂存表名。
+3. **在同一维护窗口替换。** 核对暂存数据后，为 `access_log_minute_stats` 和 `model_usage_minute_stats` 分别执行 `REPLACE PARTITION`。某张表的重算结果为空，且核对确认正式分区多出记录时，删除该分区。两张表完成替换及复查后再恢复写入。ClickHouse 分别提交两次替换，维护中查询可能看到只修复了一张表的中间结果。明细已不完整的日期保留原统计并记录偏差。 [ClickHouse REPLACE PARTITION](https://clickhouse.com/docs/reference/statements/alter/partition#replace-partition)
+
+两张暂存表都有数据时，在日志数据库中使用第 2 步传入的同一日期和表名执行以下语句。
+
+```sql
+ALTER TABLE access_log_minute_stats REPLACE PARTITION {day:Date} FROM {stage:Identifier};
+ALTER TABLE model_usage_minute_stats REPLACE PARTITION {day:Date} FROM {usage_stage:Identifier};
+```
+
+例如 `dev` 的 10:03 本应有一笔 120 Token。重放后，分钟表显示 240，明细 `FINAL` 重算仍是 120。使用完整 UTC 日的去重明细重建该日分区，10:03 恢复到 120，其余分钟也按各自明细重新生成。只合并或删除明细重复行不会修正分钟表。
+
+## 8. 部署与观测
+
+ALS 可随数据面独立启动。Kafka 暂不可用时，ALS 仍可以接收日志并写入本地队列。Sink Worker 在 Kafka Topic、ClickHouse 日志表及物化视图和 Redis 就绪后启动，Admin API 使用只读账号查询。ClickHouse 一份逻辑分片负责整个日志数据集，生产按可用性需求部署副本，开发可运行单节点。ALS 独占本地持久卷，Sink Worker 无本地持久状态，副本上限随 Kafka 分区数确定。正式链路从启用后新采集的事件开始。
+
+| 位置 | 主要观察项 |
+| --- | --- |
+| ALS | 两类接收及丢弃数、内存队列占用、磁盘占用、最老积压年龄、未确认的 Kafka 投递。 |
+| Kafka 与 Worker | 分区 lag、最老未提交消息年龄、批写耗时、Redis 读写错误和去重命中数、位点提交错误、进程重启、死信数。 |
+| ClickHouse 与查询 | 明细和分钟表写入错误、按日分区大小、查询扫描量和延迟、日志与请求的可见时差、已知模型请求的详情缺失率。 |
+
+磁盘缓冲秒数按可写物理字节数除以断连时磁盘实际净增长字节每秒估算。恢复时间按积压记录数除以「成功提交记录每秒减去新到记录每秒」估算，净速率必须为正。Kafka 保留时长覆盖故障加追赶的时间。Redis 活跃键数约为每秒新事件数乘 TTL 秒数，模型请求通常贡献两个键，容量还要乘实测单键占用及副本系数。例如每秒 3,000 个事件、TTL 一小时，稳态约有 1,080 万键。一小时只是容量示例。以实际保留窗口和峰值负载定值。
+
+## 9. 实现与验收
+
+已在开发接线上贯通 ALS、Kafka、Redis、ClickHouse、Admin API 和控制台。 [开发环境运行说明](../development.md#数据面边界)
+
+1. **上报和投递。** 核对公网 HTTP 与模型请求的 UUID、命名空间和共享开始时间。验证外部同名请求头被覆盖、内网 Envoy 不重复上报、输入日志字段符合契约。分别模拟 Kafka 写入前断连与确认丢失，验证落盘、重启重发、磁盘满和请求仍可正常代理。
+2. **消费和明细。** 在真实 Kafka 上验证同一事件始终进入同一分区，同批和跨批重投各写一次，另一事件类型同请求 ID 也会独立写入。验证死信确认、位点连续性、重平衡，以及 Redis 读失败时位点保持。覆盖两类事件乱序、命名空间隔离、同毫秒分页、未知和零用量。
+3. **聚合和修正。** 验证增量统计、晚到事件、后台未合并时的查询，以及跨分钟的耗时和 Token 计算。用一笔 120 Token 在 ClickHouse 写入后、Redis 标记和 Kafka 提交前终止 Worker。重启后检查偏差可被定位、按日补算后恢复到 120，并验证相邻日期和其他命名空间结果。另测 ClickHouse 响应丢失和视图写入错误。
+4. **环境验收。** 使用目标负载测量 Redis 键容量、磁盘缓冲、积压追赶、写入对查询的影响、复制同步及补算耗时。单机 SQL 实验只覆盖表、聚合与修复语义，真实 Kafka／Redis／ClickHouse 联调和故障演练作为正式链路的验收依据。
+
+已在单节点 ClickHouse 验证 DDL、增量聚合与按日替换。Go 集成测试使用真实 Kafka、Redis 和 ClickHouse，从本地 ALS 的两种 RPC 入口检查关联查询、跨批重发去重、迟到用量和自然日汇总。测试要求用独立 Kafka 消费组环境和可丢弃的存储实例。
+
+另在独立环境停止 Kafka 后向 ALS 上报两条模型事件。强制终止 ALS 后，bbolt 中仍有两条记录。恢复 Kafka 并启动同一 ALS 实例后，残留套接字正常恢复，两条事件均从磁盘重放。
+
+使用独立开发容器暂停 Redis 写命令，在 ClickHouse 统计出现 120 Token 后终止 Sink Worker，确认 Redis 标记尚未建立。解除暂停并启动同一消费组后观察到重放，统计变为 240，执行单日对账和分区替换后恢复到 120。这个实验覆盖单节点的崩溃窗口，复制与目标吞吐另按部署环境验收。
+
+```sh
+INGATE_LOG_TEST_KAFKA="$test_kafka_addr" \
+INGATE_LOG_TEST_CLICKHOUSE="$test_clickhouse_addr" \
+INGATE_LOG_TEST_READER_PASSWORD="$test_reader_password" \
+INGATE_LOG_TEST_WRITER_PASSWORD="$test_writer_password" \
+INGATE_LOG_TEST_REDIS="$test_redis_addr" \
+go test -tags=integration ./internal/als -run '^TestLogDelivery$' -count=1
+```

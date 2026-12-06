@@ -1,0 +1,9 @@
+kafka:
+  brokers: ["127.0.0.1:19092"]
+clickhouse:
+  addresses: ["127.0.0.1:19090"]
+  database: ingate
+  username: ingate_writer
+redis:
+  addresses: ["127.0.0.1:16379"]
+dedup_ttl: 691500s

@@ -36,7 +36,7 @@ func TestChatCompletionSendsPreparedRequest(t *testing.T) {
 			Body: body, Accept: []string{"text/event-stream", "application/json"},
 		}
 
-		response, err := service.ChatCompletion(t.Context(), params)
+		response, _, err := service.ChatCompletion(t.Context(), params)
 		if err != nil {
 			t.Fatalf("ChatCompletion(coding) error = %v", err)
 		}
@@ -77,7 +77,7 @@ func TestChatCompletionWithoutModelOverride(t *testing.T) {
 		body := []byte("{\n  \"model\": \"coding\", \"vendor\": true\n}")
 		original := bytes.Clone(body)
 
-		response, err := service.ChatCompletion(t.Context(), modelParams(body))
+		response, _, err := service.ChatCompletion(t.Context(), modelParams(body))
 		if err != nil {
 			t.Fatalf("ChatCompletion(no override) error = %v", err)
 		}
@@ -98,7 +98,7 @@ func TestChatCompletionUsesConfiguredEscapedPrefix(t *testing.T) {
 		*config = *compiled
 		service, _ := runTestService(t, config)
 
-		response, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
+		response, _, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
 		if err != nil {
 			t.Fatalf("ChatCompletion(escaped prefix) error = %v", err)
 		}
@@ -116,14 +116,14 @@ func TestChatCompletionRejectsInvalidRequests(t *testing.T) {
 		service, _ := runTestService(t, fixtureConfig(t))
 		service.client.Transport = rejectUnexpectedRequest(t)
 		for _, body := range []string{"", `null`, `{}`, `{"Model":"coding"}`, `{"model":""}`, `{"model":123}`, `{"model":"coding","model":"other"}`} {
-			response, err := service.ChatCompletion(t.Context(), modelParams([]byte(body)))
+			response, _, err := service.ChatCompletion(t.Context(), modelParams([]byte(body)))
 
 			if response != nil || !errors.Is(err, ErrInvalidArgument) {
 				t.Errorf("ChatCompletion(%q) = (%v, %v), want nil and ErrInvalidArgument", body, response, err)
 			}
 		}
 
-		_, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":123}`)))
+		_, _, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":123}`)))
 
 		if _, ok := errors.AsType[*json.UnmarshalTypeError](err); !ok {
 			t.Errorf("ChatCompletion(numeric model) error = %v, want original JSON type error", err)
@@ -150,7 +150,7 @@ func TestChatCompletionDoesNotCrossEntries(t *testing.T) {
 		} {
 			params := RequestParams{ListenerPort: tt.port, HostName: tt.host, Body: []byte(tt.body)}
 
-			response, err := service.ChatCompletion(t.Context(), params)
+			response, _, err := service.ChatCompletion(t.Context(), params)
 
 			if response != nil || !errors.Is(err, ErrModelNotFound) || !errors.Is(err, aiconfig.ErrModelRouteNotFound) {
 				t.Errorf("ChatCompletion(%s) = (%v, %v), want unmatched entry without outbound request", tt.name, response, err)
@@ -173,7 +173,7 @@ func TestChatCompletionDoesNotFallThroughUnavailableBackend(t *testing.T) {
 		service, _ := runTestService(t, config)
 		service.client.Transport = rejectUnexpectedRequest(t)
 
-		response, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
+		response, _, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
 
 		if response != nil || !errors.Is(err, ErrUnavailable) || !errors.Is(err, aiconfig.ErrModelBackendUnavailable) {
 			t.Errorf("ChatCompletion(unavailable first match) = (%v, %v), want original backend error without fallback", response, err)
@@ -186,7 +186,7 @@ func TestChatCompletionConfigurationChanges(t *testing.T) {
 		config := fixtureConfig(t)
 		service, source := runTestService(t, config)
 		params := modelParams([]byte(`{"model":"coding"}`))
-		previous, err := service.ChatCompletion(t.Context(), params)
+		previous, _, err := service.ChatCompletion(t.Context(), params)
 		if err != nil {
 			t.Fatalf("ChatCompletion(initial configuration) error = %v", err)
 		}
@@ -201,7 +201,7 @@ func TestChatCompletionConfigurationChanges(t *testing.T) {
 
 		synctest.Wait()
 
-		current, err := service.ChatCompletion(t.Context(), params)
+		current, _, err := service.ChatCompletion(t.Context(), params)
 		if err != nil {
 			t.Fatalf("ChatCompletion(updated configuration) error = %v", err)
 		}
@@ -221,7 +221,7 @@ func TestChatCompletionConfigurationChanges(t *testing.T) {
 		synctest.Wait()
 		service.client.Transport = rejectUnexpectedRequest(t)
 
-		response, err := service.ChatCompletion(t.Context(), params)
+		response, _, err := service.ChatCompletion(t.Context(), params)
 
 		if response != nil || !errors.Is(err, ErrModelNotFound) {
 			t.Errorf("ChatCompletion(removed routes) = (%v, %v), want model not found without outbound request", response, err)
@@ -239,20 +239,20 @@ func TestModelOperationsBeforeConfigurationAndCancelled(t *testing.T) {
 
 	for _, tt := range []struct {
 		name string
-		call func(context.Context, RequestParams) (*Response, error)
+		call func(context.Context, RequestParams) (*http.Response, ResolvedRoute, error)
 	}{
 		{name: "ChatCompletion", call: service.ChatCompletion},
 		{name: "CreateResponse", call: service.CreateResponse},
 	} {
-		response, err := tt.call(t.Context(), RequestParams{})
+		response, route, err := tt.call(t.Context(), RequestParams{})
 
-		if response != nil || !errors.Is(err, ErrUnavailable) {
+		if response != nil || route != (ResolvedRoute{}) || !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%s(before load) = (%v, %v), want unavailable", tt.name, response, err)
 		}
 
-		response, err = tt.call(ctx, RequestParams{})
+		response, route, err = tt.call(ctx, RequestParams{})
 
-		if response != nil || !errors.Is(err, context.Canceled) {
+		if response != nil || route != (ResolvedRoute{}) || !errors.Is(err, context.Canceled) {
 			t.Errorf("%s(canceled) = (%v, %v), want canceled before parsing or networking", tt.name, response, err)
 		}
 	}
@@ -266,7 +266,7 @@ func TestCreateResponseUsesConfiguredEscapedPrefix(t *testing.T) {
 		*config = *compiled
 		service, _ := runTestService(t, config)
 
-		response, err := service.CreateResponse(t.Context(), modelParams([]byte(`{"model":"coding","input":"hello"}`)))
+		response, _, err := service.CreateResponse(t.Context(), modelParams([]byte(`{"model":"coding","input":"hello"}`)))
 		if err != nil {
 			t.Fatalf("CreateResponse(escaped prefix) error = %v", err)
 		}
@@ -285,10 +285,14 @@ func TestChatCompletionPreservesClientFailure(t *testing.T) {
 		cause := errors.New("private connection details")
 		service.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, cause })
 
-		response, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
+		response, route, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
 
 		if response != nil || !errors.Is(err, ErrForwardFailed) || !errors.Is(err, cause) {
 			t.Errorf("ChatCompletion(client failure) = (%v, %v), want forwarding error with original cause", response, err)
+		}
+
+		if route.RequestedModel != "coding" || route.UpstreamModel != "code-v2" || route.RouteName == "" {
+			t.Errorf("resolved route = %+v, want selected route with coding → code-v2", route)
 		}
 	})
 }
@@ -300,9 +304,9 @@ func TestChatCompletionTransfersResponseBodyWithoutReading(t *testing.T) {
 		upstream := &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: body, ContentLength: -1}
 		service.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) { return upstream, nil })
 
-		response, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
+		response, _, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
 
-		if err != nil || response == nil || response.Response != upstream || body.reads != 0 || body.closes != 0 {
+		if err != nil || response == nil || response != upstream || body.reads != 0 || body.closes != 0 {
 			t.Fatalf("ChatCompletion(stream response) = (%v, %v, reads %d, closes %d), want original response without consumption", response, err, body.reads, body.closes)
 		}
 
@@ -320,7 +324,7 @@ func TestChatCompletionRejectsUnexpectedProtocolUpgrade(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusSwitchingProtocols, Header: make(http.Header), Body: body}, nil
 		})
 
-		response, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
+		response, _, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
 
 		if response != nil || !errors.Is(err, ErrForwardFailed) || body.closes != 1 {
 			t.Errorf("ChatCompletion(unrequested upgrade) = (%v, %v, closes %d), want rejection and connection cleanup", response, err, body.closes)
@@ -401,7 +405,7 @@ func modelParams(body []byte) RequestParams {
 	return RequestParams{ListenerPort: 8080, HostName: "gateway/team-a/public/listener/api", Body: body}
 }
 
-func readResponse(t *testing.T, response *Response) []byte {
+func readResponse(t *testing.T, response *http.Response) []byte {
 	t.Helper()
 	defer func() {
 		if err := response.Body.Close(); err != nil {

@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/lgc202/ingate/internal/pkg/unixsocket"
 )
 
 func TestListenUnixProtectsAndUnlinksOwnedSocket(t *testing.T) {
 	socket := filepath.Join(unixSocketDirectory(t), "ingress.sock")
 
-	listener, err := listenUnix(socket)
+	listener, err := unixsocket.Listen(socket)
 	if err != nil {
 		t.Fatalf("listenUnix(private directory) error = %v", err)
 	}
@@ -48,7 +50,7 @@ func TestListenUnixDoesNotAlterOccupiedPath(t *testing.T) {
 		t.Fatalf("WriteFile(occupied path) error = %v", err)
 	}
 
-	listener, err := listenUnix(socket)
+	listener, err := unixsocket.Listen(socket)
 	if err == nil || listener != nil {
 		t.Fatalf("listenUnix(occupied path) = (%v, %v), want bind rejection", listener, err)
 	}
@@ -71,7 +73,7 @@ func TestListenUnixRejectsExposedDirectory(t *testing.T) {
 
 	socket := filepath.Join(directory, "ingress.sock")
 
-	listener, err := listenUnix(socket)
+	listener, err := unixsocket.Listen(socket)
 	if err == nil || listener != nil {
 		t.Fatalf("listenUnix(exposed directory) = (%v, %v), want rejection before binding", listener, err)
 	}

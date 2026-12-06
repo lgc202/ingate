@@ -12,6 +12,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/aiconfig"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/mcpprotocol"
+	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
@@ -143,6 +144,7 @@ func forwardableMCPHeaders(source http.Header) http.Header {
 		"Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade",
 		"Content-Length", "Host", "Authorization", "Cookie",
 		aidataplane.ListenerPortHeader, aidataplane.HostNameHeader, aidataplane.EntryProtocolHeader, aidataplane.TargetHeader,
+		accesslog.StartTimeHeader,
 	} {
 		headers.Del(name)
 	}

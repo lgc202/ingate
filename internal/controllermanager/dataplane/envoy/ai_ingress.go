@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
@@ -91,7 +92,7 @@ func newAIIngressCluster(socket string) (*clusterv3.Cluster, error) {
 
 // newAIIngressRoute 为模型或 MCP 生成转到 AI Proxy 的精确路径路由。
 // 模型列表匹配 GET，模型创建匹配 POST。MCP 接管其余匹配方法，由 AI Proxy 返回非 POST 的 405。
-func newAIIngressRoute(port int32, hostName, entryPath, protocol string) *routev3.Route {
+func newAIIngressRoute(port int32, hostName, entryPath, protocol string, accessLogEnabled bool) *routev3.Route {
 	match := &routev3.RouteMatch{PathSpecifier: &routev3.RouteMatch_Path{Path: entryPath}}
 	name := aiIngressName + "/" + hostName + entryPath
 	if protocol == "model" {
@@ -104,7 +105,7 @@ func newAIIngressRoute(port int32, hostName, entryPath, protocol string) *routev
 		match.Headers = []*routev3.HeaderMatcher{exactAIHeader(":method", method)}
 	}
 
-	return &routev3.Route{
+	route := &routev3.Route{
 		Name:  name,
 		Match: match,
 		Action: &routev3.Route_Route{Route: &routev3.RouteAction{
@@ -127,6 +128,18 @@ func newAIIngressRoute(port int32, hostName, entryPath, protocol string) *routev
 		},
 		RequestHeadersToRemove: []string{aidataplane.TargetHeader},
 	}
+
+	// 只有生成公网请求 ID 的入口才为模型日志提供可信开始时间。
+	if accessLogEnabled {
+		route.RequestHeadersToAdd = append(route.RequestHeadersToAdd, &corev3.HeaderValueOption{
+			Header:       &corev3.HeaderValue{Key: accesslog.StartTimeHeader, Value: "%START_TIME%"},
+			AppendAction: corev3.HeaderValueOption_OVERWRITE_IF_EXISTS_OR_ADD,
+		})
+	} else {
+		route.RequestHeadersToRemove = append(route.RequestHeadersToRemove, accesslog.StartTimeHeader)
+	}
+
+	return route
 }
 
 // mergeAIIngress 按 Listener/Host 合入模型与 MCP 入口。AI 入口排在普通 HTTPRoute

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/apischema/openai"
+	"github.com/lgc202/ingate/internal/aiproxy/service/modelproxy"
 )
 
 type entryKey struct{}
@@ -19,13 +20,14 @@ type entry struct {
 // ModelRequestLog 保存本次模型访问记录的字段，由同一个入站请求依次填写。
 // StatusCode 是准备写出的 HTTP 状态，流中断时仍可能是 200。
 type ModelRequestLog struct {
+	modelproxy.ResolvedRoute
 	ListenerPort int32
 	EntryName    string
-	RouteName    string
-	ConsumerName string
+	Namespace    string
 	StatusCode   int
 	Reason       string
 	Usage        *openai.TokenUsage
+	CaptureUsage bool
 }
 
 // WithEntry 将已确定的 Listener 端口和 Host 完整编译标识关联到本次请求。

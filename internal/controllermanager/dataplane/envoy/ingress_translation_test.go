@@ -13,8 +13,8 @@ func TestIngressTranslationReusesUnaffectedPorts(t *testing.T) {
 	orders := entryKey{routeName: "route/8080", hostName: "gateway/orders"}
 	operations := entryKey{routeName: "route/9090", hostName: "gateway/operations"}
 	entries := map[entryKey][]*routev3.Route{
-		orders:     {newAIIngressRoute(8080, orders.hostName, "/mcp", "mcp")},
-		operations: {newAIIngressRoute(9090, operations.hostName, "/ops", "mcp")},
+		orders:     {newAIIngressRoute(8080, orders.hostName, "/mcp", "mcp", false)},
+		operations: {newAIIngressRoute(9090, operations.hostName, "/ops", "mcp", false)},
 	}
 	var empty ingressTranslation
 
@@ -30,7 +30,7 @@ func TestIngressTranslationReusesUnaffectedPorts(t *testing.T) {
 		t.Error("merge(equal AI entries) rebuilt public RDS")
 	}
 
-	entries[orders] = []*routev3.Route{newAIIngressRoute(8080, orders.hostName, "/v2/mcp", "mcp")}
+	entries[orders] = []*routev3.Route{newAIIngressRoute(8080, orders.hostName, "/v2/mcp", "mcp", false)}
 
 	changed := again.merge(http.resources.routes, entries)
 
@@ -56,7 +56,7 @@ func TestIngressTranslationReusesUnaffectedPorts(t *testing.T) {
 		t.Error("merge(removed AI entry) did not restore the base HTTP RDS or preserve the other port")
 	}
 
-	entries[entryKey{routeName: "route/8080", hostName: "absent"}] = []*routev3.Route{newAIIngressRoute(8080, "absent", "/ignored", "mcp")}
+	entries[entryKey{routeName: "route/8080", hostName: "absent"}] = []*routev3.Route{newAIIngressRoute(8080, "absent", "/ignored", "mcp", false)}
 
 	unmatched := removed.merge(http.resources.routes, entries)
 

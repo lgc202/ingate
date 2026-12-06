@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package als.conf;
+
+import "buf/validate/validate.proto";
+import "pkg/accesslog/conf/connections.proto";
+
+option go_package = "github.com/lgc202/ingate/internal/als/conf;conf";
+
+// Bootstrap 配置数据面私有监听、Kafka 与本地磁盘队列。
+message Bootstrap {
+  string socket = 1 [(buf.validate.field).string.min_len = 1];
+  pkg.accesslog.conf.Kafka kafka = 2 [(buf.validate.field).required = true];
+  string queue_path = 3 [(buf.validate.field).string.min_len = 1];
+  uint64 queue_bytes = 4 [(buf.validate.field).uint64.gt = 0];
+}

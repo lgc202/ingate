@@ -46,6 +46,37 @@ func TestExampleConfig(t *testing.T) {
 	}
 }
 
+func TestLoadConfigWithoutClickHouse(t *testing.T) {
+	data, err := os.ReadFile("../../configs/admin-api.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before, section, found := strings.Cut(string(data), "\nclickhouse:\n")
+	if !found {
+		t.Fatal("example config lacks ClickHouse section")
+	}
+
+	_, after, found := strings.Cut(section, "\nredis:\n")
+	if !found {
+		t.Fatal("example config lacks Redis section after ClickHouse")
+	}
+
+	path := filepath.Join(t.TempDir(), "admin-api.yaml")
+	if err := os.WriteFile(path, []byte(before+"\nredis:\n"+after), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	config, err := loadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if config.GetClickhouse() != nil {
+		t.Error("ClickHouse was configured without an explicit section")
+	}
+}
+
 func TestLoadConfigRejectsInvalidPoolAndProbeSettings(t *testing.T) {
 	data, err := os.ReadFile("../../configs/admin-api.yaml")
 	if err != nil {

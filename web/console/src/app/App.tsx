@@ -1,7 +1,8 @@
 import { Component, useEffect, useRef, useState, type ReactNode, type FormEvent } from 'react';
-import { NavLink, Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
+import { NavLink, Navigate, Route, Routes, useMatch, useSearchParams } from 'react-router-dom';
 import {
   Layers3,
+  Activity,
   GitBranch,
   Server,
   KeyRound,
@@ -16,6 +17,9 @@ import {
 } from 'lucide-react';
 import { ResourcePage } from '../features/ResourcePage';
 import { CredentialsPage } from '../features/CredentialsPage';
+import { AccessLogsPage } from '../features/AccessLogsPage';
+import { ObservabilityMetrics } from '../features/ObservabilityMetrics';
+import { ObservabilityPage } from '../features/ObservabilityPage';
 import { APIError, errorMessage, request } from '../api/client';
 import { createNamespace, listNamespaces, type NamespaceItem } from '../api/namespaces';
 import { Login } from '../features/Login';
@@ -75,6 +79,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean
 export function App() {
   const [params, setParams] = useSearchParams();
   const namespace = params.get('namespace') ?? '';
+  const onRequestLogs = useMatch('/observability/requests');
   const [draftNamespace, setDraftNamespace] = useState(namespace);
   const [recentNamespaces, setRecentNamespaces] = useState<string[]>(loadRecentNamespaces);
   const [namespaces, setNamespaces] = useState<NamespaceItem[]>([]);
@@ -227,6 +232,12 @@ export function App() {
     next.set('namespace', trimmed);
     next.delete('gatewayName');
     next.delete('backendName');
+    if (trimmed !== namespace && onRequestLogs) {
+      next.delete('consumerName');
+      next.delete('requestId');
+      next.delete('requestedModel');
+      next.delete('upstreamModel');
+    }
     if (trimmed !== namespace && next.get('view') === 'consumer-keys') {
       next.set('view', 'consumers');
       next.delete('consumerName');
@@ -267,6 +278,7 @@ export function App() {
     { path: '/routes', label: '路由', icon: GitBranch },
     { path: '/services', label: '服务', icon: Server },
     { path: '/credentials', label: '凭据', icon: KeyRound },
+    { path: '/observability', label: '可观测性', icon: Activity },
   ];
   const search = namespace ? '?' + new URLSearchParams({ namespace }) : '';
 
@@ -500,6 +512,44 @@ export function App() {
                 element={requireNamespace(
                   <CredentialsPage namespace={namespace} key={namespace} />,
                 )}
+              />
+              <Route
+                path="/observability"
+                element={requireNamespace(<ObservabilityPage namespace={namespace} />)}
+              >
+                <Route
+                  index
+                  element={
+                    <ObservabilityMetrics
+                      namespace={namespace}
+                      view="traffic"
+                      key={namespace + '/traffic'}
+                    />
+                  }
+                />
+                <Route
+                  path="models"
+                  element={
+                    <ObservabilityMetrics
+                      namespace={namespace}
+                      view="models"
+                      key={namespace + '/models'}
+                    />
+                  }
+                />
+                <Route
+                  path="requests"
+                  element={<AccessLogsPage namespace={namespace} key={namespace} />}
+                />
+              </Route>
+              <Route
+                path="/access-logs"
+                element={
+                  <Navigate
+                    replace
+                    to={{ pathname: '/observability/requests', search: params.toString() }}
+                  />
+                }
               />
               <Route path="*" element={<Navigate replace to={'/gateways' + search} />} />
             </Routes>

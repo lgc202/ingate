@@ -317,7 +317,7 @@ func buildResources(config dataplane.Config) (resourceSet, error) {
 
 		resources.routes = append(resources.routes, routeConfig)
 
-		xdsListener, err := newListener(listener.Port)
+		xdsListener, err := newListener(listener.Port, false)
 		if err != nil {
 			return resourceSet{}, err
 		}

@@ -169,9 +169,9 @@ Controller 使用 `--config .dev/controller-manager.yaml` 和显式 kubeconfig�
 
 ## 数据面边界
 
-默认启动 Envoy 与 AI Proxy 容器，使用独立命名卷共享 `/run/ingate/ingress.sock` 与
-`egress.sock`。两者使用开发用户 root（只在该专用网络/卷中），Socket 目录为 0700，
-避免跨 macOS 与 Linux 共享 UDS。AI Proxy 在本机交叉编译，镜像构建上下文只包含二进制，
+默认启动 Envoy、AI Proxy 和 ALS 容器，使用独立命名卷在 `/run/ingate` 下共享
+`ingress.sock`、`egress.sock` 和 `als.sock`。三者使用开发用户 root，Socket 目录权限为 0700，
+避免跨 macOS 与 Linux 共享 UDS。AI Proxy、ALS 和 Sink Worker 在本机交叉编译，镜像构建上下文只包含二进制，
 不包含 `.dev/` 的证书或口令；运行镜像复用缓存的 `envoyproxy/envoy:v1.39.1` 及其系统 CA。
 
 Controller 默认下发上述 Socket 路径。Envoy 和 AI Proxy 通过 `host.docker.internal:18000`
@@ -189,8 +189,24 @@ make dev-logs COMPONENT=data-plane
 make dev-up EXCLUDE=data-plane
 ```
 
-数据面作为一个容器组操作；`dev-start` 重新编译 AI Proxy 并启动两容器。本机 IDE 不能直接
+数据面作为一个容器组操作，`dev-start` 重新编译 AI Proxy、ALS 和 Sink Worker 并启动容器。本机 IDE 不能直接
 代替 Linux 容器中的 UDS 服务；远程调试需在同一 Linux 环境配置。
+
+访问日志由 ALS 投递 Kafka，Sink Worker 去重后写入 ClickHouse。开发 Compose 预建 Kafka Topic。ClickHouse 启动时补齐日志表、物化视图和读取权限。已有卷的保留期调整和历史分组补算按设计文档执行。控制台在「可观测性」下分别展示网关流量、模型用量和请求日志。趋势支持今天、近 7 天、近 15 天和近 30 天，明细保留 8 个 UTC 自然日。
+
+新的 `make dev-init` 为 ClickHouse 初始化、读取和写入分别生成口令，Admin API 使用只读凭据，Sink Worker 使用只写凭据。ClickHouse 的 `19090` 发布到宿主回环，Kafka 只监听 Compose 内网。已有开发目录可以保留证书和数据，启用日志查询前在 `.dev/compose.env` 配置 `CLICKHOUSE_SETUP_PASSWORD`、`CLICKHOUSE_READER_PASSWORD` 和 `CLICKHOUSE_WRITER_PASSWORD`，各自取一次 `openssl rand -hex 24` 的结果。然后在 `.dev/admin-api.yaml` 配置只读账号。
+
+```yaml
+clickhouse:
+  addresses: ["127.0.0.1:19090"]
+  database: ingate
+  username: ingate_reader
+  password: '<CLICKHOUSE_READER_PASSWORD 的值>'
+```
+
+已有开发目录的 `.dev/sink-worker.yaml` 使用 `configs/sink-worker.yaml` 的结构，地址分别改为 `kafka:9092`、`clickhouse:9000` 和 `redis:6379`，并设置 ClickHouse 写入口令。将配置文件权限设为 0600，再重启组件。
+
+消费确认、按需补算和联调命令见[网关访问日志设计](design/access-log.md)。
 
 控制台已提供上游 API Key 与认证策略管理，凭据通过 Admin API 写入原生 Secret。
 本地脚本默认启用 ADS mTLS，Controller 按证书 DNS SAN 区分 Envoy 与 AI Proxy。

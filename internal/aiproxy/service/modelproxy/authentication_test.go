@@ -42,8 +42,8 @@ func TestModelOperationsApplyConfiguredAuthentication(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("{}"))}, nil
 		})
 
-		for _, call := range []func(context.Context, RequestParams) (*Response, error){service.ChatCompletion, service.CreateResponse} {
-			response, err := call(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
+		for _, call := range []func(context.Context, RequestParams) (*http.Response, ResolvedRoute, error){service.ChatCompletion, service.CreateResponse} {
+			response, _, err := call(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
 			if err != nil {
 				t.Fatalf("authenticated model operation: %v", err)
 			}
@@ -59,7 +59,7 @@ func TestModelOperationsApplyConfiguredAuthentication(t *testing.T) {
 		synctest.Wait()
 		service.client.Transport = rejectUnexpectedRequest(t)
 
-		_, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
+		_, _, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
 		if !errors.Is(err, ErrUnavailable) {
 			t.Errorf("operation after credential removal error = %v, want unavailable", err)
 		}

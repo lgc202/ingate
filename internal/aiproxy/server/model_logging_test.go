@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -17,11 +18,13 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/handler"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/aiconfig"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/configtest"
 	"github.com/lgc202/ingate/internal/aiproxy/service/mcpproxy"
 	"github.com/lgc202/ingate/internal/aiproxy/service/modelproxy"
+	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
@@ -34,6 +37,11 @@ type modelLogTransport struct {
 
 type modelLogReadError struct {
 	err error
+}
+
+type testModelLogReporter struct {
+	event   *alsv1.ModelLog
+	missing int
 }
 
 type modelLogRecord struct {
@@ -79,6 +87,18 @@ func (reader modelLogReadError) Read([]byte) (int, error) {
 	return 0, reader.err
 }
 
+func (*testModelLogReporter) Begin() bool { return true }
+
+func (*testModelLogReporter) End() {}
+
+func (r *testModelLogReporter) Enqueue(event *alsv1.ModelLog) {
+	r.event = event
+}
+
+func (r *testModelLogReporter) SkipMissingIdentity() {
+	r.missing++
+}
+
 func TestModelRequestLogging(t *testing.T) {
 	const (
 		entry  = "gateway/team-a/public/listener/api"
@@ -90,7 +110,9 @@ func TestModelRequestLogging(t *testing.T) {
 		name      string
 		operation string
 		protocol  string
+		encoding  string
 		port      string
+		missingID bool
 		logLevel  slog.Level
 		transport modelLogTransport
 		want      modelLogRecord
@@ -132,15 +154,26 @@ func TestModelRequestLogging(t *testing.T) {
 		{
 			name: "forward failure", operation: aidataplane.ModelChatCompletionsPath, port: "8080", logLevel: slog.LevelInfo,
 			transport: modelLogTransport{forwardError: privateError},
-			want:      modelLogRecord{Level: "ERROR", Code: 502, ListenerPort: 8080, Entry: entry, Reason: "MODEL_FORWARD_FAILED"},
+			want:      modelLogRecord{Level: "ERROR", Code: 502, ListenerPort: 8080, Entry: entry, Route: route, Reason: "MODEL_FORWARD_FAILED"},
+		},
+		{
+			name: "unsupported request encoding", operation: aidataplane.ModelChatCompletionsPath,
+			port: "8080", encoding: "gzip", logLevel: slog.LevelDebug,
+			want: modelLogRecord{Level: "DEBUG", Code: 415, ListenerPort: 8080, Entry: entry, Reason: "MODEL_ENCODING_UNSUPPORTED"},
 		},
 		{
 			name: "invalid entry", operation: aidataplane.ModelChatCompletionsPath, port: "invalid", logLevel: slog.LevelDebug,
 			want: modelLogRecord{Level: "DEBUG", Code: 400, Reason: "INVALID_MODEL_ENTRY"},
 		},
 		{
-			name: "debug disabled", operation: aidataplane.ModelChatCompletionsPath, port: "8080", logLevel: slog.LevelInfo,
-			transport: modelLogTransport{contentType: "text/event-stream", body: stream},
+			name: "usage reported with debug disabled", operation: aidataplane.ModelChatCompletionsPath, port: "8080", logLevel: slog.LevelInfo,
+			transport: modelLogTransport{contentType: "application/json", body: `{"usage":{"prompt_tokens":120,"completion_tokens":0}}`},
+			want:      modelLogRecord{Code: 200, Route: route, InputTokens: json.RawMessage("120"), OutputTokens: json.RawMessage("0")},
+		},
+		{
+			name: "missing request identity", operation: aidataplane.ModelChatCompletionsPath, port: "8080", logLevel: slog.LevelInfo,
+			missingID: true,
+			transport: modelLogTransport{contentType: "application/json", body: `{}`},
 			want:      modelLogRecord{Code: 200},
 		},
 		{
@@ -151,13 +184,20 @@ func TestModelRequestLogging(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var output bytes.Buffer
+				reporter := new(testModelLogReporter)
 				logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: tt.logLevel}))
-				router := newModelLoggingServer(t, startModelLogLoader(t), logger, tt.transport)
+				router := newModelLoggingServer(t, startModelLogLoader(t), logger, tt.transport, reporter)
 				request := httptest.NewRequest(http.MethodPost, tt.operation+"?token=private-query", strings.NewReader(`{"model":"coding","private":"private-client-body"}`))
 				request.Header.Set(aidataplane.ListenerPortHeader, tt.port)
 				request.Header.Set(aidataplane.HostNameHeader, entry)
 				request.Header.Set(aidataplane.EntryProtocolHeader, tt.protocol)
 				request.Header.Set("Authorization", "Bearer private-client-key")
+				request.Header.Set("Content-Encoding", tt.encoding)
+				request.Header.Set(accesslog.StartTimeHeader, "2026-12-06T06:00:00Z")
+				if !tt.missingID {
+					request.Header.Set("X-Request-ID", "550e8400-e29b-41d4-a716-446655440000")
+				}
+
 				response := httptest.NewRecorder()
 
 				var interrupted any
@@ -173,6 +213,37 @@ func TestModelRequestLogging(t *testing.T) {
 
 				if response.Code != tt.want.Code || interrupted != wantPanic {
 					t.Fatalf("status/abort = %d/%v, want %d/%v", response.Code, interrupted, tt.want.Code, wantPanic)
+				}
+
+				event := reporter.event
+				wantMissing := 0
+				if tt.protocol != "mcp" && (tt.missingID || tt.port != "8080") {
+					wantMissing = 1
+				}
+
+				if reporter.missing != wantMissing {
+					t.Errorf("missing identities = %d, want %d", reporter.missing, wantMissing)
+				}
+
+				if tt.port == "8080" && tt.protocol != "mcp" && !tt.missingID {
+					if event == nil || event.GetNamespace() != "team-a" || event.GetRouteName() != tt.want.Route ||
+						event.GetReason() != tt.want.Reason || event.GetInterrupted() != tt.want.Interrupted ||
+						event.GetRequestId() != request.Header.Get("X-Request-ID") ||
+						event.GetStartTime().AsTime().Format(time.RFC3339Nano) != request.Header.Get(accesslog.StartTimeHeader) {
+						t.Errorf("access log = %v, want team-a, route %q and reason %q", event, tt.want.Route, tt.want.Reason)
+					}
+
+					if tt.want.InputTokens != nil && (event == nil || event.InputTokens == nil || event.OutputTokens == nil ||
+						strconv.FormatUint(event.GetInputTokens(), 10) != string(tt.want.InputTokens) ||
+						strconv.FormatUint(event.GetOutputTokens(), 10) != string(tt.want.OutputTokens)) {
+						t.Errorf("ALS usage = %v, want input %s, output %s", event, tt.want.InputTokens, tt.want.OutputTokens)
+					}
+
+					if tt.want.Route != "" && (event.GetRequestedModel() != "coding" || event.GetUpstreamModel() != "code-v2") {
+						t.Errorf("access log models = %q/%q, want coding/code-v2", event.GetRequestedModel(), event.GetUpstreamModel())
+					}
+				} else if event != nil {
+					t.Errorf("access log = %v, want no model event", event)
 				}
 
 				if tt.want.Code == http.StatusOK {
@@ -208,6 +279,21 @@ func TestModelRequestLogging(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestModelAccessLogTruncatesModelNames(t *testing.T) {
+	name := strings.Repeat("模", accesslog.MaxModelNameRunes+1)
+	record := handler.ModelRequestLog{ResolvedRoute: modelproxy.ResolvedRoute{
+		RequestedModel: name, UpstreamModel: name,
+	}}
+	event := new(alsv1.ModelLog)
+
+	completeModelAccessLog(event, record, false)
+
+	want := strings.Repeat("模", accesslog.MaxModelNameRunes)
+	if event.RequestedModel != want || event.UpstreamModel != want {
+		t.Error("model names sent to ALS were not truncated at the configured character limit")
 	}
 }
 
@@ -261,6 +347,7 @@ func newModelLoggingServer(
 	loader *aiconfig.Loader,
 	logger *slog.Logger,
 	transport modelLogTransport,
+	report ModelLogReporter,
 ) http.Handler {
 	t.Helper()
 	client := &http.Client{Transport: transport}
@@ -274,5 +361,5 @@ func newModelLoggingServer(
 		t.Fatal(err)
 	}
 
-	return New(testUnixListener(t), Handlers{ModelProxy: model, MCPProxy: mcp}, logger)
+	return New(testUnixListener(t), Handlers{ModelProxy: model, MCPProxy: mcp, ModelLogs: report}, logger)
 }

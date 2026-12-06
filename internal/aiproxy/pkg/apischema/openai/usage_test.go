@@ -20,15 +20,15 @@ func TestUsageReaderReadsReportedCounts(t *testing.T) {
 		{
 			name: "chat JSON", mediaType: "application/json; charset=UTF-8", chatCompletion: true,
 			body: `{"choices":[{"message":{"content":"hello"}}],"usage":{"prompt_tokens":12,"completion_tokens":3}}`,
-			want: &TokenUsage{InputTokens: 12, OutputTokens: 3},
+			want: &TokenUsage{InputTokens: new(uint64(12)), OutputTokens: new(uint64(3))},
 		},
 		{
 			name: "responses JSON with zero", mediaType: "application/json",
-			body: `{"usage":{"input_tokens":0,"output_tokens":0}}`, want: &TokenUsage{},
+			body: `{"usage":{"input_tokens":0,"output_tokens":0}}`, want: &TokenUsage{InputTokens: new(uint64(0)), OutputTokens: new(uint64(0))},
 		},
 		{
 			name: "partial counts", mediaType: "application/json",
-			body: `{"usage":{"input_tokens":12}}`,
+			body: `{"usage":{"input_tokens":12}}`, want: &TokenUsage{InputTokens: new(uint64(12))},
 		},
 		{
 			name: "invalid counts", mediaType: "application/json", chatCompletion: true,
@@ -44,7 +44,7 @@ func TestUsageReaderReadsReportedCounts(t *testing.T) {
 				"data: {\"choices\":[{\"delta\":{}}],\"usage\":null}\r\n\r\n" +
 				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3}}\r\n\r\n" +
 				"data: [DONE]\r\n\r\n",
-			want: &TokenUsage{InputTokens: 12, OutputTokens: 3},
+			want: &TokenUsage{InputTokens: new(uint64(12)), OutputTokens: new(uint64(3))},
 		},
 		{
 			name: "chat SSE cumulative counts only", mediaType: "text/event-stream", chatCompletion: true,
@@ -55,12 +55,12 @@ func TestUsageReaderReadsReportedCounts(t *testing.T) {
 			body: "\uFEFFevent: response.completed\r" +
 				"data: {\"type\":\"response.completed\",\r" +
 				"data: \"response\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}}\r\r",
-			want: &TokenUsage{InputTokens: 5, OutputTokens: 2},
+			want: &TokenUsage{InputTokens: new(uint64(5)), OutputTokens: new(uint64(2))},
 		},
 		{
 			name: "responses SSE incomplete result with usage", mediaType: "text/event-stream",
 			body: "data: {\"type\":\"response.incomplete\",\"response\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}}\n\n",
-			want: &TokenUsage{InputTokens: 5, OutputTokens: 2},
+			want: &TokenUsage{InputTokens: new(uint64(5)), OutputTokens: new(uint64(2))},
 		},
 		{
 			name: "responses SSE nonterminal event", mediaType: "text/event-stream",
@@ -108,7 +108,7 @@ func TestUsageReaderSkipsOversizedCapture(t *testing.T) {
 		{
 			name: "SSE resumes after blank line", mediaType: "text/event-stream",
 			body: "data: " + oversized + "\n\ndata: " + reported + "\n\n",
-			want: &TokenUsage{InputTokens: 5, OutputTokens: 2},
+			want: &TokenUsage{InputTokens: new(uint64(5)), OutputTokens: new(uint64(2))},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

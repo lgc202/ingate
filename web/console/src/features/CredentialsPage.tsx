@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, RefreshCw } from 'lucide-react';
 import { errorMessage } from '../api/client';
 import {
@@ -487,14 +487,28 @@ function SecurityCollection({
                                   {(resource as ConsumerKey).disabled ? '启用' : '停用'}
                                 </button>
                               ) : kind === 'consumers' ? (
-                                <button
-                                  type="button"
-                                  className="text-button"
-                                  disabled={opening || deleting || result.loading}
-                                  onClick={() => onOpenKeys(resource.name)}
-                                >
-                                  管理密钥
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    className="text-button"
+                                    disabled={opening || deleting || result.loading}
+                                    onClick={() => onOpenKeys(resource.name)}
+                                  >
+                                    管理密钥
+                                  </button>
+                                  <Link
+                                    className="text-button"
+                                    to={
+                                      '/observability/requests?' +
+                                      new URLSearchParams({
+                                        namespace,
+                                        consumerName: resource.name,
+                                      })
+                                    }
+                                  >
+                                    请求日志
+                                  </Link>
+                                </>
                               ) : undefined
                             }
                             onDetail={() => void open(resource, false)}

@@ -4,6 +4,7 @@ package adminapi.conf;
 
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
+import "pkg/accesslog/conf/connections.proto";
 
 option go_package = "github.com/lgc202/ingate/internal/adminapi/conf;conf";
 
@@ -19,6 +20,8 @@ message Bootstrap {
   Redis redis = 4 [(buf.validate.field).required = true];
   // log 配置普通运行日志；省略时使用 info、JSON 和 stdout。
   Log log = 5;
+  // clickhouse 配置访问日志的只读连接，省略时访问日志接口返回不可用。
+  pkg.accesslog.conf.ClickHouse clickhouse = 6;
 }
 
 // Log 配置启动时固定的原生 slog 输出，不包含请求日志。

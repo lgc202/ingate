@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package als.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/lgc202/ingate/api/als/v1;v1";
+
+// ModelLogService 接收本地 AI Proxy 上报，接受整批到发送队列后应答。
+service ModelLogService {
+  rpc ReportModelLogs(ReportModelLogsRequest) returns (ReportModelLogsResponse);
+}
+
+message ReportModelLogsRequest {
+  repeated ModelLog logs = 1;
+}
+
+message ReportModelLogsResponse {}
+
+message ModelLog {
+  string request_id = 1;
+  string namespace = 2;
+  string route_name = 3;
+  string consumer_name = 4;
+  string backend_name = 5;
+  string requested_model = 6;
+  string upstream_model = 7;
+  optional uint64 input_tokens = 8;
+  optional uint64 output_tokens = 9;
+  bool interrupted = 10;
+  string reason = 11;
+  google.protobuf.Timestamp start_time = 12;
+}

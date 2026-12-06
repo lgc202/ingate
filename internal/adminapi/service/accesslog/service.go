@@ -1,0 +1,142 @@
+// Package accesslog 提供访问记录查询与稳定的游标分页。
+package accesslog
+
+import (
+	"cmp"
+	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/lgc202/ingate/internal/adminapi/repository"
+	"github.com/lgc202/ingate/internal/pkg/accesslog"
+)
+
+// ErrInvalidQuery 表示请求 ID、时间或游标不符合查询契约。
+var ErrInvalidQuery = errors.New("invalid access log query")
+
+// ErrUnavailable 表示当前部署不提供访问日志读取。
+var ErrUnavailable = errors.New("access log query is unavailable")
+
+// Service 负责访问记录查询。
+type Service struct {
+	logs *repository.AccessLog
+}
+
+// New 装配访问记录查询用例。
+func New(logs *repository.AccessLog) *Service {
+	return &Service{logs: logs}
+}
+
+// List 用请求时间和 UUID 继续读取上一页之后的记录。
+func (s *Service) List(ctx context.Context, query accesslog.Query, token string) ([]accesslog.Record, string, error) {
+	if query.RequestID != "" && !accesslog.ValidRequestID(query.RequestID) {
+		return nil, "", ErrInvalidQuery
+	}
+
+	if !query.StartTime.IsZero() && !query.EndTime.IsZero() && !query.StartTime.Before(query.EndTime) {
+		return nil, "", ErrInvalidQuery
+	}
+
+	if token != "" {
+		cursor, err := base64.RawURLEncoding.DecodeString(token)
+		if err != nil || len(cursor) != 8+16 {
+			return nil, "", ErrInvalidQuery
+		}
+
+		query.BeforeTime = time.UnixMilli(int64(binary.BigEndian.Uint64(cursor[:8]))).UTC()
+		if !accesslog.ValidQueryTime(query.BeforeTime) {
+			return nil, "", ErrInvalidQuery
+		}
+
+		query.BeforeRequestID = uuid.UUID(cursor[8:]).String()
+	}
+
+	pageSize := query.Limit
+	query.Limit++
+	records, err := s.logs.List(ctx, query)
+	if err != nil {
+		return nil, "", translateRepositoryError(err)
+	}
+
+	if len(records) > pageSize {
+		last := records[pageSize-1].Entry
+		id, err := uuid.Parse(last.RequestID)
+		if err != nil {
+			return nil, "", fmt.Errorf("encode access log cursor: %w", err)
+		}
+
+		cursor := binary.BigEndian.AppendUint64(nil, uint64(last.StartTime.UnixMilli()))
+		cursor = append(cursor, id[:]...)
+
+		return records[:pageSize], base64.RawURLEncoding.EncodeToString(cursor), nil
+	}
+
+	return records, "", nil
+}
+
+// Stats 读取指定区间的统计桶并汇总计数，平均值由总量和样本数计算。
+func (s *Service) Stats(ctx context.Context, query accesslog.StatsQuery) ([]accesslog.StatsBucket, accesslog.Stats, error) {
+	if !validMinuteRange(query.StartTime, query.EndTime) {
+		return nil, accesslog.Stats{}, ErrInvalidQuery
+	}
+
+	query.Granularity = cmp.Or(query.Granularity, "minute")
+	if query.Granularity == "day" {
+		query.TimeZone = cmp.Or(query.TimeZone, "UTC")
+		if _, err := time.LoadLocation(query.TimeZone); err != nil || query.TimeZone == "Local" {
+			return nil, accesslog.Stats{}, ErrInvalidQuery
+		}
+	}
+
+	buckets, err := s.logs.Stats(ctx, query)
+	if err != nil {
+		return nil, accesslog.Stats{}, translateRepositoryError(err)
+	}
+
+	var totals accesslog.Stats
+	for _, bucket := range buckets {
+		stats := bucket.Stats
+		totals.Requests += stats.Requests
+		totals.Responses4xx += stats.Responses4xx
+		totals.Responses5xx += stats.Responses5xx
+		totals.DurationMS += stats.DurationMS
+		totals.InputTokens += stats.InputTokens
+		totals.InputSamples += stats.InputSamples
+		totals.OutputTokens += stats.OutputTokens
+		totals.OutputSamples += stats.OutputSamples
+	}
+
+	return buckets, totals, nil
+}
+
+// ModelUsage 返回指定维度下用量最高的分组。
+func (s *Service) ModelUsage(ctx context.Context, query accesslog.ModelUsageQuery) ([]accesslog.ModelUsageGroup, error) {
+	if !validMinuteRange(query.StartTime, query.EndTime) || query.EndTime.Sub(query.StartTime) > 31*24*time.Hour {
+		return nil, ErrInvalidQuery
+	}
+
+	groups, err := s.logs.ModelUsage(ctx, query)
+	if err != nil {
+		return nil, translateRepositoryError(err)
+	}
+
+	return groups, nil
+}
+
+func validMinuteRange(start, end time.Time) bool {
+	return accesslog.ValidQueryTime(start) && accesslog.ValidQueryTime(end) &&
+		start.Before(end) && start.Equal(start.Truncate(time.Minute)) && end.Equal(end.Truncate(time.Minute))
+}
+
+func translateRepositoryError(err error) error {
+	if errors.Is(err, repository.ErrAccessLogUnavailable) {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+
+	return err
+}

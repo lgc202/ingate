@@ -76,7 +76,7 @@ func TestResponsesPipelinePreservesUpstreamMessages(t *testing.T) {
 			ingress := unixListener(t, "ingress.sock")
 
 			synctest.Test(t, func(t *testing.T) {
-				httpServer, closeIdle, err := NewHTTPServer(ingress, loadedConfig(t), egress.Addr().String(), 2048, slog.Default())
+				httpServer, closeIdle, err := NewHTTPServer(ingress, loadedConfig(t), egress.Addr().String(), 2048, slog.Default(), nil)
 				if err != nil {
 					t.Fatalf("NewHTTPServer(Responses) error = %v", err)
 				}
@@ -107,7 +107,7 @@ func TestResponsesPipelinePreservesUpstreamMessages(t *testing.T) {
 func TestResponsesPipelineDoesNotExposeOtherOperations(t *testing.T) {
 	ingress := unixListener(t, "ingress.sock")
 	synctest.Test(t, func(t *testing.T) {
-		httpServer, closeIdle, err := NewHTTPServer(ingress, loadedConfig(t), "/unused/egress.sock", 128, slog.Default())
+		httpServer, closeIdle, err := NewHTTPServer(ingress, loadedConfig(t), "/unused/egress.sock", 128, slog.Default(), nil)
 		if err != nil {
 			t.Fatalf("NewHTTPServer(unregistered Responses operations) error = %v", err)
 		}
@@ -141,7 +141,7 @@ func TestResponsesPipelineRejectsInvalidRequests(t *testing.T) {
 	ingress := unixListener(t, "ingress.sock")
 	synctest.Test(t, func(t *testing.T) {
 		// 出口不存在；若拒绝输入错误地被转发，会得到 502 而非以下稳定的本地结果。
-		httpServer, closeIdle, err := NewHTTPServer(ingress, loadedConfig(t), "/unused/egress.sock", 128, slog.Default())
+		httpServer, closeIdle, err := NewHTTPServer(ingress, loadedConfig(t), "/unused/egress.sock", 128, slog.Default(), nil)
 		if err != nil {
 			t.Fatalf("NewHTTPServer(Responses rejection) error = %v", err)
 		}

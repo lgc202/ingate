@@ -8,6 +8,7 @@ package conf
 
 import (
 	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
+	conf "github.com/lgc202/ingate/internal/pkg/accesslog/conf"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
@@ -35,7 +36,9 @@ type Bootstrap struct {
 	// redis 配置管理员登录态使用的 Redis。
 	Redis *Redis `protobuf:"bytes,4,opt,name=redis,proto3" json:"redis,omitempty"`
 	// log 配置普通运行日志；省略时使用 info、JSON 和 stdout。
-	Log           *Log `protobuf:"bytes,5,opt,name=log,proto3" json:"log,omitempty"`
+	Log *Log `protobuf:"bytes,5,opt,name=log,proto3" json:"log,omitempty"`
+	// clickhouse 配置访问日志的只读连接，省略时访问日志接口返回不可用。
+	Clickhouse    *conf.ClickHouse `protobuf:"bytes,6,opt,name=clickhouse,proto3" json:"clickhouse,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -101,6 +104,13 @@ func (x *Bootstrap) GetRedis() *Redis {
 func (x *Bootstrap) GetLog() *Log {
 	if x != nil {
 		return x.Log
+	}
+	return nil
+}
+
+func (x *Bootstrap) GetClickhouse() *conf.ClickHouse {
+	if x != nil {
+		return x.Clickhouse
 	}
 	return nil
 }
@@ -784,14 +794,17 @@ var File_adminapi_conf_conf_proto protoreflect.FileDescriptor
 
 const file_adminapi_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x18adminapi/conf/conf.proto\x12\radminapi.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\x91\x02\n" +
+	"\x18adminapi/conf/conf.proto\x12\radminapi.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\x1a$pkg/accesslog/conf/connections.proto\"\xd1\x02\n" +
 	"\tBootstrap\x125\n" +
 	"\x06server\x18\x01 \x01(\v2\x15.adminapi.conf.ServerB\x06\xbaH\x03\xc8\x01\x01R\x06server\x12?\n" +
 	"\n" +
 	"api_server\x18\x02 \x01(\v2\x18.adminapi.conf.APIServerB\x06\xbaH\x03\xc8\x01\x01R\tapiServer\x122\n" +
 	"\x05mysql\x18\x03 \x01(\v2\x14.adminapi.conf.MySQLB\x06\xbaH\x03\xc8\x01\x01R\x05mysql\x122\n" +
 	"\x05redis\x18\x04 \x01(\v2\x14.adminapi.conf.RedisB\x06\xbaH\x03\xc8\x01\x01R\x05redis\x12$\n" +
-	"\x03log\x18\x05 \x01(\v2\x12.adminapi.conf.LogR\x03log\"\xb8\x04\n" +
+	"\x03log\x18\x05 \x01(\v2\x12.adminapi.conf.LogR\x03log\x12>\n" +
+	"\n" +
+	"clickhouse\x18\x06 \x01(\v2\x1e.pkg.accesslog.conf.ClickHouseR\n" +
+	"clickhouse\"\xb8\x04\n" +
 	"\x03Log\x127\n" +
 	"\x05level\x18\x01 \x01(\tB!\xbaH\x1er\x1cR\x00R\x05debugR\x04infoR\x04warnR\x05errorR\x05level\x12+\n" +
 	"\x06format\x18\x02 \x01(\tB\x13\xbaH\x10r\x0eR\x00R\x04jsonR\x04textR\x06format\x12<\n" +
@@ -875,7 +888,8 @@ var file_adminapi_conf_conf_proto_goTypes = []any{
 	(*Log_File)(nil),            // 6: adminapi.conf.Log.File
 	(*Server_HTTP)(nil),         // 7: adminapi.conf.Server.HTTP
 	(*Server_GRPC)(nil),         // 8: adminapi.conf.Server.GRPC
-	(*durationpb.Duration)(nil), // 9: google.protobuf.Duration
+	(*conf.ClickHouse)(nil),     // 9: pkg.accesslog.conf.ClickHouse
+	(*durationpb.Duration)(nil), // 10: google.protobuf.Duration
 }
 var file_adminapi_conf_conf_proto_depIdxs = []int32{
 	2,  // 0: adminapi.conf.Bootstrap.server:type_name -> adminapi.conf.Server
@@ -883,24 +897,25 @@ var file_adminapi_conf_conf_proto_depIdxs = []int32{
 	4,  // 2: adminapi.conf.Bootstrap.mysql:type_name -> adminapi.conf.MySQL
 	5,  // 3: adminapi.conf.Bootstrap.redis:type_name -> adminapi.conf.Redis
 	1,  // 4: adminapi.conf.Bootstrap.log:type_name -> adminapi.conf.Log
-	6,  // 5: adminapi.conf.Log.file:type_name -> adminapi.conf.Log.File
-	7,  // 6: adminapi.conf.Server.http:type_name -> adminapi.conf.Server.HTTP
-	8,  // 7: adminapi.conf.Server.grpc:type_name -> adminapi.conf.Server.GRPC
-	9,  // 8: adminapi.conf.MySQL.connection_max_lifetime:type_name -> google.protobuf.Duration
-	9,  // 9: adminapi.conf.MySQL.connection_max_idle_time:type_name -> google.protobuf.Duration
-	9,  // 10: adminapi.conf.MySQL.ping_timeout:type_name -> google.protobuf.Duration
-	9,  // 11: adminapi.conf.Redis.dial_timeout:type_name -> google.protobuf.Duration
-	9,  // 12: adminapi.conf.Redis.read_timeout:type_name -> google.protobuf.Duration
-	9,  // 13: adminapi.conf.Redis.write_timeout:type_name -> google.protobuf.Duration
-	9,  // 14: adminapi.conf.Redis.pool_timeout:type_name -> google.protobuf.Duration
-	9,  // 15: adminapi.conf.Redis.ping_timeout:type_name -> google.protobuf.Duration
-	9,  // 16: adminapi.conf.Server.HTTP.timeout:type_name -> google.protobuf.Duration
-	9,  // 17: adminapi.conf.Server.GRPC.timeout:type_name -> google.protobuf.Duration
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	9,  // 5: adminapi.conf.Bootstrap.clickhouse:type_name -> pkg.accesslog.conf.ClickHouse
+	6,  // 6: adminapi.conf.Log.file:type_name -> adminapi.conf.Log.File
+	7,  // 7: adminapi.conf.Server.http:type_name -> adminapi.conf.Server.HTTP
+	8,  // 8: adminapi.conf.Server.grpc:type_name -> adminapi.conf.Server.GRPC
+	10, // 9: adminapi.conf.MySQL.connection_max_lifetime:type_name -> google.protobuf.Duration
+	10, // 10: adminapi.conf.MySQL.connection_max_idle_time:type_name -> google.protobuf.Duration
+	10, // 11: adminapi.conf.MySQL.ping_timeout:type_name -> google.protobuf.Duration
+	10, // 12: adminapi.conf.Redis.dial_timeout:type_name -> google.protobuf.Duration
+	10, // 13: adminapi.conf.Redis.read_timeout:type_name -> google.protobuf.Duration
+	10, // 14: adminapi.conf.Redis.write_timeout:type_name -> google.protobuf.Duration
+	10, // 15: adminapi.conf.Redis.pool_timeout:type_name -> google.protobuf.Duration
+	10, // 16: adminapi.conf.Redis.ping_timeout:type_name -> google.protobuf.Duration
+	10, // 17: adminapi.conf.Server.HTTP.timeout:type_name -> google.protobuf.Duration
+	10, // 18: adminapi.conf.Server.GRPC.timeout:type_name -> google.protobuf.Duration
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_adminapi_conf_conf_proto_init() }

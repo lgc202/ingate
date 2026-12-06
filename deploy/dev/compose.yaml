@@ -63,8 +63,77 @@ services:
       timeout: 3s
       retries: 20
 
+  kafka:
+    profiles: [dataplane]
+    image: apache/kafka:4.3.1
+    pull_policy: missing
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: "-Xms128m -Xmx256m"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: [CMD, /opt/kafka/bin/kafka-topics.sh, --bootstrap-server, "kafka:9092", --list]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  kafka-init:
+    profiles: [dataplane]
+    image: apache/kafka:4.3.1
+    pull_policy: missing
+    depends_on:
+      kafka: {condition: service_healthy}
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic ingate.access-logs.v1 --partitions 4 --replication-factor 1 --config cleanup.policy=delete --config retention.ms=3600000
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic ingate.access-logs.dlq.v1 --partitions 1 --replication-factor 1
+
+  clickhouse:
+    profiles: [dataplane]
+    image: clickhouse:26.7.3.19
+    pull_policy: missing
+    environment:
+      CLICKHOUSE_DB: ingate
+      CLICKHOUSE_USER: ingate_setup
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_SETUP_PASSWORD:-}
+      CLICKHOUSE_READER_PASSWORD: ${CLICKHOUSE_READER_PASSWORD:-}
+      CLICKHOUSE_WRITER_PASSWORD: ${CLICKHOUSE_WRITER_PASSWORD:-}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+      CLICKHOUSE_ALWAYS_RUN_INITDB_SCRIPTS: "1"
+    ports:
+      - "127.0.0.1:19090:9000"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ../clickhouse/access-logs.sql:/etc/ingate/access-logs.sql:ro
+      - ./clickhouse-init.sh:/docker-entrypoint-initdb.d/01-access-logs.sh:ro
+      - ./clickhouse-users.sql:/docker-entrypoint-initdb.d/02-access-logs-users.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          CLICKHOUSE_PASSWORD="$$CLICKHOUSE_READER_PASSWORD" clickhouse-client --user ingate_reader --multiquery
+          --query 'SELECT 1 FROM ingate.access_log_events LIMIT 1; SELECT 1 FROM ingate.access_log_minute_stats LIMIT 1; SELECT 1 FROM ingate.model_usage_minute_stats LIMIT 1'
+      interval: 4s
+      timeout: 5s
+      retries: 24
+
   ai-proxy:
     profiles: [dataplane]
+    image: ${COMPOSE_PROJECT_NAME}-ai-proxy
     build:
       context: ../../.dev/image
       dockerfile: ../../deploy/dev/aiproxy.Dockerfile
@@ -86,6 +155,41 @@ services:
       timeout: 2s
       retries: 30
     stop_grace_period: 35s
+
+  als:
+    profiles: [dataplane]
+    image: ${COMPOSE_PROJECT_NAME}-ai-proxy
+    pull_policy: never
+    restart: on-failure
+    user: "0:0"
+    entrypoint: [/bin/sh, -c]
+    command:
+      - chmod 700 /run/ingate && exec /usr/local/bin/ingate-als --conf /etc/ingate/als.yaml
+    volumes:
+      - ai-sockets:/run/ingate
+      - als-data:/var/lib/ingate/access-logs
+      - ./als.yaml:/etc/ingate/als.yaml:ro
+    healthcheck:
+      test: [CMD-SHELL, "test -S /run/ingate/als.sock"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    stop_grace_period: 20s
+
+  sink-worker:
+    profiles: [dataplane]
+    image: ${COMPOSE_PROJECT_NAME}-ai-proxy
+    pull_policy: never
+    entrypoint: [/usr/local/bin/ingate-sink-worker]
+    command: [--conf, /etc/ingate/sink-worker.yaml]
+    restart: on-failure
+    stop_grace_period: 35s
+    volumes:
+      - ../../.dev/sink-worker.yaml:/etc/ingate/sink-worker.yaml:ro
+    depends_on:
+      kafka-init: {condition: service_completed_successfully}
+      clickhouse: {condition: service_healthy}
+      redis: {condition: service_healthy}
 
   envoy:
     profiles: [dataplane]
@@ -115,3 +219,6 @@ volumes:
   redis-data:
   etcd-data:
   ai-sockets:
+  kafka-data:
+  clickhouse-data:
+  als-data:

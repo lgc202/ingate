@@ -30,7 +30,7 @@ func TestNewAppUsesVersionAndConfiguredLogger(t *testing.T) {
 
 	var output bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&output, nil)).With("service", componentName)
-	app := newApp(t.Context(), config, apiStore, nil, nil, logger)
+	app := newApp(t.Context(), config, apiStore, nil, nil, nil, logger)
 	if got, want := app.Version(), version.Get().String(); got != want {
 		t.Errorf("newApp().Version() = %q, want %q", got, want)
 	}

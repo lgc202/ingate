@@ -62,7 +62,7 @@ func TestNewHTTPServerConnectsMCPPipeline(t *testing.T) {
 	ingress := unixListener(t, "ingress.sock")
 
 	synctest.Test(t, func(t *testing.T) {
-		httpServer, closeIdle, err := NewHTTPServer(ingress, loadedConfig(t), egress.Addr().String(), 1024, slog.Default())
+		httpServer, closeIdle, err := NewHTTPServer(ingress, loadedConfig(t), egress.Addr().String(), 1024, slog.Default(), nil)
 		if err != nil {
 			t.Fatalf("NewHTTPServer(valid dependencies) error = %v", err)
 		}
@@ -179,7 +179,7 @@ func TestMCPPipelineStreamsBeforeCompletionAndCancelsUpstream(t *testing.T) {
 	ingress := unixListener(t, "ingress.sock")
 
 	synctest.Test(t, func(t *testing.T) {
-		httpServer, closeIdle, err := NewHTTPServer(ingress, loadedConfig(t), egress.Addr().String(), 1024, slog.Default())
+		httpServer, closeIdle, err := NewHTTPServer(ingress, loadedConfig(t), egress.Addr().String(), 1024, slog.Default(), nil)
 		if err != nil {
 			t.Fatalf("NewHTTPServer(MCP stream) error = %v", err)
 		}
@@ -320,7 +320,7 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 		})
 		synctest.Wait()
 
-		server, closeIdle, err := NewHTTPServer(ingress, loader, egress.Addr().String(), 1024, slog.Default())
+		server, closeIdle, err := NewHTTPServer(ingress, loader, egress.Addr().String(), 1024, slog.Default(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -4,6 +4,7 @@ package modelproxy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -46,12 +47,13 @@ type RequestParams struct {
 	Authorization []string
 }
 
-// Response 交付上游响应及本次匹配的路由和已授权调用方标识。
-type Response struct {
-	*http.Response
-
-	RouteName    string
-	ConsumerName string
+// ResolvedRoute 保存本次路由选择和已授权调用方的诊断标识。
+type ResolvedRoute struct {
+	RouteName      string
+	ConsumerName   string
+	BackendName    string
+	RequestedModel string
+	UpstreamModel  string
 }
 
 // Service 使用一次捕获的只读配置完成模型用例，Client 只能连接受限 Envoy 出口。
@@ -70,21 +72,22 @@ func New(loader *aiconfig.Loader, client *http.Client) *Service {
 // ChatCompletion 用原始 model 选择目标，应用模型名覆盖，再请求固定 Envoy 出口。
 // 调用方须先确定可信入口；本方法不根据请求内容或客户端 Header 推断入口。
 // 一次调用只捕获一份 Go 配置，不比较 Envoy revision，也不重新读取领域资源。
-// 失败返回 nil；已选后端不可用时拒绝，不尝试其他模型规则。
+// 失败时响应为 nil。路由和鉴权已完成时仍返回路由信息，供调用方记录。
+// 已选后端不可用时拒绝，不尝试其他模型规则。
 // 成功交付响应 Body 的所有权，调用方须流式读取并关闭，不能将整个 SSE 缓存到内存。
 // 取消传播到出站请求及响应读取；同步 JSON 解码仍由调用方的正文大小限制约束。
 func (s *Service) ChatCompletion(
 	ctx context.Context,
 	params RequestParams,
-) (*Response, error) {
+) (*http.Response, ResolvedRoute, error) {
 	config, err := s.captureConfig(ctx)
 	if err != nil {
-		return nil, err
+		return nil, ResolvedRoute{}, err
 	}
 
 	request, err := endpointspec.ParseChatCompletions(params.Body)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidArgument, err)
+		return nil, ResolvedRoute{}, fmt.Errorf("%w: %w", ErrInvalidArgument, err)
 	}
 
 	return s.forward(ctx, config, params, request.Model, "chat/completions")
@@ -93,15 +96,15 @@ func (s *Service) ChatCompletion(
 // CreateResponse 代理 OpenAI Responses 创建操作，响应 Body 的交付约定与 ChatCompletion 相同。
 // 模型路由共用原始 model；不会把 Responses 请求或具名 SSE 事件转换为 Chat Completions。
 // background 为 true 时拒绝；提供商状态引用原样传递，不保证跨目标的会话亲和性。
-func (s *Service) CreateResponse(ctx context.Context, params RequestParams) (*Response, error) {
+func (s *Service) CreateResponse(ctx context.Context, params RequestParams) (*http.Response, ResolvedRoute, error) {
 	config, err := s.captureConfig(ctx)
 	if err != nil {
-		return nil, err
+		return nil, ResolvedRoute{}, err
 	}
 
 	request, err := endpointspec.ParseResponses(params.Body)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidArgument, err)
+		return nil, ResolvedRoute{}, fmt.Errorf("%w: %w", ErrInvalidArgument, err)
 	}
 
 	return s.forward(ctx, config, params, request.Model, "responses")
@@ -146,7 +149,7 @@ func (s *Service) forward(
 	config *aiconfig.Config,
 	params RequestParams,
 	modelName, operationPath string,
-) (*Response, error) {
+) (*http.Response, ResolvedRoute, error) {
 	backend, err := config.ResolveModelForRequest(
 		params.ListenerPort,
 		params.HostName,
@@ -155,35 +158,44 @@ func (s *Service) forward(
 		s.currentTime(),
 	)
 	if err != nil {
-		return nil, modelRouteError(err)
+		if errors.Is(err, aiconfig.ErrModelBackendUnavailable) {
+			route := ResolvedRoute{RouteName: backend.RouteName, ConsumerName: backend.ConsumerName, RequestedModel: modelName}
+
+			return nil, route, modelRouteError(err)
+		}
+
+		return nil, ResolvedRoute{}, modelRouteError(err)
 	}
 
+	route := ResolvedRoute{
+		RouteName:      backend.RouteName,
+		ConsumerName:   backend.ConsumerName,
+		BackendName:    backend.Name,
+		RequestedModel: modelName,
+		UpstreamModel:  cmp.Or(backend.ModelNameOverride, modelName),
+	}
 	body, err := translator.TranslateOpenAIToOpenAI(params.Body, backend.ModelNameOverride)
 	if err != nil {
-		return nil, err
+		return nil, route, err
 	}
 
 	upstream, err := newModelRequest(ctx, backend, body, params.Accept, operationPath)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		return nil, route, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 
 	response, err := s.client.Do(upstream)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrForwardFailed, err)
+		return nil, route, fmt.Errorf("%w: %w", ErrForwardFailed, err)
 	}
 
 	if response.StatusCode == http.StatusSwitchingProtocols {
 		// 模型入口没有请求协议升级；不能把上游双向连接当作普通正文交付。
 		cause := errors.Join(errors.New("unexpected model protocol upgrade"), response.Body.Close())
-		return nil, fmt.Errorf("%w: %w", ErrForwardFailed, cause)
+		return nil, route, fmt.Errorf("%w: %w", ErrForwardFailed, cause)
 	}
 
-	return &Response{
-		Response:     response,
-		RouteName:    backend.RouteName,
-		ConsumerName: backend.ConsumerName,
-	}, nil
+	return response, route, nil
 }
 
 func (s *Service) currentTime() time.Time {

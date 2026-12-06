@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package als.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/lgc202/ingate/api/als/v1;v1";
+
+// AccessEvent 保存一条 Kafka 日志事件。重发时身份与内容保持一致。
+message AccessEvent {
+  string namespace = 1;
+  string request_id = 2;
+  google.protobuf.Timestamp start_time = 3;
+
+  oneof payload {
+    HTTPAccessLog access_log = 4;
+    ModelAccessLog model_log = 5;
+  }
+}
+
+message HTTPAccessLog {
+  string method = 1;
+  string path = 2;
+  uint32 status_code = 3;
+  uint64 duration_ms = 4;
+  string route_name = 5;
+  string upstream_cluster = 6;
+  string response_detail = 7;
+}
+
+message ModelAccessLog {
+  string route_name = 1;
+  string consumer_name = 2;
+  string backend_name = 3;
+  string requested_model = 4;
+  string upstream_model = 5;
+  optional uint64 input_tokens = 6;
+  optional uint64 output_tokens = 7;
+  bool interrupted = 8;
+  string reason = 9;
+}
+
+// RejectedAccessEvent 指向源记录，便于在 Kafka 保留期内定位无效消息。
+message RejectedAccessEvent {
+  string topic = 1;
+  int32 partition = 2;
+  int64 offset = 3;
+  string reason = 4;
+}

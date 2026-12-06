@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package pkg.accesslog.conf;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/lgc202/ingate/internal/pkg/accesslog/conf;conf";
+
+// Kafka 配置 ALS 和 Sink Worker 共用的 broker 连接。
+message Kafka {
+  repeated string brokers = 1 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.items.string.min_len = 1
+  ];
+  bool tls = 2;
+  string username = 3;
+  string password = 4;
+}
+
+// ClickHouse 配置原生协议连接，读写组件各自使用其服务账号。
+message ClickHouse {
+  repeated string addresses = 1 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.items.string.min_len = 1
+  ];
+  string database = 2 [(buf.validate.field).string.min_len = 1];
+  string username = 3;
+  string password = 4;
+  bool tls = 5;
+}

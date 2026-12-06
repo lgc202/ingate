@@ -102,6 +102,7 @@ func (c *Config) ResolveModel(port int32, hostName, modelName string) (ModelBack
 // 先匹配模型路由。受保护路由校验 Bearer 凭据的命名空间、哈希和有效期（ErrConsumerUnauthorized），
 // 再核对调用方在该路由上的原始模型名授权（ErrConsumerForbidden）。最后检查后端是否不可用
 // （ErrModelBackendUnavailable），避免向未认证请求泄露后端健康状态。
+// 后端不可用时仅交付已匹配的路由和已授权调用方，供诊断记录。
 func (c *Config) ResolveModelForRequest(
 	port int32,
 	hostName, modelName string,
@@ -126,7 +127,8 @@ func (c *Config) ResolveModelForRequest(
 			}
 
 			if candidate.unavailable {
-				return ModelBackend{}, fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrModelBackendUnavailable)
+				return ModelBackend{RouteName: backend.RouteName, ConsumerName: backend.ConsumerName},
+					fmt.Errorf("route %q: %w", backend.RouteName, ErrModelBackendUnavailable)
 			}
 
 			return backend, nil

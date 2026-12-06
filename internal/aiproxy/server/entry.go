@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/lgc202/ingate/internal/aiproxy/handler"
+	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
@@ -35,6 +36,7 @@ func trustedEntry(invalidEntry error, encode errorEncoder) func(next http.Handle
 			if record := handler.ModelRequestLogFromContext(r.Context()); record != nil {
 				record.ListenerPort = listenerPort
 				record.EntryName = entryName
+				record.Namespace = accesslog.HostNamespace(entryName)
 			}
 
 			ctx := handler.WithEntry(r.Context(), listenerPort, entryName)

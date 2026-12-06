@@ -1,0 +1,116 @@
+syntax = "proto3";
+
+package admin.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/lgc202/ingate/api/admin/v1;v1";
+
+// AccessLogService 查询网关公网请求及其可用的模型详情。
+service AccessLogService {
+  rpc ListAccessLogs(ListAccessLogsRequest) returns (ListAccessLogsReply) {
+    option (google.api.http) = {get: "/api/admin/v1/namespaces/{namespace}/access-logs"};
+  }
+  rpc GetAccessLogStats(GetAccessLogStatsRequest) returns (GetAccessLogStatsReply) {
+    option (google.api.http) = {get: "/api/admin/v1/namespaces/{namespace}/access-log-stats"};
+  }
+  rpc ListModelUsage(ListModelUsageRequest) returns (ListModelUsageReply) {
+    option (google.api.http) = {get: "/api/admin/v1/namespaces/{namespace}/model-usage"};
+  }
+}
+
+message ListAccessLogsRequest {
+  string namespace = 1 [(buf.validate.field).string.pattern = "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"];
+  string request_id = 2 [(buf.validate.field).string.max_len = 36];
+  string consumer_name = 3 [(buf.validate.field).string.max_len = 253];
+  int32 status_code = 4 [(buf.validate.field).int32 = {
+    gte: 100
+    lte: 599
+  }, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE];
+  google.protobuf.Timestamp start_time = 5;
+  google.protobuf.Timestamp end_time = 6;
+  int32 page_size = 7 [(buf.validate.field).int32 = {gte: 0, lte: 100}];
+  string page_token = 8 [(buf.validate.field).string.max_len = 32];
+  string requested_model = 9;
+  string upstream_model = 10;
+  // model_only 只返回已经收到模型详情的公网请求。
+  bool model_only = 11;
+}
+
+message ListAccessLogsReply {
+  repeated AccessLog access_logs = 1;
+  string next_page_token = 2;
+}
+
+message AccessLog {
+  string request_id = 1;
+  google.protobuf.Timestamp start_time = 2;
+  uint64 duration_ms = 3;
+  string method = 4;
+  string path = 5;
+  string route_name = 6;
+  string upstream_cluster = 7;
+  uint32 status_code = 8;
+  string response_detail = 9;
+  ModelAccessDetail model = 10;
+}
+
+message ModelAccessDetail {
+  string route_name = 1;
+  string consumer_name = 2;
+  string backend_name = 3;
+  string requested_model = 4;
+  string upstream_model = 5;
+  optional uint64 input_tokens = 6;
+  optional uint64 output_tokens = 7;
+  bool interrupted = 8;
+  string reason = 9;
+}
+
+message GetAccessLogStatsRequest {
+  string namespace = 1 [(buf.validate.field).string.pattern = "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"];
+  google.protobuf.Timestamp start_time = 2 [(buf.validate.field).required = true];
+  google.protobuf.Timestamp end_time = 3 [(buf.validate.field).required = true];
+  string granularity = 4 [(buf.validate.field).string = {in: ["", "minute", "hour", "day"]}];
+  string time_zone = 5 [(buf.validate.field).string.max_len = 64];
+}
+
+message GetAccessLogStatsReply {
+  AccessLogStats totals = 1;
+  repeated AccessLogStatsBucket buckets = 2;
+}
+
+message AccessLogStatsBucket {
+  google.protobuf.Timestamp start_time = 1;
+  AccessLogStats stats = 2;
+}
+
+message AccessLogStats {
+  uint64 request_count = 1;
+  uint64 response_4xx_count = 2;
+  uint64 response_5xx_count = 3;
+  optional double average_duration_ms = 4;
+  optional uint64 input_tokens = 5;
+  optional uint64 output_tokens = 6;
+  optional double response_4xx_rate = 7;
+  optional double response_5xx_rate = 8;
+}
+
+message ListModelUsageRequest {
+  string namespace = 1 [(buf.validate.field).string.pattern = "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"];
+  google.protobuf.Timestamp start_time = 2 [(buf.validate.field).required = true];
+  google.protobuf.Timestamp end_time = 3 [(buf.validate.field).required = true];
+  string group_by = 4 [(buf.validate.field).string = {in: ["requested_model", "upstream_model", "consumer_name"]}];
+}
+
+message ListModelUsageReply {
+  repeated ModelUsageGroup groups = 1;
+}
+
+message ModelUsageGroup {
+  string key = 1;
+  optional uint64 input_tokens = 2;
+  optional uint64 output_tokens = 3;
+}

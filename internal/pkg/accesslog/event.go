@@ -1,0 +1,66 @@
+// Package accesslog 定义日志生产、消费和查询共用的事件契约。
+package accesslog
+
+import (
+	"errors"
+	"time"
+
+	"k8s.io/apimachinery/pkg/util/validation"
+
+	alsv1 "github.com/lgc202/ingate/api/als/v1"
+)
+
+const (
+	// Topic 接收公网访问事件与模型用量事件。
+	Topic = "ingate.access-logs.v1"
+	// DeadLetterTopic 保存无法消费的事件坐标。
+	DeadLetterTopic = "ingate.access-logs.dlq.v1"
+	// MaxEventBytes 限制单条编码后的事件大小。
+	MaxEventBytes = 16 * 1024
+	// MaxBatchSize 限制接收、生产和消费每批的事件数量。
+	MaxBatchSize = 128
+	// MaxModelNameRunes 限制模型字段在上报队列和明细中的长度。
+	MaxModelNameRunes = 255
+	// DetailRetentionDays 包含当前 UTC 日和此前七个完整 UTC 日。
+	DetailRetentionDays = 8
+)
+
+// PartitionKey 让同一请求的两类事件和它们的副本进入同一分区。
+func PartitionKey(namespace, requestID string) string {
+	return namespace + "/" + requestID
+}
+
+// EventType 返回存储使用的事件类型。空字符串表示缺少受支持的载荷。
+func EventType(event *alsv1.AccessEvent) string {
+	switch {
+	case event.GetAccessLog() != nil:
+		return "access_log"
+	case event.GetModelLog() != nil:
+		return "model_log"
+	default:
+		return ""
+	}
+}
+
+// ValidateEvent 检查两种日志共享的身份和时间契约。
+func ValidateEvent(event *alsv1.AccessEvent) error {
+	if !ValidRequestID(event.GetRequestId()) || len(validation.IsDNS1123Label(event.GetNamespace())) != 0 {
+		return errors.New("invalid event identity")
+	}
+
+	start := event.GetStartTime()
+	if !start.IsValid() || start.GetNanos()%int32(time.Millisecond) != 0 {
+		return errors.New("invalid event start time")
+	}
+
+	if EventType(event) == "" {
+		return errors.New("missing event payload")
+	}
+
+	code := event.GetAccessLog().GetStatusCode()
+	if code != 0 && (code < 100 || code > 599) {
+		return errors.New("invalid response status")
+	}
+
+	return nil
+}

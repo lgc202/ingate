@@ -16,6 +16,7 @@ import (
 	namespacecontroller "github.com/lgc202/ingate/internal/controllermanager/controller/namespace"
 	"github.com/lgc202/ingate/internal/controllermanager/controller/namespace/deletion"
 	"github.com/lgc202/ingate/internal/controllermanager/controller/projection"
+	"github.com/lgc202/ingate/internal/controllermanager/dataplane/envoy"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/xds"
 )
 
@@ -26,6 +27,7 @@ type Config struct {
 	XDSSecurity     *xds.Security
 	AIIngressSocket string
 	AIEgressSocket  string
+	AccessLogSocket string
 	ManagerOptions  ctrl.Options
 }
 
@@ -44,7 +46,7 @@ func (c *Config) New(store *mysqlstore.Store) (ctrl.Manager, error) {
 		return nil, fmt.Errorf("add health check: %w", err)
 	}
 
-	publisher := xds.NewPublisher(c.AIIngressSocket, c.AIEgressSocket, c.XDSSecurity)
+	publisher := xds.NewPublisher(c.AIIngressSocket, c.AIEgressSocket, c.XDSSecurity, envoy.WithAccessLogSocket(c.AccessLogSocket))
 	xdsServer := xds.NewServer(c.XDSBindAddress, publisher, manager.GetLogger().WithName("xds"))
 	if err := manager.Add(xdsServer); err != nil {
 		return nil, fmt.Errorf("add xDS server: %w", err)

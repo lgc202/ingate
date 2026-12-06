@@ -76,7 +76,7 @@ func TestNewHTTPServerConnectsModelPipeline(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		loader := loadedConfig(t)
-		httpServer, closeIdle, err := NewHTTPServer(ingress, loader, egress.Addr().String(), 1024, slog.Default())
+		httpServer, closeIdle, err := NewHTTPServer(ingress, loader, egress.Addr().String(), 1024, slog.Default(), nil)
 		if err != nil {
 			t.Fatalf("NewHTTPServer(valid dependencies) error = %v", err)
 		}
@@ -170,7 +170,7 @@ func TestNewHTTPServerLocalUnavailableErrors(t *testing.T) {
 
 				listener := unixListener(t, "ingress.sock")
 				egress := filepath.Join(unixSocketDirectory(t), "private-egress.sock")
-				httpServer, closeIdle, err := NewHTTPServer(listener, loader, egress, 1024, logger)
+				httpServer, closeIdle, err := NewHTTPServer(listener, loader, egress, 1024, logger, nil)
 				if err != nil {
 					t.Fatalf("create model server: %v", err)
 				}
@@ -214,7 +214,7 @@ func TestNewHTTPServerRejectsInvalidConfiguration(t *testing.T) {
 		{name: "zero body limit", socket: "/unused/egress.sock"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			httpServer, closeIdle, err := NewHTTPServer(listener, loader, tt.socket, tt.limit, logger)
+			httpServer, closeIdle, err := NewHTTPServer(listener, loader, tt.socket, tt.limit, logger, nil)
 
 			if httpServer != nil || closeIdle != nil || err == nil {
 				t.Errorf("NewHTTPServer(%s) = (%v, cleanup %t, %v), want nil results and error", tt.name, httpServer, closeIdle != nil, err)
@@ -281,7 +281,7 @@ func testModelPipelineStream(t *testing.T, operationPath, event string) {
 	ingress := unixListener(t, "ingress.sock")
 
 	synctest.Test(t, func(t *testing.T) {
-		httpServer, closeIdle, err := NewHTTPServer(ingress, loadedConfig(t), egress.Addr().String(), 1024, slog.Default())
+		httpServer, closeIdle, err := NewHTTPServer(ingress, loadedConfig(t), egress.Addr().String(), 1024, slog.Default(), nil)
 		if err != nil {
 			t.Fatalf("NewHTTPServer(stream) error = %v", err)
 		}

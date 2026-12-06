@@ -32,6 +32,7 @@ type Options struct {
 	XDSBindAddress         string
 	AIIngressSocket        string
 	AIEgressSocket         string
+	AccessLogSocket        string
 	MetricsBindAddress     string
 	HealthProbeBindAddress string
 }
@@ -59,6 +60,8 @@ func (o *Options) AddFlags(fs *pflag.FlagSet) {
 		&o.AIEgressSocket, "ai-egress-socket", o.AIEgressSocket,
 		"Absolute Envoy-local socket path for model and MCP egress; required when usable AI targets exist.",
 	)
+	fs.StringVar(&o.AccessLogSocket, "access-log-socket", o.AccessLogSocket,
+		"Absolute Envoy-local ALS socket path; omit to disable public access log reporting.")
 	fs.StringVar(
 		&o.MetricsBindAddress, "metrics-bind-address", o.MetricsBindAddress,
 		"Address for Prometheus metrics; use 0 to disable.",
@@ -77,6 +80,17 @@ func (o *Options) Config() (*Config, error) {
 
 	if err := validateAISockets(o.AIIngressSocket, o.AIEgressSocket); err != nil {
 		return nil, err
+	}
+
+	if socket := o.AccessLogSocket; socket != "" {
+		if !filepath.IsAbs(socket) || strings.ContainsRune(socket, 0) {
+			return nil, errors.New("access log socket must be an absolute path without NUL")
+		}
+
+		if filepath.Clean(socket) == filepath.Clean(o.AIIngressSocket) ||
+			filepath.Clean(socket) == filepath.Clean(o.AIEgressSocket) {
+			return nil, errors.New("access log socket must differ from both AI sockets")
+		}
 	}
 
 	restConfig, err := clientcmd.BuildConfigFromFlags(o.MasterURL, o.Kubeconfig)
@@ -100,6 +114,7 @@ func (o *Options) Config() (*Config, error) {
 		XDSBindAddress:  o.XDSBindAddress,
 		AIIngressSocket: o.AIIngressSocket,
 		AIEgressSocket:  o.AIEgressSocket,
+		AccessLogSocket: o.AccessLogSocket,
 		ManagerOptions: ctrl.Options{
 			Scheme:                 scheme,
 			Metrics:                metricsserver.Options{BindAddress: o.MetricsBindAddress},

@@ -205,7 +205,7 @@ func namespaceTestServers(authentication kratosmiddleware.Middleware) (
 	core := corefake.NewClientset()
 	namespaces := repository.NewNamespace(core.CoreV1())
 	namespaceHandler := handler.NewNamespace(namespaceservice.New(namespaces))
-	httpServer, grpcServer, _ := newTestServersWithHandlers(authentication, nil, namespaceHandler, handler.NewCredential(nil))
+	httpServer, grpcServer, _ := newTestServersWithHandlers(authentication, nil, namespaceHandler, handler.NewCredential(nil), nil)
 
 	return httpServer, grpcServer, core
 }

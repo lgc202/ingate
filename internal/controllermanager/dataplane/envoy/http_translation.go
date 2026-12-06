@@ -16,10 +16,11 @@ import (
 // LDS 与 RDS 分开缓存，改路径不重建 Listener；CDS/EDS 随对应 Backend 一起转换，
 // 保持 DNS 内嵌端点与独立 EDS 两种形态的切换一致。source 保存调用方声明的独立副本。
 type httpTranslation struct {
-	resources resourceSet
-	listeners map[int32]*listenerv3.Listener
-	routes    map[int32]httpRouteTranslation
-	backends  map[string]httpBackendTranslation
+	accessLogSocket string
+	resources       resourceSet
+	listeners       map[int32]*listenerv3.Listener
+	routes          map[int32]httpRouteTranslation
+	backends        map[string]httpBackendTranslation
 }
 
 type httpRouteTranslation struct {
@@ -36,10 +37,20 @@ type httpBackendTranslation struct {
 // compile 只构建候选；与 AI 合并及引用校验成功后，Publisher 才保存这份结果。
 func (t *httpTranslation) compile(config dataplane.Config) (httpTranslation, error) {
 	next := httpTranslation{
-		listeners: make(map[int32]*listenerv3.Listener, len(config.Listeners)),
-		routes:    make(map[int32]httpRouteTranslation, len(config.Listeners)),
-		backends:  make(map[string]httpBackendTranslation, len(config.Backends)),
+		accessLogSocket: t.accessLogSocket,
+		listeners:       make(map[int32]*listenerv3.Listener, len(config.Listeners)),
+		routes:          make(map[int32]httpRouteTranslation, len(config.Listeners)),
+		backends:        make(map[string]httpBackendTranslation, len(config.Backends)),
 	}
+	if next.accessLogSocket != "" && len(config.Listeners) != 0 {
+		cluster, err := newAccessLogCluster(next.accessLogSocket)
+		if err != nil {
+			return httpTranslation{}, err
+		}
+
+		next.resources.clusters = append(next.resources.clusters, cluster)
+	}
+
 	for _, listener := range config.Listeners {
 		route := t.routes[listener.Port]
 		if route.resource == nil || !sameHTTPListener(route.source, listener) {
@@ -54,7 +65,7 @@ func (t *httpTranslation) compile(config dataplane.Config) (httpTranslation, err
 		resource := t.listeners[listener.Port]
 		if resource == nil {
 			var err error
-			resource, err = newListener(listener.Port)
+			resource, err = newListener(listener.Port, next.accessLogSocket != "")
 			if err != nil {
 				return httpTranslation{}, err
 			}

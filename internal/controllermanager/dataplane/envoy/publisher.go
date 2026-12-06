@@ -31,13 +31,29 @@ type Publisher struct {
 
 type clusterHash struct{}
 
+// PublisherOption 配置发布器的启动期选项。
+type PublisherOption func(*Publisher)
+
+// WithAccessLogSocket 为公网监听器启用本地 Envoy ALS。
+func WithAccessLogSocket(socket string) PublisherOption {
+	return func(p *Publisher) {
+		p.http.accessLogSocket = socket
+		p.ai.accessLogEnabled = socket != ""
+	}
+}
+
 // NewPublisher 创建按 Envoy node.cluster 分组的 ADS Snapshot Cache。
-func NewPublisher(aiIngressSocket, aiEgressSocket string) *Publisher {
-	return &Publisher{
+func NewPublisher(aiIngressSocket, aiEgressSocket string, options ...PublisherOption) *Publisher {
+	p := &Publisher{
 		cache:           cachev3.NewSnapshotCache(true, clusterHash{}, nil),
 		aiEgressSocket:  aiEgressSocket,
 		aiIngressSocket: aiIngressSocket,
 	}
+	for _, option := range options {
+		option(p)
+	}
+
+	return p
 }
 
 // Publish 替换 HTTP 期望配置，并与最近构建有效的 AI 入口/出口合并为完整 xDS 视图。

@@ -17,7 +17,7 @@ func TestModelListHTTP(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		loader := startModelLogLoader(t)
 		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-		server := newModelLoggingServer(t, loader, logger, modelLogTransport{forwardError: errors.New("unexpected upstream request")})
+		server := newModelLoggingServer(t, loader, logger, modelLogTransport{forwardError: errors.New("unexpected upstream request")}, nil)
 
 		for _, tt := range []struct {
 			authorization string
