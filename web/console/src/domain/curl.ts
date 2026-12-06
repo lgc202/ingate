@@ -1,4 +1,4 @@
-import { listenerProtocol, type Listener } from './resources.ts';
+import { listenerProtocol, type Gateway, type Listener, type ParentRef } from './resources.ts';
 
 export type ModelEndpointKind = 'chat-completions' | 'responses';
 
@@ -12,9 +12,25 @@ export const developmentGateway = {
   origin: 'http://127.0.0.1:18088',
   proxyPath: '/__ingate/model-test',
   hostHeader: 'x-ingate-model-test-host',
+  mcpProxyPath: '/__ingate/mcp-test',
+  mcpHostHeader: 'x-ingate-mcp-test-host',
 };
 
 const developmentHTTPS = { listenerPort: 8443, publishedPort: 18444 };
+
+export function gatewayRouteListeners(gateways: Gateway[], parentRefs: ParentRef[] = []) {
+  return gateways.flatMap((gateway) =>
+    (gateway.listeners ?? [])
+      .filter((listener) =>
+        parentRefs.some(
+          (parent) =>
+            parent.name === gateway.name &&
+            (!parent.sectionName || parent.sectionName === listener.name),
+        ),
+      )
+      .map((listener) => ({ id: `${gateway.name}/${listener.name}`, gateway, listener })),
+  );
+}
 
 export function resolveGatewayAddress(
   listener: Listener,

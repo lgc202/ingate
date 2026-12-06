@@ -16,6 +16,7 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
     "lucide-react": "0.468.0",
     "react": "19.2.5",
     "react-dom": "19.2.5",

@@ -39,6 +39,42 @@ export default defineConfig({
           });
         },
       },
+      [`^${developmentGateway.mcpProxyPath}/`]: {
+        target: developmentGateway.origin,
+        changeOrigin: true,
+        rewrite: (path) => path.slice(developmentGateway.mcpProxyPath.length),
+        bypass(request) {
+          const host = request.headers[developmentGateway.mcpHostHeader];
+          const method = request.headers['mcp-method'];
+          const path = request.url?.slice(developmentGateway.mcpProxyPath.length) ?? '';
+          if (
+            request.method !== 'POST' ||
+            request.headers.origin !== `http://${request.headers.host}` ||
+            request.headers['content-type'] !== 'application/json' ||
+            (method !== 'server/discover' && method !== 'tools/list' && method !== 'tools/call') ||
+            !path.startsWith('/') ||
+            path.startsWith('//') ||
+            /[?#\\]/.test(path) ||
+            (host !== undefined && (typeof host !== 'string' || !/^[a-z\d.-]{1,253}$/i.test(host)))
+          ) {
+            return false;
+          }
+        },
+        configure(proxy) {
+          proxy.on('proxyReq', (upstream, request) => {
+            const host = request.headers[developmentGateway.mcpHostHeader];
+            if (typeof host === 'string') upstream.setHeader('Host', host);
+            // 浏览器的 Origin 已通过同源检查，换成 Envoy 收到的 Host。
+            upstream.setHeader('Origin', `http://${upstream.getHeader('Host')}`);
+            upstream.removeHeader(developmentGateway.mcpHostHeader);
+            upstream.removeHeader('Authorization');
+            upstream.removeHeader('Cookie');
+          });
+          proxy.on('proxyRes', (response) => {
+            delete response.headers['set-cookie'];
+          });
+        },
+      },
     },
   },
 });

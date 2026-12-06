@@ -3372,6 +3372,90 @@ dialog::backdrop {
   white-space: pre-wrap;
 }
 
+.mcp-route-test p {
+  margin: 0;
+}
+
+.mcp-route-entry {
+  display: grid;
+  gap: 4px;
+}
+
+.mcp-access-address {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.mcp-test-status {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.mcp-test-ready {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.mcp-test-error {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.mcp-tool-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.mcp-tool-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.mcp-tool-list li > div {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.mcp-tool-list small {
+  color: var(--muted);
+}
+
+.mcp-tool-list button {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mcp-tool-trial > button,
+.mcp-tool-trial form > button {
+  justify-self: start;
+  align-self: flex-start;
+}
+
+.mcp-tool-trial form {
+  display: grid;
+  gap: 10px;
+}
+
+.mcp-tool-trial form .field {
+  margin: 0;
+}
+
+.mcp-tool-trial textarea {
+  width: 100%;
+  resize: vertical;
+}
+
 /* ===== Responsive ===== */
 @media (max-width: 960px) {
   .shell {

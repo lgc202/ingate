@@ -21,6 +21,7 @@ import {
 } from '../domain/resources';
 import { credentialSummaryState } from '../domain/security';
 import { formatBaseURL } from '../domain/url';
+import { MCPRouteTest } from './MCPRouteTest';
 import { ModelRouteAccess } from './ModelRouteAccess';
 import { ModelRouteTest } from './ModelRouteTest';
 
@@ -44,6 +45,7 @@ export function ResourceDetailDrawer({
   onViewBackendRoutes?: (backend: Backend, targetKind: 'http-routes' | 'mcp-routes') => void;
 }) {
   const modelRoute = kind === 'model-routes' ? (resource as ModelRoute) : undefined;
+  const mcpRoute = kind === 'mcp-routes' ? (resource as MCPRoute) : undefined;
   const [testingRoute, setTestingRoute] = useState('');
   const testing = !!modelRoute && testingRoute === modelRoute.name;
 
@@ -72,16 +74,18 @@ export function ResourceDetailDrawer({
       <div className="drawer-detail">
         {!testing && (
           <>
-            <div className="kv-list">
-              <div className="kv-row">
-                <span>类型</span>
-                <strong>{labels[kind]}</strong>
+            {!mcpRoute && (
+              <div className="kv-list">
+                <div className="kv-row">
+                  <span>类型</span>
+                  <strong>{labels[kind]}</strong>
+                </div>
+                <div className="kv-row">
+                  <span>创建时间</span>
+                  <strong className="mono">{timestamp(resource.createTime)}</strong>
+                </div>
               </div>
-              <div className="kv-row">
-                <span>创建时间</span>
-                <strong className="mono">{timestamp(resource.createTime)}</strong>
-              </div>
-            </div>
+            )}
 
             {kind === 'gateways' && (
               <GatewayDrawerBody gateway={resource as Gateway} onViewRoutes={onViewGatewayRoutes} />
@@ -108,9 +112,7 @@ export function ResourceDetailDrawer({
             {kind === 'http-routes' && (
               <HTTPRouteDrawerBody namespace={namespace} route={resource as HTTPRoute} />
             )}
-            {kind === 'mcp-routes' && (
-              <MCPRouteDrawerBody namespace={namespace} route={resource as MCPRoute} />
-            )}
+            {mcpRoute && <MCPRouteDrawerBody namespace={namespace} route={mcpRoute} />}
           </>
         )}
         {modelRoute && (
@@ -133,6 +135,12 @@ export function ResourceDetailDrawer({
               <dd>{resource.name}</dd>
               <dt>版本</dt>
               <dd>{resource.version}</dd>
+              {mcpRoute && (
+                <>
+                  <dt>创建时间</dt>
+                  <dd>{timestamp(resource.createTime)}</dd>
+                </>
+              )}
             </dl>
           </details>
         )}
@@ -460,6 +468,11 @@ function HTTPRouteDrawerBody({ namespace, route }: { namespace: string; route: H
 function MCPRouteDrawerBody({ namespace, route }: { namespace: string; route: MCPRoute }) {
   return (
     <>
+      <MCPRouteTest
+        key={`${namespace}/${route.name}/${route.version}`}
+        namespace={namespace}
+        route={route}
+      />
       <ParentRefsList namespace={namespace} parents={route.parentRefs} />
       <section className="drawer-section">
         <h3>MCP 转发</h3>

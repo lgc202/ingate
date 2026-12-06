@@ -117,6 +117,17 @@ Origin 缺失时放行；存在时必须是单一合法来源，并与 Envoy 匹
 精确选路、校验信封并调用固定出口。未知参数 Header 可以透传，但移除逐跳 Header、
 Authorization、Cookie、内部入口标记和 Envoy/Forwarded 控制字段。
 
+### 控制台连接测试和工具试运行
+
+在「路由 → MCP」的详情页选择网关入口，查看可复制的服务地址。点击「测试连接」时，
+控制台用官方 MCP TypeScript SDK 从该入口发送 `server/discover`，并按需读取 `tools/list`。
+工具由后端声明。只有用户明确提交参数时，控制台才发送 `tools/call`。
+切换入口会清除上一入口的工具列表和测试结果。
+
+部署时让控制台与用于在线测试的 MCP 入口共用浏览器源。开发环境通过 Vite 转发到
+本机 Envoy 的 HTTP 入口。浏览器不携带管理会话，Envoy 与 AI Proxy 继续执行已有协议校验。
+连接测试结果属于当前页面，不写入路由状态。外部客户端仍按对应 Listener 的公开地址接入。
+
 ## 可信入口与受限出口
 
 Envoy 公共入口匹配 Listener/Host 后，覆盖写入内部协议、端口和 Host 标识；

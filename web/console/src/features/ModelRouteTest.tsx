@@ -6,6 +6,7 @@ import { Field } from '../components/ui';
 import {
   buildModelCurlCommand,
   gatewayOrigin,
+  gatewayRouteListeners,
   resolveGatewayAddress,
   type ModelEndpointKind,
 } from '../domain/curl';
@@ -88,17 +89,7 @@ export function ModelRouteTest({
     return () => clearTimeout(timer);
   }, [copiedCommand]);
 
-  const entries = (gateways ?? []).flatMap((gateway) =>
-    (gateway.listeners ?? [])
-      .filter((listener) =>
-        parentRefs?.some(
-          (parent) =>
-            parent.name === gateway.name &&
-            (!parent.sectionName || parent.sectionName === listener.name),
-        ),
-      )
-      .map((listener) => ({ id: `${gateway.name}/${listener.name}`, gateway, listener })),
-  );
+  const entries = gatewayRouteListeners(gateways ?? [], parentRefs);
   const entry = entries.find((item) => item.id === entryID) ?? entries[0];
   const localDevelopment = import.meta.env.DEV;
   const address = entry ? resolveGatewayAddress(entry.listener, localDevelopment) : undefined;
