@@ -114,6 +114,7 @@ type MCPLog struct {
 	Interrupted   bool                   `protobuf:"varint,8,opt,name=interrupted,proto3" json:"interrupted,omitempty"`
 	Reason        string                 `protobuf:"bytes,9,opt,name=reason,proto3" json:"reason,omitempty"`
 	StartTime     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	StatusCode    uint32                 `protobuf:"varint,11,opt,name=status_code,json=statusCode,proto3" json:"status_code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -218,6 +219,13 @@ func (x *MCPLog) GetStartTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *MCPLog) GetStatusCode() uint32 {
+	if x != nil {
+		return x.StatusCode
+	}
+	return 0
+}
+
 var File_als_v1_mcp_log_proto protoreflect.FileDescriptor
 
 const file_als_v1_mcp_log_proto_rawDesc = "" +
@@ -225,7 +233,7 @@ const file_als_v1_mcp_log_proto_rawDesc = "" +
 	"\x14als/v1/mcp_log.proto\x12\x06als.v1\x1a\x1fgoogle/protobuf/timestamp.proto\":\n" +
 	"\x14ReportMCPLogsRequest\x12\"\n" +
 	"\x04logs\x18\x01 \x03(\v2\x0e.als.v1.MCPLogR\x04logs\"\x17\n" +
-	"\x15ReportMCPLogsResponse\"\xdb\x02\n" +
+	"\x15ReportMCPLogsResponse\"\xfc\x02\n" +
 	"\x06MCPLog\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1c\n" +
@@ -241,7 +249,9 @@ const file_als_v1_mcp_log_proto_rawDesc = "" +
 	"\x06reason\x18\t \x01(\tR\x06reason\x129\n" +
 	"\n" +
 	"start_time\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime2]\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12\x1f\n" +
+	"\vstatus_code\x18\v \x01(\rR\n" +
+	"statusCode2]\n" +
 	"\rMCPLogService\x12L\n" +
 	"\rReportMCPLogs\x12\x1c.als.v1.ReportMCPLogsRequest\x1a\x1d.als.v1.ReportMCPLogsResponseB(Z&github.com/lgc202/ingate/api/als/v1;v1b\x06proto3"
 

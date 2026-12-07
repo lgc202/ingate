@@ -1002,6 +1002,434 @@ func (x *ModelUsageGroup) GetOutputTokens() uint64 {
 	return 0
 }
 
+type GetMCPUsageStatsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	StartTime     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	EndTime       *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
+	Granularity   string                 `protobuf:"bytes,4,opt,name=granularity,proto3" json:"granularity,omitempty"`
+	TimeZone      string                 `protobuf:"bytes,5,opt,name=time_zone,json=timeZone,proto3" json:"time_zone,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMCPUsageStatsRequest) Reset() {
+	*x = GetMCPUsageStatsRequest{}
+	mi := &file_admin_v1_accesslog_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMCPUsageStatsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMCPUsageStatsRequest) ProtoMessage() {}
+
+func (x *GetMCPUsageStatsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_accesslog_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMCPUsageStatsRequest.ProtoReflect.Descriptor instead.
+func (*GetMCPUsageStatsRequest) Descriptor() ([]byte, []int) {
+	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *GetMCPUsageStatsRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *GetMCPUsageStatsRequest) GetStartTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartTime
+	}
+	return nil
+}
+
+func (x *GetMCPUsageStatsRequest) GetEndTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EndTime
+	}
+	return nil
+}
+
+func (x *GetMCPUsageStatsRequest) GetGranularity() string {
+	if x != nil {
+		return x.Granularity
+	}
+	return ""
+}
+
+func (x *GetMCPUsageStatsRequest) GetTimeZone() string {
+	if x != nil {
+		return x.TimeZone
+	}
+	return ""
+}
+
+type GetMCPUsageStatsReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Totals        *MCPUsageStats         `protobuf:"bytes,1,opt,name=totals,proto3" json:"totals,omitempty"`
+	Buckets       []*MCPUsageStatsBucket `protobuf:"bytes,2,rep,name=buckets,proto3" json:"buckets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMCPUsageStatsReply) Reset() {
+	*x = GetMCPUsageStatsReply{}
+	mi := &file_admin_v1_accesslog_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMCPUsageStatsReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMCPUsageStatsReply) ProtoMessage() {}
+
+func (x *GetMCPUsageStatsReply) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_accesslog_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMCPUsageStatsReply.ProtoReflect.Descriptor instead.
+func (*GetMCPUsageStatsReply) Descriptor() ([]byte, []int) {
+	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *GetMCPUsageStatsReply) GetTotals() *MCPUsageStats {
+	if x != nil {
+		return x.Totals
+	}
+	return nil
+}
+
+func (x *GetMCPUsageStatsReply) GetBuckets() []*MCPUsageStatsBucket {
+	if x != nil {
+		return x.Buckets
+	}
+	return nil
+}
+
+type MCPUsageStatsBucket struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	StartTime     *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	Stats         *MCPUsageStats         `protobuf:"bytes,2,opt,name=stats,proto3" json:"stats,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MCPUsageStatsBucket) Reset() {
+	*x = MCPUsageStatsBucket{}
+	mi := &file_admin_v1_accesslog_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MCPUsageStatsBucket) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MCPUsageStatsBucket) ProtoMessage() {}
+
+func (x *MCPUsageStatsBucket) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_accesslog_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MCPUsageStatsBucket.ProtoReflect.Descriptor instead.
+func (*MCPUsageStatsBucket) Descriptor() ([]byte, []int) {
+	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *MCPUsageStatsBucket) GetStartTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartTime
+	}
+	return nil
+}
+
+func (x *MCPUsageStatsBucket) GetStats() *MCPUsageStats {
+	if x != nil {
+		return x.Stats
+	}
+	return nil
+}
+
+type MCPUsageStats struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	RequestCount     uint64                 `protobuf:"varint,1,opt,name=request_count,json=requestCount,proto3" json:"request_count,omitempty"`
+	ErrorCount       uint64                 `protobuf:"varint,2,opt,name=error_count,json=errorCount,proto3" json:"error_count,omitempty"`
+	InterruptedCount uint64                 `protobuf:"varint,3,opt,name=interrupted_count,json=interruptedCount,proto3" json:"interrupted_count,omitempty"`
+	ErrorRate        *float64               `protobuf:"fixed64,4,opt,name=error_rate,json=errorRate,proto3,oneof" json:"error_rate,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *MCPUsageStats) Reset() {
+	*x = MCPUsageStats{}
+	mi := &file_admin_v1_accesslog_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MCPUsageStats) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MCPUsageStats) ProtoMessage() {}
+
+func (x *MCPUsageStats) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_accesslog_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MCPUsageStats.ProtoReflect.Descriptor instead.
+func (*MCPUsageStats) Descriptor() ([]byte, []int) {
+	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *MCPUsageStats) GetRequestCount() uint64 {
+	if x != nil {
+		return x.RequestCount
+	}
+	return 0
+}
+
+func (x *MCPUsageStats) GetErrorCount() uint64 {
+	if x != nil {
+		return x.ErrorCount
+	}
+	return 0
+}
+
+func (x *MCPUsageStats) GetInterruptedCount() uint64 {
+	if x != nil {
+		return x.InterruptedCount
+	}
+	return 0
+}
+
+func (x *MCPUsageStats) GetErrorRate() float64 {
+	if x != nil && x.ErrorRate != nil {
+		return *x.ErrorRate
+	}
+	return 0
+}
+
+type ListMCPUsageRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	StartTime     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	EndTime       *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
+	GroupBy       string                 `protobuf:"bytes,4,opt,name=group_by,json=groupBy,proto3" json:"group_by,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMCPUsageRequest) Reset() {
+	*x = ListMCPUsageRequest{}
+	mi := &file_admin_v1_accesslog_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMCPUsageRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMCPUsageRequest) ProtoMessage() {}
+
+func (x *ListMCPUsageRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_accesslog_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMCPUsageRequest.ProtoReflect.Descriptor instead.
+func (*ListMCPUsageRequest) Descriptor() ([]byte, []int) {
+	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ListMCPUsageRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *ListMCPUsageRequest) GetStartTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartTime
+	}
+	return nil
+}
+
+func (x *ListMCPUsageRequest) GetEndTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EndTime
+	}
+	return nil
+}
+
+func (x *ListMCPUsageRequest) GetGroupBy() string {
+	if x != nil {
+		return x.GroupBy
+	}
+	return ""
+}
+
+type ListMCPUsageReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Groups        []*MCPUsageGroup       `protobuf:"bytes,1,rep,name=groups,proto3" json:"groups,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMCPUsageReply) Reset() {
+	*x = ListMCPUsageReply{}
+	mi := &file_admin_v1_accesslog_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMCPUsageReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMCPUsageReply) ProtoMessage() {}
+
+func (x *ListMCPUsageReply) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_accesslog_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMCPUsageReply.ProtoReflect.Descriptor instead.
+func (*ListMCPUsageReply) Descriptor() ([]byte, []int) {
+	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ListMCPUsageReply) GetGroups() []*MCPUsageGroup {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+type MCPUsageGroup struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Key              string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	RequestCount     uint64                 `protobuf:"varint,2,opt,name=request_count,json=requestCount,proto3" json:"request_count,omitempty"`
+	ErrorCount       uint64                 `protobuf:"varint,3,opt,name=error_count,json=errorCount,proto3" json:"error_count,omitempty"`
+	InterruptedCount uint64                 `protobuf:"varint,4,opt,name=interrupted_count,json=interruptedCount,proto3" json:"interrupted_count,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *MCPUsageGroup) Reset() {
+	*x = MCPUsageGroup{}
+	mi := &file_admin_v1_accesslog_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MCPUsageGroup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MCPUsageGroup) ProtoMessage() {}
+
+func (x *MCPUsageGroup) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_accesslog_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MCPUsageGroup.ProtoReflect.Descriptor instead.
+func (*MCPUsageGroup) Descriptor() ([]byte, []int) {
+	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *MCPUsageGroup) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *MCPUsageGroup) GetRequestCount() uint64 {
+	if x != nil {
+		return x.RequestCount
+	}
+	return 0
+}
+
+func (x *MCPUsageGroup) GetErrorCount() uint64 {
+	if x != nil {
+		return x.ErrorCount
+	}
+	return 0
+}
+
+func (x *MCPUsageGroup) GetInterruptedCount() uint64 {
+	if x != nil {
+		return x.InterruptedCount
+	}
+	return 0
+}
+
 var File_admin_v1_accesslog_proto protoreflect.FileDescriptor
 
 const file_admin_v1_accesslog_proto_rawDesc = "" +
@@ -1116,11 +1544,50 @@ const file_admin_v1_accesslog_proto_rawDesc = "" +
 	"\finput_tokens\x18\x02 \x01(\x04H\x00R\vinputTokens\x88\x01\x01\x12(\n" +
 	"\routput_tokens\x18\x03 \x01(\x04H\x01R\foutputTokens\x88\x01\x01B\x0f\n" +
 	"\r_input_tokensB\x10\n" +
-	"\x0e_output_tokens2\xc7\x03\n" +
+	"\x0e_output_tokens\"\xca\x02\n" +
+	"\x17GetMCPUsageStatsRequest\x12I\n" +
+	"\tnamespace\x18\x01 \x01(\tB+\xbaH(r&2$^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$R\tnamespace\x12A\n" +
+	"\n" +
+	"start_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\tstartTime\x12=\n" +
+	"\bend_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\aendTime\x12<\n" +
+	"\vgranularity\x18\x04 \x01(\tB\x1a\xbaH\x17r\x15R\x00R\x06minuteR\x04hourR\x03dayR\vgranularity\x12$\n" +
+	"\ttime_zone\x18\x05 \x01(\tB\a\xbaH\x04r\x02\x18@R\btimeZone\"\x81\x01\n" +
+	"\x15GetMCPUsageStatsReply\x12/\n" +
+	"\x06totals\x18\x01 \x01(\v2\x17.admin.v1.MCPUsageStatsR\x06totals\x127\n" +
+	"\abuckets\x18\x02 \x03(\v2\x1d.admin.v1.MCPUsageStatsBucketR\abuckets\"\x7f\n" +
+	"\x13MCPUsageStatsBucket\x129\n" +
+	"\n" +
+	"start_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12-\n" +
+	"\x05stats\x18\x02 \x01(\v2\x17.admin.v1.MCPUsageStatsR\x05stats\"\xb5\x01\n" +
+	"\rMCPUsageStats\x12#\n" +
+	"\rrequest_count\x18\x01 \x01(\x04R\frequestCount\x12\x1f\n" +
+	"\verror_count\x18\x02 \x01(\x04R\n" +
+	"errorCount\x12+\n" +
+	"\x11interrupted_count\x18\x03 \x01(\x04R\x10interruptedCount\x12\"\n" +
+	"\n" +
+	"error_rate\x18\x04 \x01(\x01H\x00R\terrorRate\x88\x01\x01B\r\n" +
+	"\v_error_rate\"\xa9\x02\n" +
+	"\x13ListMCPUsageRequest\x12I\n" +
+	"\tnamespace\x18\x01 \x01(\tB+\xbaH(r&2$^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$R\tnamespace\x12A\n" +
+	"\n" +
+	"start_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\tstartTime\x12=\n" +
+	"\bend_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\aendTime\x12E\n" +
+	"\bgroup_by\x18\x04 \x01(\tB*\xbaH'r%R\bmcp_nameR\n" +
+	"mcp_methodR\rconsumer_nameR\agroupBy\"D\n" +
+	"\x11ListMCPUsageReply\x12/\n" +
+	"\x06groups\x18\x01 \x03(\v2\x17.admin.v1.MCPUsageGroupR\x06groups\"\x94\x01\n" +
+	"\rMCPUsageGroup\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12#\n" +
+	"\rrequest_count\x18\x02 \x01(\x04R\frequestCount\x12\x1f\n" +
+	"\verror_count\x18\x03 \x01(\x04R\n" +
+	"errorCount\x12+\n" +
+	"\x11interrupted_count\x18\x04 \x01(\x04R\x10interruptedCount2\xe3\x05\n" +
 	"\x10AccessLogService\x12\x8a\x01\n" +
 	"\x0eListAccessLogs\x12\x1f.admin.v1.ListAccessLogsRequest\x1a\x1d.admin.v1.ListAccessLogsReply\"8\x82\xd3\xe4\x93\x022\x120/api/admin/v1/namespaces/{namespace}/access-logs\x12\x98\x01\n" +
 	"\x11GetAccessLogStats\x12\".admin.v1.GetAccessLogStatsRequest\x1a .admin.v1.GetAccessLogStatsReply\"=\x82\xd3\xe4\x93\x027\x125/api/admin/v1/namespaces/{namespace}/access-log-stats\x12\x8a\x01\n" +
-	"\x0eListModelUsage\x12\x1f.admin.v1.ListModelUsageRequest\x1a\x1d.admin.v1.ListModelUsageReply\"8\x82\xd3\xe4\x93\x022\x120/api/admin/v1/namespaces/{namespace}/model-usageB*Z(github.com/lgc202/ingate/api/admin/v1;v1b\x06proto3"
+	"\x0eListModelUsage\x12\x1f.admin.v1.ListModelUsageRequest\x1a\x1d.admin.v1.ListModelUsageReply\"8\x82\xd3\xe4\x93\x022\x120/api/admin/v1/namespaces/{namespace}/model-usage\x12\x94\x01\n" +
+	"\x10GetMCPUsageStats\x12!.admin.v1.GetMCPUsageStatsRequest\x1a\x1f.admin.v1.GetMCPUsageStatsReply\"<\x82\xd3\xe4\x93\x026\x124/api/admin/v1/namespaces/{namespace}/mcp-usage-stats\x12\x82\x01\n" +
+	"\fListMCPUsage\x12\x1d.admin.v1.ListMCPUsageRequest\x1a\x1b.admin.v1.ListMCPUsageReply\"6\x82\xd3\xe4\x93\x020\x12./api/admin/v1/namespaces/{namespace}/mcp-usageB*Z(github.com/lgc202/ingate/api/admin/v1;v1b\x06proto3"
 
 var (
 	file_admin_v1_accesslog_proto_rawDescOnce sync.Once
@@ -1134,7 +1601,7 @@ func file_admin_v1_accesslog_proto_rawDescGZIP() []byte {
 	return file_admin_v1_accesslog_proto_rawDescData
 }
 
-var file_admin_v1_accesslog_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_admin_v1_accesslog_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_admin_v1_accesslog_proto_goTypes = []any{
 	(*ListAccessLogsRequest)(nil),    // 0: admin.v1.ListAccessLogsRequest
 	(*ListAccessLogsReply)(nil),      // 1: admin.v1.ListAccessLogsReply
@@ -1148,35 +1615,55 @@ var file_admin_v1_accesslog_proto_goTypes = []any{
 	(*ListModelUsageRequest)(nil),    // 9: admin.v1.ListModelUsageRequest
 	(*ListModelUsageReply)(nil),      // 10: admin.v1.ListModelUsageReply
 	(*ModelUsageGroup)(nil),          // 11: admin.v1.ModelUsageGroup
-	(*timestamppb.Timestamp)(nil),    // 12: google.protobuf.Timestamp
+	(*GetMCPUsageStatsRequest)(nil),  // 12: admin.v1.GetMCPUsageStatsRequest
+	(*GetMCPUsageStatsReply)(nil),    // 13: admin.v1.GetMCPUsageStatsReply
+	(*MCPUsageStatsBucket)(nil),      // 14: admin.v1.MCPUsageStatsBucket
+	(*MCPUsageStats)(nil),            // 15: admin.v1.MCPUsageStats
+	(*ListMCPUsageRequest)(nil),      // 16: admin.v1.ListMCPUsageRequest
+	(*ListMCPUsageReply)(nil),        // 17: admin.v1.ListMCPUsageReply
+	(*MCPUsageGroup)(nil),            // 18: admin.v1.MCPUsageGroup
+	(*timestamppb.Timestamp)(nil),    // 19: google.protobuf.Timestamp
 }
 var file_admin_v1_accesslog_proto_depIdxs = []int32{
-	12, // 0: admin.v1.ListAccessLogsRequest.start_time:type_name -> google.protobuf.Timestamp
-	12, // 1: admin.v1.ListAccessLogsRequest.end_time:type_name -> google.protobuf.Timestamp
+	19, // 0: admin.v1.ListAccessLogsRequest.start_time:type_name -> google.protobuf.Timestamp
+	19, // 1: admin.v1.ListAccessLogsRequest.end_time:type_name -> google.protobuf.Timestamp
 	2,  // 2: admin.v1.ListAccessLogsReply.access_logs:type_name -> admin.v1.AccessLog
-	12, // 3: admin.v1.AccessLog.start_time:type_name -> google.protobuf.Timestamp
+	19, // 3: admin.v1.AccessLog.start_time:type_name -> google.protobuf.Timestamp
 	3,  // 4: admin.v1.AccessLog.model:type_name -> admin.v1.ModelAccessDetail
 	4,  // 5: admin.v1.AccessLog.mcp:type_name -> admin.v1.MCPAccessDetail
-	12, // 6: admin.v1.GetAccessLogStatsRequest.start_time:type_name -> google.protobuf.Timestamp
-	12, // 7: admin.v1.GetAccessLogStatsRequest.end_time:type_name -> google.protobuf.Timestamp
+	19, // 6: admin.v1.GetAccessLogStatsRequest.start_time:type_name -> google.protobuf.Timestamp
+	19, // 7: admin.v1.GetAccessLogStatsRequest.end_time:type_name -> google.protobuf.Timestamp
 	8,  // 8: admin.v1.GetAccessLogStatsReply.totals:type_name -> admin.v1.AccessLogStats
 	7,  // 9: admin.v1.GetAccessLogStatsReply.buckets:type_name -> admin.v1.AccessLogStatsBucket
-	12, // 10: admin.v1.AccessLogStatsBucket.start_time:type_name -> google.protobuf.Timestamp
+	19, // 10: admin.v1.AccessLogStatsBucket.start_time:type_name -> google.protobuf.Timestamp
 	8,  // 11: admin.v1.AccessLogStatsBucket.stats:type_name -> admin.v1.AccessLogStats
-	12, // 12: admin.v1.ListModelUsageRequest.start_time:type_name -> google.protobuf.Timestamp
-	12, // 13: admin.v1.ListModelUsageRequest.end_time:type_name -> google.protobuf.Timestamp
+	19, // 12: admin.v1.ListModelUsageRequest.start_time:type_name -> google.protobuf.Timestamp
+	19, // 13: admin.v1.ListModelUsageRequest.end_time:type_name -> google.protobuf.Timestamp
 	11, // 14: admin.v1.ListModelUsageReply.groups:type_name -> admin.v1.ModelUsageGroup
-	0,  // 15: admin.v1.AccessLogService.ListAccessLogs:input_type -> admin.v1.ListAccessLogsRequest
-	5,  // 16: admin.v1.AccessLogService.GetAccessLogStats:input_type -> admin.v1.GetAccessLogStatsRequest
-	9,  // 17: admin.v1.AccessLogService.ListModelUsage:input_type -> admin.v1.ListModelUsageRequest
-	1,  // 18: admin.v1.AccessLogService.ListAccessLogs:output_type -> admin.v1.ListAccessLogsReply
-	6,  // 19: admin.v1.AccessLogService.GetAccessLogStats:output_type -> admin.v1.GetAccessLogStatsReply
-	10, // 20: admin.v1.AccessLogService.ListModelUsage:output_type -> admin.v1.ListModelUsageReply
-	18, // [18:21] is the sub-list for method output_type
-	15, // [15:18] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	19, // 15: admin.v1.GetMCPUsageStatsRequest.start_time:type_name -> google.protobuf.Timestamp
+	19, // 16: admin.v1.GetMCPUsageStatsRequest.end_time:type_name -> google.protobuf.Timestamp
+	15, // 17: admin.v1.GetMCPUsageStatsReply.totals:type_name -> admin.v1.MCPUsageStats
+	14, // 18: admin.v1.GetMCPUsageStatsReply.buckets:type_name -> admin.v1.MCPUsageStatsBucket
+	19, // 19: admin.v1.MCPUsageStatsBucket.start_time:type_name -> google.protobuf.Timestamp
+	15, // 20: admin.v1.MCPUsageStatsBucket.stats:type_name -> admin.v1.MCPUsageStats
+	19, // 21: admin.v1.ListMCPUsageRequest.start_time:type_name -> google.protobuf.Timestamp
+	19, // 22: admin.v1.ListMCPUsageRequest.end_time:type_name -> google.protobuf.Timestamp
+	18, // 23: admin.v1.ListMCPUsageReply.groups:type_name -> admin.v1.MCPUsageGroup
+	0,  // 24: admin.v1.AccessLogService.ListAccessLogs:input_type -> admin.v1.ListAccessLogsRequest
+	5,  // 25: admin.v1.AccessLogService.GetAccessLogStats:input_type -> admin.v1.GetAccessLogStatsRequest
+	9,  // 26: admin.v1.AccessLogService.ListModelUsage:input_type -> admin.v1.ListModelUsageRequest
+	12, // 27: admin.v1.AccessLogService.GetMCPUsageStats:input_type -> admin.v1.GetMCPUsageStatsRequest
+	16, // 28: admin.v1.AccessLogService.ListMCPUsage:input_type -> admin.v1.ListMCPUsageRequest
+	1,  // 29: admin.v1.AccessLogService.ListAccessLogs:output_type -> admin.v1.ListAccessLogsReply
+	6,  // 30: admin.v1.AccessLogService.GetAccessLogStats:output_type -> admin.v1.GetAccessLogStatsReply
+	10, // 31: admin.v1.AccessLogService.ListModelUsage:output_type -> admin.v1.ListModelUsageReply
+	13, // 32: admin.v1.AccessLogService.GetMCPUsageStats:output_type -> admin.v1.GetMCPUsageStatsReply
+	17, // 33: admin.v1.AccessLogService.ListMCPUsage:output_type -> admin.v1.ListMCPUsageReply
+	29, // [29:34] is the sub-list for method output_type
+	24, // [24:29] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_admin_v1_accesslog_proto_init() }
@@ -1187,13 +1674,14 @@ func file_admin_v1_accesslog_proto_init() {
 	file_admin_v1_accesslog_proto_msgTypes[3].OneofWrappers = []any{}
 	file_admin_v1_accesslog_proto_msgTypes[8].OneofWrappers = []any{}
 	file_admin_v1_accesslog_proto_msgTypes[11].OneofWrappers = []any{}
+	file_admin_v1_accesslog_proto_msgTypes[15].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_admin_v1_accesslog_proto_rawDesc), len(file_admin_v1_accesslog_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

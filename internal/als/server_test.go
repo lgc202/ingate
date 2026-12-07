@@ -125,7 +125,7 @@ func TestReceiveAccessLogs(t *testing.T) {
 		{
 			RequestId: id, Namespace: "team-a", StartTime: start,
 			RouteName: "team-a/tools", ConsumerName: "client-a", BackendName: "team-a/tools-network",
-			McpMethod: "tools/call", McpName: "get_weather", Reason: "MCP_FORBIDDEN",
+			McpMethod: "tools/call", McpName: "get_weather", Reason: "MCP_FORBIDDEN", StatusCode: 403,
 		},
 	}})
 	if err != nil {
@@ -134,7 +134,8 @@ func TestReceiveAccessLogs(t *testing.T) {
 
 	mcpEvent, mcpKey := receivedEvent(t, batches)
 	if mcpEvent.GetRequestId() != id || mcpEvent.GetMcpLog().GetMcpMethod() != "tools/call" ||
-		mcpEvent.GetMcpLog().GetMcpName() != "get_weather" || mcpEvent.GetMcpLog().GetConsumerName() != "client-a" {
+		mcpEvent.GetMcpLog().GetMcpName() != "get_weather" || mcpEvent.GetMcpLog().GetConsumerName() != "client-a" ||
+		mcpEvent.GetMcpLog().GetStatusCode() != 403 {
 		t.Errorf("unexpected MCP access event: %v", mcpEvent)
 	}
 

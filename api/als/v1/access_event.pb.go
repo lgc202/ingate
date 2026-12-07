@@ -354,6 +354,7 @@ type MCPAccessLog struct {
 	McpName       string                 `protobuf:"bytes,5,opt,name=mcp_name,json=mcpName,proto3" json:"mcp_name,omitempty"`
 	Interrupted   bool                   `protobuf:"varint,6,opt,name=interrupted,proto3" json:"interrupted,omitempty"`
 	Reason        string                 `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
+	StatusCode    uint32                 `protobuf:"varint,8,opt,name=status_code,json=statusCode,proto3" json:"status_code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -435,6 +436,13 @@ func (x *MCPAccessLog) GetReason() string {
 		return x.Reason
 	}
 	return ""
+}
+
+func (x *MCPAccessLog) GetStatusCode() uint32 {
+	if x != nil {
+		return x.StatusCode
+	}
+	return 0
 }
 
 // RejectedAccessEvent 指向源记录，便于在 Kafka 保留期内定位无效消息。
@@ -545,7 +553,7 @@ const file_als_v1_access_event_proto_rawDesc = "" +
 	"\vinterrupted\x18\b \x01(\bR\vinterrupted\x12\x16\n" +
 	"\x06reason\x18\t \x01(\tR\x06reasonB\x0f\n" +
 	"\r_input_tokensB\x10\n" +
-	"\x0e_output_tokens\"\xe9\x01\n" +
+	"\x0e_output_tokens\"\x8a\x02\n" +
 	"\fMCPAccessLog\x12\x1d\n" +
 	"\n" +
 	"route_name\x18\x01 \x01(\tR\trouteName\x12#\n" +
@@ -555,7 +563,9 @@ const file_als_v1_access_event_proto_rawDesc = "" +
 	"mcp_method\x18\x04 \x01(\tR\tmcpMethod\x12\x19\n" +
 	"\bmcp_name\x18\x05 \x01(\tR\amcpName\x12 \n" +
 	"\vinterrupted\x18\x06 \x01(\bR\vinterrupted\x12\x16\n" +
-	"\x06reason\x18\a \x01(\tR\x06reason\"y\n" +
+	"\x06reason\x18\a \x01(\tR\x06reason\x12\x1f\n" +
+	"\vstatus_code\x18\b \x01(\rR\n" +
+	"statusCode\"y\n" +
 	"\x13RejectedAccessEvent\x12\x14\n" +
 	"\x05topic\x18\x01 \x01(\tR\x05topic\x12\x1c\n" +
 	"\tpartition\x18\x02 \x01(\x05R\tpartition\x12\x16\n" +

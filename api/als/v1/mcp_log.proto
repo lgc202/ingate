@@ -28,4 +28,5 @@ message MCPLog {
   bool interrupted = 8;
   string reason = 9;
   google.protobuf.Timestamp start_time = 10;
+  uint32 status_code = 11;
 }

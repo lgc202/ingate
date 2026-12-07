@@ -106,3 +106,32 @@ type ModelUsageGroup struct {
 	InputTokens  *uint64
 	OutputTokens *uint64
 }
+
+// MCPUsageStats 保存 MCP 调用的可累加计数。
+type MCPUsageStats struct {
+	Requests    uint64
+	Errors      uint64
+	Interrupted uint64
+}
+
+// MCPUsageBucket 保存一个时间桶内的 MCP 调用计数。
+type MCPUsageBucket struct {
+	StartTime time.Time
+	Stats     MCPUsageStats
+}
+
+// MCPUsageQuery 限制 MCP 用量分组的命名空间、时间范围和维度。
+type MCPUsageQuery struct {
+	Namespace string
+	StartTime time.Time
+	EndTime   time.Time
+	GroupBy   string
+}
+
+// MCPUsageGroup 保存一个维度值对应的 MCP 调用汇总。
+type MCPUsageGroup struct {
+	Key         string
+	Requests    uint64
+	Errors      uint64
+	Interrupted uint64
+}

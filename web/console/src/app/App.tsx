@@ -538,6 +538,16 @@ export function App() {
                   }
                 />
                 <Route
+                  path="mcp"
+                  element={
+                    <ObservabilityMetrics
+                      namespace={namespace}
+                      view="mcp"
+                      key={namespace + '/mcp'}
+                    />
+                  }
+                />
+                <Route
                   path="requests"
                   element={<AccessLogsPage namespace={namespace} key={namespace} />}
                 />

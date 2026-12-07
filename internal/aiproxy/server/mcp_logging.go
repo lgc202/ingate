@@ -65,6 +65,9 @@ func completeMCPAccessLog(event *alsv1.MCPLog, record handler.MCPRequestLog, int
 	event.McpName = accesslog.Truncate(record.MCPName, accesslog.MaxMCPNameRunes)
 	event.Interrupted = interrupted
 	event.Reason = record.Reason
+	if record.StatusCode > 0 {
+		event.StatusCode = uint32(record.StatusCode)
+	}
 }
 
 func newMCPAccessLog(r *http.Request) *alsv1.MCPLog {

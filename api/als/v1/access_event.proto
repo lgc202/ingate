@@ -49,6 +49,7 @@ message MCPAccessLog {
   string mcp_name = 5;
   bool interrupted = 6;
   string reason = 7;
+  uint32 status_code = 8;
 }
 
 // RejectedAccessEvent 指向源记录，便于在 Kafka 保留期内定位无效消息。

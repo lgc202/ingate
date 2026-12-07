@@ -1088,6 +1088,10 @@ input[type='checkbox'] {
   background: var(--success);
 }
 
+.traffic-bar span.traffic-bar-error {
+  background: var(--danger);
+}
+
 a.traffic-bar:hover,
 .traffic-bar:focus-visible {
   background: var(--primary-soft);

@@ -136,6 +136,7 @@ func (r *receiver) ReportMCPLogs(_ context.Context, request *alsv1.ReportMCPLogs
 				McpName:      accesslog.Truncate(log.GetMcpName(), accesslog.MaxMCPNameRunes),
 				Interrupted:  log.GetInterrupted(),
 				Reason:       accesslog.Truncate(log.GetReason(), 64),
+				StatusCode:   log.GetStatusCode(),
 			}},
 		}
 		record, err := kafkaRecord(event)

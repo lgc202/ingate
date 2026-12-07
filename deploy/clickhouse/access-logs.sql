@@ -96,3 +96,35 @@ SELECT
 FROM access_log_events
 WHERE event_type = 'model_log' AND (isNotNull(input_tokens) OR isNotNull(output_tokens))
 GROUP BY namespace, minute_start, requested_model, upstream_model, consumer_name;
+
+CREATE TABLE IF NOT EXISTS mcp_usage_minute_stats
+(
+    namespace LowCardinality(String),
+    minute_start DateTime('UTC'),
+    mcp_method LowCardinality(String),
+    mcp_name String,
+    consumer_name String,
+    request_count UInt64,
+    error_count UInt64,
+    interrupted_count UInt64
+)
+ENGINE = SummingMergeTree
+PARTITION BY toDate(minute_start)
+ORDER BY (namespace, minute_start, mcp_method, mcp_name, consumer_name)
+TTL toDateTime(toDate(minute_start), 'UTC') + INTERVAL 31 DAY;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mcp_usage_minute_mv
+TO mcp_usage_minute_stats
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT
+    namespace,
+    toDateTime(toStartOfMinute(start_time), 'UTC') AS minute_start,
+    mcp_method,
+    mcp_name,
+    consumer_name,
+    count() AS request_count,
+    countIf(status_code >= 400 OR reason != '' OR interrupted) AS error_count,
+    countIf(interrupted) AS interrupted_count
+FROM access_log_events
+WHERE event_type = 'mcp_log'
+GROUP BY namespace, minute_start, mcp_method, mcp_name, consumer_name;

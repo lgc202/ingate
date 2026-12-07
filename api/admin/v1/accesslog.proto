@@ -19,6 +19,12 @@ service AccessLogService {
   rpc ListModelUsage(ListModelUsageRequest) returns (ListModelUsageReply) {
     option (google.api.http) = {get: "/api/admin/v1/namespaces/{namespace}/model-usage"};
   }
+  rpc GetMCPUsageStats(GetMCPUsageStatsRequest) returns (GetMCPUsageStatsReply) {
+    option (google.api.http) = {get: "/api/admin/v1/namespaces/{namespace}/mcp-usage-stats"};
+  }
+  rpc ListMCPUsage(ListMCPUsageRequest) returns (ListMCPUsageReply) {
+    option (google.api.http) = {get: "/api/admin/v1/namespaces/{namespace}/mcp-usage"};
+  }
 }
 
 message ListAccessLogsRequest {
@@ -128,4 +134,47 @@ message ModelUsageGroup {
   string key = 1;
   optional uint64 input_tokens = 2;
   optional uint64 output_tokens = 3;
+}
+
+message GetMCPUsageStatsRequest {
+  string namespace = 1 [(buf.validate.field).string.pattern = "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"];
+  google.protobuf.Timestamp start_time = 2 [(buf.validate.field).required = true];
+  google.protobuf.Timestamp end_time = 3 [(buf.validate.field).required = true];
+  string granularity = 4 [(buf.validate.field).string = {in: ["", "minute", "hour", "day"]}];
+  string time_zone = 5 [(buf.validate.field).string.max_len = 64];
+}
+
+message GetMCPUsageStatsReply {
+  MCPUsageStats totals = 1;
+  repeated MCPUsageStatsBucket buckets = 2;
+}
+
+message MCPUsageStatsBucket {
+  google.protobuf.Timestamp start_time = 1;
+  MCPUsageStats stats = 2;
+}
+
+message MCPUsageStats {
+  uint64 request_count = 1;
+  uint64 error_count = 2;
+  uint64 interrupted_count = 3;
+  optional double error_rate = 4;
+}
+
+message ListMCPUsageRequest {
+  string namespace = 1 [(buf.validate.field).string.pattern = "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"];
+  google.protobuf.Timestamp start_time = 2 [(buf.validate.field).required = true];
+  google.protobuf.Timestamp end_time = 3 [(buf.validate.field).required = true];
+  string group_by = 4 [(buf.validate.field).string = {in: ["mcp_name", "mcp_method", "consumer_name"]}];
+}
+
+message ListMCPUsageReply {
+  repeated MCPUsageGroup groups = 1;
+}
+
+message MCPUsageGroup {
+  string key = 1;
+  uint64 request_count = 2;
+  uint64 error_count = 3;
+  uint64 interrupted_count = 4;
 }

@@ -64,6 +64,7 @@ func WriteEvents(ctx context.Context, conn driver.Conn, events []*alsv1.AccessEv
 	for _, event := range events {
 		access, model, mcp := event.GetAccessLog(), event.GetModelLog(), event.GetMcpLog()
 		route := access.GetRouteName()
+		statusCode := uint16(access.GetStatusCode())
 		consumer, backend, interrupted, reason := "", "", false, ""
 		var inputTokens, outputTokens *uint64
 		switch {
@@ -76,6 +77,7 @@ func WriteEvents(ctx context.Context, conn driver.Conn, events []*alsv1.AccessEv
 			reason = model.GetReason()
 		case mcp != nil:
 			route = mcp.GetRouteName()
+			statusCode = uint16(mcp.GetStatusCode())
 			consumer = mcp.GetConsumerName()
 			backend = mcp.GetBackendName()
 			interrupted = mcp.GetInterrupted()
@@ -84,7 +86,7 @@ func WriteEvents(ctx context.Context, conn driver.Conn, events []*alsv1.AccessEv
 
 		err := batch.Append(
 			event.GetNamespace(), event.GetRequestId(), event.GetStartTime().AsTime(), accesslog.EventType(event),
-			access.GetMethod(), access.GetPath(), uint16(access.GetStatusCode()), access.GetDurationMs(),
+			access.GetMethod(), access.GetPath(), statusCode, access.GetDurationMs(),
 			route, access.GetUpstreamCluster(), access.GetResponseDetail(),
 			consumer, backend, model.GetRequestedModel(), model.GetUpstreamModel(),
 			inputTokens, outputTokens, interrupted, reason,

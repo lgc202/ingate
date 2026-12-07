@@ -225,13 +225,85 @@ func TestAccessLogHTTPWithoutClickHouse(t *testing.T) {
 	}
 }
 
+func TestMCPUsageHTTP(t *testing.T) {
+	const (
+		statsPath = "/api/admin/v1/namespaces/team-a/mcp-usage-stats?startTime=2026-12-05T00:00:00Z&endTime=2026-12-05T01:00:00Z"
+		usagePath = "/api/admin/v1/namespaces/team-a/mcp-usage?startTime=2026-12-05T00:00:00Z&endTime=2026-12-05T01:00:00Z"
+	)
+	start := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	reader := &accessLogReader{
+		mcpBuckets: []accesslog.MCPUsageBucket{{
+			StartTime: start,
+			Stats:     accesslog.MCPUsageStats{Requests: 4, Errors: 1, Interrupted: 1},
+		}},
+		mcpGroups: []accesslog.MCPUsageGroup{{Key: "get_weather", Requests: 4, Errors: 1, Interrupted: 1}},
+	}
+	allowed := false
+	authenticate := func(next kratosmiddleware.Handler) kratosmiddleware.Handler {
+		return func(ctx context.Context, request any) (any, error) {
+			if !allowed {
+				return nil, errno.ErrAuthSessionRequired
+			}
+
+			return next(ctx, request)
+		}
+	}
+	logs := handler.NewAccessLog(accesslogservice.New(repository.NewAccessLog(reader)))
+	httpServer, _, _ := newTestServersWithHandlers(authenticate, nil, handler.NewNamespace(nil), handler.NewCredential(nil), logs)
+
+	requireHTTPStatus(t, requestResource(httpServer, http.MethodGet, statsPath, ""), http.StatusUnauthorized)
+	requireHTTPStatus(t, requestResource(httpServer, http.MethodGet, usagePath+"&groupBy=mcp_name", ""), http.StatusUnauthorized)
+
+	allowed = true
+	requireHTTPStatus(t, requestResource(httpServer, http.MethodGet, usagePath+"&groupBy=namespace", ""), http.StatusBadRequest)
+	requireHTTPStatus(t, requestResource(httpServer, http.MethodGet, statsPath+"&granularity=day&timeZone=Invalid/Zone", ""), http.StatusBadRequest)
+	if reader.mcpStatsQuery != (accesslog.StatsQuery{}) || reader.mcpUsageQuery != (accesslog.MCPUsageQuery{}) {
+		t.Fatal("invalid MCP usage query reached the store")
+	}
+
+	response := requestResource(httpServer, http.MethodGet, statsPath+"&granularity=hour", "")
+	requireHTTPStatus(t, response, http.StatusOK)
+	var statsReply adminv1.GetMCPUsageStatsReply
+	decodeReply(t, response, &statsReply)
+
+	wantStats := accesslog.StatsQuery{Namespace: "team-a", StartTime: start, EndTime: end, Granularity: "hour"}
+	if reader.mcpStatsQuery != wantStats {
+		t.Errorf("MCP stats query = %+v, want %+v", reader.mcpStatsQuery, wantStats)
+	}
+
+	if totals := statsReply.GetTotals(); totals.GetRequestCount() != 4 || totals.GetErrorCount() != 1 ||
+		totals.GetInterruptedCount() != 1 || totals.ErrorRate == nil || totals.GetErrorRate() != 0.25 {
+		t.Errorf("MCP stats totals = %v, want 4 requests, 1 error (0.25), 1 interrupted", totals)
+	}
+
+	response = requestResource(httpServer, http.MethodGet, usagePath+"&groupBy=mcp_name", "")
+	requireHTTPStatus(t, response, http.StatusOK)
+	var usageReply adminv1.ListMCPUsageReply
+	decodeReply(t, response, &usageReply)
+
+	wantUsage := accesslog.MCPUsageQuery{Namespace: "team-a", StartTime: start, EndTime: end, GroupBy: "mcp_name"}
+	if reader.mcpUsageQuery != wantUsage {
+		t.Errorf("MCP usage query = %+v, want %+v", reader.mcpUsageQuery, wantUsage)
+	}
+
+	if groups := usageReply.GetGroups(); len(groups) != 1 || groups[0].GetKey() != "get_weather" ||
+		groups[0].GetRequestCount() != 4 || groups[0].GetErrorCount() != 1 || groups[0].GetInterruptedCount() != 1 {
+		t.Errorf("MCP usage groups = %v, want get_weather with 4/1/1", groups)
+	}
+}
+
 type accessLogReader struct {
-	records    []accesslog.Record
-	query      accesslog.Query
-	calls      int
-	statsQuery accesslog.StatsQuery
-	statsCalls int
-	usageQuery accesslog.ModelUsageQuery
+	records       []accesslog.Record
+	query         accesslog.Query
+	calls         int
+	statsQuery    accesslog.StatsQuery
+	statsCalls    int
+	usageQuery    accesslog.ModelUsageQuery
+	mcpBuckets    []accesslog.MCPUsageBucket
+	mcpStatsQuery accesslog.StatsQuery
+	mcpGroups     []accesslog.MCPUsageGroup
+	mcpUsageQuery accesslog.MCPUsageQuery
 }
 
 func (r *accessLogReader) List(_ context.Context, query accesslog.Query) ([]accesslog.Record, error) {
@@ -252,4 +324,16 @@ func (r *accessLogReader) ModelUsage(_ context.Context, query accesslog.ModelUsa
 	r.usageQuery = query
 
 	return []accesslog.ModelUsageGroup{{Key: "public", InputTokens: new(uint64(0))}}, nil
+}
+
+func (r *accessLogReader) MCPUsageStats(_ context.Context, query accesslog.StatsQuery) ([]accesslog.MCPUsageBucket, error) {
+	r.mcpStatsQuery = query
+
+	return r.mcpBuckets, nil
+}
+
+func (r *accessLogReader) MCPUsage(_ context.Context, query accesslog.MCPUsageQuery) ([]accesslog.MCPUsageGroup, error) {
+	r.mcpUsageQuery = query
+
+	return r.mcpGroups, nil
 }

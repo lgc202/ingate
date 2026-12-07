@@ -18,12 +18,16 @@ var _ = new(context.Context)
 const _ = http.SupportPackageIsVersion3
 
 const OperationAccessLogServiceGetAccessLogStats = "/admin.v1.AccessLogService/GetAccessLogStats"
+const OperationAccessLogServiceGetMCPUsageStats = "/admin.v1.AccessLogService/GetMCPUsageStats"
 const OperationAccessLogServiceListAccessLogs = "/admin.v1.AccessLogService/ListAccessLogs"
+const OperationAccessLogServiceListMCPUsage = "/admin.v1.AccessLogService/ListMCPUsage"
 const OperationAccessLogServiceListModelUsage = "/admin.v1.AccessLogService/ListModelUsage"
 
 type AccessLogServiceHTTPServer interface {
 	GetAccessLogStats(context.Context, *GetAccessLogStatsRequest) (*GetAccessLogStatsReply, error)
+	GetMCPUsageStats(context.Context, *GetMCPUsageStatsRequest) (*GetMCPUsageStatsReply, error)
 	ListAccessLogs(context.Context, *ListAccessLogsRequest) (*ListAccessLogsReply, error)
+	ListMCPUsage(context.Context, *ListMCPUsageRequest) (*ListMCPUsageReply, error)
 	ListModelUsage(context.Context, *ListModelUsageRequest) (*ListModelUsageReply, error)
 }
 
@@ -32,6 +36,8 @@ func RegisterAccessLogServiceHTTPServer(s *http.Server, srv AccessLogServiceHTTP
 	r.Handle("GET", "/api/admin/v1/namespaces/{namespace}/access-logs", _AccessLogService_ListAccessLogs0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/admin/v1/namespaces/{namespace}/access-log-stats", _AccessLogService_GetAccessLogStats0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/admin/v1/namespaces/{namespace}/model-usage", _AccessLogService_ListModelUsage0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/admin/v1/namespaces/{namespace}/mcp-usage-stats", _AccessLogService_GetMCPUsageStats0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/admin/v1/namespaces/{namespace}/mcp-usage", _AccessLogService_ListMCPUsage0_HTTP_Handler(srv))
 }
 
 func _AccessLogService_ListAccessLogs0_HTTP_Handler(srv AccessLogServiceHTTPServer) func(ctx http.Context) error {
@@ -100,9 +106,55 @@ func _AccessLogService_ListModelUsage0_HTTP_Handler(srv AccessLogServiceHTTPServ
 	}
 }
 
+func _AccessLogService_GetMCPUsageStats0_HTTP_Handler(srv AccessLogServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in GetMCPUsageStatsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAccessLogServiceGetMCPUsageStats)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.GetMCPUsageStats(ctx, req.(*GetMCPUsageStatsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*GetMCPUsageStatsReply)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _AccessLogService_ListMCPUsage0_HTTP_Handler(srv AccessLogServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ListMCPUsageRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAccessLogServiceListMCPUsage)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListMCPUsage(ctx, req.(*ListMCPUsageRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ListMCPUsageReply)
+		return ctx.Result(200, reply)
+	}
+}
+
 type AccessLogServiceHTTPClient interface {
 	GetAccessLogStats(ctx context.Context, req *GetAccessLogStatsRequest, opts ...http.CallOption) (rsp *GetAccessLogStatsReply, err error)
+	GetMCPUsageStats(ctx context.Context, req *GetMCPUsageStatsRequest, opts ...http.CallOption) (rsp *GetMCPUsageStatsReply, err error)
 	ListAccessLogs(ctx context.Context, req *ListAccessLogsRequest, opts ...http.CallOption) (rsp *ListAccessLogsReply, err error)
+	ListMCPUsage(ctx context.Context, req *ListMCPUsageRequest, opts ...http.CallOption) (rsp *ListMCPUsageReply, err error)
 	ListModelUsage(ctx context.Context, req *ListModelUsageRequest, opts ...http.CallOption) (rsp *ListModelUsageReply, err error)
 }
 
@@ -130,6 +182,22 @@ func (c *AccessLogServiceHTTPClientImpl) GetAccessLogStats(ctx context.Context, 
 	return &out, nil
 }
 
+func (c *AccessLogServiceHTTPClientImpl) GetMCPUsageStats(ctx context.Context, in *GetMCPUsageStatsRequest, opts ...http.CallOption) (*GetMCPUsageStatsReply, error) {
+	var out GetMCPUsageStatsReply
+	pattern := "/api/admin/v1/namespaces/{namespace}/mcp-usage-stats"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationAccessLogServiceGetMCPUsageStats),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *AccessLogServiceHTTPClientImpl) ListAccessLogs(ctx context.Context, in *ListAccessLogsRequest, opts ...http.CallOption) (*ListAccessLogsReply, error) {
 	var out ListAccessLogsReply
 	pattern := "/api/admin/v1/namespaces/{namespace}/access-logs"
@@ -137,6 +205,22 @@ func (c *AccessLogServiceHTTPClientImpl) ListAccessLogs(ctx context.Context, in 
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationAccessLogServiceListAccessLogs),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *AccessLogServiceHTTPClientImpl) ListMCPUsage(ctx context.Context, in *ListMCPUsageRequest, opts ...http.CallOption) (*ListMCPUsageReply, error) {
+	var out ListMCPUsageReply
+	pattern := "/api/admin/v1/namespaces/{namespace}/mcp-usage"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationAccessLogServiceListMCPUsage),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)

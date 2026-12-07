@@ -191,11 +191,11 @@ func TestMCPRequestLogging(t *testing.T) {
 					if event == nil || event.GetNamespace() != "team-a" || event.GetRouteName() != tt.want.Route ||
 						event.GetBackendName() != tt.wantBack || event.GetMcpMethod() != tt.want.MCPMethod ||
 						event.GetMcpName() != tt.want.MCPName || event.GetReason() != tt.want.Reason ||
-						event.GetInterrupted() != tt.want.Interrupted ||
+						event.GetInterrupted() != tt.want.Interrupted || int(event.GetStatusCode()) != tt.want.Code ||
 						event.GetRequestId() != request.Header.Get("X-Request-ID") ||
 						event.GetStartTime().AsTime().Format(time.RFC3339Nano) != request.Header.Get(accesslog.StartTimeHeader) {
-						t.Errorf("MCP access log = %v, want team-a route=%q backend=%q method=%q name=%q reason=%q",
-							event, tt.want.Route, tt.wantBack, tt.want.MCPMethod, tt.want.MCPName, tt.want.Reason)
+						t.Errorf("MCP access log = %v, want team-a route=%q backend=%q method=%q name=%q status=%d reason=%q",
+							event, tt.want.Route, tt.wantBack, tt.want.MCPMethod, tt.want.MCPName, tt.want.Code, tt.want.Reason)
 					}
 				} else if event != nil {
 					t.Errorf("MCP access log = %v, want no event", event)

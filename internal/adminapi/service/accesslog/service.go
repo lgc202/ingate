@@ -87,16 +87,9 @@ func (s *Service) List(ctx context.Context, query accesslog.Query, token string)
 
 // Stats 读取指定区间的统计桶并汇总计数，平均值由总量和样本数计算。
 func (s *Service) Stats(ctx context.Context, query accesslog.StatsQuery) ([]accesslog.StatsBucket, accesslog.Stats, error) {
-	if !validMinuteRange(query.StartTime, query.EndTime) {
+	query, ok := normalizeStatsQuery(query)
+	if !ok {
 		return nil, accesslog.Stats{}, ErrInvalidQuery
-	}
-
-	query.Granularity = cmp.Or(query.Granularity, "minute")
-	if query.Granularity == "day" {
-		query.TimeZone = cmp.Or(query.TimeZone, "UTC")
-		if _, err := time.LoadLocation(query.TimeZone); err != nil || query.TimeZone == "Local" {
-			return nil, accesslog.Stats{}, ErrInvalidQuery
-		}
 	}
 
 	buckets, err := s.logs.Stats(ctx, query)
@@ -132,6 +125,58 @@ func (s *Service) ModelUsage(ctx context.Context, query accesslog.ModelUsageQuer
 	}
 
 	return groups, nil
+}
+
+// MCPUsageStats 读取指定区间的 MCP 统计桶并汇总计数。
+func (s *Service) MCPUsageStats(ctx context.Context, query accesslog.StatsQuery) ([]accesslog.MCPUsageBucket, accesslog.MCPUsageStats, error) {
+	query, ok := normalizeStatsQuery(query)
+	if !ok {
+		return nil, accesslog.MCPUsageStats{}, ErrInvalidQuery
+	}
+
+	buckets, err := s.logs.MCPUsageStats(ctx, query)
+	if err != nil {
+		return nil, accesslog.MCPUsageStats{}, translateRepositoryError(err)
+	}
+
+	var totals accesslog.MCPUsageStats
+	for _, bucket := range buckets {
+		totals.Requests += bucket.Stats.Requests
+		totals.Errors += bucket.Stats.Errors
+		totals.Interrupted += bucket.Stats.Interrupted
+	}
+
+	return buckets, totals, nil
+}
+
+// MCPUsage 返回指定维度下调用次数最多的 MCP 分组。
+func (s *Service) MCPUsage(ctx context.Context, query accesslog.MCPUsageQuery) ([]accesslog.MCPUsageGroup, error) {
+	if !validMinuteRange(query.StartTime, query.EndTime) || query.EndTime.Sub(query.StartTime) > 31*24*time.Hour {
+		return nil, ErrInvalidQuery
+	}
+
+	groups, err := s.logs.MCPUsage(ctx, query)
+	if err != nil {
+		return nil, translateRepositoryError(err)
+	}
+
+	return groups, nil
+}
+
+func normalizeStatsQuery(query accesslog.StatsQuery) (accesslog.StatsQuery, bool) {
+	if !validMinuteRange(query.StartTime, query.EndTime) {
+		return accesslog.StatsQuery{}, false
+	}
+
+	query.Granularity = cmp.Or(query.Granularity, "minute")
+	if query.Granularity == "day" {
+		query.TimeZone = cmp.Or(query.TimeZone, "UTC")
+		if _, err := time.LoadLocation(query.TimeZone); err != nil || query.TimeZone == "Local" {
+			return accesslog.StatsQuery{}, false
+		}
+	}
+
+	return query, true
 }
 
 func validMinuteRange(start, end time.Time) bool {

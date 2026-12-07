@@ -64,6 +64,10 @@ func ValidateEvent(event *alsv1.AccessEvent) error {
 	}
 
 	code := event.GetAccessLog().GetStatusCode()
+	if code == 0 {
+		code = event.GetMcpLog().GetStatusCode()
+	}
+
 	if code != 0 && (code < 100 || code > 599) {
 		return errors.New("invalid response status")
 	}

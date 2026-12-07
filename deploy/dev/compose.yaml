@@ -126,7 +126,7 @@ services:
         - CMD-SHELL
         - >-
           CLICKHOUSE_PASSWORD="$$CLICKHOUSE_READER_PASSWORD" clickhouse-client --user ingate_reader --multiquery
-          --query 'SELECT 1 FROM ingate.access_log_events LIMIT 1; SELECT 1 FROM ingate.access_log_minute_stats LIMIT 1; SELECT 1 FROM ingate.model_usage_minute_stats LIMIT 1'
+          --query 'SELECT 1 FROM ingate.access_log_events LIMIT 1; SELECT 1 FROM ingate.access_log_minute_stats LIMIT 1; SELECT 1 FROM ingate.model_usage_minute_stats LIMIT 1; SELECT 1 FROM ingate.mcp_usage_minute_stats LIMIT 1'
       interval: 4s
       timeout: 5s
       retries: 24

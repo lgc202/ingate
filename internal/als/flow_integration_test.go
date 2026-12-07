@@ -304,7 +304,7 @@ func TestLogDelivery(t *testing.T) {
 		mcpReq := &alsv1.ReportMCPLogsRequest{Logs: []*alsv1.MCPLog{{
 			RequestId: mcpID, Namespace: namespace, StartTime: timestamppb.New(mcpStart),
 			RouteName: namespace + "/tools", ConsumerName: "mcp-client", BackendName: namespace + "/tools-network",
-			McpMethod: "tools/call", McpName: "get_weather", Reason: "MCP_FORBIDDEN",
+			McpMethod: "tools/call", McpName: "get_weather", Reason: "MCP_FORBIDDEN", StatusCode: 403,
 		}}}
 		if _, err := mcpReporter.ReportMCPLogs(ctx, mcpReq); err != nil {
 			t.Fatal(err)
@@ -339,6 +339,20 @@ func TestLogDelivery(t *testing.T) {
 		})
 		if err != nil || len(mismatch) != 0 {
 			t.Fatalf("mismatched MCP query = %v, %v, want 0", mismatch, err)
+		}
+
+		mcpBuckets, err := reader.MCPUsageStats(ctx, query)
+		if err != nil || len(mcpBuckets) != 1 || mcpBuckets[0].Stats.Requests != 1 ||
+			mcpBuckets[0].Stats.Errors != 1 || mcpBuckets[0].Stats.Interrupted != 0 {
+			t.Fatalf("MCP usage stats = %+v, %v, want 1 request and 1 error", mcpBuckets, err)
+		}
+
+		mcpGroups, err := reader.MCPUsage(ctx, accesslog.MCPUsageQuery{
+			Namespace: namespace, StartTime: query.StartTime, EndTime: query.EndTime, GroupBy: "mcp_name",
+		})
+		if err != nil || len(mcpGroups) != 1 || mcpGroups[0].Key != "get_weather" ||
+			mcpGroups[0].Requests != 1 || mcpGroups[0].Errors != 1 {
+			t.Fatalf("MCP usage groups = %+v, %v, want get_weather with 1 request and 1 error", mcpGroups, err)
 		}
 	})
 }

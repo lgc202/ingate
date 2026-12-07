@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowUpRight, RefreshCw } from 'lucide-react';
 import { errorMessage, request } from '../api/client';
 import { StatePanel } from '../components/ui';
+import { MCPUsageBreakdown } from './MCPUsageBreakdown';
 import { ModelUsageBreakdown } from './ModelUsageBreakdown';
 
 type Stats = {
@@ -12,6 +13,8 @@ type Stats = {
   averageDurationMs?: number;
   inputTokens?: string;
   outputTokens?: string;
+  errorCount?: string;
+  interruptedCount?: string;
 };
 
 type StatsReply = {
@@ -54,19 +57,16 @@ const dateTime = new Intl.DateTimeFormat('zh-CN', {
   hourCycle: 'h23',
 });
 
-export function ObservabilityMetrics({
-  namespace,
-  view,
-}: {
-  namespace: string;
-  view: 'traffic' | 'models';
-}) {
+type View = 'traffic' | 'models' | 'mcp';
+
+export function ObservabilityMetrics({ namespace, view }: { namespace: string; view: View }) {
   const [range, setRange] = useState<Range>(1);
   const [revision, setRevision] = useState(0);
   const [overview, setOverview] = useState<Overview>();
   const [failure, setFailure] = useState('');
 
   const daily = range > 1;
+  const endpoint = view === 'mcp' ? 'mcp-usage-stats' : 'access-log-stats';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -84,10 +84,9 @@ export function ObservabilityMetrics({
 
     setOverview(undefined);
     setFailure('');
-    void request<StatsReply>(
-      `/namespaces/${encodeURIComponent(namespace)}/access-log-stats?${query}`,
-      { signal: controller.signal },
-    ).then(
+    void request<StatsReply>(`/namespaces/${encodeURIComponent(namespace)}/${endpoint}?${query}`, {
+      signal: controller.signal,
+    }).then(
       (reply) => {
         if (controller.signal.aborted) return;
         const stats = new Map(
@@ -111,18 +110,21 @@ export function ObservabilityMetrics({
       },
     );
     return () => controller.abort();
-  }, [namespace, range, daily, revision]);
+  }, [namespace, endpoint, range, daily, revision]);
 
   const refresh = () => setRevision((value) => value + 1);
   const totals = overview?.totals;
   const requests = BigInt(totals?.requestCount ?? '0');
   const clientErrors = BigInt(totals?.response4xxCount ?? '0');
   const serverErrors = BigInt(totals?.response5xxCount ?? '0');
+  const mcpErrors = BigInt(totals?.errorCount ?? '0');
+  const mcpInterrupted = BigInt(totals?.interruptedCount ?? '0');
   const input = totals?.inputTokens;
   const output = totals?.outputTokens;
   const hasUsage = input !== undefined || output !== undefined;
   const models = view === 'models';
-  const title = models ? '模型用量' : '网关流量';
+  const mcp = view === 'mcp';
+  const title = models ? '模型用量' : mcp ? 'MCP 用量' : '网关流量';
   const period = overview?.period;
 
   return (
@@ -172,6 +174,15 @@ export function ObservabilityMetrics({
                 <Metric label="输入 Token" value={formatCount(input)} />
                 <Metric label="输出 Token" value={formatCount(output)} />
               </>
+            ) : mcp ? (
+              <>
+                <Metric label="MCP 调用数" value={totals ? number.format(requests) : '—'} />
+                <Metric
+                  label="异常率"
+                  value={requests > 0n ? percent.format(Number(mcpErrors) / Number(requests)) : '—'}
+                />
+                <Metric label="流中断数" value={totals ? number.format(mcpInterrupted) : '—'} />
+              </>
             ) : (
               <>
                 <Metric label="请求数" value={totals ? number.format(requests) : '—'} />
@@ -195,14 +206,16 @@ export function ObservabilityMetrics({
               </>
             )}
           </dl>
-          <div className={models ? 'traffic-panels model-traffic-panels' : 'traffic-panels'}>
+          <div className={models || mcp ? 'traffic-panels model-traffic-panels' : 'traffic-panels'}>
             <section className="table-card traffic-panel" aria-labelledby="traffic-trend-title">
               <header className="traffic-panel-head">
                 <div>
-                  <h3 id="traffic-trend-title">{models ? 'Token 趋势' : '请求趋势'}</h3>
+                  <h3 id="traffic-trend-title">
+                    {models ? 'Token 趋势' : mcp ? '调用趋势' : '请求趋势'}
+                  </h3>
                   <span>
                     {daily ? '每日' : '每小时'}
-                    {models ? '已上报的 Token' : '公网请求数'}
+                    {models ? '已上报的 Token' : mcp ? 'MCP 调用数' : '公网请求数'}
                   </span>
                 </div>
                 {period && (
@@ -214,11 +227,12 @@ export function ObservabilityMetrics({
                         namespace,
                         Math.max(period.start, period.logsStart),
                         period.end,
-                        models,
+                        view,
                       ),
                     }}
                   >
-                    {models ? '查看模型请求' : '查看网关请求'} <ArrowUpRight aria-hidden="true" />
+                    {models ? '查看模型请求' : mcp ? '查看 MCP 请求' : '查看网关请求'}{' '}
+                    <ArrowUpRight aria-hidden="true" />
                   </Link>
                 )}
               </header>
@@ -234,23 +248,43 @@ export function ObservabilityMetrics({
                   </span>
                 </div>
               )}
+              {mcp && requests > 0n && (
+                <div className="traffic-legend">
+                  <span>
+                    <i className="traffic-dot" aria-hidden="true" />
+                    正常调用
+                  </span>
+                  <span>
+                    <i className="traffic-dot danger" aria-hidden="true" />
+                    异常调用
+                  </span>
+                </div>
+              )}
               {overview ? (
                 (models ? hasUsage : requests > 0n) ? (
                   <RequestTrend
                     buckets={overview.buckets}
                     logsStart={overview.period.logsStart}
                     namespace={namespace}
-                    models={models}
+                    view={view}
                     daily={daily}
                   />
                 ) : (
-                  <StatePanel title={models ? '这段时间暂无 Token 用量上报' : '这段时间暂无请求'} />
+                  <StatePanel
+                    title={
+                      models
+                        ? '这段时间暂无 Token 用量上报'
+                        : mcp
+                          ? '这段时间暂无 MCP 调用'
+                          : '这段时间暂无请求'
+                    }
+                  />
                 )
               ) : (
                 <StatePanel title="正在读取趋势…" />
               )}
             </section>
-            {!models && (
+            {view === 'traffic' && (
               <aside
                 className="table-card traffic-panel traffic-breakdown"
                 aria-label="HTTP 错误明细"
@@ -277,6 +311,9 @@ export function ObservabilityMetrics({
               period={overview?.period}
               refresh={revision}
             />
+          )}
+          {mcp && (
+            <MCPUsageBreakdown namespace={namespace} period={overview?.period} refresh={revision} />
           )}
         </>
       )}
@@ -312,20 +349,34 @@ function RequestTrend({
   buckets,
   logsStart,
   namespace,
-  models,
+  view,
   daily,
 }: {
   buckets: Bucket[];
   logsStart: number;
   namespace: string;
-  models: boolean;
+  view: View;
   daily: boolean;
 }) {
-  const points = buckets.map((bucket) => ({
-    ...bucket,
-    base: Number((models ? bucket.stats?.inputTokens : bucket.stats?.requestCount) ?? 0),
-    stacked: models ? Number(bucket.stats?.outputTokens ?? 0) : 0,
-  }));
+  const models = view === 'models';
+  const mcp = view === 'mcp';
+  const points = buckets.map((bucket) => {
+    if (models) {
+      return {
+        ...bucket,
+        base: Number(bucket.stats?.inputTokens ?? 0),
+        stacked: Number(bucket.stats?.outputTokens ?? 0),
+      };
+    }
+
+    if (mcp) {
+      const total = Number(bucket.stats?.requestCount ?? 0);
+      const errors = Number(bucket.stats?.errorCount ?? 0);
+      return { ...bucket, base: Math.max(0, total - errors), stacked: errors };
+    }
+
+    return { ...bucket, base: Number(bucket.stats?.requestCount ?? 0), stacked: 0 };
+  });
   const peak = Math.max(1, ...points.map((point) => point.base + point.stacked));
   const magnitude = 10 ** Math.floor(Math.log10(peak));
   const step = Math.max(1, Math.ceil(peak / (3 * magnitude)) * magnitude);
@@ -348,15 +399,17 @@ function RequestTrend({
             : `${dateTime.format(point.start)}–${time.format(point.end)}`;
           const amount = models
             ? `输入 Token ${formatCount(point.stats?.inputTokens, '未上报')}，输出 Token ${formatCount(point.stats?.outputTokens, '未上报')}`
-            : `${number.format(point.base)} 次请求`;
+            : mcp
+              ? `总调用 ${number.format(point.base + point.stacked)} 次，异常 ${number.format(point.stacked)} 次`
+              : `${number.format(point.base)} 次请求`;
           const label = `${period}，${point.stats || point.end > logsStart ? amount : '无统计记录'}`;
           const style = { flexGrow: daily ? 1 : (point.end - point.start) / hour };
           const bars = (
             <>
               <span aria-hidden="true" style={{ height: `${(point.base / ceiling) * 100}%` }} />
-              {models && (
+              {(models || mcp) && (
                 <span
-                  className="traffic-bar-output"
+                  className={models ? 'traffic-bar-output' : 'traffic-bar-error'}
                   aria-hidden="true"
                   style={{ height: `${(point.stacked / ceiling) * 100}%` }}
                 />
@@ -383,7 +436,7 @@ function RequestTrend({
             namespace,
             Math.max(point.start, logsStart),
             point.end,
-            models,
+            view,
           );
           return (
             <Link
@@ -422,13 +475,14 @@ function RequestTrend({
   );
 }
 
-function requestLogSearch(namespace: string, start: number, end: number, models: boolean): string {
+function requestLogSearch(namespace: string, start: number, end: number, view: View): string {
   const search = new URLSearchParams({
     namespace,
     startTime: new Date(start).toISOString(),
     endTime: new Date(end).toISOString(),
   });
-  if (models) search.set('modelOnly', 'true');
+  if (view === 'models') search.set('modelOnly', 'true');
+  if (view === 'mcp') search.set('mcpOnly', 'true');
 
   return search.toString();
 }

@@ -1,7 +1,8 @@
 -- 在目标 UTC 日明细完整、写入已暂停时运行。
--- day 为 UTC 日期。stage 和 usage_stage 必须是新的暂存表名。正式统计表只读。
+-- day 为 UTC 日期。stage、usage_stage 和 mcp_usage_stage 必须是新的暂存表名。正式统计表只读。
 CREATE TABLE {stage:Identifier} AS access_log_minute_stats;
 CREATE TABLE {usage_stage:Identifier} AS model_usage_minute_stats;
+CREATE TABLE {mcp_usage_stage:Identifier} AS mcp_usage_minute_stats;
 
 INSERT INTO {stage:Identifier}
 SELECT
@@ -38,6 +39,22 @@ WHERE start_time >= toDateTime({day:Date}, 'UTC')
   AND event_type = 'model_log'
   AND (isNotNull(input_tokens) OR isNotNull(output_tokens))
 GROUP BY namespace, minute_start, requested_model, upstream_model, consumer_name;
+
+INSERT INTO {mcp_usage_stage:Identifier}
+SELECT
+    namespace,
+    toDateTime(toStartOfMinute(start_time), 'UTC') AS minute_start,
+    mcp_method,
+    mcp_name,
+    consumer_name,
+    count() AS request_count,
+    countIf(status_code >= 400 OR reason != '' OR interrupted) AS error_count,
+    countIf(interrupted) AS interrupted_count
+FROM access_log_events FINAL
+WHERE start_time >= toDateTime({day:Date}, 'UTC')
+  AND start_time < toDateTime({day:Date}, 'UTC') + INTERVAL 1 DAY
+  AND event_type = 'mcp_log'
+GROUP BY namespace, minute_start, mcp_method, mcp_name, consumer_name;
 
 SELECT namespace, minute_start, groupArray((source, metrics)) AS difference
 FROM
@@ -91,3 +108,31 @@ FROM
 GROUP BY namespace, minute_start, requested_model, upstream_model, consumer_name
 HAVING count() != 2 OR uniqExact(metrics) != 1
 ORDER BY namespace, minute_start, requested_model, upstream_model, consumer_name;
+
+SELECT namespace, minute_start, mcp_method, mcp_name, consumer_name,
+       groupArray((source, metrics)) AS difference
+FROM
+(
+    SELECT
+        namespace,
+        minute_start,
+        mcp_method,
+        mcp_name,
+        consumer_name,
+        source,
+        tuple(
+            sum(request_count), sum(error_count), sum(interrupted_count)
+        ) AS metrics
+    FROM
+    (
+        SELECT 'current' AS source, *
+        FROM mcp_usage_minute_stats WHERE toDate(minute_start) = {day:Date}
+        UNION ALL
+        SELECT 'recomputed' AS source, *
+        FROM {mcp_usage_stage:Identifier}
+    )
+    GROUP BY namespace, minute_start, mcp_method, mcp_name, consumer_name, source
+)
+GROUP BY namespace, minute_start, mcp_method, mcp_name, consumer_name
+HAVING count() != 2 OR uniqExact(metrics) != 1
+ORDER BY namespace, minute_start, mcp_method, mcp_name, consumer_name;

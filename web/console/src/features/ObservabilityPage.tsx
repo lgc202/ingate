@@ -13,6 +13,7 @@ export function ObservabilityPage({ namespace }: { namespace: string }) {
           网关流量
         </NavLink>
         <NavLink to={{ pathname: '/observability/models', search }}>模型用量</NavLink>
+        <NavLink to={{ pathname: '/observability/mcp', search }}>MCP 用量</NavLink>
         <NavLink to={{ pathname: '/observability/requests', search }}>请求日志</NavLink>
       </nav>
       <Outlet />

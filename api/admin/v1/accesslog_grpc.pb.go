@@ -22,6 +22,8 @@ const (
 	AccessLogService_ListAccessLogs_FullMethodName    = "/admin.v1.AccessLogService/ListAccessLogs"
 	AccessLogService_GetAccessLogStats_FullMethodName = "/admin.v1.AccessLogService/GetAccessLogStats"
 	AccessLogService_ListModelUsage_FullMethodName    = "/admin.v1.AccessLogService/ListModelUsage"
+	AccessLogService_GetMCPUsageStats_FullMethodName  = "/admin.v1.AccessLogService/GetMCPUsageStats"
+	AccessLogService_ListMCPUsage_FullMethodName      = "/admin.v1.AccessLogService/ListMCPUsage"
 )
 
 // AccessLogServiceClient is the client API for AccessLogService service.
@@ -33,6 +35,8 @@ type AccessLogServiceClient interface {
 	ListAccessLogs(ctx context.Context, in *ListAccessLogsRequest, opts ...grpc.CallOption) (*ListAccessLogsReply, error)
 	GetAccessLogStats(ctx context.Context, in *GetAccessLogStatsRequest, opts ...grpc.CallOption) (*GetAccessLogStatsReply, error)
 	ListModelUsage(ctx context.Context, in *ListModelUsageRequest, opts ...grpc.CallOption) (*ListModelUsageReply, error)
+	GetMCPUsageStats(ctx context.Context, in *GetMCPUsageStatsRequest, opts ...grpc.CallOption) (*GetMCPUsageStatsReply, error)
+	ListMCPUsage(ctx context.Context, in *ListMCPUsageRequest, opts ...grpc.CallOption) (*ListMCPUsageReply, error)
 }
 
 type accessLogServiceClient struct {
@@ -73,6 +77,26 @@ func (c *accessLogServiceClient) ListModelUsage(ctx context.Context, in *ListMod
 	return out, nil
 }
 
+func (c *accessLogServiceClient) GetMCPUsageStats(ctx context.Context, in *GetMCPUsageStatsRequest, opts ...grpc.CallOption) (*GetMCPUsageStatsReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetMCPUsageStatsReply)
+	err := c.cc.Invoke(ctx, AccessLogService_GetMCPUsageStats_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *accessLogServiceClient) ListMCPUsage(ctx context.Context, in *ListMCPUsageRequest, opts ...grpc.CallOption) (*ListMCPUsageReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListMCPUsageReply)
+	err := c.cc.Invoke(ctx, AccessLogService_ListMCPUsage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AccessLogServiceServer is the server API for AccessLogService service.
 // All implementations must embed UnimplementedAccessLogServiceServer
 // for forward compatibility.
@@ -82,6 +106,8 @@ type AccessLogServiceServer interface {
 	ListAccessLogs(context.Context, *ListAccessLogsRequest) (*ListAccessLogsReply, error)
 	GetAccessLogStats(context.Context, *GetAccessLogStatsRequest) (*GetAccessLogStatsReply, error)
 	ListModelUsage(context.Context, *ListModelUsageRequest) (*ListModelUsageReply, error)
+	GetMCPUsageStats(context.Context, *GetMCPUsageStatsRequest) (*GetMCPUsageStatsReply, error)
+	ListMCPUsage(context.Context, *ListMCPUsageRequest) (*ListMCPUsageReply, error)
 	mustEmbedUnimplementedAccessLogServiceServer()
 }
 
@@ -100,6 +126,12 @@ func (UnimplementedAccessLogServiceServer) GetAccessLogStats(context.Context, *G
 }
 func (UnimplementedAccessLogServiceServer) ListModelUsage(context.Context, *ListModelUsageRequest) (*ListModelUsageReply, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListModelUsage not implemented")
+}
+func (UnimplementedAccessLogServiceServer) GetMCPUsageStats(context.Context, *GetMCPUsageStatsRequest) (*GetMCPUsageStatsReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetMCPUsageStats not implemented")
+}
+func (UnimplementedAccessLogServiceServer) ListMCPUsage(context.Context, *ListMCPUsageRequest) (*ListMCPUsageReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListMCPUsage not implemented")
 }
 func (UnimplementedAccessLogServiceServer) mustEmbedUnimplementedAccessLogServiceServer() {}
 func (UnimplementedAccessLogServiceServer) testEmbeddedByValue()                          {}
@@ -176,6 +208,42 @@ func _AccessLogService_ListModelUsage_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AccessLogService_GetMCPUsageStats_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetMCPUsageStatsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AccessLogServiceServer).GetMCPUsageStats(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AccessLogService_GetMCPUsageStats_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AccessLogServiceServer).GetMCPUsageStats(ctx, req.(*GetMCPUsageStatsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AccessLogService_ListMCPUsage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListMCPUsageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AccessLogServiceServer).ListMCPUsage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AccessLogService_ListMCPUsage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AccessLogServiceServer).ListMCPUsage(ctx, req.(*ListMCPUsageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AccessLogService_ServiceDesc is the grpc.ServiceDesc for AccessLogService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -194,6 +262,14 @@ var AccessLogService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListModelUsage",
 			Handler:    _AccessLogService_ListModelUsage_Handler,
+		},
+		{
+			MethodName: "GetMCPUsageStats",
+			Handler:    _AccessLogService_GetMCPUsageStats_Handler,
+		},
+		{
+			MethodName: "ListMCPUsage",
+			Handler:    _AccessLogService_ListMCPUsage_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

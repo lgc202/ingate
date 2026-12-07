@@ -12,23 +12,7 @@ import (
 
 // Stats 读取预聚合结果，合并尚未后台合并的部分行。
 func (r *Reader) Stats(ctx context.Context, query accesslog.StatsQuery) (buckets []accesslog.StatsBucket, readErr error) {
-	bucket := "minute_start"
-	switch query.Granularity {
-	case "hour":
-		bucket = "toStartOfHour(minute_start)"
-	case "day":
-		bucket = "toDateTime(toStartOfDay(minute_start, {zone:String}), {zone:String})"
-	}
-
-	parameters := clickhouse.Parameters{
-		"namespace": query.Namespace,
-		"start":     queryTimestamp(query.StartTime),
-		"end":       queryTimestamp(query.EndTime),
-	}
-	if query.Granularity == "day" {
-		parameters["zone"] = query.TimeZone
-	}
-
+	bucket, parameters := statsBucketQuery(query)
 	ctx = clickhouse.Context(ctx, clickhouse.WithParameters(parameters))
 	rows, err := r.conn.Query(ctx, `SELECT `+bucket+` AS bucket_start,
 		sum(request_count), sum(response_4xx_count), sum(response_5xx_count), sum(duration_ms_sum),
@@ -66,4 +50,25 @@ func (r *Reader) Stats(ctx context.Context, query accesslog.StatsQuery) (buckets
 	}
 
 	return buckets, nil
+}
+
+func statsBucketQuery(query accesslog.StatsQuery) (string, clickhouse.Parameters) {
+	bucket := "minute_start"
+	switch query.Granularity {
+	case "hour":
+		bucket = "toStartOfHour(minute_start)"
+	case "day":
+		bucket = "toDateTime(toStartOfDay(minute_start, {zone:String}), {zone:String})"
+	}
+
+	parameters := clickhouse.Parameters{
+		"namespace": query.Namespace,
+		"start":     queryTimestamp(query.StartTime),
+		"end":       queryTimestamp(query.EndTime),
+	}
+	if query.Granularity == "day" {
+		parameters["zone"] = query.TimeZone
+	}
+
+	return bucket, parameters
 }

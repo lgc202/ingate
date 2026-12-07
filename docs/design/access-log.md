@@ -239,19 +239,28 @@ HAVING request_count > 0 OR input_tokens_count > 0 OR output_tokens_count > 0;
 
 已有库升级时先安装新增统计表、物化视图和读取权限，再恢复写入。需要补齐仍在留存期的历史分组时，按第 7 节从 `access_log_events FINAL` 重建分区。较早日期没有可用于恢复维度的明细，原有总量仍可查询。
 
+### 6.5 MCP 用量统计与分组
+
+`mcp_usage_minute_stats` 按命名空间、UTC 分钟、MCP 方法、目标名称和调用方预聚合。物化视图只处理 `event_type = 'mcp_log'` 的事件，统计总调用次数、异常次数（HTTP 状态码 `>= 400`、网关拒绝原因非空或流中断）和流中断次数。统计保留 31 个 UTC 自然日。
+
+`GET /api/admin/v1/namespaces/{namespace}/mcp-usage-stats` 接收整分钟的 `[start_time, end_time)`、`granularity`（分钟、小时、日）和自然日分组的 IANA `time_zone`，返回区间汇总与趋势桶。`GET /api/admin/v1/namespaces/{namespace}/mcp-usage` 按 `mcp_name`、`mcp_method` 或 `consumer_name` 返回调用次数最多的 20 组。点击趋势柱或分组可跳转至带 `mcpOnly=true` 及对应筛选条件的请求日志。
+
+已有库升级接入 MCP 用量看板时，先创建 `mcp_usage_minute_stats`、`mcp_usage_minute_mv` 并为只读账号授予查询权限，再恢复写入。
+
 ## 7. 异常定位与按需补算
 
 运维在 ClickHouse 写入状态不明、Redis 标记与 Kafka 提交异常、消费者异常退出或人工回放后检查影响范围。消费者可记录 Topic、分区、批次位点范围、最早和最晚的请求时间、失败阶段。突然退出可能来不及记录当批，结合容器退出时间、Kafka 已提交位点和恢复后的消费范围缩小查询区间。告警提示可能不一致，需比对后才能确认。首版把检测放在故障排查和回放流程中。
 
 1. **先核对明细。** 消费追平后优雅停止该逻辑分片的写入者，确认没有在途 INSERT，并核对目标 UTC 日的明细完整性和副本状态。事件漏入库且 Kafka 源消息仍保留时，先按分区和位点补齐有效事件，再追平并暂停写入。
-2. **重算两张统计表。** [单日对账 SQL](../../deploy/clickhouse/reconcile-access-log-day.sql) 接收 `day`、`stage` 和 `usage_stage`。它读取所有命名空间的该日去重明细，分别写入总量和分组暂存表，并返回两个结果集中有差异的行。重跑时使用新的暂存表名。
-3. **在同一维护窗口替换。** 核对暂存数据后，为 `access_log_minute_stats` 和 `model_usage_minute_stats` 分别执行 `REPLACE PARTITION`。某张表的重算结果为空，且核对确认正式分区多出记录时，删除该分区。两张表完成替换及复查后再恢复写入。ClickHouse 分别提交两次替换，维护中查询可能看到只修复了一张表的中间结果。明细已不完整的日期保留原统计并记录偏差。 [ClickHouse REPLACE PARTITION](https://clickhouse.com/docs/reference/statements/alter/partition#replace-partition)
+2. **重算三张统计表。** [单日对账 SQL](../../deploy/clickhouse/reconcile-access-log-day.sql) 接收 `day`、`stage`、`usage_stage` 和 `mcp_usage_stage`。它读取所有命名空间的该日去重明细，分别写入总量、模型分组和 MCP 用量暂存表，并返回各结果集中有差异的行。重跑时使用新的暂存表名。
+3. **在同一维护窗口替换。** 核对暂存数据后，为 `access_log_minute_stats`、`model_usage_minute_stats` 和 `mcp_usage_minute_stats` 分别执行 `REPLACE PARTITION`。某张表的重算结果为空，且核对确认正式分区多出记录时，删除该分区。全部统计表完成替换及复查后再恢复写入。ClickHouse 分别提交各表替换，维护中查询可能看到只修复了部分表的中间结果。明细已不完整的日期保留原统计并记录偏差。 [ClickHouse REPLACE PARTITION](https://clickhouse.com/docs/reference/statements/alter/partition#replace-partition)
 
-两张暂存表都有数据时，在日志数据库中使用第 2 步传入的同一日期和表名执行以下语句。
+暂存表有数据时，在日志数据库中使用第 2 步传入的同一日期和表名执行以下语句。
 
 ```sql
 ALTER TABLE access_log_minute_stats REPLACE PARTITION {day:Date} FROM {stage:Identifier};
 ALTER TABLE model_usage_minute_stats REPLACE PARTITION {day:Date} FROM {usage_stage:Identifier};
+ALTER TABLE mcp_usage_minute_stats REPLACE PARTITION {day:Date} FROM {mcp_usage_stage:Identifier};
 ```
 
 例如 `dev` 的 10:03 本应有一笔 120 Token。重放后，分钟表显示 240，明细 `FINAL` 重算仍是 120。使用完整 UTC 日的去重明细重建该日分区，10:03 恢复到 120，其余分钟也按各自明细重新生成。只合并或删除明细重复行不会修正分钟表。

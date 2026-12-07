@@ -137,6 +137,69 @@ func (h *AccessLogHandler) ListModelUsage(
 	return reply, nil
 }
 
+// GetMCPUsageStats 返回指定命名空间的 MCP 调用趋势和区间汇总。
+func (h *AccessLogHandler) GetMCPUsageStats(
+	ctx context.Context,
+	request *adminv1.GetMCPUsageStatsRequest,
+) (*adminv1.GetMCPUsageStatsReply, error) {
+	if err := request.GetStartTime().CheckValid(); err != nil {
+		return nil, errno.ErrInvalidArgument.WithCause(err)
+	}
+
+	if err := request.GetEndTime().CheckValid(); err != nil {
+		return nil, errno.ErrInvalidArgument.WithCause(err)
+	}
+
+	buckets, totals, err := h.service.MCPUsageStats(ctx, accesslog.StatsQuery{
+		Namespace: request.GetNamespace(), StartTime: request.GetStartTime().AsTime(),
+		EndTime: request.GetEndTime().AsTime(), Granularity: request.GetGranularity(), TimeZone: request.GetTimeZone(),
+	})
+	if err != nil {
+		return nil, toAccessLogError(err)
+	}
+
+	reply := &adminv1.GetMCPUsageStatsReply{Totals: mcpUsageStatsToProto(totals)}
+	for _, bucket := range buckets {
+		reply.Buckets = append(reply.Buckets, &adminv1.MCPUsageStatsBucket{
+			StartTime: timestamppb.New(bucket.StartTime),
+			Stats:     mcpUsageStatsToProto(bucket.Stats),
+		})
+	}
+
+	return reply, nil
+}
+
+// ListMCPUsage 返回指定命名空间的 MCP 调用分布。
+func (h *AccessLogHandler) ListMCPUsage(
+	ctx context.Context,
+	request *adminv1.ListMCPUsageRequest,
+) (*adminv1.ListMCPUsageReply, error) {
+	if err := request.GetStartTime().CheckValid(); err != nil {
+		return nil, errno.ErrInvalidArgument.WithCause(err)
+	}
+
+	if err := request.GetEndTime().CheckValid(); err != nil {
+		return nil, errno.ErrInvalidArgument.WithCause(err)
+	}
+
+	groups, err := h.service.MCPUsage(ctx, accesslog.MCPUsageQuery{
+		Namespace: request.GetNamespace(), StartTime: request.GetStartTime().AsTime(),
+		EndTime: request.GetEndTime().AsTime(), GroupBy: request.GetGroupBy(),
+	})
+	if err != nil {
+		return nil, toAccessLogError(err)
+	}
+
+	reply := &adminv1.ListMCPUsageReply{Groups: make([]*adminv1.MCPUsageGroup, 0, len(groups))}
+	for _, group := range groups {
+		reply.Groups = append(reply.Groups, &adminv1.MCPUsageGroup{
+			Key: group.Key, RequestCount: group.Requests, ErrorCount: group.Errors, InterruptedCount: group.Interrupted,
+		})
+	}
+
+	return reply, nil
+}
+
 func accessLogToProto(record accesslog.Record) *adminv1.AccessLog {
 	entry := record.Entry
 	log := &adminv1.AccessLog{
@@ -184,6 +247,17 @@ func accessLogStatsToProto(stats accesslog.Stats) *adminv1.AccessLogStats {
 
 	if stats.OutputSamples != 0 {
 		reply.OutputTokens = new(stats.OutputTokens)
+	}
+
+	return reply
+}
+
+func mcpUsageStatsToProto(stats accesslog.MCPUsageStats) *adminv1.MCPUsageStats {
+	reply := &adminv1.MCPUsageStats{
+		RequestCount: stats.Requests, ErrorCount: stats.Errors, InterruptedCount: stats.Interrupted,
+	}
+	if stats.Requests != 0 {
+		reply.ErrorRate = new(float64(stats.Errors) / float64(stats.Requests))
 	}
 
 	return reply
