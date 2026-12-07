@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   listResources,
+  listMCPRoutes,
   getResource,
   saveResource,
   deleteResource,
@@ -257,6 +258,35 @@ test('discoverAIBackendModels 调用自定义探测端点并过滤有效模型�
     { id: 'deepseek-chat', ownedBy: 'deepseek' },
     { id: 'deepseek-reasoner', ownedBy: 'deepseek' },
   ]);
+});
+
+test('listMCPRoutes 跨页读取命名空间内全部 MCP 路由', async (t) => {
+  const pages: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const parsed = new URL(url, 'https://ingate.example');
+    assert.equal(parsed.pathname, '/api/admin/v1/namespaces/team-a/mcp-routes');
+    assert.equal(parsed.searchParams.get('pageSize'), '200');
+    const pageNum = parsed.searchParams.get('pageNum')!;
+    pages.push(pageNum);
+    return Response.json({
+      routes: [
+        {
+          name: `mcp-${pageNum}`,
+          namespace: 'team-a',
+          displayName: `MCP ${pageNum}`,
+          version: '1',
+        },
+      ],
+      totalCount: '201',
+    });
+  });
+
+  const routes = await listMCPRoutes('team-a', new AbortController().signal);
+  assert.deepEqual(pages, ['1', '2']);
+  assert.deepEqual(
+    routes.map((route) => route.name),
+    ['mcp-1', 'mcp-2'],
+  );
 });
 
 test('MCP 授权目录使用所选服务和原始上游路径', async (t) => {

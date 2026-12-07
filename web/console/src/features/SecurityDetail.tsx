@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { errorMessage } from '../api/client';
-import { listModelRoutes } from '../api/resources';
+import { listMCPRoutes, listModelRoutes } from '../api/resources';
 import { Drawer } from '../components/ui';
 import { ResourceName } from '../components/ResourceName';
 import { CredentialName } from '../components/CredentialPicker';
-import { namespaceSearch, timestamp, title, type ModelRoute } from '../domain/resources';
+import {
+  namespaceSearch,
+  timestamp,
+  title,
+  type MCPRoute,
+  type ModelRoute,
+} from '../domain/resources';
 import {
   consumerHasRouteGrant,
   consumerKeyState,
@@ -245,15 +251,20 @@ export function SecurityDetail({
 }
 
 function ConsumerRouteLinks({ consumer }: { consumer: Consumer }) {
-  const [result, setResult] = useState<{ routes: ModelRoute[] } | { error: string }>();
+  const [result, setResult] = useState<
+    { modelRoutes: ModelRoute[]; mcpRoutes: MCPRoute[] } | { error: string }
+  >();
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     setResult(undefined);
-    listModelRoutes(consumer.namespace, controller.signal).then(
-      (routes) => {
-        if (!controller.signal.aborted) setResult({ routes });
+    Promise.all([
+      listModelRoutes(consumer.namespace, controller.signal),
+      listMCPRoutes(consumer.namespace, controller.signal),
+    ]).then(
+      ([modelRoutes, mcpRoutes]) => {
+        if (!controller.signal.aborted) setResult({ modelRoutes, mcpRoutes });
       },
       (cause) => {
         if (!controller.signal.aborted) setResult({ error: errorMessage(cause) });
@@ -263,10 +274,15 @@ function ConsumerRouteLinks({ consumer }: { consumer: Consumer }) {
     return () => controller.abort();
   }, [consumer.namespace, retry]);
 
-  const routes =
-    result && 'routes' in result
-      ? result.routes.filter((route) => consumerHasRouteGrant(consumer, route))
+  const modelRoutes =
+    result && 'modelRoutes' in result
+      ? result.modelRoutes.filter((route) => consumerHasRouteGrant(consumer, route))
       : undefined;
+  const mcpRoutes =
+    result && 'mcpRoutes' in result
+      ? result.mcpRoutes.filter((route) => consumerHasRouteGrant(consumer, route))
+      : undefined;
+  const hasRoutes = Boolean(modelRoutes?.length || mcpRoutes?.length);
 
   return (
     <section className="drawer-section" aria-label="授权涉及的路由">
@@ -280,11 +296,13 @@ function ConsumerRouteLinks({ consumer }: { consumer: Consumer }) {
           </button>
         </div>
       )}
-      {routes &&
-        (routes.length ? (
+      {modelRoutes &&
+        mcpRoutes &&
+        (hasRoutes ? (
           <ul className="model-route-links">
-            {routes.map((route) => (
-              <li key={route.name}>
+            {modelRoutes.map((route) => (
+              <li key={'model:' + route.name}>
+                <span className="badge">模型</span>
                 <Link
                   className="resource-link"
                   title={route.name}
@@ -296,6 +314,26 @@ function ConsumerRouteLinks({ consumer }: { consumer: Consumer }) {
                   {route.authentication?.grants
                     ?.find((grant) => grant.consumerName === consumer.name)
                     ?.models?.join('、') || '此路由的全部模型'}
+                </span>
+              </li>
+            ))}
+            {mcpRoutes.map((route) => (
+              <li key={'mcp:' + route.name}>
+                <span className="badge">MCP</span>
+                <Link
+                  className="resource-link"
+                  title={route.name}
+                  to={
+                    '/routes' +
+                    namespaceSearch(route.namespace, { kind: 'mcp-routes', mcpRoute: route.name })
+                  }
+                >
+                  {title(route)}
+                </Link>
+                <span className="muted">
+                  {route.authentication?.grants
+                    ?.find((grant) => grant.consumerName === consumer.name)
+                    ?.tools?.join('、') || '整条路由'}
                 </span>
               </li>
             ))}

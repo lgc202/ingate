@@ -1,4 +1,4 @@
-import { isModelRouteAuthRequired, type ModelRoute, type Resource } from './resources.ts';
+import { type MCPRoute, type ModelRoute, type Resource } from './resources.ts';
 
 // 凭据查询只包含元数据，原始密钥只作为写入参数传递。
 export type CredentialType = 'CREDENTIAL_TYPE_API_KEY' | 'CREDENTIAL_TYPE_TLS_CERTIFICATE';
@@ -72,10 +72,10 @@ export function consumerKeyState(
   return { label: '启用中', tone: 'success' };
 }
 
-export function consumerHasRouteGrant(consumer: Consumer, route: ModelRoute): boolean {
+export function consumerHasRouteGrant(consumer: Consumer, route: ModelRoute | MCPRoute): boolean {
   return (
     consumer.namespace === route.namespace &&
-    isModelRouteAuthRequired(route) &&
+    route.authentication?.mode === 'CLIENT_AUTH_MODE_REQUIRED' &&
     (route.authentication?.grants ?? []).some((grant) => grant.consumerName === consumer.name)
   );
 }

@@ -45,7 +45,7 @@ const columnsByKind: Record<Kind, string[]> = {
   'ai-backends': ['名称', '服务地址', '服务凭据', '关联路由', '创建时间'],
   'http-routes': ['名称', '入口网关', '请求匹配', '后端服务', '创建时间'],
   'model-routes': ['名称', '入口网关', '模型映射', '模型服务', '访问权限', '创建时间'],
-  'mcp-routes': ['名称', '入口网关', '入口路径', '后端服务', '创建时间'],
+  'mcp-routes': ['名称', '入口网关', '入口路径', '后端服务', '访问权限', '创建时间'],
 };
 
 export function ResourcePage({ namespace, page }: { namespace: string; page: Page }) {
@@ -56,7 +56,12 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
   const kind: Kind = urlKind && kinds.includes(urlKind) ? urlKind : kinds[0];
   const urlGateway = page === 'routes' ? (params.get('gatewayName') ?? '') : '';
   const urlBackend = page === 'routes' ? (params.get('backendName') ?? '') : '';
-  const urlModelRoute = kind === 'model-routes' ? params.get('modelRoute') : null;
+  const urlRouteDetail =
+    kind === 'model-routes'
+      ? params.get('modelRoute')
+      : kind === 'mcp-routes'
+        ? params.get('mcpRoute')
+        : null;
 
   const [query, setQuery] = useState<ListQuery>({
     pageNum: 1,
@@ -242,14 +247,15 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
   );
 
   useEffect(() => {
-    if (urlModelRoute) void openResource(urlModelRoute);
-  }, [urlModelRoute, openResource]);
+    if (urlRouteDetail) void openResource(urlRouteDetail);
+  }, [urlRouteDetail, openResource]);
 
   const closeDetail = () => {
     setDetail(undefined);
-    if (urlModelRoute) {
+    if (urlRouteDetail) {
       const next = new URLSearchParams(params);
       next.delete('modelRoute');
+      next.delete('mcpRoute');
       setParams(next, { replace: true });
     }
   };

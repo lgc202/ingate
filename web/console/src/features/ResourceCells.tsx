@@ -1,6 +1,7 @@
 import { listenerProtocol } from '../domain/resources';
 import { ResourceName } from '../components/ResourceName';
 import {
+  isMCPRouteAuthRequired,
   isModelRouteAuthRequired,
   timestamp,
   title,
@@ -292,6 +293,13 @@ export function ResourceCells({
             <span className="mono muted"> · {ref.path ?? '/mcp'}</span>
           </div>
         ))}
+      </td>
+      <td>
+        {isMCPRouteAuthRequired(mcp) ? (
+          <span className="badge success">需调用密钥</span>
+        ) : (
+          <span className="muted">公开访问</span>
+        )}
       </td>
       {created}
     </>

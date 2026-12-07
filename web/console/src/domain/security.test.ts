@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resourceSpec, type ModelRoute } from './resources.ts';
+import { resourceSpec, type MCPRoute, type ModelRoute } from './resources.ts';
 import {
   consumerHasRouteGrant,
   consumerKeyState,
@@ -136,6 +136,31 @@ test('授权按调用方和显式路由配置显示，同名模型不会自动�
     }),
     false,
   );
+});
+
+test('MCP 路由授权按调用方、命名空间和鉴权模式匹配', () => {
+  const consumer = { name: 'client-a', namespace: 'dev', version: '1', displayName: '研发客户端' };
+  const mcpRoute: MCPRoute = {
+    name: 'docs',
+    namespace: 'dev',
+    version: '1',
+    displayName: '文档搜索',
+    authentication: {
+      mode: 'CLIENT_AUTH_MODE_REQUIRED',
+      grants: [{ consumerName: 'client-a', tools: ['search_docs'] }],
+    },
+  };
+
+  assert.equal(consumerHasRouteGrant(consumer, mcpRoute), true);
+  assert.equal(consumerHasRouteGrant(consumer, { ...mcpRoute, namespace: 'other' }), false);
+  assert.equal(
+    consumerHasRouteGrant(consumer, {
+      ...mcpRoute,
+      authentication: { mode: 'CLIENT_AUTH_MODE_NONE', grants: [] },
+    }),
+    false,
+  );
+  assert.equal(consumerHasRouteGrant({ ...consumer, name: 'client-b' }, mcpRoute), false);
 });
 
 test('编辑模型路由保留已有授权并将省略的模型范围规范为空数组', () => {

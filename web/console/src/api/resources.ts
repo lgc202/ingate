@@ -74,20 +74,29 @@ export async function listResources<K extends Kind>(
   return { items: items as Resources[K][], total };
 }
 
-export async function listModelRoutes(
+async function listAllResources<K extends Kind>(
   namespace: string,
+  kind: K,
   signal: AbortSignal,
-): Promise<ModelRoute[]> {
+): Promise<Resources[K][]> {
   const pageSize = 200;
-  const first = await listResources(namespace, 'model-routes', { pageNum: 1, pageSize }, signal);
-  const routes = [...first.items];
+  const first = await listResources(namespace, kind, { pageNum: 1, pageSize }, signal);
+  const items = [...first.items];
 
   for (let pageNum = 2; (pageNum - 1) * pageSize < first.total; pageNum += 1) {
-    const page = await listResources(namespace, 'model-routes', { pageNum, pageSize }, signal);
-    routes.push(...page.items);
+    const page = await listResources(namespace, kind, { pageNum, pageSize }, signal);
+    items.push(...page.items);
   }
 
-  return routes;
+  return items;
+}
+
+export function listModelRoutes(namespace: string, signal: AbortSignal): Promise<ModelRoute[]> {
+  return listAllResources(namespace, 'model-routes', signal);
+}
+
+export function listMCPRoutes(namespace: string, signal: AbortSignal): Promise<MCPRoute[]> {
+  return listAllResources(namespace, 'mcp-routes', signal);
 }
 
 export async function getResource<K extends Kind>(
