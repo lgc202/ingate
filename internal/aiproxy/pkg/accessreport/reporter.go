@@ -1,4 +1,4 @@
-// Package accessreport 将 AI Proxy 模型详情异步发送至本地 ALS。
+// Package accessreport 将 AI Proxy 模型与 MCP 详情异步发送至本地 ALS。
 package accessreport
 
 import (
@@ -21,7 +21,7 @@ const (
 	queueSize     = 4 * accesslog.MaxBatchSize
 	flushInterval = time.Second
 	reportTimeout = 4 * time.Second
-	retryPolicy   = `{"methodConfig":[{"name":[{"service":"als.v1.ModelLogService","method":"ReportModelLogs"}],
+	retryPolicy   = `{"methodConfig":[{"name":[{"service":"als.v1.ModelLogService","method":"ReportModelLogs"},{"service":"als.v1.MCPLogService","method":"ReportMCPLogs"}],
 		"retryPolicy":{"maxAttempts":2,"initialBackoff":"0.2s","maxBackoff":"0.2s",
 		"backoffMultiplier":1,"retryableStatusCodes":["UNAVAILABLE"]}}]}`
 )
@@ -30,7 +30,8 @@ const (
 type Reporter struct {
 	connection      *grpc.ClientConn
 	client          alsv1.ModelLogServiceClient
-	queue           chan *alsv1.ModelLog
+	mcpClient       alsv1.MCPLogServiceClient
+	queue           chan reportEvent
 	stop            chan struct{}
 	done            chan struct{}
 	cancel          context.CancelFunc
@@ -41,6 +42,11 @@ type Reporter struct {
 	dropped         atomic.Uint64
 	missingIdentity atomic.Uint64
 	logger          *slog.Logger
+}
+
+type reportEvent struct {
+	model *alsv1.ModelLog
+	mcp   *alsv1.MCPLog
 }
 
 // New 创建 ALS 客户端和有界队列。
@@ -58,7 +64,8 @@ func New(socket string, logger *slog.Logger) (*Reporter, error) {
 	return &Reporter{
 		connection:   connection,
 		client:       alsv1.NewModelLogServiceClient(connection),
-		queue:        make(chan *alsv1.ModelLog, queueSize),
+		mcpClient:    alsv1.NewMCPLogServiceClient(connection),
+		queue:        make(chan reportEvent, queueSize),
 		stop:         make(chan struct{}),
 		done:         make(chan struct{}),
 		handlersDone: make(chan struct{}),
@@ -98,25 +105,17 @@ func (r *Reporter) End() {
 	}
 }
 
-// Enqueue 移交记录所有权。队列满时计入丢弃数量，始终立即返回。
+// Enqueue 移交模型日志记录所有权。队列满时计入丢弃数量，始终立即返回。
 func (r *Reporter) Enqueue(event *alsv1.ModelLog) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	select {
-	case <-r.stop:
-		return
-	default:
-	}
-
-	select {
-	case r.queue <- event:
-	default:
-		r.dropped.Add(1)
-	}
+	r.enqueue(reportEvent{model: event})
 }
 
-// SkipMissingIdentity 记录因缺少公网请求标识而无法关联的模型日志。
+// EnqueueMCP 移交 MCP 日志记录所有权。队列满时计入丢弃数量，始终立即返回。
+func (r *Reporter) EnqueueMCP(event *alsv1.MCPLog) {
+	r.enqueue(reportEvent{mcp: event})
+}
+
+// SkipMissingIdentity 记录因缺少公网请求标识而无法关联的访问日志。
 func (r *Reporter) SkipMissingIdentity() {
 	r.missingIdentity.Add(1)
 }
@@ -137,7 +136,7 @@ func (r *Reporter) Close() error {
 	select {
 	case <-r.handlersDone:
 	case <-shutdown.Done():
-		r.logger.Warn("stop waiting for model access logs from active requests")
+		r.logger.Warn("stop waiting for access logs from active requests")
 	}
 
 	r.mu.Lock()
@@ -155,73 +154,126 @@ func (r *Reporter) Close() error {
 	return r.connection.Close()
 }
 
+func (r *Reporter) enqueue(event reportEvent) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	select {
+	case <-r.stop:
+		return
+	default:
+	}
+
+	select {
+	case r.queue <- event:
+	default:
+		r.dropped.Add(1)
+	}
+}
+
 func (r *Reporter) run(ctx context.Context) {
 	defer close(r.done)
 	defer r.logDropped()
 	ticker := time.NewTicker(flushInterval)
 	defer ticker.Stop()
 
-	batch := make([]*alsv1.ModelLog, 0, accesslog.MaxBatchSize)
+	modelBatch := make([]*alsv1.ModelLog, 0, accesslog.MaxBatchSize)
+	mcpBatch := make([]*alsv1.MCPLog, 0, accesslog.MaxBatchSize)
 	for {
 		select {
 		case event := <-r.queue:
-			batch = append(batch, event)
-			if len(batch) == cap(batch) {
-				r.flush(ctx, batch)
-				clear(batch)
-				batch = batch[:0]
-			}
+			modelBatch, mcpBatch = r.appendEvent(ctx, event, modelBatch, mcpBatch)
 		case <-ticker.C:
-			r.flush(ctx, batch)
-			clear(batch)
-			batch = batch[:0]
+			modelBatch = r.flushModels(ctx, modelBatch)
+			mcpBatch = r.flushMCP(ctx, mcpBatch)
 			r.logDropped()
 		case <-r.stop:
-			r.drain(ctx, batch)
+			r.drain(ctx, modelBatch, mcpBatch)
 			return
 		}
 	}
 }
 
-func (r *Reporter) drain(ctx context.Context, batch []*alsv1.ModelLog) {
+func (r *Reporter) drain(ctx context.Context, modelBatch []*alsv1.ModelLog, mcpBatch []*alsv1.MCPLog) {
 	for {
 		select {
 		case <-ctx.Done():
-			r.dropped.Add(uint64(len(batch) + len(r.queue)))
+			r.dropped.Add(uint64(len(modelBatch) + len(mcpBatch) + len(r.queue)))
 			return
 		case event := <-r.queue:
-			batch = append(batch, event)
-			if len(batch) == cap(batch) {
-				r.flush(ctx, batch)
-				clear(batch)
-				batch = batch[:0]
-			}
+			modelBatch, mcpBatch = r.appendEvent(ctx, event, modelBatch, mcpBatch)
 		default:
-			r.flush(ctx, batch)
+			r.flushModels(ctx, modelBatch)
+			r.flushMCP(ctx, mcpBatch)
+
 			return
 		}
 	}
 }
 
-func (r *Reporter) flush(ctx context.Context, batch []*alsv1.ModelLog) {
+func (r *Reporter) appendEvent(
+	ctx context.Context,
+	event reportEvent,
+	modelBatch []*alsv1.ModelLog,
+	mcpBatch []*alsv1.MCPLog,
+) ([]*alsv1.ModelLog, []*alsv1.MCPLog) {
+	if event.model != nil {
+		modelBatch = append(modelBatch, event.model)
+		if len(modelBatch) == cap(modelBatch) {
+			modelBatch = r.flushModels(ctx, modelBatch)
+		}
+	}
+
+	if event.mcp != nil {
+		mcpBatch = append(mcpBatch, event.mcp)
+		if len(mcpBatch) == cap(mcpBatch) {
+			mcpBatch = r.flushMCP(ctx, mcpBatch)
+		}
+	}
+
+	return modelBatch, mcpBatch
+}
+
+func (r *Reporter) flushModels(ctx context.Context, batch []*alsv1.ModelLog) []*alsv1.ModelLog {
 	if len(batch) == 0 {
-		return
+		return batch
 	}
 
 	sendCtx, cancel := context.WithTimeout(ctx, reportTimeout)
 	defer cancel()
 	if _, err := r.client.ReportModelLogs(sendCtx, &alsv1.ReportModelLogsRequest{Logs: batch}); err != nil {
 		r.dropped.Add(uint64(len(batch)))
-		r.logger.Warn("send access log batch", "code", status.Code(err).String(), "count", len(batch))
+		r.logger.Warn("send model access log batch", "code", status.Code(err).String(), "count", len(batch))
 	}
+
+	clear(batch)
+
+	return batch[:0]
+}
+
+func (r *Reporter) flushMCP(ctx context.Context, batch []*alsv1.MCPLog) []*alsv1.MCPLog {
+	if len(batch) == 0 {
+		return batch
+	}
+
+	sendCtx, cancel := context.WithTimeout(ctx, reportTimeout)
+	defer cancel()
+	if _, err := r.mcpClient.ReportMCPLogs(sendCtx, &alsv1.ReportMCPLogsRequest{Logs: batch}); err != nil {
+		r.dropped.Add(uint64(len(batch)))
+		r.logger.Warn("send MCP access log batch", "code", status.Code(err).String(), "count", len(batch))
+	}
+
+	clear(batch)
+
+	return batch[:0]
 }
 
 func (r *Reporter) logDropped() {
 	if count := r.missingIdentity.Swap(0); count != 0 {
-		r.logger.Warn("drop model access logs", "reason", "missing_request_identity", "count", count)
+		r.logger.Warn("drop access logs", "reason", "missing_request_identity", "count", count)
 	}
 
 	if count := r.dropped.Swap(0); count != 0 {
-		r.logger.Warn("drop model access logs", "count", count)
+		r.logger.Warn("drop access logs", "count", count)
 	}
 }

@@ -27,6 +27,15 @@ type AccessLog = {
     interrupted?: boolean;
     reason?: string;
   };
+  mcp?: {
+    routeName?: string;
+    consumerName?: string;
+    backendName?: string;
+    mcpMethod?: string;
+    mcpName?: string;
+    interrupted?: boolean;
+    reason?: string;
+  };
 };
 
 type Page = { accessLogs?: AccessLog[]; nextPageToken?: string };
@@ -40,6 +49,9 @@ const filterNames = [
   'modelOnly',
   'requestedModel',
   'upstreamModel',
+  'mcpOnly',
+  'mcpMethod',
+  'mcpName',
 ] as const;
 const logTime = new Intl.DateTimeFormat('zh-CN', {
   month: '2-digit',
@@ -140,8 +152,15 @@ function RequestLogs({
   onRefresh: () => void;
 }) {
   const [draft, setDraft] = useState(() => logFilters(params));
-  const [modelFiltersOpen, setModelFiltersOpen] = useState(() =>
-    Boolean(draft.modelOnly || draft.requestedModel || draft.upstreamModel),
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(() =>
+    Boolean(
+      draft.modelOnly ||
+        draft.requestedModel ||
+        draft.upstreamModel ||
+        draft.mcpOnly ||
+        draft.mcpMethod ||
+        draft.mcpName,
+    ),
   );
   const [cursors, setCursors] = useState(['']);
   const [page, setPage] = useState<Page>();
@@ -178,7 +197,7 @@ function RequestLogs({
   useEffect(() => {
     const callers = new Set([
       params.get('consumerName'),
-      ...(page?.accessLogs ?? []).map((log) => log.model?.consumerName),
+      ...(page?.accessLogs ?? []).map((log) => logConsumerName(log)),
     ]);
     const missing = [...callers].filter((name): name is string =>
       Boolean(name && !callerNames.current.has(name)),
@@ -231,8 +250,21 @@ function RequestLogs({
   const nextCursor = page?.nextPageToken;
   const hasAppliedFilters = filterNames.some((name) => params.has(name));
   const hasFilter = hasAppliedFilters || filterNames.some((name) => draft[name]);
-  const hasModelFilter = Boolean(draft.modelOnly || draft.requestedModel || draft.upstreamModel);
+  const requestType =
+    draft.mcpOnly || draft.mcpMethod || draft.mcpName
+      ? 'mcp'
+      : draft.modelOnly || draft.requestedModel || draft.upstreamModel
+        ? 'model'
+        : '';
+  const hasAdvancedFilter = requestType !== '';
+  const isModelQuery =
+    params.get('modelOnly') === 'true' ||
+    params.has('requestedModel') ||
+    params.has('upstreamModel');
+  const isMCPQuery =
+    params.get('mcpOnly') === 'true' || params.has('mcpMethod') || params.has('mcpName');
   const showUpstreamModel = params.has('upstreamModel');
+  const targetColumnLabel = isMCPQuery ? 'MCP 调用' : isModelQuery ? '对外模型' : '模型 / MCP';
   const consumerLabels = new Map(pageNames);
   for (const option of consumerOptions) consumerLabels.set(option.value, option.label);
 
@@ -325,13 +357,13 @@ function RequestLogs({
           <button
             type="button"
             className="button request-log-model-toggle"
-            aria-expanded={modelFiltersOpen}
+            aria-expanded={advancedFiltersOpen}
             aria-controls="request-log-model-filters"
-            data-active={hasModelFilter}
-            onClick={() => setModelFiltersOpen((open) => !open)}
+            data-active={hasAdvancedFilter}
+            onClick={() => setAdvancedFiltersOpen((open) => !open)}
           >
             <SlidersHorizontal aria-hidden="true" />
-            模型筛选
+            模型 / MCP 筛选
             <ChevronDown className="model-filter-chevron" aria-hidden="true" />
           </button>
           <div className="request-log-filter-actions">
@@ -365,34 +397,105 @@ function RequestLogs({
         <div
           id="request-log-model-filters"
           className="request-log-model-filters"
-          hidden={!modelFiltersOpen}
+          hidden={!advancedFiltersOpen}
         >
           <label>
             请求类型
             <select
-              value={draft.modelOnly}
-              onChange={(event) => setDraft({ ...draft, modelOnly: event.target.value })}
+              value={requestType}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === 'model') {
+                  setDraft({
+                    ...draft,
+                    modelOnly: 'true',
+                    mcpOnly: '',
+                    mcpMethod: '',
+                    mcpName: '',
+                  });
+                } else if (value === 'mcp') {
+                  setDraft({
+                    ...draft,
+                    modelOnly: '',
+                    requestedModel: '',
+                    upstreamModel: '',
+                    mcpOnly: 'true',
+                  });
+                } else {
+                  setDraft({
+                    ...draft,
+                    modelOnly: '',
+                    requestedModel: '',
+                    upstreamModel: '',
+                    mcpOnly: '',
+                    mcpMethod: '',
+                    mcpName: '',
+                  });
+                }
+              }}
             >
               <option value="">全部请求</option>
-              <option value="true">模型请求</option>
+              <option value="model">模型请求</option>
+              <option value="mcp">MCP 请求</option>
             </select>
           </label>
-          <label>
-            对外模型
-            <input
-              placeholder="输入完整模型名"
-              value={draft.requestedModel}
-              onChange={(event) => setDraft({ ...draft, requestedModel: event.target.value })}
-            />
-          </label>
-          <label>
-            实际模型
-            <input
-              placeholder="输入完整模型名"
-              value={draft.upstreamModel}
-              onChange={(event) => setDraft({ ...draft, upstreamModel: event.target.value })}
-            />
-          </label>
+          {requestType === 'mcp' ? (
+            <>
+              <label>
+                MCP 方法
+                <input
+                  placeholder="如 tools/call"
+                  maxLength={128}
+                  value={draft.mcpMethod}
+                  onChange={(event) => setDraft({ ...draft, mcpMethod: event.target.value })}
+                />
+              </label>
+              <label>
+                MCP 目标名
+                <input
+                  placeholder="输入工具、资源或提示名"
+                  maxLength={255}
+                  value={draft.mcpName}
+                  onChange={(event) => setDraft({ ...draft, mcpName: event.target.value })}
+                />
+              </label>
+            </>
+          ) : (
+            <>
+              <label>
+                对外模型
+                <input
+                  placeholder="输入完整模型名"
+                  value={draft.requestedModel}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      requestedModel: event.target.value,
+                      mcpOnly: '',
+                      mcpMethod: '',
+                      mcpName: '',
+                    })
+                  }
+                />
+              </label>
+              <label>
+                实际模型
+                <input
+                  placeholder="输入完整模型名"
+                  value={draft.upstreamModel}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      upstreamModel: event.target.value,
+                      mcpOnly: '',
+                      mcpMethod: '',
+                      mcpName: '',
+                    })
+                  }
+                />
+              </label>
+            </>
+          )}
         </div>
       </form>
 
@@ -412,57 +515,60 @@ function RequestLogs({
                   <th scope="col">时间</th>
                   <th scope="col">状态</th>
                   <th scope="col">耗时</th>
-                  <th scope="col">对外模型</th>
+                  <th scope="col">{targetColumnLabel}</th>
                   {showUpstreamModel && <th scope="col">实际模型</th>}
                   <th scope="col">调用方</th>
                 </tr>
               </thead>
               <tbody>
-                {logs.map((log) => (
-                  <tr key={log.requestId}>
-                    <td>
-                      <button
-                        type="button"
-                        className="request-log-target name-button"
-                        title="查看请求详情"
-                        onClick={() => setSelected(log)}
-                      >
-                        <span>{log.method || '—'}</span>
-                        <code title={log.path}>{log.path || '—'}</code>
-                      </button>
-                    </td>
-                    <td>
-                      <time dateTime={log.startTime}>
-                        {logTime.format(new Date(log.startTime))}
-                      </time>
-                    </td>
-                    <td>
-                      <ResponseStatus log={log} />
-                    </td>
-                    <td className="request-log-duration">
-                      {number.format(Number(log.durationMs ?? '0'))} ms
-                    </td>
-                    <td>
-                      <span className="request-log-value" title={log.model?.requestedModel}>
-                        {log.model?.requestedModel || '—'}
-                      </span>
-                    </td>
-                    {showUpstreamModel && (
+                {logs.map((log) => {
+                  const target = logTargetSummary(log);
+                  const caller = logConsumerName(log);
+
+                  return (
+                    <tr key={log.requestId}>
                       <td>
-                        <span className="request-log-value" title={log.model?.upstreamModel}>
-                          {log.model?.upstreamModel || '—'}
+                        <button
+                          type="button"
+                          className="request-log-target name-button"
+                          title="查看请求详情"
+                          onClick={() => setSelected(log)}
+                        >
+                          <span>{log.method || '—'}</span>
+                          <code title={log.path}>{log.path || '—'}</code>
+                        </button>
+                      </td>
+                      <td>
+                        <time dateTime={log.startTime}>
+                          {logTime.format(new Date(log.startTime))}
+                        </time>
+                      </td>
+                      <td>
+                        <ResponseStatus log={log} />
+                      </td>
+                      <td className="request-log-duration">
+                        {number.format(Number(log.durationMs ?? '0'))} ms
+                      </td>
+                      <td>
+                        <span className="request-log-value" title={target}>
+                          {target || '—'}
                         </span>
                       </td>
-                    )}
-                    <td>
-                      <span className="request-log-value" title={log.model?.consumerName}>
-                        {log.model?.consumerName
-                          ? (consumerLabels.get(log.model.consumerName) ?? '—')
-                          : '—'}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                      {showUpstreamModel && (
+                        <td>
+                          <span className="request-log-value" title={log.model?.upstreamModel}>
+                            {log.model?.upstreamModel || '—'}
+                          </span>
+                        </td>
+                      )}
+                      <td>
+                        <span className="request-log-value" title={caller}>
+                          {caller ? (consumerLabels.get(caller) ?? '—') : '—'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -512,7 +618,7 @@ function RequestLogs({
         <RequestDetail
           log={selected}
           namespace={namespace}
-          consumerLabel={consumerLabels.get(selected.model?.consumerName ?? '')}
+          consumerLabel={consumerLabels.get(logConsumerName(selected))}
           onClose={() => setSelected(undefined)}
         />
       )}
@@ -528,7 +634,9 @@ function ResponseStatus({ log }: { log: AccessLog }) {
   return (
     <div className="request-log-status">
       <span className={`badge ${tone}`}>{code || '未返回'}</span>
-      {log.model?.interrupted && <span className="badge warning">流中断</span>}
+      {(log.model?.interrupted || log.mcp?.interrupted) && (
+        <span className="badge warning">流中断</span>
+      )}
     </div>
   );
 }
@@ -545,6 +653,8 @@ function RequestDetail({
   onClose: () => void;
 }) {
   const model = log.model;
+  const mcp = log.mcp;
+  const consumerId = logConsumerName(log);
   const [copyStatus, setCopyStatus] = useState('');
 
   const copyRequestId = async () => {
@@ -614,12 +724,25 @@ function RequestDetail({
             </dl>
           </section>
         )}
+        {mcp && (
+          <section className="drawer-section">
+            <h3>MCP 调用</h3>
+            <dl className="request-detail-fields">
+              {consumerLabel && <DetailField label="调用方">{consumerLabel}</DetailField>}
+              <DetailField label="MCP 方法">{mcp.mcpMethod || '—'}</DetailField>
+              <DetailField label="目标名称">{mcp.mcpName || '—'}</DetailField>
+              {mcp.reason && <DetailField label="MCP 响应原因">{mcp.reason}</DetailField>}
+            </dl>
+          </section>
+        )}
         {(log.routeName ||
           log.upstreamCluster ||
           log.responseDetail ||
           model?.routeName ||
           model?.backendName ||
-          model?.consumerName) && (
+          mcp?.routeName ||
+          mcp?.backendName ||
+          consumerId) && (
           <details className="technical">
             <summary>诊断信息</summary>
             <dl className="request-detail-fields">
@@ -634,9 +757,11 @@ function RequestDetail({
               {model?.backendName && (
                 <DetailField label="模型后端标识">{model.backendName}</DetailField>
               )}
-              {model?.consumerName && (
-                <DetailField label="调用方标识">{model.consumerName}</DetailField>
+              {mcp?.routeName && <DetailField label="MCP 路由">{mcp.routeName}</DetailField>}
+              {mcp?.backendName && (
+                <DetailField label="MCP 后端标识">{mcp.backendName}</DetailField>
               )}
+              {consumerId && <DetailField label="调用方标识">{consumerId}</DetailField>}
             </dl>
           </details>
         )}
@@ -655,16 +780,37 @@ function DetailField({ label, children }: { label: string; children: ReactNode }
 }
 
 function logFilters(params = new URLSearchParams()) {
+  const mcpOnly = params.get('mcpOnly') === 'true' ? 'true' : '';
+  const mcpMethod = params.get('mcpMethod') ?? '';
+  const mcpName = params.get('mcpName') ?? '';
+  const hasMCP = Boolean(mcpOnly || mcpMethod || mcpName);
+
   return {
     requestId: params.get('requestId') ?? '',
     statusCode: params.get('statusCode') ?? '',
     consumerName: params.get('consumerName') ?? '',
     startTime: localDateTime(params.get('startTime')),
     endTime: localDateTime(params.get('endTime')),
-    modelOnly: params.get('modelOnly') === 'true' ? 'true' : '',
-    requestedModel: params.get('requestedModel') ?? '',
-    upstreamModel: params.get('upstreamModel') ?? '',
+    modelOnly: hasMCP ? '' : params.get('modelOnly') === 'true' ? 'true' : '',
+    requestedModel: hasMCP ? '' : (params.get('requestedModel') ?? ''),
+    upstreamModel: hasMCP ? '' : (params.get('upstreamModel') ?? ''),
+    mcpOnly,
+    mcpMethod,
+    mcpName,
   };
+}
+
+function logConsumerName(log: AccessLog): string {
+  return log.model?.consumerName || log.mcp?.consumerName || '';
+}
+
+function logTargetSummary(log: AccessLog): string {
+  if (log.model?.requestedModel) return log.model.requestedModel;
+  if (log.mcp?.mcpMethod) {
+    return log.mcp.mcpName ? `${log.mcp.mcpMethod} · ${log.mcp.mcpName}` : log.mcp.mcpMethod;
+  }
+
+  return '';
 }
 
 function localDateTime(value: string | null): string {

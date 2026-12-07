@@ -63,7 +63,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		}
 	}()
 
-	var report server.ModelLogReporter
+	var report server.AccessLogReporter
 	if socket := config.GetAccessLogSocket(); socket != "" {
 		reporter, err := accessreport.New(socket, logger)
 		if err != nil {
@@ -110,7 +110,7 @@ func NewHTTPServer(
 	egressSocket string,
 	maxRequestBodyBytes int64,
 	logger *slog.Logger,
-	report server.ModelLogReporter,
+	report server.AccessLogReporter,
 ) (*kratoshttp.Server, func(), error) {
 	if maxRequestBodyBytes <= 0 {
 		return nil, nil, errors.New("request body limit must be positive")
@@ -127,7 +127,7 @@ func NewHTTPServer(
 	mcpProxyHandler := handler.NewMCPProxy(mcpService, maxRequestBodyBytes, logger)
 
 	httpServer := server.New(listener, server.Handlers{
-		ModelProxy: modelProxyHandler, MCPProxy: mcpProxyHandler, ModelLogs: report,
+		ModelProxy: modelProxyHandler, MCPProxy: mcpProxyHandler, AccessLogs: report,
 	}, logger)
 
 	return httpServer, client.CloseIdleConnections, nil
@@ -139,7 +139,7 @@ func newApp(
 	listener *net.UnixListener,
 	loader *aiconfig.Loader,
 	logger *slog.Logger,
-	report server.ModelLogReporter,
+	report server.AccessLogReporter,
 ) (*kratos.App, func(), error) {
 	httpServer, closeIdle, err := NewHTTPServer(
 		listener,

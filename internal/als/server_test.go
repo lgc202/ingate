@@ -119,6 +119,35 @@ func TestReceiveAccessLogs(t *testing.T) {
 	if status.Code(err) != codes.InvalidArgument {
 		t.Errorf("invalid model record error = %v, want InvalidArgument", err)
 	}
+
+	mcpReporter := alsv1.NewMCPLogServiceClient(connection)
+	_, err = mcpReporter.ReportMCPLogs(t.Context(), &alsv1.ReportMCPLogsRequest{Logs: []*alsv1.MCPLog{
+		{
+			RequestId: id, Namespace: "team-a", StartTime: start,
+			RouteName: "team-a/tools", ConsumerName: "client-a", BackendName: "team-a/tools-network",
+			McpMethod: "tools/call", McpName: "get_weather", Reason: "MCP_FORBIDDEN",
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mcpEvent, mcpKey := receivedEvent(t, batches)
+	if mcpEvent.GetRequestId() != id || mcpEvent.GetMcpLog().GetMcpMethod() != "tools/call" ||
+		mcpEvent.GetMcpLog().GetMcpName() != "get_weather" || mcpEvent.GetMcpLog().GetConsumerName() != "client-a" {
+		t.Errorf("unexpected MCP access event: %v", mcpEvent)
+	}
+
+	if key != mcpKey || !proto.Equal(access.GetStartTime(), mcpEvent.GetStartTime()) {
+		t.Errorf("MCP key or start time differs from public access event: %q, %v", mcpKey, mcpEvent.GetStartTime())
+	}
+
+	_, err = mcpReporter.ReportMCPLogs(t.Context(), &alsv1.ReportMCPLogsRequest{Logs: []*alsv1.MCPLog{
+		{RequestId: "client-supplied-invalid", Namespace: "team-a"},
+	}})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("invalid MCP record error = %v, want InvalidArgument", err)
+	}
 }
 
 func receivedEvent(t *testing.T, batches <-chan []*kgo.Record) (*alsv1.AccessEvent, string) {

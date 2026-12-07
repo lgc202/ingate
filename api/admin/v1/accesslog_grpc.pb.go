@@ -28,7 +28,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// AccessLogService 查询网关公网请求及其可用的模型详情。
+// AccessLogService 查询网关公网请求及其可用的模型和 MCP 详情。
 type AccessLogServiceClient interface {
 	ListAccessLogs(ctx context.Context, in *ListAccessLogsRequest, opts ...grpc.CallOption) (*ListAccessLogsReply, error)
 	GetAccessLogStats(ctx context.Context, in *GetAccessLogStatsRequest, opts ...grpc.CallOption) (*GetAccessLogStatsReply, error)
@@ -77,7 +77,7 @@ func (c *accessLogServiceClient) ListModelUsage(ctx context.Context, in *ListMod
 // All implementations must embed UnimplementedAccessLogServiceServer
 // for forward compatibility.
 //
-// AccessLogService 查询网关公网请求及其可用的模型详情。
+// AccessLogService 查询网关公网请求及其可用的模型和 MCP 详情。
 type AccessLogServiceServer interface {
 	ListAccessLogs(context.Context, *ListAccessLogsRequest) (*ListAccessLogsReply, error)
 	GetAccessLogStats(context.Context, *GetAccessLogStatsRequest) (*GetAccessLogStatsReply, error)

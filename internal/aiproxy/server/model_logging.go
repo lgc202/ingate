@@ -20,7 +20,7 @@ func modelRequestLogging(
 	logger *slog.Logger,
 	operation string,
 	next http.Handler,
-	report ModelLogReporter,
+	report AccessLogReporter,
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -73,20 +73,29 @@ func completeModelAccessLog(event *alsv1.ModelLog, record handler.ModelRequestLo
 }
 
 func newModelAccessLog(r *http.Request) *alsv1.ModelLog {
-	id := r.Header.Get("X-Request-ID")
-	if !accesslog.ValidRequestID(id) {
-		return nil
-	}
-
-	start, err := time.Parse(time.RFC3339Nano, r.Header.Get(accesslog.StartTimeHeader))
-	if err != nil {
+	id, start, ok := parseAccessLogIdentity(r)
+	if !ok {
 		return nil
 	}
 
 	return &alsv1.ModelLog{
 		RequestId: id,
-		StartTime: timestamppb.New(start.Truncate(time.Millisecond)),
+		StartTime: timestamppb.New(start),
 	}
+}
+
+func parseAccessLogIdentity(r *http.Request) (string, time.Time, bool) {
+	id := r.Header.Get("X-Request-ID")
+	if !accesslog.ValidRequestID(id) {
+		return "", time.Time{}, false
+	}
+
+	start, err := time.Parse(time.RFC3339Nano, r.Header.Get(accesslog.StartTimeHeader))
+	if err != nil {
+		return "", time.Time{}, false
+	}
+
+	return id, start.Truncate(time.Millisecond), true
 }
 
 func logModelRequest(

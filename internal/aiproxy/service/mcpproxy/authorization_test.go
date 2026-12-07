@@ -124,10 +124,15 @@ func TestForwardScopesCatalogAndCallsByConsumer(t *testing.T) {
 			}
 
 			header.Set("Authorization", "Bearer "+tt.consumer+"-token")
-			response, err := service.Forward(t.Context(), RequestParams{
+			response, route, err := service.Forward(t.Context(), RequestParams{
 				ListenerPort: 8080, HostName: "gateway/team-a/public/listener/api",
 				Method: http.MethodPost, Path: "/mcp", Header: header, Body: []byte(tt.body),
 			})
+			if route.ConsumerName != tt.consumer || route.MCPMethod != tt.method || route.MCPName != tt.name {
+				t.Errorf("Forward(%s, %s) route = %+v, want consumer %q, method %q, name %q",
+					tt.consumer, tt.method, route, tt.consumer, tt.method, tt.name)
+			}
+
 			if tt.denied {
 				if !errors.Is(err, ErrForbidden) || response != nil || calls != before {
 					t.Errorf("Forward(%s, %s) = (%v, %v), upstream calls = %d, want forbidden without forwarding", tt.consumer, tt.method, response, err, calls-before)

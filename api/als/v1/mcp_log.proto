@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package als.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/lgc202/ingate/api/als/v1;v1";
+
+// MCPLogService 接收本地 AI Proxy 上报的 MCP 详情，接受整批到发送队列后应答。
+service MCPLogService {
+  rpc ReportMCPLogs(ReportMCPLogsRequest) returns (ReportMCPLogsResponse);
+}
+
+message ReportMCPLogsRequest {
+  repeated MCPLog logs = 1;
+}
+
+message ReportMCPLogsResponse {}
+
+message MCPLog {
+  string request_id = 1;
+  string namespace = 2;
+  string route_name = 3;
+  string consumer_name = 4;
+  string backend_name = 5;
+  string mcp_method = 6;
+  string mcp_name = 7;
+  bool interrupted = 8;
+  string reason = 9;
+  google.protobuf.Timestamp start_time = 10;
+}

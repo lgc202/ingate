@@ -48,9 +48,14 @@ func TestForwardSendsPreparedRequest(t *testing.T) {
 			Method: http.MethodPost, Path: "/mcp", Header: headers, Body: body,
 		}
 
-		response, err := service.Forward(t.Context(), params)
+		response, route, err := service.Forward(t.Context(), params)
 		if err != nil {
 			t.Fatalf("Forward(tools/call) error = %v", err)
+		}
+
+		if route.RouteName != "team-a/tools" || route.BackendName != "team-a/tools-network" ||
+			route.MCPMethod != "tools/call" || route.MCPName != "get_weather" {
+			t.Errorf("Forward(tools/call) route = %+v, want tools route/backend and tools/call get_weather", route)
 		}
 
 		data := readResponse(t, response)
@@ -89,7 +94,7 @@ func TestForwardPreservesMethodAndQueryFreePath(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		service, _ := runTestService(t, fixtureConfig(t))
 
-		response, err := service.Forward(t.Context(), RequestParams{
+		response, _, err := service.Forward(t.Context(), RequestParams{
 			ListenerPort: 8080, HostName: "gateway/team-a/public/listener/api",
 			Method: http.MethodPost, Path: "/mcp", Header: testMCPHeaders(), Body: []byte(testMCPBody),
 		})
@@ -122,7 +127,7 @@ func TestForwardRejectsBeforeClientCall(t *testing.T) {
 			{name: "other port", port: 8081, host: "gateway/team-a/public/listener/api", path: "/mcp"},
 			{name: "public hostname", port: 8080, host: "gateway.example.com", path: "/mcp"},
 		} {
-			response, err := service.Forward(t.Context(), RequestParams{
+			response, _, err := service.Forward(t.Context(), RequestParams{
 				ListenerPort: tt.port, HostName: tt.host, Method: http.MethodPost, Path: tt.path, Header: testMCPHeaders(), Body: []byte(testMCPBody),
 			})
 
@@ -146,13 +151,13 @@ func TestForwardDoesNotFallThroughUnavailableBackend(t *testing.T) {
 		service, _ := runTestService(t, config)
 		service.client.Transport = rejectUnexpectedRequest(t)
 
-		response, err := service.Forward(t.Context(), RequestParams{
+		response, route, err := service.Forward(t.Context(), RequestParams{
 			ListenerPort: 8080, HostName: "gateway/team-a/public/listener/api",
 			Method: http.MethodPost, Path: "/mcp", Header: testMCPHeaders(), Body: []byte(testMCPBody),
 		})
 
-		if response != nil || !errors.Is(err, ErrUnavailable) || !errors.Is(err, aiconfig.ErrMCPBackendUnavailable) {
-			t.Errorf("Forward(unavailable backend) = (%v, %v), want backend error without fallback", response, err)
+		if response != nil || route.RouteName != "team-a/tools" || !errors.Is(err, ErrUnavailable) || !errors.Is(err, aiconfig.ErrMCPBackendUnavailable) {
+			t.Errorf("Forward(unavailable backend) = (%v, %+v, %v), want backend error with matched route without fallback", response, route, err)
 		}
 	})
 }
@@ -165,7 +170,7 @@ func TestForwardConfigurationChanges(t *testing.T) {
 			ListenerPort: 8080, HostName: "gateway/team-a/public/listener/api",
 			Method: http.MethodPost, Path: "/mcp", Header: testMCPHeaders(), Body: []byte(testMCPBody),
 		}
-		previous, err := service.Forward(t.Context(), params)
+		previous, _, err := service.Forward(t.Context(), params)
 		if err != nil {
 			t.Fatalf("Forward(initial configuration) error = %v", err)
 		}
@@ -181,7 +186,7 @@ func TestForwardConfigurationChanges(t *testing.T) {
 
 		synctest.Wait()
 
-		current, err := service.Forward(t.Context(), params)
+		current, _, err := service.Forward(t.Context(), params)
 		if err != nil {
 			t.Fatalf("Forward(updated configuration) error = %v", err)
 		}
@@ -198,7 +203,7 @@ func TestForwardConfigurationChanges(t *testing.T) {
 		synctest.Wait()
 		service.client.Transport = rejectUnexpectedRequest(t)
 
-		response, err := service.Forward(t.Context(), params)
+		response, _, err := service.Forward(t.Context(), params)
 
 		if response != nil || !errors.Is(err, ErrRouteNotFound) {
 			t.Errorf("Forward(removed routes) = (%v, %v), want route not found without outbound request", response, err)
@@ -212,13 +217,13 @@ func TestForwardBeforeConfigurationAndCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	response, err := service.Forward(t.Context(), RequestParams{})
+	response, _, err := service.Forward(t.Context(), RequestParams{})
 
 	if response != nil || !errors.Is(err, ErrUnavailable) {
 		t.Errorf("Forward(before load) = (%v, %v), want unavailable", response, err)
 	}
 
-	response, err = service.Forward(ctx, RequestParams{})
+	response, _, err = service.Forward(ctx, RequestParams{})
 
 	if response != nil || !errors.Is(err, context.Canceled) {
 		t.Errorf("Forward(canceled) = (%v, %v), want canceled before selecting or networking", response, err)
@@ -232,7 +237,7 @@ func TestForwardTransfersResponseBodyWithoutReading(t *testing.T) {
 		upstream := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: body, ContentLength: -1}
 		service.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) { return upstream, nil })
 
-		response, err := service.Forward(t.Context(), RequestParams{
+		response, _, err := service.Forward(t.Context(), RequestParams{
 			ListenerPort: 8080, HostName: "gateway/team-a/public/listener/api",
 			Method: http.MethodPost, Path: "/mcp", Header: testMCPHeaders(), Body: []byte(testMCPBody),
 		})
@@ -255,7 +260,7 @@ func TestForwardRejectsUnexpectedProtocolUpgrade(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusSwitchingProtocols, Header: make(http.Header), Body: body}, nil
 		})
 
-		response, err := service.Forward(t.Context(), RequestParams{
+		response, _, err := service.Forward(t.Context(), RequestParams{
 			ListenerPort: 8080, HostName: "gateway/team-a/public/listener/api",
 			Method: http.MethodPost, Path: "/mcp", Header: testMCPHeaders(), Body: []byte(testMCPBody),
 		})
@@ -272,7 +277,7 @@ func TestForwardPreservesClientFailure(t *testing.T) {
 		cause := errors.New("private connection details")
 		service.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, cause })
 
-		response, err := service.Forward(t.Context(), RequestParams{
+		response, _, err := service.Forward(t.Context(), RequestParams{
 			ListenerPort: 8080, HostName: "gateway/team-a/public/listener/api",
 			Method: http.MethodPost, Path: "/mcp", Header: testMCPHeaders(), Body: []byte(testMCPBody),
 		})
@@ -311,13 +316,13 @@ func TestForwardKeepsCapturedTargetDuringConfigurationUpdate(t *testing.T) {
 		})
 		params := RequestParams{ListenerPort: 8080, HostName: "gateway/team-a/public/listener/api", Method: http.MethodPost, Path: "/mcp", Header: testMCPHeaders(), Body: []byte(testMCPBody)}
 
-		previous, err := service.Forward(t.Context(), params)
+		previous, _, err := service.Forward(t.Context(), params)
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		readResponse(t, previous)
-		current, err := service.Forward(t.Context(), params)
+		current, _, err := service.Forward(t.Context(), params)
 		if err != nil {
 			t.Fatal(err)
 		}

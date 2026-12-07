@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	// Topic 接收公网访问事件与模型用量事件。
+	// Topic 接收公网访问事件、模型事件与 MCP 事件。
 	Topic = "ingate.access-logs.v1"
 	// DeadLetterTopic 保存无法消费的事件坐标。
 	DeadLetterTopic = "ingate.access-logs.dlq.v1"
@@ -21,11 +21,15 @@ const (
 	MaxBatchSize = 128
 	// MaxModelNameRunes 限制模型字段在上报队列和明细中的长度。
 	MaxModelNameRunes = 255
+	// MaxMCPMethodRunes 限制 MCP 方法名在上报队列和明细中的长度。
+	MaxMCPMethodRunes = 128
+	// MaxMCPNameRunes 限制 MCP 工具、资源或提示名在上报队列和明细中的长度。
+	MaxMCPNameRunes = 255
 	// DetailRetentionDays 包含当前 UTC 日和此前七个完整 UTC 日。
 	DetailRetentionDays = 8
 )
 
-// PartitionKey 让同一请求的两类事件和它们的副本进入同一分区。
+// PartitionKey 让同一请求的各类事件和它们的副本进入同一分区。
 func PartitionKey(namespace, requestID string) string {
 	return namespace + "/" + requestID
 }
@@ -37,12 +41,14 @@ func EventType(event *alsv1.AccessEvent) string {
 		return "access_log"
 	case event.GetModelLog() != nil:
 		return "model_log"
+	case event.GetMcpLog() != nil:
+		return "mcp_log"
 	default:
 		return ""
 	}
 }
 
-// ValidateEvent 检查两种日志共享的身份和时间契约。
+// ValidateEvent 检查各类日志共享的身份和时间契约。
 func ValidateEvent(event *alsv1.AccessEvent) error {
 	if !ValidRequestID(event.GetRequestId()) || len(validation.IsDNS1123Label(event.GetNamespace())) != 0 {
 		return errors.New("invalid event identity")

@@ -36,7 +36,8 @@ func (h *AccessLogHandler) ListAccessLogs(
 		ConsumerName: request.GetConsumerName(), StatusCode: request.GetStatusCode(),
 		RequestedModel: request.GetRequestedModel(), UpstreamModel: request.GetUpstreamModel(),
 		ModelOnly: request.GetModelOnly(),
-		Limit:     int(cmp.Or(request.GetPageSize(), defaultAccessLogPageSize)),
+		MCPOnly:   request.GetMcpOnly(), MCPMethod: request.GetMcpMethod(), MCPName: request.GetMcpName(),
+		Limit: int(cmp.Or(request.GetPageSize(), defaultAccessLogPageSize)),
 	}
 	if start := request.GetStartTime(); start != nil {
 		if err := start.CheckValid(); err != nil {
@@ -151,6 +152,15 @@ func accessLogToProto(record accesslog.Record) *adminv1.AccessLog {
 			RequestedModel: model.RequestedModel, UpstreamModel: model.UpstreamModel,
 			InputTokens: model.InputTokens, OutputTokens: model.OutputTokens,
 			Interrupted: model.Interrupted, Reason: model.Reason,
+		}
+	}
+
+	mcp := record.MCP
+	if mcp != nil {
+		log.Mcp = &adminv1.MCPAccessDetail{
+			RouteName: mcp.RouteName, ConsumerName: mcp.ConsumerName, BackendName: mcp.BackendName,
+			McpMethod: mcp.MCPMethod, McpName: mcp.MCPName,
+			Interrupted: mcp.Interrupted, Reason: mcp.Reason,
 		}
 	}
 

@@ -65,6 +65,8 @@ type Model struct {
 // MCPBackend 保存一次 MCP 请求匹配的网络目标及调用方授权。
 type MCPBackend struct {
 	RouteName string
+	// ConsumerName 只在调用方密钥校验通过时填写，公开路由保持为空。
+	ConsumerName string
 	// NetworkBackendName 是 Backend 的编译标识，不是领域资源名称。
 	NetworkBackendName string
 	// BackendPath 是已默认化的上游路径；Go 只拼接这一条固定路径，不从请求派生目标。
@@ -232,21 +234,25 @@ func (c *Config) ResolveMCP(
 	if candidate.requireConsumerAuth {
 		consumerName, ok := c.authenticateConsumer(candidate.origin.Namespace, authorization, now)
 		if !ok {
-			return MCPBackend{}, fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerUnauthorized)
+			return MCPBackend{RouteName: backend.RouteName},
+				fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerUnauthorized)
 		}
 
 		index := slices.IndexFunc(candidate.grants, func(grant *aidataplanev1.MCPRouteGrant) bool {
 			return grant.GetConsumerName() == consumerName
 		})
 		if index < 0 {
-			return MCPBackend{}, fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerForbidden)
+			return MCPBackend{RouteName: backend.RouteName, ConsumerName: consumerName},
+				fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerForbidden)
 		}
 
+		backend.ConsumerName = consumerName
 		backend.grant = candidate.grants[index]
 	}
 
 	if candidate.unavailable {
-		return MCPBackend{}, fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrMCPBackendUnavailable)
+		return MCPBackend{RouteName: backend.RouteName, ConsumerName: backend.ConsumerName},
+			fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrMCPBackendUnavailable)
 	}
 
 	return backend, nil

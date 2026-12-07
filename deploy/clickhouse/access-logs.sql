@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS access_log_events
     namespace LowCardinality(String),
     request_id UUID,
     start_time DateTime64(3, 'UTC'),
-    event_type Enum8('access_log' = 1, 'model_log' = 2),
+    event_type Enum8('access_log' = 1, 'model_log' = 2, 'mcp_log' = 3),
     method LowCardinality(String),
     path String,
     status_code UInt16,
@@ -18,7 +18,9 @@ CREATE TABLE IF NOT EXISTS access_log_events
     input_tokens Nullable(UInt64),
     output_tokens Nullable(UInt64),
     interrupted Bool,
-    reason String
+    reason String,
+    mcp_method LowCardinality(String),
+    mcp_name String
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toDate(start_time)

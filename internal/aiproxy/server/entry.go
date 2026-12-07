@@ -39,6 +39,12 @@ func trustedEntry(invalidEntry error, encode errorEncoder) func(next http.Handle
 				record.Namespace = accesslog.HostNamespace(entryName)
 			}
 
+			if record := handler.MCPRequestLogFromContext(r.Context()); record != nil {
+				record.ListenerPort = listenerPort
+				record.EntryName = entryName
+				record.Namespace = accesslog.HostNamespace(entryName)
+			}
+
 			ctx := handler.WithEntry(r.Context(), listenerPort, entryName)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})

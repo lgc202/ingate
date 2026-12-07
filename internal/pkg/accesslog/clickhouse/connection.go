@@ -47,7 +47,8 @@ func WriteEvents(ctx context.Context, conn driver.Conn, events []*alsv1.AccessEv
 	batch, err := conn.PrepareBatch(ctx, `INSERT INTO access_log_events
 		(namespace, request_id, start_time, event_type, method, path, status_code, duration_ms,
 		 route_name, upstream_cluster, response_detail, consumer_name, backend_name,
-		 requested_model, upstream_model, input_tokens, output_tokens, interrupted, reason)`)
+		 requested_model, upstream_model, input_tokens, output_tokens, interrupted, reason,
+		 mcp_method, mcp_name)`)
 	if err != nil {
 		return fmt.Errorf("prepare access log insert: %w", err)
 	}
@@ -61,20 +62,33 @@ func WriteEvents(ctx context.Context, conn driver.Conn, events []*alsv1.AccessEv
 	}()
 
 	for _, event := range events {
-		access, model := event.GetAccessLog(), event.GetModelLog()
+		access, model, mcp := event.GetAccessLog(), event.GetModelLog(), event.GetMcpLog()
 		route := access.GetRouteName()
+		consumer, backend, interrupted, reason := "", "", false, ""
 		var inputTokens, outputTokens *uint64
-		if model != nil {
+		switch {
+		case model != nil:
 			route = model.GetRouteName()
+			consumer = model.GetConsumerName()
+			backend = model.GetBackendName()
 			inputTokens, outputTokens = model.InputTokens, model.OutputTokens
+			interrupted = model.GetInterrupted()
+			reason = model.GetReason()
+		case mcp != nil:
+			route = mcp.GetRouteName()
+			consumer = mcp.GetConsumerName()
+			backend = mcp.GetBackendName()
+			interrupted = mcp.GetInterrupted()
+			reason = mcp.GetReason()
 		}
 
 		err := batch.Append(
 			event.GetNamespace(), event.GetRequestId(), event.GetStartTime().AsTime(), accesslog.EventType(event),
 			access.GetMethod(), access.GetPath(), uint16(access.GetStatusCode()), access.GetDurationMs(),
 			route, access.GetUpstreamCluster(), access.GetResponseDetail(),
-			model.GetConsumerName(), model.GetBackendName(), model.GetRequestedModel(), model.GetUpstreamModel(),
-			inputTokens, outputTokens, model.GetInterrupted(), model.GetReason(),
+			consumer, backend, model.GetRequestedModel(), model.GetUpstreamModel(),
+			inputTokens, outputTokens, interrupted, reason,
+			mcp.GetMcpMethod(), mcp.GetMcpName(),
 		)
 		if err != nil {
 			return fmt.Errorf("append access log event: %w", err)

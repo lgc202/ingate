@@ -23,6 +23,7 @@ import (
 type receiver struct {
 	envoyalsv3.UnimplementedAccessLogServiceServer
 	alsv1.UnimplementedModelLogServiceServer
+	alsv1.UnimplementedMCPLogServiceServer
 
 	enqueue func([]*kgo.Record) bool
 	logger  *slog.Logger
@@ -33,6 +34,7 @@ func newServer(enqueue func([]*kgo.Record) bool, logger *slog.Logger) *grpc.Serv
 	receiver := &receiver{enqueue: enqueue, logger: logger}
 	envoyalsv3.RegisterAccessLogServiceServer(server, receiver)
 	alsv1.RegisterModelLogServiceServer(server, receiver)
+	alsv1.RegisterMCPLogServiceServer(server, receiver)
 
 	return server
 }
@@ -107,6 +109,48 @@ func (r *receiver) ReportModelLogs(_ context.Context, request *alsv1.ReportModel
 	}
 
 	return &alsv1.ReportModelLogsResponse{}, nil
+}
+
+// ReportMCPLogs 原子接收整批 MCP 日志，队列积压时允许上报方重试。
+func (r *receiver) ReportMCPLogs(_ context.Context, request *alsv1.ReportMCPLogsRequest) (*alsv1.ReportMCPLogsResponse, error) {
+	logs := request.GetLogs()
+	if len(logs) == 0 || len(logs) > accesslog.MaxBatchSize {
+		return nil, status.Error(codes.InvalidArgument, "invalid MCP access log batch size")
+	}
+
+	records := make([]*kgo.Record, 0, len(logs))
+	for _, log := range logs {
+		if log == nil {
+			return nil, status.Error(codes.InvalidArgument, "invalid MCP access log event")
+		}
+
+		event := &alsv1.AccessEvent{
+			Namespace: log.GetNamespace(),
+			RequestId: log.GetRequestId(),
+			StartTime: normalizedTime(log.GetStartTime()),
+			Payload: &alsv1.AccessEvent_McpLog{McpLog: &alsv1.MCPAccessLog{
+				RouteName:    accesslog.Truncate(log.GetRouteName(), 768),
+				ConsumerName: accesslog.Truncate(log.GetConsumerName(), 253),
+				BackendName:  accesslog.Truncate(log.GetBackendName(), 768),
+				McpMethod:    accesslog.Truncate(log.GetMcpMethod(), accesslog.MaxMCPMethodRunes),
+				McpName:      accesslog.Truncate(log.GetMcpName(), accesslog.MaxMCPNameRunes),
+				Interrupted:  log.GetInterrupted(),
+				Reason:       accesslog.Truncate(log.GetReason(), 64),
+			}},
+		}
+		record, err := kafkaRecord(event)
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, "invalid MCP access log event")
+		}
+
+		records = append(records, record)
+	}
+
+	if !r.enqueue(records) {
+		return nil, status.Error(codes.Unavailable, "access log queue is full")
+	}
+
+	return &alsv1.ReportMCPLogsResponse{}, nil
 }
 
 func (r *receiver) receiveHTTP(batch *envoyalsv3.StreamAccessLogsMessage) {

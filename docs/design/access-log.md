@@ -2,7 +2,7 @@
 
 ## 1. 目标与方案
 
-控制台按命名空间查询公网请求，展示入口响应、耗时、路由和上游。模型请求附带调用方、模型映射、流中断状态和已上报的 Token。概览使用预聚合数据展示请求趋势、HTTP 错误率、平均耗时和 Token 用量。首版面向运行监控和排障。计费与结算需要独立的计量及修正契约。
+控制台按命名空间查询公网请求，展示入口响应、耗时、路由和上游。模型请求附带调用方、模型映射、流中断状态和已上报的 Token；MCP 请求附带调用方、后端服务、JSON-RPC 方法、工具或资源名称及错误原因。概览使用预聚合数据展示请求趋势、HTTP 错误率、平均耗时和 Token 用量。首版面向运行监控和排障。计费与结算需要独立的计量及修正契约。
 
 | 决策 | 依据 |
 | --- | --- |
@@ -16,10 +16,11 @@
 ```text
 HTTP   Client ─── Envoy (public) ────────────────────────── HTTP backend
 Model  Client ─── Envoy (public) ─── AI Proxy ─── Envoy (egress) ─── Model backend
+MCP    Client ─── Envoy (public) ─── AI Proxy ─── Envoy (egress) ─── MCP backend
 
                   Envoy (public)       AI Proxy
                         │                 │
-                    Envoy ALS v3      ModelLog RPC
+                    Envoy ALS v3   ModelLog / MCPLog RPC
                         │                 │
                         └─────┐     ┌─────┘
                               ▼     ▼
@@ -49,20 +50,21 @@ Model  Client ─── Envoy (public) ─── AI Proxy ─── Envoy (egres
 
 公网 Envoy 清除调用方传入的 `X-Request-ID`，生成 UUID，用于内部转发、公网响应和日志。命名空间来自 Controller 编译后的路由归属。AI Proxy 从受保护的入口取得这两个值。
 
-两类事件共用公网请求开始时间 `start_time`。公网入口启用 ALS 时，Envoy 为模型转发覆盖写入 `x-ingate-request-start-time`，值取 `%START_TIME%`。关闭 ALS 时移除该请求头，AI Proxy 缺少有效标识或可信时间时跳过该条模型日志。时间统一为 UTC 毫秒。 [Envoy 格式化指令](https://www.envoyproxy.io/docs/envoy/latest/configuration/advanced/substitution_formatter#supported-commands)
+各类事件共用公网请求开始时间 `start_time`。公网入口启用 ALS 时，Envoy 为模型与 MCP 转发覆盖写入 `x-ingate-request-start-time`，值取 `%START_TIME%`。关闭 ALS 时移除该请求头，AI Proxy 缺少有效标识或可信时间时跳过该条模型或 MCP 日志。时间统一为 UTC 毫秒。 [Envoy 格式化指令](https://www.envoyproxy.io/docs/envoy/latest/configuration/advanced/substitution_formatter#supported-commands)
 
 | 对象 | 标识与语义 |
 | --- | --- |
-| 一次公网请求 | `namespace + request_id`。列表以它关联入口和模型详情。 |
+| 一次公网请求 | `namespace + request_id`。列表以它关联入口和模型或 MCP 详情。 |
 | 一条访问日志事件 | `namespace + request_id + access_log`。来源为公网 Envoy，记录 HTTP 状态及总耗时。 |
 | 一条模型日志事件 | `namespace + request_id + model_log`。来源为 AI Proxy，记录实际模型、已知 Token 和流结束结果。 |
-| Kafka 分区键 | `<namespace>/<request_id>`。同一请求的两类日志进入同一分区，各自保留事件身份。 |
+| 一条 MCP 日志事件 | `namespace + request_id + mcp_log`。来源为 AI Proxy，记录 MCP 方法、目标名称（工具、资源或提示）、调用方、后端、流中断状态和错误原因，不记录工具参数或响应体。 |
+| Kafka 分区键 | `<namespace>/<request_id>`。同一请求的各类日志进入同一分区，各自保留事件身份。 |
 
-一次请求最多产生上述两种事件各一条。重试沿用原来的事件身份、开始时间和载荷。普通 HTTP 请求只有入口事件。模型日志可能先到或晚到。公网 HTTP 200 可与模型流中断同时出现。Token 未上报时保持缺失，已上报的 0 仍是有效值。
+一次请求最多产生入口事件与一条模型或 MCP 详情事件。重试沿用原来的事件身份、开始时间和载荷。普通 HTTP 请求只有入口事件。模型和 MCP 详情日志可能先到或晚到。公网 HTTP 200 可与流中断同时出现。Token 未上报时保持缺失，已上报的 0 仍是有效值。
 
 ### 3.2 消息格式与分区
 
-Topic 为 `ingate.access-logs.v1`，消费组为 `ingate-sink-worker`。一条消息保存一个 protobuf 事件。公共字段为 `namespace`、`request_id` 和 `google.protobuf.Timestamp start_time`，载荷使用 `oneof` 区分 `access_log` 和 `model_log`。两类载荷字段与明细表对应，Token 使用 `optional uint64`。本地 `ReportModelLogs` 协议同步增加公网请求开始时间。 [现有模型批量协议](../../api/als/v1/model_log.proto)
+Topic 为 `ingate.access-logs.v1`，消费组为 `ingate-sink-worker`。一条消息保存一个 protobuf 事件。公共字段为 `namespace`、`request_id` 和 `google.protobuf.Timestamp start_time`，载荷使用 `oneof` 区分 `access_log`、`model_log` 和 `mcp_log`。三类载荷字段与明细表对应，Token 使用 `optional uint64`。本地 `ReportModelLogs` 与 `ReportMCPLogs` 协议携带公网请求开始时间。 [模型批量协议](../../api/als/v1/model_log.proto) · [MCP 批量协议](../../api/als/v1/mcp_log.proto)
 
 生产端和磁盘回放共用同一个分区键及分区器。Topic v1 的分区数在使用期间固定，扩分区先规划 Topic 切换并排空旧链路，避免同一键在切换期间落入两个分区。同一分区按位点处理，两类事件的关联仍允许乱序到达。Topic 采用 `cleanup.policy=delete`，因为共享分区键下允许保留两条不同事件，生产部署预建 Topic，并用 TLS、SASL 和独立账号限制访问。 [Kafka 分区与顺序](https://kafka.apache.org/intro) · [OpenMeter 分区策略](https://openmeter.io/blog/consistent-kafka-consumer#idempotent-processing)
 
@@ -130,7 +132,7 @@ Worker 只接受保留期内及最多快于当前时钟 5 分钟的事件。Redi
 
 ### 6.1 事件明细
 
-明细一行保存一个事件，字段对应 [Admin API 访问日志协议](../../api/admin/v1/accesslog.proto)。HTTP 方法、路径、状态、耗时、集群和响应原因来自公网 Envoy。模型路由、调用方、模型服务、模型名、用量和流结果来自 AI Proxy。`route_name` 按类型保存各自观察到的路由。类型无关字段使用默认值，未知 Token 保持 `NULL`，HTTP 状态码 `0` 表示未记录到响应状态。
+明细一行保存一个事件，字段对应 [Admin API 访问日志协议](../../api/admin/v1/accesslog.proto)。HTTP 方法、路径、状态、耗时、集群和响应原因来自公网 Envoy。模型路由、调用方、模型服务、模型名、用量、流结果，以及 MCP 路由、调用方、后端、方法和目标名来自 AI Proxy。`route_name` 按类型保存各自观察到的路由。类型无关字段使用默认值，未知 Token 保持 `NULL`，HTTP 状态码 `0` 表示未记录到响应状态。
 
 ```sql
 CREATE TABLE access_log_events
@@ -138,7 +140,7 @@ CREATE TABLE access_log_events
     namespace LowCardinality(String),
     request_id UUID,
     start_time DateTime64(3, 'UTC'),
-    event_type Enum8('access_log' = 1, 'model_log' = 2),
+    event_type Enum8('access_log' = 1, 'model_log' = 2, 'mcp_log' = 3),
     method LowCardinality(String),
     path String,
     status_code UInt16,
@@ -153,12 +155,23 @@ CREATE TABLE access_log_events
     input_tokens Nullable(UInt64),
     output_tokens Nullable(UInt64),
     interrupted Bool,
-    reason String
+    reason String,
+    mcp_method LowCardinality(String),
+    mcp_name String
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toDate(start_time)
 ORDER BY (namespace, start_time, request_id, event_type)
 TTL toDateTime(toDate(start_time), 'UTC') + INTERVAL 8 DAY;
+```
+
+已有库升级接入 MCP 日志时，在恢复写入前执行列变更（不改动现有物化视图）：
+
+```sql
+ALTER TABLE access_log_events
+    MODIFY COLUMN event_type Enum8('access_log' = 1, 'model_log' = 2, 'mcp_log' = 3),
+    ADD COLUMN IF NOT EXISTS mcp_method LowCardinality(String),
+    ADD COLUMN IF NOT EXISTS mcp_name String;
 ```
 
 DDL 使用单分片本地表语法。明细示例保留当天与之前七个完整 UTC 日，生产按查询和补算需求定值。消费端对已超出明细保留期的事件登记死信原因，避免旧记录写入后立即过期。自建多副本部署分别使用复制版表引擎。`ReplacingMergeTree` 以完整排序键合并重复行，共享的公网开始时间保证同一事件重放仍命中相同分区与排序键。需要立即读去重后的明细时，用查询归并或按范围使用 `FINAL`。 [ReplacingMergeTree](https://clickhouse.com/docs/engines/table-engines/mergetree-family/replacingmergetree)
@@ -209,7 +222,7 @@ HAVING request_count > 0 OR input_tokens_count > 0 OR output_tokens_count > 0;
 
 ### 6.3 控制台查询
 
-- **请求列表。** 沿用 `GET /api/admin/v1/namespaces/{namespace}/access-logs`。查询强制执行明细留存边界，再按命名空间、`[start_time, end_time)`、游标及筛选条件缩小范围。普通查询先按 `start_time DESC, request_id DESC` 选取一页去重后的入口请求。按模型或调用方筛选时，ClickHouse 按排序键前缀归并候选，保留入口和模型条件均匹配的请求再分页。两种查询都只为页内候选读取详情。模型趋势和用量分组跳转会预填请求类型、时间或相应模型筛选项，用户可以直接修改。游标用毫秒时间与 UUID 编码为 32 字符的 Base64URL。
+- **请求列表。** 沿用 `GET /api/admin/v1/namespaces/{namespace}/access-logs`。查询强制执行明细留存边界，再按命名空间、`[start_time, end_time)`、游标及筛选条件缩小范围。普通查询先按 `start_time DESC, request_id DESC` 选取一页去重后的入口请求。按模型、MCP 或调用方筛选时，ClickHouse 按排序键前缀归并候选，保留入口和对应详情条件均匹配的请求再分页；仅按调用方筛选时同时匹配模型和 MCP 请求，同时传入互斥的模型与 MCP 条件返回 `400`。两种查询都只为页内候选读取详情。模型趋势和用量分组跳转会预填请求类型、时间或相应模型筛选项，用户可以直接修改。游标用毫秒时间与 UUID 编码为 32 字符的 Base64URL。
 - **概览。** 新增 `GET /api/admin/v1/namespaces/{namespace}/access-log-stats`，接收 `start_time`、`end_time`、`granularity`（分钟、小时、日）和用于自然日分组的 IANA `time_zone`，默认 UTC。返回区间汇总和按时间排序的统计桶。区间首尾以整分钟为界，自然日按控制台时区确定边界并换算为 UTC。请求和各类状态次数求和，平均耗时用 `sum(duration_ms_sum) / sum(request_count)`，错误率用对应状态次数除以请求数。请求数为 0 时平均耗时与错误率留空。Token 样本数为 0 时对应总量留空。控制台名称使用「已上报 Token」。
 
 请求列表默认每页 20 条，控制台可选 10、20 或 50 条。切换每页条数时保留筛选条件，并从第一页重新查询。

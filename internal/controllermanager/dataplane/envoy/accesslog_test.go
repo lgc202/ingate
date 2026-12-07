@@ -62,13 +62,30 @@ func TestAccessLogEnabledOnlyOnPublicListener(t *testing.T) {
 	}
 
 	entry := publisher.ai.entries[entryKey{routeName: routeName(8080), hostName: host.Name}]
-	for _, route := range entry.routes[:2] {
-		if !slices.ContainsFunc(route.GetRequestHeadersToAdd(), func(header *corev3.HeaderValueOption) bool {
+	hasStartTime := func(headers []*corev3.HeaderValueOption) bool {
+		return slices.ContainsFunc(headers, func(header *corev3.HeaderValueOption) bool {
 			return header.GetHeader().GetKey() == accesslog.StartTimeHeader &&
 				header.GetHeader().GetValue() == "%START_TIME%" &&
 				header.GetAppendAction() == corev3.HeaderValueOption_OVERWRITE_IF_EXISTS_OR_ADD
-		}) {
+		})
+	}
+	for _, route := range entry.routes[:2] {
+		if !hasStartTime(route.GetRequestHeadersToAdd()) {
 			t.Errorf("model route %q does not replace the client-supplied log time", route.GetName())
+		}
+	}
+
+	if hasStartTime(entry.routes[2].GetRequestHeadersToAdd()) {
+		t.Errorf("model list route %q should not inject access log start time", entry.routes[2].GetName())
+	}
+
+	if len(entry.routes) <= 3 {
+		t.Fatal("expected at least one MCP route in AI fixture")
+	}
+
+	for _, route := range entry.routes[3:] {
+		if !hasStartTime(route.GetRequestHeadersToAdd()) {
+			t.Errorf("MCP route %q does not replace the client-supplied log time", route.GetName())
 		}
 	}
 

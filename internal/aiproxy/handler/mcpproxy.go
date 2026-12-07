@@ -54,14 +54,6 @@ func (h *MCPProxyHandler) Forward(ctx kratoshttp.Context) error {
 			public = errno.ErrInternal
 		}
 
-		// 错误在此最终消费并写为 JSON-RPC 响应，不再继续返回；只在此处记录一次故障原因。
-		switch {
-		case errors.Is(public, errno.ErrMCPForwardFailed):
-			h.logger.ErrorContext(ctx, "AI Proxy MCP forwarding failed", "err", err)
-		case !ok || errors.Is(public, errno.ErrInternal):
-			h.logger.ErrorContext(ctx, "AI Proxy MCP request failed", "err", err)
-		}
-
 		code := mcpprotocol.CodeInvalidRequest
 		if public.Code >= http.StatusInternalServerError {
 			code = mcpprotocol.CodeInternalError
@@ -69,6 +61,11 @@ func (h *MCPProxyHandler) Forward(ctx kratoshttp.Context) error {
 
 		if errors.Is(public, errno.ErrMCPUnauthorized) {
 			ctx.Response().Header().Set("WWW-Authenticate", "Bearer")
+		}
+
+		if record := MCPRequestLogFromContext(ctx); record != nil {
+			record.StatusCode = int(public.Code)
+			record.Reason = public.Reason
 		}
 
 		mcpprotocol.WriteError(ctx.Response(), int(public.Code), code, public.Message, nil, nil)
@@ -91,12 +88,24 @@ func (h *MCPProxyHandler) forwardRequest(
 		return errno.ErrMCPEntryUnavailable
 	}
 
+	record := MCPRequestLogFromContext(ctx)
 	if !sameOriginMCP(request) {
+		if record != nil {
+			record.StatusCode = http.StatusForbidden
+			record.Reason = "MCP_ORIGIN_FORBIDDEN"
+		}
+
 		mcpprotocol.WriteError(response, http.StatusForbidden, mcpprotocol.CodeInvalidRequest, "MCP origin is not allowed", nil, nil)
+
 		return nil
 	}
 
 	if request.Method != http.MethodPost {
+		if record != nil {
+			record.StatusCode = http.StatusMethodNotAllowed
+			record.Reason = "MCP_METHOD_NOT_ALLOWED"
+		}
+
 		response.Header().Set("Allow", http.MethodPost)
 		mcpprotocol.WriteError(response, http.StatusMethodNotAllowed, mcpprotocol.CodeInvalidRequest, "MCP entry only accepts POST", nil, nil)
 
@@ -116,7 +125,7 @@ func (h *MCPProxyHandler) forwardRequest(
 		return errno.ErrMCPRequestReadFailed.WithCause(err)
 	}
 
-	upstream, err := h.service.Forward(ctx, mcpproxy.RequestParams{
+	upstream, route, err := h.service.Forward(ctx, mcpproxy.RequestParams{
 		ListenerPort: entry.port,
 		HostName:     entry.hostName,
 		Method:       request.Method,
@@ -124,22 +133,32 @@ func (h *MCPProxyHandler) forwardRequest(
 		Header:       request.Header,
 		Body:         body,
 	})
+	if record != nil {
+		record.ResolvedRoute = route
+	}
+
 	if err != nil {
 		protocolErr, ok := errors.AsType[*mcpprotocol.Error](err)
 		if ok {
+			if record != nil {
+				record.StatusCode = http.StatusBadRequest
+				record.Reason = mcpProtocolErrorReason(protocolErr.Code)
+			}
+
 			mcpprotocol.WriteError(response, http.StatusBadRequest, protocolErr.Code, protocolErr.Message, protocolErr.ID, protocolErr.Data)
+
 			return nil
 		}
 
 		return toMCPTransportError(err)
 	}
 
-	if err := writeUpstreamResponse(ctx, response, upstream, h.logger); err != nil {
-		if ctx.Err() == nil {
-			h.logger.ErrorContext(ctx, "Failed to write upstream response", "err", err)
-		}
+	if record != nil {
+		record.StatusCode = upstream.StatusCode
+	}
 
-		// 交给 net/http 终止已开始的响应，保留原生的 HTTP/2 流中断行为。
+	if err := writeUpstreamResponse(ctx, response, upstream, h.logger); err != nil {
+		// Server 记录中断结果；net/http 负责终止已经开始的响应。
 		panic(http.ErrAbortHandler)
 	}
 
@@ -237,5 +256,20 @@ func toMCPTransportError(err error) error {
 		return errno.ErrMCPForwardFailed.WithCause(err)
 	default:
 		return errno.ErrInternal.WithCause(err)
+	}
+}
+
+func mcpProtocolErrorReason(code int) string {
+	switch code {
+	case mcpprotocol.CodeParseError:
+		return "MCP_PARSE_ERROR"
+	case mcpprotocol.CodeHeaderMismatch:
+		return "MCP_HEADER_MISMATCH"
+	case mcpprotocol.CodeUnsupportedProtocolVersion:
+		return "MCP_UNSUPPORTED_PROTOCOL_VERSION"
+	case mcpprotocol.CodeInternalError:
+		return "MCP_INTERNAL_ERROR"
+	default:
+		return "MCP_INVALID_REQUEST"
 	}
 }

@@ -15,6 +15,7 @@ message AccessEvent {
   oneof payload {
     HTTPAccessLog access_log = 4;
     ModelAccessLog model_log = 5;
+    MCPAccessLog mcp_log = 6;
   }
 }
 
@@ -38,6 +39,16 @@ message ModelAccessLog {
   optional uint64 output_tokens = 7;
   bool interrupted = 8;
   string reason = 9;
+}
+
+message MCPAccessLog {
+  string route_name = 1;
+  string consumer_name = 2;
+  string backend_name = 3;
+  string mcp_method = 4;
+  string mcp_name = 5;
+  bool interrupted = 6;
+  string reason = 7;
 }
 
 // RejectedAccessEvent 指向源记录，便于在 Kafka 保留期内定位无效消息。

@@ -236,7 +236,7 @@ func (t aiEntryTranslation) compile(port int32, host aidataplane.Host, accessLog
 	}
 
 	for _, path := range paths {
-		next.routes = append(next.routes, newAIIngressRoute(port, host.Name, path, "mcp", false))
+		next.routes = append(next.routes, newAIIngressRoute(port, host.Name, path, "mcp", accessLogEnabled))
 	}
 
 	return next, nil

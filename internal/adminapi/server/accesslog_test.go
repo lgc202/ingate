@@ -104,6 +104,46 @@ func TestAccessLogQueryHTTP(t *testing.T) {
 		t.Errorf("default list query = %+v after %d calls, want %+v after two calls", reader.query, reader.calls, want)
 	}
 
+	for _, conflict := range []string{
+		"modelOnly=true&mcpOnly=true",
+		"requestedModel=public&mcpMethod=tools/call",
+		"modelOnly=true&mcpName=get_weather",
+	} {
+		response = requestResource(httpServer, http.MethodGet, path+"?"+conflict, "")
+		requireHTTPStatus(t, response, http.StatusBadRequest)
+	}
+
+	if reader.calls != 2 {
+		t.Fatal("conflicting model and MCP filters reached the store")
+	}
+
+	reader.records = []accesslog.Record{{
+		Entry: accesslog.Entry{RequestID: requestID, StartTime: start, Method: http.MethodPost, Path: "/mcp", StatusCode: 200},
+		MCP: &accesslog.MCP{
+			RouteName: "team-a/tools", ConsumerName: "team-client", BackendName: "team-a/tools-network",
+			MCPMethod: "tools/call", MCPName: "get_weather", Reason: "MCP_FORBIDDEN",
+		},
+	}}
+	mcpQuery := "?consumerName=team-client&mcpOnly=true&mcpMethod=tools/call&mcpName=get_weather&pageSize=10"
+	response = requestResource(httpServer, http.MethodGet, path+mcpQuery, "")
+	requireHTTPStatus(t, response, http.StatusOK)
+	var mcpReply adminv1.ListAccessLogsReply
+	decodeReply(t, response, &mcpReply)
+
+	wantMCP := accesslog.Query{
+		Namespace: "team-a", ConsumerName: "team-client",
+		MCPOnly: true, MCPMethod: "tools/call", MCPName: "get_weather", Limit: 11,
+	}
+	if reader.calls != 3 || reader.query != wantMCP {
+		t.Errorf("MCP list query = %+v after %d calls, want %+v", reader.query, reader.calls, wantMCP)
+	}
+
+	if logs := mcpReply.GetAccessLogs(); len(logs) != 1 || logs[0].GetMcp().GetMcpMethod() != "tools/call" ||
+		logs[0].GetMcp().GetMcpName() != "get_weather" || logs[0].GetMcp().GetConsumerName() != "team-client" ||
+		logs[0].GetMcp().GetReason() != "MCP_FORBIDDEN" {
+		t.Errorf("ListAccessLogs MCP reply = %v, want MCP detail populated", &mcpReply)
+	}
+
 	response = requestResource(httpServer, http.MethodGet, statsPath, "")
 	requireHTTPStatus(t, response, http.StatusOK)
 	var stats adminv1.GetAccessLogStatsReply

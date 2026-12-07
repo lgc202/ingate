@@ -49,18 +49,22 @@ func encodeModelError(w http.ResponseWriter, r *http.Request, err error) {
 
 // encodeMCPError 只编码 MCP 入口适配阶段的公开错误为 JSON-RPC 2.0，不读取 cause 或 metadata。
 // 协议信封校验错误由 mcpprotocol 在其职责边界直接写出，不经过此编码器。
-func encodeMCPError(w http.ResponseWriter, _ *http.Request, err error) {
-	status := http.StatusInternalServerError
-	message := errno.ErrInternal.Message
-	if public, ok := errors.AsType[*kratoserrors.Error](err); ok {
-		status = int(public.Code)
-		message = public.Message
+func encodeMCPError(w http.ResponseWriter, r *http.Request, err error) {
+	public, ok := errors.AsType[*kratoserrors.Error](err)
+	if !ok {
+		public = errno.ErrInternal
 	}
 
+	if record := handler.MCPRequestLogFromContext(r.Context()); record != nil {
+		record.StatusCode = int(public.Code)
+		record.Reason = public.Reason
+	}
+
+	status := int(public.Code)
 	code := mcpprotocol.CodeInvalidRequest
 	if status >= http.StatusInternalServerError {
 		code = mcpprotocol.CodeInternalError
 	}
 
-	mcpprotocol.WriteError(w, status, code, message, nil, nil)
+	mcpprotocol.WriteError(w, status, code, public.Message, nil, nil)
 }

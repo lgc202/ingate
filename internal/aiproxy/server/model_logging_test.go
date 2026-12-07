@@ -38,9 +38,10 @@ type modelLogReadError struct {
 	err error
 }
 
-type testModelLogReporter struct {
-	event   *alsv1.ModelLog
-	missing int
+type testAccessLogReporter struct {
+	event    *alsv1.ModelLog
+	mcpEvent *alsv1.MCPLog
+	missing  int
 }
 
 type modelLogRecord struct {
@@ -86,15 +87,19 @@ func (reader modelLogReadError) Read([]byte) (int, error) {
 	return 0, reader.err
 }
 
-func (*testModelLogReporter) Begin() bool { return true }
+func (*testAccessLogReporter) Begin() bool { return true }
 
-func (*testModelLogReporter) End() {}
+func (*testAccessLogReporter) End() {}
 
-func (r *testModelLogReporter) Enqueue(event *alsv1.ModelLog) {
+func (r *testAccessLogReporter) Enqueue(event *alsv1.ModelLog) {
 	r.event = event
 }
 
-func (r *testModelLogReporter) SkipMissingIdentity() {
+func (r *testAccessLogReporter) EnqueueMCP(event *alsv1.MCPLog) {
+	r.mcpEvent = event
+}
+
+func (r *testAccessLogReporter) SkipMissingIdentity() {
 	r.missing++
 }
 
@@ -176,14 +181,14 @@ func TestModelRequestLogging(t *testing.T) {
 			want:      modelLogRecord{Code: 200},
 		},
 		{
-			name: "MCP on model path", operation: aidataplane.ModelChatCompletionsPath, protocol: "mcp", port: "invalid", logLevel: slog.LevelDebug,
+			name: "MCP on model path", operation: aidataplane.ModelChatCompletionsPath, protocol: "mcp", port: "invalid", logLevel: slog.LevelInfo,
 			want: modelLogRecord{Code: 400},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var output bytes.Buffer
-				reporter := new(testModelLogReporter)
+				reporter := new(testAccessLogReporter)
 				logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: tt.logLevel}))
 				router := newModelLoggingServer(t, startModelLogLoader(t), logger, tt.transport, reporter)
 				request := httptest.NewRequest(http.MethodPost, tt.operation+"?token=private-query", strings.NewReader(`{"model":"coding","private":"private-client-body"}`))
@@ -216,7 +221,7 @@ func TestModelRequestLogging(t *testing.T) {
 
 				event := reporter.event
 				wantMissing := 0
-				if tt.protocol != "mcp" && (tt.missingID || tt.port != "8080") {
+				if tt.missingID || tt.port != "8080" {
 					wantMissing = 1
 				}
 
@@ -338,12 +343,12 @@ func newModelLoggingServer(
 	loader *aiconfig.Loader,
 	logger *slog.Logger,
 	transport modelLogTransport,
-	report ModelLogReporter,
+	report AccessLogReporter,
 ) http.Handler {
 	t.Helper()
 	client := &http.Client{Transport: transport}
 	model := handler.NewModelProxy(modelproxy.New(loader, client), 1024, logger)
 	mcp := handler.NewMCPProxy(mcpproxy.New(loader, client), 1024, logger)
 
-	return New(testUnixListener(t), Handlers{ModelProxy: model, MCPProxy: mcp, ModelLogs: report}, logger)
+	return New(testUnixListener(t), Handlers{ModelProxy: model, MCPProxy: mcp, AccessLogs: report}, logger)
 }

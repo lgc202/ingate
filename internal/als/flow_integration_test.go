@@ -296,6 +296,51 @@ func TestLogDelivery(t *testing.T) {
 			t.Errorf("second page = %+v, want request %s at %s", second[0].Entry, want, start)
 		}
 	})
+
+	t.Run("MCP access logs", func(t *testing.T) {
+		mcpID := uuid.NewString()
+		mcpStart := start.Add(2 * time.Millisecond)
+		mcpReporter := alsv1.NewMCPLogServiceClient(client)
+		mcpReq := &alsv1.ReportMCPLogsRequest{Logs: []*alsv1.MCPLog{{
+			RequestId: mcpID, Namespace: namespace, StartTime: timestamppb.New(mcpStart),
+			RouteName: namespace + "/tools", ConsumerName: "mcp-client", BackendName: namespace + "/tools-network",
+			McpMethod: "tools/call", McpName: "get_weather", Reason: "MCP_FORBIDDEN",
+		}}}
+		if _, err := mcpReporter.ReportMCPLogs(ctx, mcpReq); err != nil {
+			t.Fatal(err)
+		}
+
+		sendEnvoyAccess(t, ctx, client, namespace, mcpID, mcpStart, 403)
+		var rows []accesslog.Record
+		waitForLogs(t, func() (bool, error) {
+			var err error
+			rows, err = reader.List(ctx, accesslog.Query{
+				Namespace: namespace, MCPOnly: true, MCPMethod: "tools/call", MCPName: "get_weather",
+				ConsumerName: "mcp-client", StatusCode: 403, Limit: 5,
+			})
+
+			return len(rows) == 1, err
+		})
+		if rows[0].Entry.RequestID != mcpID || rows[0].Model != nil || rows[0].MCP == nil ||
+			rows[0].MCP.MCPMethod != "tools/call" || rows[0].MCP.MCPName != "get_weather" ||
+			rows[0].MCP.ConsumerName != "mcp-client" || rows[0].MCP.Reason != "MCP_FORBIDDEN" {
+			t.Fatalf("unexpected MCP access log: %+v", rows[0])
+		}
+
+		byConsumer, err := reader.List(ctx, accesslog.Query{
+			Namespace: namespace, ConsumerName: "mcp-client", Limit: 5,
+		})
+		if err != nil || len(byConsumer) != 1 || byConsumer[0].Entry.RequestID != mcpID {
+			t.Fatalf("consumer-only query = %v, %v, want MCP request %s", byConsumer, err, mcpID)
+		}
+
+		mismatch, err := reader.List(ctx, accesslog.Query{
+			Namespace: namespace, MCPOnly: true, MCPName: "other_tool", Limit: 5,
+		})
+		if err != nil || len(mismatch) != 0 {
+			t.Fatalf("mismatched MCP query = %v, %v, want 0", mismatch, err)
+		}
+	})
 }
 
 func startLogComponent(t *testing.T, path, config string, run func(context.Context, string) error) {

@@ -8,7 +8,7 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/lgc202/ingate/api/admin/v1;v1";
 
-// AccessLogService 查询网关公网请求及其可用的模型详情。
+// AccessLogService 查询网关公网请求及其可用的模型和 MCP 详情。
 service AccessLogService {
   rpc ListAccessLogs(ListAccessLogsRequest) returns (ListAccessLogsReply) {
     option (google.api.http) = {get: "/api/admin/v1/namespaces/{namespace}/access-logs"};
@@ -37,6 +37,10 @@ message ListAccessLogsRequest {
   string upstream_model = 10;
   // model_only 只返回已经收到模型详情的公网请求。
   bool model_only = 11;
+  // mcp_only 只返回已经收到 MCP 详情的公网请求。
+  bool mcp_only = 12;
+  string mcp_method = 13 [(buf.validate.field).string.max_len = 128];
+  string mcp_name = 14 [(buf.validate.field).string.max_len = 255];
 }
 
 message ListAccessLogsReply {
@@ -55,6 +59,7 @@ message AccessLog {
   uint32 status_code = 8;
   string response_detail = 9;
   ModelAccessDetail model = 10;
+  MCPAccessDetail mcp = 11;
 }
 
 message ModelAccessDetail {
@@ -67,6 +72,16 @@ message ModelAccessDetail {
   optional uint64 output_tokens = 7;
   bool interrupted = 8;
   string reason = 9;
+}
+
+message MCPAccessDetail {
+  string route_name = 1;
+  string consumer_name = 2;
+  string backend_name = 3;
+  string mcp_method = 4;
+  string mcp_name = 5;
+  bool interrupted = 6;
+  string reason = 7;
 }
 
 message GetAccessLogStatsRequest {

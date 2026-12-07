@@ -32,6 +32,7 @@ type AccessEvent struct {
 	//
 	//	*AccessEvent_AccessLog
 	//	*AccessEvent_ModelLog
+	//	*AccessEvent_McpLog
 	Payload       isAccessEvent_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -113,6 +114,15 @@ func (x *AccessEvent) GetModelLog() *ModelAccessLog {
 	return nil
 }
 
+func (x *AccessEvent) GetMcpLog() *MCPAccessLog {
+	if x != nil {
+		if x, ok := x.Payload.(*AccessEvent_McpLog); ok {
+			return x.McpLog
+		}
+	}
+	return nil
+}
+
 type isAccessEvent_Payload interface {
 	isAccessEvent_Payload()
 }
@@ -125,9 +135,15 @@ type AccessEvent_ModelLog struct {
 	ModelLog *ModelAccessLog `protobuf:"bytes,5,opt,name=model_log,json=modelLog,proto3,oneof"`
 }
 
+type AccessEvent_McpLog struct {
+	McpLog *MCPAccessLog `protobuf:"bytes,6,opt,name=mcp_log,json=mcpLog,proto3,oneof"`
+}
+
 func (*AccessEvent_AccessLog) isAccessEvent_Payload() {}
 
 func (*AccessEvent_ModelLog) isAccessEvent_Payload() {}
+
+func (*AccessEvent_McpLog) isAccessEvent_Payload() {}
 
 type HTTPAccessLog struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
@@ -329,6 +345,98 @@ func (x *ModelAccessLog) GetReason() string {
 	return ""
 }
 
+type MCPAccessLog struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RouteName     string                 `protobuf:"bytes,1,opt,name=route_name,json=routeName,proto3" json:"route_name,omitempty"`
+	ConsumerName  string                 `protobuf:"bytes,2,opt,name=consumer_name,json=consumerName,proto3" json:"consumer_name,omitempty"`
+	BackendName   string                 `protobuf:"bytes,3,opt,name=backend_name,json=backendName,proto3" json:"backend_name,omitempty"`
+	McpMethod     string                 `protobuf:"bytes,4,opt,name=mcp_method,json=mcpMethod,proto3" json:"mcp_method,omitempty"`
+	McpName       string                 `protobuf:"bytes,5,opt,name=mcp_name,json=mcpName,proto3" json:"mcp_name,omitempty"`
+	Interrupted   bool                   `protobuf:"varint,6,opt,name=interrupted,proto3" json:"interrupted,omitempty"`
+	Reason        string                 `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MCPAccessLog) Reset() {
+	*x = MCPAccessLog{}
+	mi := &file_als_v1_access_event_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MCPAccessLog) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MCPAccessLog) ProtoMessage() {}
+
+func (x *MCPAccessLog) ProtoReflect() protoreflect.Message {
+	mi := &file_als_v1_access_event_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MCPAccessLog.ProtoReflect.Descriptor instead.
+func (*MCPAccessLog) Descriptor() ([]byte, []int) {
+	return file_als_v1_access_event_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *MCPAccessLog) GetRouteName() string {
+	if x != nil {
+		return x.RouteName
+	}
+	return ""
+}
+
+func (x *MCPAccessLog) GetConsumerName() string {
+	if x != nil {
+		return x.ConsumerName
+	}
+	return ""
+}
+
+func (x *MCPAccessLog) GetBackendName() string {
+	if x != nil {
+		return x.BackendName
+	}
+	return ""
+}
+
+func (x *MCPAccessLog) GetMcpMethod() string {
+	if x != nil {
+		return x.McpMethod
+	}
+	return ""
+}
+
+func (x *MCPAccessLog) GetMcpName() string {
+	if x != nil {
+		return x.McpName
+	}
+	return ""
+}
+
+func (x *MCPAccessLog) GetInterrupted() bool {
+	if x != nil {
+		return x.Interrupted
+	}
+	return false
+}
+
+func (x *MCPAccessLog) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
 // RejectedAccessEvent 指向源记录，便于在 Kafka 保留期内定位无效消息。
 type RejectedAccessEvent struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -342,7 +450,7 @@ type RejectedAccessEvent struct {
 
 func (x *RejectedAccessEvent) Reset() {
 	*x = RejectedAccessEvent{}
-	mi := &file_als_v1_access_event_proto_msgTypes[3]
+	mi := &file_als_v1_access_event_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -354,7 +462,7 @@ func (x *RejectedAccessEvent) String() string {
 func (*RejectedAccessEvent) ProtoMessage() {}
 
 func (x *RejectedAccessEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_als_v1_access_event_proto_msgTypes[3]
+	mi := &file_als_v1_access_event_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -367,7 +475,7 @@ func (x *RejectedAccessEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectedAccessEvent.ProtoReflect.Descriptor instead.
 func (*RejectedAccessEvent) Descriptor() ([]byte, []int) {
-	return file_als_v1_access_event_proto_rawDescGZIP(), []int{3}
+	return file_als_v1_access_event_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *RejectedAccessEvent) GetTopic() string {
@@ -402,7 +510,7 @@ var File_als_v1_access_event_proto protoreflect.FileDescriptor
 
 const file_als_v1_access_event_proto_rawDesc = "" +
 	"\n" +
-	"\x19als/v1/access_event.proto\x12\x06als.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xff\x01\n" +
+	"\x19als/v1/access_event.proto\x12\x06als.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb0\x02\n" +
 	"\vAccessEvent\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x1d\n" +
 	"\n" +
@@ -411,7 +519,8 @@ const file_als_v1_access_event_proto_rawDesc = "" +
 	"start_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x126\n" +
 	"\n" +
 	"access_log\x18\x04 \x01(\v2\x15.als.v1.HTTPAccessLogH\x00R\taccessLog\x125\n" +
-	"\tmodel_log\x18\x05 \x01(\v2\x16.als.v1.ModelAccessLogH\x00R\bmodelLogB\t\n" +
+	"\tmodel_log\x18\x05 \x01(\v2\x16.als.v1.ModelAccessLogH\x00R\bmodelLog\x12/\n" +
+	"\amcp_log\x18\x06 \x01(\v2\x14.als.v1.MCPAccessLogH\x00R\x06mcpLogB\t\n" +
 	"\apayload\"\xf0\x01\n" +
 	"\rHTTPAccessLog\x12\x16\n" +
 	"\x06method\x18\x01 \x01(\tR\x06method\x12\x12\n" +
@@ -436,7 +545,17 @@ const file_als_v1_access_event_proto_rawDesc = "" +
 	"\vinterrupted\x18\b \x01(\bR\vinterrupted\x12\x16\n" +
 	"\x06reason\x18\t \x01(\tR\x06reasonB\x0f\n" +
 	"\r_input_tokensB\x10\n" +
-	"\x0e_output_tokens\"y\n" +
+	"\x0e_output_tokens\"\xe9\x01\n" +
+	"\fMCPAccessLog\x12\x1d\n" +
+	"\n" +
+	"route_name\x18\x01 \x01(\tR\trouteName\x12#\n" +
+	"\rconsumer_name\x18\x02 \x01(\tR\fconsumerName\x12!\n" +
+	"\fbackend_name\x18\x03 \x01(\tR\vbackendName\x12\x1d\n" +
+	"\n" +
+	"mcp_method\x18\x04 \x01(\tR\tmcpMethod\x12\x19\n" +
+	"\bmcp_name\x18\x05 \x01(\tR\amcpName\x12 \n" +
+	"\vinterrupted\x18\x06 \x01(\bR\vinterrupted\x12\x16\n" +
+	"\x06reason\x18\a \x01(\tR\x06reason\"y\n" +
 	"\x13RejectedAccessEvent\x12\x14\n" +
 	"\x05topic\x18\x01 \x01(\tR\x05topic\x12\x1c\n" +
 	"\tpartition\x18\x02 \x01(\x05R\tpartition\x12\x16\n" +
@@ -455,23 +574,25 @@ func file_als_v1_access_event_proto_rawDescGZIP() []byte {
 	return file_als_v1_access_event_proto_rawDescData
 }
 
-var file_als_v1_access_event_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_als_v1_access_event_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_als_v1_access_event_proto_goTypes = []any{
 	(*AccessEvent)(nil),           // 0: als.v1.AccessEvent
 	(*HTTPAccessLog)(nil),         // 1: als.v1.HTTPAccessLog
 	(*ModelAccessLog)(nil),        // 2: als.v1.ModelAccessLog
-	(*RejectedAccessEvent)(nil),   // 3: als.v1.RejectedAccessEvent
-	(*timestamppb.Timestamp)(nil), // 4: google.protobuf.Timestamp
+	(*MCPAccessLog)(nil),          // 3: als.v1.MCPAccessLog
+	(*RejectedAccessEvent)(nil),   // 4: als.v1.RejectedAccessEvent
+	(*timestamppb.Timestamp)(nil), // 5: google.protobuf.Timestamp
 }
 var file_als_v1_access_event_proto_depIdxs = []int32{
-	4, // 0: als.v1.AccessEvent.start_time:type_name -> google.protobuf.Timestamp
+	5, // 0: als.v1.AccessEvent.start_time:type_name -> google.protobuf.Timestamp
 	1, // 1: als.v1.AccessEvent.access_log:type_name -> als.v1.HTTPAccessLog
 	2, // 2: als.v1.AccessEvent.model_log:type_name -> als.v1.ModelAccessLog
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	3, // 3: als.v1.AccessEvent.mcp_log:type_name -> als.v1.MCPAccessLog
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_als_v1_access_event_proto_init() }
@@ -482,6 +603,7 @@ func file_als_v1_access_event_proto_init() {
 	file_als_v1_access_event_proto_msgTypes[0].OneofWrappers = []any{
 		(*AccessEvent_AccessLog)(nil),
 		(*AccessEvent_ModelLog)(nil),
+		(*AccessEvent_McpLog)(nil),
 	}
 	file_als_v1_access_event_proto_msgTypes[2].OneofWrappers = []any{}
 	type x struct{}
@@ -490,7 +612,7 @@ func file_als_v1_access_event_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_als_v1_access_event_proto_rawDesc), len(file_als_v1_access_event_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

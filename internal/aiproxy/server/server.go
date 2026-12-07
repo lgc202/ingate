@@ -14,11 +14,12 @@ import (
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
-// ModelLogReporter 接收模型日志，并统计缺少公网请求标识而无法关联的记录。
-type ModelLogReporter interface {
+// AccessLogReporter 接收模型与 MCP 日志，并统计缺少公网请求标识而无法关联的记录。
+type AccessLogReporter interface {
 	Begin() bool
 	End()
 	Enqueue(*alsv1.ModelLog)
+	EnqueueMCP(*alsv1.MCPLog)
 	SkipMissingIdentity()
 }
 
@@ -26,7 +27,7 @@ type ModelLogReporter interface {
 type Handlers struct {
 	ModelProxy *handler.ModelProxyHandler
 	MCPProxy   *handler.MCPProxyHandler
-	ModelLogs  ModelLogReporter
+	AccessLogs AccessLogReporter
 }
 
 // New 注册模型固定操作与 MCP 通配入口，但不开始接受请求或运行 Loader。
@@ -38,21 +39,21 @@ func New(listener *net.UnixListener, handlers Handlers, logger *slog.Logger) *kr
 	routes.POST(
 		aidataplane.ModelChatCompletionsPath,
 		dispatchModel(handlers.ModelProxy.ChatCompletion, handlers.MCPProxy),
-		modelEntry(logger, aidataplane.ModelChatCompletionsPath, handlers.ModelLogs),
+		modelEntry(logger, aidataplane.ModelChatCompletionsPath, handlers.AccessLogs, true),
 	)
 	routes.POST(
 		aidataplane.ModelResponsesPath,
 		dispatchModel(handlers.ModelProxy.CreateResponse, handlers.MCPProxy),
-		modelEntry(logger, aidataplane.ModelResponsesPath, handlers.ModelLogs),
+		modelEntry(logger, aidataplane.ModelResponsesPath, handlers.AccessLogs, true),
 	)
 	routes.GET(
 		aidataplane.ModelListPath,
 		dispatchModel(handlers.ModelProxy.ListModels, handlers.MCPProxy),
-		modelEntry(logger, aidataplane.ModelListPath, nil),
+		modelEntry(logger, aidataplane.ModelListPath, handlers.AccessLogs, false),
 	)
 	// MCP 入口路径由配置决定；固定模型路径也依赖 Envoy 已选择的协议，避免遮蔽 MCP-only 入口。
 	// 不限定方法，让精确路径整体接管：非 POST 由 Handler 返回 405，不落普通 HTTP 兜底。
-	routes.Handle("*", "/{path:.*}", dispatchMCP(handlers.MCPProxy), trustedEntry(errno.ErrInvalidMCPEntry, encodeMCPError))
+	routes.Handle("*", "/{path:.*}", dispatchMCP(handlers.MCPProxy), mcpEntry(logger, handlers.AccessLogs))
 
 	return httpServer
 }
@@ -68,12 +69,17 @@ func dispatchModel(model kratoshttp.HandlerFunc, mcp *handler.MCPProxyHandler) k
 	}
 }
 
-// modelEntry 根据 Envoy 的可信标记选择入口错误协议。模型访问记录覆盖入口校验。
-func modelEntry(logger *slog.Logger, operation string, report ModelLogReporter) kratoshttp.FilterFunc {
+// modelEntry 根据 Envoy 的可信标记选择入口错误协议。访问记录覆盖入口校验。
+func modelEntry(logger *slog.Logger, operation string, report AccessLogReporter, reportModel bool) kratoshttp.FilterFunc {
 	return func(next http.Handler) http.Handler {
+		var modelReport AccessLogReporter
+		if reportModel {
+			modelReport = report
+		}
+
 		model := trustedEntry(errno.ErrInvalidModelEntry, encodeModelError)(next)
-		model = modelRequestLogging(logger, operation, model, report)
-		mcp := trustedEntry(errno.ErrInvalidMCPEntry, encodeMCPError)(next)
+		model = modelRequestLogging(logger, operation, model, modelReport)
+		mcp := mcpEntry(logger, report)(next)
 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get(aidataplane.EntryProtocolHeader) == "mcp" {
@@ -83,6 +89,14 @@ func modelEntry(logger *slog.Logger, operation string, report ModelLogReporter) 
 
 			model.ServeHTTP(w, r)
 		})
+	}
+}
+
+func mcpEntry(logger *slog.Logger, report AccessLogReporter) kratoshttp.FilterFunc {
+	return func(next http.Handler) http.Handler {
+		mcp := trustedEntry(errno.ErrInvalidMCPEntry, encodeMCPError)(next)
+
+		return mcpRequestLogging(logger, mcp, report)
 	}
 }
 

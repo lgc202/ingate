@@ -24,18 +24,18 @@ func NewReader(conn driver.Conn) *Reader {
 	return &Reader{conn: conn}
 }
 
-// List 按入口状态和模型属性筛选公网请求。候选查询只读取请求标识和筛选所需的字段。
+// List 按入口状态、模型和 MCP 属性筛选公网请求。候选查询只读取请求标识和筛选所需的字段。
 func (r *Reader) List(ctx context.Context, query accesslog.Query) (records []accesslog.Record, readErr error) {
 	scope, match, parameters := listConditions(query)
 	const orderBy = " ORDER BY start_time DESC, request_id DESC"
 	const limit = " LIMIT {limit:UInt32}"
 	page := "SELECT start_time, request_id FROM access_log_events WHERE " + scope + " AND " + match +
 		orderBy + " LIMIT 1 BY start_time, request_id" + limit
-	if model := modelConditions(query, parameters); model != "" {
-		// 用排序键前缀归并两种事件。匹配成功的请求才进入页内详情查询。
+	if detail := detailConditions(query, parameters); detail != "" {
+		// 用排序键前缀归并入口与详情事件。入口与对应详情均匹配的请求才进入页内查询。
 		page = "SELECT start_time, request_id FROM access_log_events WHERE " + scope +
-			" AND ((" + match + ") OR (" + model + ")) GROUP BY namespace, start_time, request_id" +
-			" HAVING min(event_type) != max(event_type)" + orderBy + limit
+			" AND ((" + match + ") OR (" + detail + ")) GROUP BY namespace, start_time, request_id" +
+			" HAVING min(event_type) = 'access_log' AND max(event_type) != 'access_log'" + orderBy + limit
 	}
 
 	statement := `WITH page AS (` + page + `)
@@ -56,7 +56,15 @@ func (r *Reader) List(ctx context.Context, query accesslog.Query) (records []acc
 			anyIf(input_tokens, event_type = 'model_log') AS used_input,
 			anyIf(output_tokens, event_type = 'model_log') AS used_output,
 			anyIf(interrupted, event_type = 'model_log') AS stream_interrupted,
-			anyIf(reason, event_type = 'model_log') AS model_reason
+			anyIf(reason, event_type = 'model_log') AS model_reason,
+			countIf(event_type = 'mcp_log') AS mcp_count,
+			anyIf(route_name, event_type = 'mcp_log') AS mcp_route,
+			anyIf(consumer_name, event_type = 'mcp_log') AS mcp_caller,
+			anyIf(backend_name, event_type = 'mcp_log') AS mcp_backend,
+			anyIf(mcp_method, event_type = 'mcp_log') AS mcp_method_name,
+			anyIf(mcp_name, event_type = 'mcp_log') AS mcp_target_name,
+			anyIf(interrupted, event_type = 'mcp_log') AS mcp_interrupted,
+			anyIf(reason, event_type = 'mcp_log') AS mcp_reason
 	FROM access_log_events
 	WHERE ` + scope + ` AND (start_time, request_id) IN page
 	GROUP BY namespace, start_time, request_id
@@ -130,12 +138,23 @@ func listConditions(query accesslog.Query) (string, string, clickhouse.Parameter
 	return strings.Join(where, " AND "), match, parameters
 }
 
-func modelConditions(query accesslog.Query, parameters clickhouse.Parameters) string {
-	if !query.ModelOnly && query.ConsumerName == "" && query.RequestedModel == "" && query.UpstreamModel == "" {
+func detailConditions(query accesslog.Query, parameters clickhouse.Parameters) string {
+	hasModel := query.ModelOnly || query.RequestedModel != "" || query.UpstreamModel != ""
+	hasMCP := query.MCPOnly || query.MCPMethod != "" || query.MCPName != ""
+	if !hasModel && !hasMCP && query.ConsumerName == "" {
 		return ""
 	}
 
-	where := []string{"event_type = 'model_log'"}
+	var where []string
+	switch {
+	case hasModel:
+		where = append(where, "event_type = 'model_log'")
+	case hasMCP:
+		where = append(where, "event_type = 'mcp_log'")
+	default:
+		where = append(where, "event_type IN ('model_log', 'mcp_log')")
+	}
+
 	if query.ConsumerName != "" {
 		where = append(where, "consumer_name = {caller:String}")
 		parameters["caller"] = query.ConsumerName
@@ -151,20 +170,33 @@ func modelConditions(query accesslog.Query, parameters clickhouse.Parameters) st
 		parameters["upstream_model"] = accesslog.Truncate(query.UpstreamModel, accesslog.MaxModelNameRunes)
 	}
 
+	if query.MCPMethod != "" {
+		where = append(where, "mcp_method = {mcp_method:String}")
+		parameters["mcp_method"] = accesslog.Truncate(query.MCPMethod, accesslog.MaxMCPMethodRunes)
+	}
+
+	if query.MCPName != "" {
+		where = append(where, "mcp_name = {mcp_name:String}")
+		parameters["mcp_name"] = accesslog.Truncate(query.MCPName, accesslog.MaxMCPNameRunes)
+	}
+
 	return strings.Join(where, " AND ")
 }
 
 func scanRecord(rows driver.Rows) (accesslog.Record, error) {
 	var record accesslog.Record
 	var model accesslog.Model
+	var mcp accesslog.MCP
 	var status uint16
-	var modelCount uint64
+	var modelCount, mcpCount uint64
 	entry := &record.Entry
 	err := rows.Scan(
 		&entry.RequestID, &entry.StartTime, &entry.Method, &entry.Path, &status, &entry.DurationMS,
 		&entry.RouteName, &entry.UpstreamCluster, &entry.ResponseDetail, &modelCount,
 		&model.RouteName, &model.ConsumerName, &model.BackendName, &model.RequestedModel, &model.UpstreamModel,
 		&model.InputTokens, &model.OutputTokens, &model.Interrupted, &model.Reason,
+		&mcpCount, &mcp.RouteName, &mcp.ConsumerName, &mcp.BackendName, &mcp.MCPMethod, &mcp.MCPName,
+		&mcp.Interrupted, &mcp.Reason,
 	)
 	if err != nil {
 		return accesslog.Record{}, fmt.Errorf("scan access log: %w", err)
@@ -173,6 +205,10 @@ func scanRecord(rows driver.Rows) (accesslog.Record, error) {
 	entry.StatusCode = uint32(status)
 	if modelCount > 0 {
 		record.Model = &model
+	}
+
+	if mcpCount > 0 {
+		record.MCP = &mcp
 	}
 
 	return record, nil

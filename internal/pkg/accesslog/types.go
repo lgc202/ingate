@@ -28,10 +28,22 @@ type Model struct {
 	Reason         string
 }
 
-// Record 保存入口结果和可能迟到的模型详情。
+// MCP 保存 AI Proxy 观察到的 MCP 调用结果。
+type MCP struct {
+	RouteName    string
+	ConsumerName string
+	BackendName  string
+	MCPMethod    string
+	MCPName      string
+	Interrupted  bool
+	Reason       string
+}
+
+// Record 保存入口结果和可能迟到的模型或 MCP 详情。
 type Record struct {
 	Entry Entry
 	Model *Model
+	MCP   *MCP
 }
 
 // Query 限制命名空间和请求列表的检索范围。
@@ -42,6 +54,9 @@ type Query struct {
 	RequestedModel  string
 	UpstreamModel   string
 	ModelOnly       bool
+	MCPOnly         bool
+	MCPMethod       string
+	MCPName         string
 	StatusCode      int32
 	StartTime       time.Time
 	EndTime         time.Time

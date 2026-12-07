@@ -85,3 +85,37 @@ func TestPartitionEventsBoundsFutureClockSkew(t *testing.T) {
 		})
 	}
 }
+
+func TestPartitionEventsDeduplicatesMCPLogsByEventType(t *testing.T) {
+	const requestID = "550e8400-e29b-41d4-a716-446655440000"
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	key := []byte(accesslog.PartitionKey("team-a", requestID))
+	marshal := func(event *alsv1.AccessEvent) *kgo.Record {
+		t.Helper()
+		data, err := proto.Marshal(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return &kgo.Record{Key: key, Value: data}
+	}
+
+	access := marshal(&alsv1.AccessEvent{
+		Namespace: "team-a", RequestId: requestID, StartTime: timestamppb.New(now),
+		Payload: &alsv1.AccessEvent_AccessLog{AccessLog: &alsv1.HTTPAccessLog{StatusCode: 200}},
+	})
+	mcp := marshal(&alsv1.AccessEvent{
+		Namespace: "team-a", RequestId: requestID, StartTime: timestamppb.New(now),
+		Payload: &alsv1.AccessEvent_McpLog{McpLog: &alsv1.MCPAccessLog{McpMethod: "tools/call", McpName: "search"}},
+	})
+
+	events, rejected, err := partitionEvents([]*kgo.Record{access, mcp, mcp}, now)
+	if err != nil || len(rejected) != 0 || len(events) != 2 {
+		t.Fatalf("partitionEvents = (%d events, %d rejected, %v), want 2 distinct events", len(events), len(rejected), err)
+	}
+
+	if events[0].key != "ingate:access-log:v1:team-a/"+requestID+"/access_log" ||
+		events[1].key != "ingate:access-log:v1:team-a/"+requestID+"/mcp_log" {
+		t.Errorf("dedup keys = (%q, %q), want access_log and mcp_log", events[0].key, events[1].key)
+	}
+}

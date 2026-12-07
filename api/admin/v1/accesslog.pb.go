@@ -37,7 +37,11 @@ type ListAccessLogsRequest struct {
 	RequestedModel string                 `protobuf:"bytes,9,opt,name=requested_model,json=requestedModel,proto3" json:"requested_model,omitempty"`
 	UpstreamModel  string                 `protobuf:"bytes,10,opt,name=upstream_model,json=upstreamModel,proto3" json:"upstream_model,omitempty"`
 	// model_only 只返回已经收到模型详情的公网请求。
-	ModelOnly     bool `protobuf:"varint,11,opt,name=model_only,json=modelOnly,proto3" json:"model_only,omitempty"`
+	ModelOnly bool `protobuf:"varint,11,opt,name=model_only,json=modelOnly,proto3" json:"model_only,omitempty"`
+	// mcp_only 只返回已经收到 MCP 详情的公网请求。
+	McpOnly       bool   `protobuf:"varint,12,opt,name=mcp_only,json=mcpOnly,proto3" json:"mcp_only,omitempty"`
+	McpMethod     string `protobuf:"bytes,13,opt,name=mcp_method,json=mcpMethod,proto3" json:"mcp_method,omitempty"`
+	McpName       string `protobuf:"bytes,14,opt,name=mcp_name,json=mcpName,proto3" json:"mcp_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -149,6 +153,27 @@ func (x *ListAccessLogsRequest) GetModelOnly() bool {
 	return false
 }
 
+func (x *ListAccessLogsRequest) GetMcpOnly() bool {
+	if x != nil {
+		return x.McpOnly
+	}
+	return false
+}
+
+func (x *ListAccessLogsRequest) GetMcpMethod() string {
+	if x != nil {
+		return x.McpMethod
+	}
+	return ""
+}
+
+func (x *ListAccessLogsRequest) GetMcpName() string {
+	if x != nil {
+		return x.McpName
+	}
+	return ""
+}
+
 type ListAccessLogsReply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AccessLogs    []*AccessLog           `protobuf:"bytes,1,rep,name=access_logs,json=accessLogs,proto3" json:"access_logs,omitempty"`
@@ -213,6 +238,7 @@ type AccessLog struct {
 	StatusCode      uint32                 `protobuf:"varint,8,opt,name=status_code,json=statusCode,proto3" json:"status_code,omitempty"`
 	ResponseDetail  string                 `protobuf:"bytes,9,opt,name=response_detail,json=responseDetail,proto3" json:"response_detail,omitempty"`
 	Model           *ModelAccessDetail     `protobuf:"bytes,10,opt,name=model,proto3" json:"model,omitempty"`
+	Mcp             *MCPAccessDetail       `protobuf:"bytes,11,opt,name=mcp,proto3" json:"mcp,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -313,6 +339,13 @@ func (x *AccessLog) GetResponseDetail() string {
 func (x *AccessLog) GetModel() *ModelAccessDetail {
 	if x != nil {
 		return x.Model
+	}
+	return nil
+}
+
+func (x *AccessLog) GetMcp() *MCPAccessDetail {
+	if x != nil {
+		return x.Mcp
 	}
 	return nil
 }
@@ -425,6 +458,98 @@ func (x *ModelAccessDetail) GetReason() string {
 	return ""
 }
 
+type MCPAccessDetail struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RouteName     string                 `protobuf:"bytes,1,opt,name=route_name,json=routeName,proto3" json:"route_name,omitempty"`
+	ConsumerName  string                 `protobuf:"bytes,2,opt,name=consumer_name,json=consumerName,proto3" json:"consumer_name,omitempty"`
+	BackendName   string                 `protobuf:"bytes,3,opt,name=backend_name,json=backendName,proto3" json:"backend_name,omitempty"`
+	McpMethod     string                 `protobuf:"bytes,4,opt,name=mcp_method,json=mcpMethod,proto3" json:"mcp_method,omitempty"`
+	McpName       string                 `protobuf:"bytes,5,opt,name=mcp_name,json=mcpName,proto3" json:"mcp_name,omitempty"`
+	Interrupted   bool                   `protobuf:"varint,6,opt,name=interrupted,proto3" json:"interrupted,omitempty"`
+	Reason        string                 `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MCPAccessDetail) Reset() {
+	*x = MCPAccessDetail{}
+	mi := &file_admin_v1_accesslog_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MCPAccessDetail) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MCPAccessDetail) ProtoMessage() {}
+
+func (x *MCPAccessDetail) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_accesslog_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MCPAccessDetail.ProtoReflect.Descriptor instead.
+func (*MCPAccessDetail) Descriptor() ([]byte, []int) {
+	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *MCPAccessDetail) GetRouteName() string {
+	if x != nil {
+		return x.RouteName
+	}
+	return ""
+}
+
+func (x *MCPAccessDetail) GetConsumerName() string {
+	if x != nil {
+		return x.ConsumerName
+	}
+	return ""
+}
+
+func (x *MCPAccessDetail) GetBackendName() string {
+	if x != nil {
+		return x.BackendName
+	}
+	return ""
+}
+
+func (x *MCPAccessDetail) GetMcpMethod() string {
+	if x != nil {
+		return x.McpMethod
+	}
+	return ""
+}
+
+func (x *MCPAccessDetail) GetMcpName() string {
+	if x != nil {
+		return x.McpName
+	}
+	return ""
+}
+
+func (x *MCPAccessDetail) GetInterrupted() bool {
+	if x != nil {
+		return x.Interrupted
+	}
+	return false
+}
+
+func (x *MCPAccessDetail) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
 type GetAccessLogStatsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
@@ -438,7 +563,7 @@ type GetAccessLogStatsRequest struct {
 
 func (x *GetAccessLogStatsRequest) Reset() {
 	*x = GetAccessLogStatsRequest{}
-	mi := &file_admin_v1_accesslog_proto_msgTypes[4]
+	mi := &file_admin_v1_accesslog_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -450,7 +575,7 @@ func (x *GetAccessLogStatsRequest) String() string {
 func (*GetAccessLogStatsRequest) ProtoMessage() {}
 
 func (x *GetAccessLogStatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_accesslog_proto_msgTypes[4]
+	mi := &file_admin_v1_accesslog_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -463,7 +588,7 @@ func (x *GetAccessLogStatsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAccessLogStatsRequest.ProtoReflect.Descriptor instead.
 func (*GetAccessLogStatsRequest) Descriptor() ([]byte, []int) {
-	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{4}
+	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetAccessLogStatsRequest) GetNamespace() string {
@@ -511,7 +636,7 @@ type GetAccessLogStatsReply struct {
 
 func (x *GetAccessLogStatsReply) Reset() {
 	*x = GetAccessLogStatsReply{}
-	mi := &file_admin_v1_accesslog_proto_msgTypes[5]
+	mi := &file_admin_v1_accesslog_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -523,7 +648,7 @@ func (x *GetAccessLogStatsReply) String() string {
 func (*GetAccessLogStatsReply) ProtoMessage() {}
 
 func (x *GetAccessLogStatsReply) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_accesslog_proto_msgTypes[5]
+	mi := &file_admin_v1_accesslog_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -536,7 +661,7 @@ func (x *GetAccessLogStatsReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAccessLogStatsReply.ProtoReflect.Descriptor instead.
 func (*GetAccessLogStatsReply) Descriptor() ([]byte, []int) {
-	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{5}
+	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GetAccessLogStatsReply) GetTotals() *AccessLogStats {
@@ -563,7 +688,7 @@ type AccessLogStatsBucket struct {
 
 func (x *AccessLogStatsBucket) Reset() {
 	*x = AccessLogStatsBucket{}
-	mi := &file_admin_v1_accesslog_proto_msgTypes[6]
+	mi := &file_admin_v1_accesslog_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -575,7 +700,7 @@ func (x *AccessLogStatsBucket) String() string {
 func (*AccessLogStatsBucket) ProtoMessage() {}
 
 func (x *AccessLogStatsBucket) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_accesslog_proto_msgTypes[6]
+	mi := &file_admin_v1_accesslog_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -588,7 +713,7 @@ func (x *AccessLogStatsBucket) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccessLogStatsBucket.ProtoReflect.Descriptor instead.
 func (*AccessLogStatsBucket) Descriptor() ([]byte, []int) {
-	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{6}
+	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *AccessLogStatsBucket) GetStartTime() *timestamppb.Timestamp {
@@ -621,7 +746,7 @@ type AccessLogStats struct {
 
 func (x *AccessLogStats) Reset() {
 	*x = AccessLogStats{}
-	mi := &file_admin_v1_accesslog_proto_msgTypes[7]
+	mi := &file_admin_v1_accesslog_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -633,7 +758,7 @@ func (x *AccessLogStats) String() string {
 func (*AccessLogStats) ProtoMessage() {}
 
 func (x *AccessLogStats) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_accesslog_proto_msgTypes[7]
+	mi := &file_admin_v1_accesslog_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -646,7 +771,7 @@ func (x *AccessLogStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccessLogStats.ProtoReflect.Descriptor instead.
 func (*AccessLogStats) Descriptor() ([]byte, []int) {
-	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{7}
+	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AccessLogStats) GetRequestCount() uint64 {
@@ -717,7 +842,7 @@ type ListModelUsageRequest struct {
 
 func (x *ListModelUsageRequest) Reset() {
 	*x = ListModelUsageRequest{}
-	mi := &file_admin_v1_accesslog_proto_msgTypes[8]
+	mi := &file_admin_v1_accesslog_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -729,7 +854,7 @@ func (x *ListModelUsageRequest) String() string {
 func (*ListModelUsageRequest) ProtoMessage() {}
 
 func (x *ListModelUsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_accesslog_proto_msgTypes[8]
+	mi := &file_admin_v1_accesslog_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -742,7 +867,7 @@ func (x *ListModelUsageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListModelUsageRequest.ProtoReflect.Descriptor instead.
 func (*ListModelUsageRequest) Descriptor() ([]byte, []int) {
-	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{8}
+	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ListModelUsageRequest) GetNamespace() string {
@@ -782,7 +907,7 @@ type ListModelUsageReply struct {
 
 func (x *ListModelUsageReply) Reset() {
 	*x = ListModelUsageReply{}
-	mi := &file_admin_v1_accesslog_proto_msgTypes[9]
+	mi := &file_admin_v1_accesslog_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -794,7 +919,7 @@ func (x *ListModelUsageReply) String() string {
 func (*ListModelUsageReply) ProtoMessage() {}
 
 func (x *ListModelUsageReply) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_accesslog_proto_msgTypes[9]
+	mi := &file_admin_v1_accesslog_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -807,7 +932,7 @@ func (x *ListModelUsageReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListModelUsageReply.ProtoReflect.Descriptor instead.
 func (*ListModelUsageReply) Descriptor() ([]byte, []int) {
-	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{9}
+	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ListModelUsageReply) GetGroups() []*ModelUsageGroup {
@@ -828,7 +953,7 @@ type ModelUsageGroup struct {
 
 func (x *ModelUsageGroup) Reset() {
 	*x = ModelUsageGroup{}
-	mi := &file_admin_v1_accesslog_proto_msgTypes[10]
+	mi := &file_admin_v1_accesslog_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -840,7 +965,7 @@ func (x *ModelUsageGroup) String() string {
 func (*ModelUsageGroup) ProtoMessage() {}
 
 func (x *ModelUsageGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_accesslog_proto_msgTypes[10]
+	mi := &file_admin_v1_accesslog_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -853,7 +978,7 @@ func (x *ModelUsageGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelUsageGroup.ProtoReflect.Descriptor instead.
 func (*ModelUsageGroup) Descriptor() ([]byte, []int) {
-	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{10}
+	return file_admin_v1_accesslog_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ModelUsageGroup) GetKey() string {
@@ -881,7 +1006,7 @@ var File_admin_v1_accesslog_proto protoreflect.FileDescriptor
 
 const file_admin_v1_accesslog_proto_rawDesc = "" +
 	"\n" +
-	"\x18admin/v1/accesslog.proto\x12\badmin.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9a\x04\n" +
+	"\x18admin/v1/accesslog.proto\x12\badmin.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x83\x05\n" +
 	"\x15ListAccessLogsRequest\x12I\n" +
 	"\tnamespace\x18\x01 \x01(\tB+\xbaH(r&2$^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$R\tnamespace\x12&\n" +
 	"\n" +
@@ -900,11 +1025,15 @@ const file_admin_v1_accesslog_proto_rawDesc = "" +
 	"\x0eupstream_model\x18\n" +
 	" \x01(\tR\rupstreamModel\x12\x1d\n" +
 	"\n" +
-	"model_only\x18\v \x01(\bR\tmodelOnly\"s\n" +
+	"model_only\x18\v \x01(\bR\tmodelOnly\x12\x19\n" +
+	"\bmcp_only\x18\f \x01(\bR\amcpOnly\x12'\n" +
+	"\n" +
+	"mcp_method\x18\r \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\tmcpMethod\x12#\n" +
+	"\bmcp_name\x18\x0e \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\amcpName\"s\n" +
 	"\x13ListAccessLogsReply\x124\n" +
 	"\vaccess_logs\x18\x01 \x03(\v2\x13.admin.v1.AccessLogR\n" +
 	"accessLogs\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xf9\x02\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xa6\x03\n" +
 	"\tAccessLog\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x129\n" +
@@ -921,7 +1050,8 @@ const file_admin_v1_accesslog_proto_rawDesc = "" +
 	"statusCode\x12'\n" +
 	"\x0fresponse_detail\x18\t \x01(\tR\x0eresponseDetail\x121\n" +
 	"\x05model\x18\n" +
-	" \x01(\v2\x1b.admin.v1.ModelAccessDetailR\x05model\"\xf9\x02\n" +
+	" \x01(\v2\x1b.admin.v1.ModelAccessDetailR\x05model\x12+\n" +
+	"\x03mcp\x18\v \x01(\v2\x19.admin.v1.MCPAccessDetailR\x03mcp\"\xf9\x02\n" +
 	"\x11ModelAccessDetail\x12\x1d\n" +
 	"\n" +
 	"route_name\x18\x01 \x01(\tR\trouteName\x12#\n" +
@@ -934,7 +1064,17 @@ const file_admin_v1_accesslog_proto_rawDesc = "" +
 	"\vinterrupted\x18\b \x01(\bR\vinterrupted\x12\x16\n" +
 	"\x06reason\x18\t \x01(\tR\x06reasonB\x0f\n" +
 	"\r_input_tokensB\x10\n" +
-	"\x0e_output_tokens\"\xcb\x02\n" +
+	"\x0e_output_tokens\"\xec\x01\n" +
+	"\x0fMCPAccessDetail\x12\x1d\n" +
+	"\n" +
+	"route_name\x18\x01 \x01(\tR\trouteName\x12#\n" +
+	"\rconsumer_name\x18\x02 \x01(\tR\fconsumerName\x12!\n" +
+	"\fbackend_name\x18\x03 \x01(\tR\vbackendName\x12\x1d\n" +
+	"\n" +
+	"mcp_method\x18\x04 \x01(\tR\tmcpMethod\x12\x19\n" +
+	"\bmcp_name\x18\x05 \x01(\tR\amcpName\x12 \n" +
+	"\vinterrupted\x18\x06 \x01(\bR\vinterrupted\x12\x16\n" +
+	"\x06reason\x18\a \x01(\tR\x06reason\"\xcb\x02\n" +
 	"\x18GetAccessLogStatsRequest\x12I\n" +
 	"\tnamespace\x18\x01 \x01(\tB+\xbaH(r&2$^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$R\tnamespace\x12A\n" +
 	"\n" +
@@ -994,47 +1134,49 @@ func file_admin_v1_accesslog_proto_rawDescGZIP() []byte {
 	return file_admin_v1_accesslog_proto_rawDescData
 }
 
-var file_admin_v1_accesslog_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_admin_v1_accesslog_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_admin_v1_accesslog_proto_goTypes = []any{
 	(*ListAccessLogsRequest)(nil),    // 0: admin.v1.ListAccessLogsRequest
 	(*ListAccessLogsReply)(nil),      // 1: admin.v1.ListAccessLogsReply
 	(*AccessLog)(nil),                // 2: admin.v1.AccessLog
 	(*ModelAccessDetail)(nil),        // 3: admin.v1.ModelAccessDetail
-	(*GetAccessLogStatsRequest)(nil), // 4: admin.v1.GetAccessLogStatsRequest
-	(*GetAccessLogStatsReply)(nil),   // 5: admin.v1.GetAccessLogStatsReply
-	(*AccessLogStatsBucket)(nil),     // 6: admin.v1.AccessLogStatsBucket
-	(*AccessLogStats)(nil),           // 7: admin.v1.AccessLogStats
-	(*ListModelUsageRequest)(nil),    // 8: admin.v1.ListModelUsageRequest
-	(*ListModelUsageReply)(nil),      // 9: admin.v1.ListModelUsageReply
-	(*ModelUsageGroup)(nil),          // 10: admin.v1.ModelUsageGroup
-	(*timestamppb.Timestamp)(nil),    // 11: google.protobuf.Timestamp
+	(*MCPAccessDetail)(nil),          // 4: admin.v1.MCPAccessDetail
+	(*GetAccessLogStatsRequest)(nil), // 5: admin.v1.GetAccessLogStatsRequest
+	(*GetAccessLogStatsReply)(nil),   // 6: admin.v1.GetAccessLogStatsReply
+	(*AccessLogStatsBucket)(nil),     // 7: admin.v1.AccessLogStatsBucket
+	(*AccessLogStats)(nil),           // 8: admin.v1.AccessLogStats
+	(*ListModelUsageRequest)(nil),    // 9: admin.v1.ListModelUsageRequest
+	(*ListModelUsageReply)(nil),      // 10: admin.v1.ListModelUsageReply
+	(*ModelUsageGroup)(nil),          // 11: admin.v1.ModelUsageGroup
+	(*timestamppb.Timestamp)(nil),    // 12: google.protobuf.Timestamp
 }
 var file_admin_v1_accesslog_proto_depIdxs = []int32{
-	11, // 0: admin.v1.ListAccessLogsRequest.start_time:type_name -> google.protobuf.Timestamp
-	11, // 1: admin.v1.ListAccessLogsRequest.end_time:type_name -> google.protobuf.Timestamp
+	12, // 0: admin.v1.ListAccessLogsRequest.start_time:type_name -> google.protobuf.Timestamp
+	12, // 1: admin.v1.ListAccessLogsRequest.end_time:type_name -> google.protobuf.Timestamp
 	2,  // 2: admin.v1.ListAccessLogsReply.access_logs:type_name -> admin.v1.AccessLog
-	11, // 3: admin.v1.AccessLog.start_time:type_name -> google.protobuf.Timestamp
+	12, // 3: admin.v1.AccessLog.start_time:type_name -> google.protobuf.Timestamp
 	3,  // 4: admin.v1.AccessLog.model:type_name -> admin.v1.ModelAccessDetail
-	11, // 5: admin.v1.GetAccessLogStatsRequest.start_time:type_name -> google.protobuf.Timestamp
-	11, // 6: admin.v1.GetAccessLogStatsRequest.end_time:type_name -> google.protobuf.Timestamp
-	7,  // 7: admin.v1.GetAccessLogStatsReply.totals:type_name -> admin.v1.AccessLogStats
-	6,  // 8: admin.v1.GetAccessLogStatsReply.buckets:type_name -> admin.v1.AccessLogStatsBucket
-	11, // 9: admin.v1.AccessLogStatsBucket.start_time:type_name -> google.protobuf.Timestamp
-	7,  // 10: admin.v1.AccessLogStatsBucket.stats:type_name -> admin.v1.AccessLogStats
-	11, // 11: admin.v1.ListModelUsageRequest.start_time:type_name -> google.protobuf.Timestamp
-	11, // 12: admin.v1.ListModelUsageRequest.end_time:type_name -> google.protobuf.Timestamp
-	10, // 13: admin.v1.ListModelUsageReply.groups:type_name -> admin.v1.ModelUsageGroup
-	0,  // 14: admin.v1.AccessLogService.ListAccessLogs:input_type -> admin.v1.ListAccessLogsRequest
-	4,  // 15: admin.v1.AccessLogService.GetAccessLogStats:input_type -> admin.v1.GetAccessLogStatsRequest
-	8,  // 16: admin.v1.AccessLogService.ListModelUsage:input_type -> admin.v1.ListModelUsageRequest
-	1,  // 17: admin.v1.AccessLogService.ListAccessLogs:output_type -> admin.v1.ListAccessLogsReply
-	5,  // 18: admin.v1.AccessLogService.GetAccessLogStats:output_type -> admin.v1.GetAccessLogStatsReply
-	9,  // 19: admin.v1.AccessLogService.ListModelUsage:output_type -> admin.v1.ListModelUsageReply
-	17, // [17:20] is the sub-list for method output_type
-	14, // [14:17] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	4,  // 5: admin.v1.AccessLog.mcp:type_name -> admin.v1.MCPAccessDetail
+	12, // 6: admin.v1.GetAccessLogStatsRequest.start_time:type_name -> google.protobuf.Timestamp
+	12, // 7: admin.v1.GetAccessLogStatsRequest.end_time:type_name -> google.protobuf.Timestamp
+	8,  // 8: admin.v1.GetAccessLogStatsReply.totals:type_name -> admin.v1.AccessLogStats
+	7,  // 9: admin.v1.GetAccessLogStatsReply.buckets:type_name -> admin.v1.AccessLogStatsBucket
+	12, // 10: admin.v1.AccessLogStatsBucket.start_time:type_name -> google.protobuf.Timestamp
+	8,  // 11: admin.v1.AccessLogStatsBucket.stats:type_name -> admin.v1.AccessLogStats
+	12, // 12: admin.v1.ListModelUsageRequest.start_time:type_name -> google.protobuf.Timestamp
+	12, // 13: admin.v1.ListModelUsageRequest.end_time:type_name -> google.protobuf.Timestamp
+	11, // 14: admin.v1.ListModelUsageReply.groups:type_name -> admin.v1.ModelUsageGroup
+	0,  // 15: admin.v1.AccessLogService.ListAccessLogs:input_type -> admin.v1.ListAccessLogsRequest
+	5,  // 16: admin.v1.AccessLogService.GetAccessLogStats:input_type -> admin.v1.GetAccessLogStatsRequest
+	9,  // 17: admin.v1.AccessLogService.ListModelUsage:input_type -> admin.v1.ListModelUsageRequest
+	1,  // 18: admin.v1.AccessLogService.ListAccessLogs:output_type -> admin.v1.ListAccessLogsReply
+	6,  // 19: admin.v1.AccessLogService.GetAccessLogStats:output_type -> admin.v1.GetAccessLogStatsReply
+	10, // 20: admin.v1.AccessLogService.ListModelUsage:output_type -> admin.v1.ListModelUsageReply
+	18, // [18:21] is the sub-list for method output_type
+	15, // [15:18] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_admin_v1_accesslog_proto_init() }
@@ -1043,15 +1185,15 @@ func file_admin_v1_accesslog_proto_init() {
 		return
 	}
 	file_admin_v1_accesslog_proto_msgTypes[3].OneofWrappers = []any{}
-	file_admin_v1_accesslog_proto_msgTypes[7].OneofWrappers = []any{}
-	file_admin_v1_accesslog_proto_msgTypes[10].OneofWrappers = []any{}
+	file_admin_v1_accesslog_proto_msgTypes[8].OneofWrappers = []any{}
+	file_admin_v1_accesslog_proto_msgTypes[11].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_admin_v1_accesslog_proto_rawDesc), len(file_admin_v1_accesslog_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
