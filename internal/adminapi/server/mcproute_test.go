@@ -96,6 +96,10 @@ func TestCreateMCPRouteReturnsSavedStateHTTP(t *testing.T) {
 				},
 				Path:        tt.path,
 				BackendRefs: []*adminv1.MCPBackendReference{{Name: "network", Path: tt.backendPath}},
+				Authentication: &adminv1.MCPRouteAuthentication{
+					Mode:   adminv1.ClientAuthMode_CLIENT_AUTH_MODE_REQUIRED,
+					Grants: []*adminv1.MCPRouteGrant{{ConsumerName: "caller"}},
+				},
 			}
 			reply, err := adminv1.NewMCPRouteServiceHTTPClient(httpClient).CreateMCPRoute(t.Context(), request)
 			if err != nil {
@@ -108,14 +112,15 @@ func TestCreateMCPRouteReturnsSavedStateHTTP(t *testing.T) {
 			}
 
 			want := &adminv1.MCPRoute{
-				Namespace:   "team-a",
-				Name:        name,
-				DisplayName: request.DisplayName,
-				ParentRefs:  request.ParentRefs,
-				Path:        ptr.To(tt.wantPath),
-				BackendRefs: []*adminv1.MCPBackendReference{{Name: "network", Path: ptr.To(tt.wantUpstream)}},
-				CreateTime:  timestamppb.New(createdAt),
-				Version:     "9",
+				Namespace:      "team-a",
+				Name:           name,
+				DisplayName:    request.DisplayName,
+				ParentRefs:     request.ParentRefs,
+				Path:           ptr.To(tt.wantPath),
+				BackendRefs:    []*adminv1.MCPBackendReference{{Name: "network", Path: ptr.To(tt.wantUpstream)}},
+				CreateTime:     timestamppb.New(createdAt),
+				Version:        "9",
+				Authentication: request.GetAuthentication(),
 			}
 			if diff := cmp.Diff(want, reply.GetRoute(), protocmp.Transform()); diff != "" {
 				t.Errorf("CreateMCPRoute(saved paths and parents) mismatch (-want +got):\n%s", diff)
@@ -214,6 +219,7 @@ func TestMCPRouteRequestValidationHTTP(t *testing.T) {
 		{name: "multiple backends", body: `{"parentRefs":[{"name":"edge"}],"backendRefs":[{"name":"first"},{"name":"second"}]}`},
 		{name: "empty entry path", body: `{"parentRefs":[{"name":"edge"}],"path":"","backendRefs":[{"name":"network"}]}`},
 		{name: "empty upstream path", body: `{"parentRefs":[{"name":"edge"}],"backendRefs":[{"name":"network","path":""}]}`},
+		{name: "grants in public mode", body: `{"parentRefs":[{"name":"edge"}],"backendRefs":[{"name":"network"}],"authentication":{"mode":"CLIENT_AUTH_MODE_NONE","grants":[{"consumerName":"caller"}]}}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			httpServer, _, client := newTestServers()

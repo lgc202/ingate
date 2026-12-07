@@ -3,6 +3,7 @@ syntax = "proto3";
 package admin.v1;
 
 import "admin/v1/gateway.proto";
+import "admin/v1/modelroute.proto";
 import "buf/validate/validate.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
@@ -59,6 +60,8 @@ message CreateMCPRouteRequest {
     max_len: 63
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
   }];
+  // authentication 省略时允许公开访问。
+  MCPRouteAuthentication authentication = 6;
 }
 
 // CreateMCPRouteReply 表示创建后的路由。
@@ -133,6 +136,8 @@ message UpdateMCPRouteRequest {
     max_len: 63
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
   }];
+  // authentication 完整替换路由的访问权限，省略时允许公开访问。
+  MCPRouteAuthentication authentication = 8;
 }
 
 // UpdateMCPRouteReply 表示更新后的路由。
@@ -174,6 +179,28 @@ message MCPRoute {
   string display_name = 7;
   // namespace 是资源所属的命名空间。
   string namespace = 8;
+  // authentication 保存该路由的下游访问权限。
+  MCPRouteAuthentication authentication = 9;
+}
+
+// MCPRouteAuthentication 声明调用方鉴权模式及整条路由的授权名单。
+message MCPRouteAuthentication {
+  option (buf.validate.message).cel = {
+    id: "mcp_route_authentication.grants_require_key"
+    message: "grants require authentication mode Required"
+    expression: "size(this.grants) == 0 || this.mode == 2"
+  };
+
+  ClientAuthMode mode = 1 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  repeated MCPRouteGrant grants = 2 [(buf.validate.field).repeated.max_items = 128];
+}
+
+// MCPRouteGrant 引用可访问整条路由的同命名空间调用方。
+message MCPRouteGrant {
+  string consumer_name = 1 [(buf.validate.field).string.min_len = 1];
 }
 
 // MCPBackendReference 引用同一命名空间的网络 Backend，并声明上游 MCP 路径。

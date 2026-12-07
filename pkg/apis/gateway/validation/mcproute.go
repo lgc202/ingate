@@ -65,6 +65,45 @@ func validateMCPRouteSpec(spec *gateway.MCPRouteSpec, path *field.Path) field.Er
 		errs = append(errs, validateMCPPath(ref.Path, refPath.Child("path"))...)
 	}
 
+	if spec.Authentication != nil {
+		errs = append(errs, validateMCPRouteAuthentication(spec.Authentication, path.Child("authentication"))...)
+	}
+
+	return errs
+}
+
+func validateMCPRouteAuthentication(auth *gateway.MCPRouteAuthentication, path *field.Path) field.ErrorList {
+	var errs field.ErrorList
+	grantsPath := path.Child("grants")
+	switch auth.Mode {
+	case gateway.ClientAuthModeNone:
+		if len(auth.Grants) > 0 {
+			errs = append(errs, field.Forbidden(grantsPath, "grants require authentication mode Required"))
+		}
+	case gateway.ClientAuthModeRequired:
+	default:
+		errs = append(errs, field.NotSupported(path.Child("mode"), auth.Mode, []gateway.ClientAuthMode{
+			gateway.ClientAuthModeNone,
+			gateway.ClientAuthModeRequired,
+		}))
+	}
+
+	const maxGrants = 128
+	if len(auth.Grants) > maxGrants {
+		errs = append(errs, field.TooMany(grantsPath, len(auth.Grants), maxGrants))
+	}
+
+	seen := make(map[string]bool, len(auth.Grants))
+	for i, grant := range auth.Grants {
+		consumerPath := grantsPath.Index(i).Child("consumerName")
+		errs = append(errs, validateReferenceName(grant.ConsumerName, consumerPath)...)
+		if seen[grant.ConsumerName] {
+			errs = append(errs, field.Duplicate(consumerPath, grant.ConsumerName))
+		}
+
+		seen[grant.ConsumerName] = true
+	}
+
 	return errs
 }
 

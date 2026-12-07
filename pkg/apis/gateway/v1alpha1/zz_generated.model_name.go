@@ -211,6 +211,16 @@ func (in MCPRoute) OpenAPIModelName() string {
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
+func (in MCPRouteAuthentication) OpenAPIModelName() string {
+	return "io.ingate.pkg.apis.gateway.v1alpha1.MCPRouteAuthentication"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in MCPRouteGrant) OpenAPIModelName() string {
+	return "io.ingate.pkg.apis.gateway.v1alpha1.MCPRouteGrant"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
 func (in MCPRouteList) OpenAPIModelName() string {
 	return "io.ingate.pkg.apis.gateway.v1alpha1.MCPRouteList"
 }

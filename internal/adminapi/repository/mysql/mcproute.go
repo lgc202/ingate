@@ -12,17 +12,29 @@ import (
 
 // MCPRoute 保存单行路由投影，JSON 数组保留父引用的声明顺序。
 type MCPRoute struct {
-	ID          uint64           `gorm:"column:id;primaryKey;autoIncrement"`
-	Namespace   string           `gorm:"column:namespace"`
-	Name        string           `gorm:"column:name"`
-	DisplayName string           `gorm:"column:display_name"`
-	Version     string           `gorm:"column:version"`
-	CreatedAt   time.Time        `gorm:"column:created_at;autoCreateTime:false"`
-	UpdatedAt   time.Time        `gorm:"column:updated_at;autoCreateTime;autoUpdateTime"`
-	Parents     []MCPRouteParent `gorm:"column:parents;serializer:json"`
-	Path        string           `gorm:"column:path"`
-	BackendName string           `gorm:"column:backend_name"`
-	BackendPath string           `gorm:"column:backend_path"`
+	ID             uint64                  `gorm:"column:id;primaryKey;autoIncrement"`
+	Namespace      string                  `gorm:"column:namespace"`
+	Name           string                  `gorm:"column:name"`
+	DisplayName    string                  `gorm:"column:display_name"`
+	Version        string                  `gorm:"column:version"`
+	CreatedAt      time.Time               `gorm:"column:created_at;autoCreateTime:false"`
+	UpdatedAt      time.Time               `gorm:"column:updated_at;autoCreateTime;autoUpdateTime"`
+	Parents        []MCPRouteParent        `gorm:"column:parents;serializer:json"`
+	Path           string                  `gorm:"column:path"`
+	BackendName    string                  `gorm:"column:backend_name"`
+	BackendPath    string                  `gorm:"column:backend_path"`
+	Authentication *MCPRouteAuthentication `gorm:"column:authentication;serializer:json"`
+}
+
+// MCPRouteAuthentication 保存路由鉴权模式及调用方授权。
+type MCPRouteAuthentication struct {
+	Mode   string          `json:"mode"`
+	Grants []MCPRouteGrant `json:"grants,omitempty"`
+}
+
+// MCPRouteGrant 保存授权的调用方稳定名称。
+type MCPRouteGrant struct {
+	ConsumerName string `json:"consumerName"`
 }
 
 // MCPRouteParent 保存路由 JSON 中的一个 Gateway 引用。
@@ -72,7 +84,7 @@ func (s *Store) UpsertMCPRoute(ctx context.Context, route MCPRoute) error {
 		}
 
 		if err := tx.Model(&row).
-			Select("display_name", "version", "created_at", "parents", "path", "backend_name", "backend_path").
+			Select("display_name", "version", "created_at", "parents", "path", "backend_name", "backend_path", "authentication").
 			Updates(&route).Error; err != nil {
 			return fmt.Errorf("update MCPRoute projection: %w", err)
 		}

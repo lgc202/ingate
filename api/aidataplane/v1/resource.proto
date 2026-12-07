@@ -155,6 +155,12 @@ message ModelRouteGrant {
 
 // MCPRoute 对应单个 MCPRoute 对象，不包含聚合、会话或工具状态。
 message MCPRoute {
+  option (buf.validate.message).cel = {
+    id: "mcp_route.allowed_consumers_require_auth"
+    message: "allowed consumers require authentication"
+    expression: "size(this.allowed_consumers) == 0 || this.require_consumer_auth"
+  };
+
   repeated EntryReference entry_refs = 1 [(buf.validate.field).repeated.min_items = 1];
   Origin origin = 2 [(buf.validate.field).required = true];
   string path = 3 [(buf.validate.field).string = {
@@ -167,6 +173,16 @@ message MCPRoute {
     MCPTarget target = 4;
     google.protobuf.Empty unavailable = 5;
   }
+  // require_consumer_auth 要求使用同命名空间的有效 ConsumerKey。
+  bool require_consumer_auth = 6;
+  // allowed_consumers 是受保护路由的调用方名单，空名单拒绝所有调用方。
+  repeated string allowed_consumers = 7 [(buf.validate.field).repeated = {
+    max_items: 128
+    unique: true
+    items: {
+      string: {min_len: 1}
+    }
+  }];
 }
 
 // MCPTarget 携带固定上游路径及内容寻址出口；网络连接仍由 Envoy 管理。

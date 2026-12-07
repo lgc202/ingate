@@ -32,14 +32,15 @@ type MCPRouteListParams struct {
 
 // MCPRouteInfo 保存管理查询及创建、更新响应所需的 MCP 路由信息，不表示完整的 Kubernetes 资源。
 type MCPRouteInfo struct {
-	Namespace   string
-	Name        string
-	DisplayName string
-	ParentRefs  []gatewayv1alpha1.ParentReference
-	Path        *string
-	BackendRefs []gatewayv1alpha1.MCPBackendReference
-	CreateTime  time.Time
-	Version     string
+	Namespace      string
+	Name           string
+	DisplayName    string
+	ParentRefs     []gatewayv1alpha1.ParentReference
+	Path           *string
+	BackendRefs    []gatewayv1alpha1.MCPBackendReference
+	Authentication *gatewayv1alpha1.MCPRouteAuthentication
+	CreateTime     time.Time
+	Version        string
 }
 
 // MCPRoutePage 保存一页产品查询视图及应用相同筛选条件的总数。
@@ -140,14 +141,15 @@ func mcpRouteFromAPI(route *gatewayv1alpha1.MCPRoute) MCPRouteInfo {
 	spec := route.Spec.DeepCopy()
 
 	return MCPRouteInfo{
-		Namespace:   route.Namespace,
-		Name:        route.Name,
-		DisplayName: spec.DisplayName,
-		ParentRefs:  spec.ParentRefs,
-		Path:        spec.Path,
-		BackendRefs: spec.BackendRefs,
-		CreateTime:  route.CreationTimestamp.Time,
-		Version:     route.ResourceVersion,
+		Namespace:      route.Namespace,
+		Name:           route.Name,
+		DisplayName:    spec.DisplayName,
+		ParentRefs:     spec.ParentRefs,
+		Path:           spec.Path,
+		BackendRefs:    spec.BackendRefs,
+		Authentication: spec.Authentication,
+		CreateTime:     route.CreationTimestamp.Time,
+		Version:        route.ResourceVersion,
 	}
 }
 
@@ -170,6 +172,15 @@ func mcpRouteFromMySQL(route mysql.MCPRoute) MCPRouteInfo {
 			Name:        ref.Name,
 			SectionName: ref.SectionName,
 		})
+	}
+
+	if auth := route.Authentication; auth != nil {
+		result.Authentication = &gatewayv1alpha1.MCPRouteAuthentication{Mode: gatewayv1alpha1.ClientAuthMode(auth.Mode)}
+		for _, grant := range auth.Grants {
+			result.Authentication.Grants = append(result.Authentication.Grants, gatewayv1alpha1.MCPRouteGrant{
+				ConsumerName: grant.ConsumerName,
+			})
+		}
 	}
 
 	return result

@@ -197,7 +197,7 @@ message ModelRoute {
   ModelRouteAuthentication authentication = 8;
 }
 
-// ClientAuthMode 定义模型路由对下游调用方的鉴权模式。
+// ClientAuthMode 定义路由对下游调用方的鉴权模式。
 enum ClientAuthMode {
   CLIENT_AUTH_MODE_UNSPECIFIED = 0;
   CLIENT_AUTH_MODE_NONE = 1;

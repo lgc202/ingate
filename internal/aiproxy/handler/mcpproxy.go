@@ -63,6 +63,10 @@ func (h *MCPProxyHandler) Forward(ctx kratoshttp.Context) error {
 			code = mcpprotocol.CodeInternalError
 		}
 
+		if errors.Is(public, errno.ErrMCPUnauthorized) {
+			ctx.Response().Header().Set("WWW-Authenticate", "Bearer")
+		}
+
 		mcpprotocol.WriteError(ctx.Response(), int(public.Code), code, public.Message, nil, nil)
 	}
 
@@ -213,6 +217,10 @@ func httpAuthority(scheme, authority string) (string, uint64, bool) {
 
 func toMCPTransportError(ctx context.Context, err error, logger *slog.Logger) error {
 	switch {
+	case errors.Is(err, mcpproxy.ErrUnauthorized):
+		return errno.ErrMCPUnauthorized.WithCause(err)
+	case errors.Is(err, mcpproxy.ErrForbidden):
+		return errno.ErrMCPForbidden.WithCause(err)
 	case errors.Is(err, mcpproxy.ErrRouteNotFound):
 		return errno.ErrMCPRouteNotFound.WithCause(err)
 	case errors.Is(err, mcpproxy.ErrUnavailable):

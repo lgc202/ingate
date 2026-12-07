@@ -1,7 +1,8 @@
 import { Field, Section } from '../../components/ui';
 import { ResourcePicker, type CreateResource } from '../../components/ResourcePicker';
+import { MCPRouteAccess } from '../MCPRouteAccess';
 import { ParentsFields } from './ParentsFields';
-import type { MCPRoute, Spec } from '../../domain/resources';
+import { isMCPRouteAuthRequired, type MCPRoute, type Spec } from '../../domain/resources';
 
 export function MCPRouteFields({
   namespace,
@@ -14,6 +15,8 @@ export function MCPRouteFields({
   onChange: (value: Spec<MCPRoute>) => void;
   onCreate?: CreateResource;
 }) {
+  const requiresAuth = isMCPRouteAuthRequired(value);
+
   return (
     <>
       <ParentsFields
@@ -69,6 +72,39 @@ export function MCPRouteFields({
             }
           />
         </Field>
+      </Section>
+      <Section title="访问权限">
+        <Field label="访问方式">
+          <select
+            aria-label="访问方式"
+            value={requiresAuth ? 'required' : 'public'}
+            onChange={(event) =>
+              onChange({
+                ...value,
+                authentication: {
+                  ...value.authentication,
+                  mode:
+                    event.target.value === 'required'
+                      ? 'CLIENT_AUTH_MODE_REQUIRED'
+                      : 'CLIENT_AUTH_MODE_NONE',
+                },
+              })
+            }
+          >
+            <option value="public">公开访问</option>
+            <option value="required">要求调用密钥</option>
+          </select>
+        </Field>
+        {requiresAuth && (
+          <MCPRouteAccess
+            key={namespace}
+            namespace={namespace}
+            grants={value.authentication?.grants ?? []}
+            onChange={(grants) =>
+              onChange({ ...value, authentication: { mode: 'CLIENT_AUTH_MODE_REQUIRED', grants } })
+            }
+          />
+        )}
       </Section>
     </>
   );

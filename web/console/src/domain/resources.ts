@@ -145,10 +145,35 @@ export interface MCPBackendRef {
   name: string;
   path?: string;
 }
+
+export interface MCPRouteGrant {
+  consumerName: string;
+}
+
+export interface MCPRouteAuthentication {
+  mode?: ClientAuthMode;
+  grants?: MCPRouteGrant[];
+}
+
 export interface MCPRoute extends Resource {
   parentRefs?: ParentRef[];
   path?: string;
   backendRefs?: MCPBackendRef[];
+  authentication?: MCPRouteAuthentication | null;
+}
+
+export function isMCPRouteAuthRequired(route: Pick<MCPRoute, 'authentication'>): boolean {
+  return route.authentication?.mode === 'CLIENT_AUTH_MODE_REQUIRED';
+}
+
+export function mcpRouteAuthenticationSpec(
+  route: Pick<MCPRoute, 'authentication'>,
+): MCPRouteAuthentication {
+  const required = isMCPRouteAuthRequired(route);
+  return {
+    mode: required ? 'CLIENT_AUTH_MODE_REQUIRED' : 'CLIENT_AUTH_MODE_NONE',
+    grants: required ? (route.authentication?.grants ?? []) : [],
+  };
 }
 
 export interface Resources {
@@ -309,6 +334,7 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
         parentRefs: route.parentRefs ?? [],
         path: route.path,
         backendRefs: route.backendRefs ?? [],
+        authentication: mcpRouteAuthenticationSpec(route),
       };
       break;
     }
@@ -377,6 +403,7 @@ export function newSpec(kind: Kind): ResourceSpec {
         parentRefs: [{ name: '' }],
         path: '/mcp',
         backendRefs: [{ name: '', path: '/mcp' }],
+        authentication: { mode: 'CLIENT_AUTH_MODE_NONE', grants: [] },
       } as Spec<MCPRoute>;
   }
 }

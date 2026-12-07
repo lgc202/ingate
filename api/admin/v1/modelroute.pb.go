@@ -24,7 +24,7 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// ClientAuthMode 定义模型路由对下游调用方的鉴权模式。
+// ClientAuthMode 定义路由对下游调用方的鉴权模式。
 type ClientAuthMode int32
 
 const (

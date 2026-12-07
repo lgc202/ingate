@@ -2,6 +2,7 @@ package aiproxy
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/aiconfig"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/configtest"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/envoyclient"
@@ -234,6 +236,8 @@ func TestMCPPipelineStreamsBeforeCompletionAndCancelsUpstream(t *testing.T) {
 // TestMCPPipelineExactEntriesAndResponses 使用双 UDS 验证协议标记只选择入口类型，
 // 路径和目标仍须来自本次捕获配置；不允许透传客户端选择或回退到模型路径。
 func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
+	const list = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
+	const call = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
 	var calls atomic.Int32
 	egress := unixListener(t, "egress.sock")
 	peer := &httptest.Server{Listener: egress, Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -252,6 +256,10 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 			t.Error("internal/control headers reached egress")
 		}
 
+		if r.Header.Get("Authorization") != "" {
+			t.Error("caller key reached the MCP upstream")
+		}
+
 		if r.Header.Get("Mcp-Param-Unrecognized") != "=?base64?opaque?=" {
 			t.Error("unknown MCP parameter header lost")
 		}
@@ -261,7 +269,7 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 			return
 		}
 
-		if string(body) != `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}` {
+		if string(body) != list && string(body) != call {
 			t.Errorf("modified JSON request bytes: %s", body)
 		}
 
@@ -299,7 +307,7 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 		route := host.MCPRoutes[0]
 		route.BackendPath = "/stream/"
 		host.MCPRoutes = []aidataplane.MCPRoute{}
-		for i, path := range []string{"/mcp/", aidataplane.ModelResponsesPath, aidataplane.ModelChatCompletionsPath, aidataplane.ModelListPath} {
+		for i, path := range []string{"/mcp/", aidataplane.ModelResponsesPath, aidataplane.ModelChatCompletionsPath, aidataplane.ModelListPath, "/mcp/private"} {
 			candidate := route
 			candidate.Name = fmt.Sprintf("team-a/tools-%d", i)
 			candidate.Path = path
@@ -307,7 +315,26 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 		}
 
 		source := configtest.New(t)
-		source.Publish(t, *compiled)
+		resources := configtest.Resources(t, *compiled)
+		for _, resource := range resources {
+			if route := resource.GetMcpRoute(); route.GetPath() == "/mcp/private" {
+				route.RequireConsumerAuth = true
+				route.AllowedConsumers = []string{"allowed"}
+			}
+		}
+
+		for _, consumer := range []struct{ namespace, name string }{{"team-a", "allowed"}, {"team-a", "denied"}, {"team-b", "foreign"}} {
+			key := &aidataplanev1.ConsumerKey{
+				Namespace: consumer.namespace, Name: consumer.name + "-key", ConsumerName: consumer.name,
+				KeyHash: fmt.Sprintf("%x", sha256.Sum256([]byte(consumer.name+"-token"))),
+			}
+			resources = append(resources, &aidataplanev1.Resource{
+				Name:    "consumer-key/" + key.Namespace + "/" + key.Name,
+				Payload: &aidataplanev1.Resource_ConsumerKey{ConsumerKey: key},
+			})
+		}
+
+		source.PublishResources(t, resources)
 		loader := aiconfig.NewLoader(source.Client, "test", slog.Default())
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
@@ -336,27 +363,32 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 
 		t.Cleanup(client.CloseIdleConnections)
 
-		const body = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
 		for _, tt := range []struct {
 			name, method, path, body, reply, host string
-			port                                  string
+			port, token, mcpMethod                string
 			status                                int
 			forward                               bool
 		}{
-			{name: "trailing slash", method: "POST", path: "/mcp/?ignored=yes", body: body, status: 200, forward: true},
-			{name: "MCP-only responses path", method: "POST", path: aidataplane.ModelResponsesPath, body: body, status: 200, forward: true},
-			{name: "MCP-only chat path", method: "POST", path: aidataplane.ModelChatCompletionsPath, body: body, status: 200, forward: true},
-			{name: "MCP-only models POST", method: "POST", path: aidataplane.ModelListPath, body: body, status: 200, forward: true},
+			{name: "trailing slash", method: "POST", path: "/mcp/?ignored=yes", body: list, status: 200, forward: true},
+			{name: "MCP-only responses path", method: "POST", path: aidataplane.ModelResponsesPath, body: list, status: 200, forward: true},
+			{name: "MCP-only chat path", method: "POST", path: aidataplane.ModelChatCompletionsPath, body: list, status: 200, forward: true},
+			{name: "MCP-only models POST", method: "POST", path: aidataplane.ModelListPath, body: list, status: 200, forward: true},
 			{name: "MCP-only models GET", method: "GET", path: aidataplane.ModelListPath, status: 405},
 			{name: "notification", method: "POST", path: "/mcp/", body: `{"jsonrpc":"2.0","method":"custom/notification"}`, status: 202, forward: true},
-			{name: "upstream rejection", method: "POST", path: "/mcp/", body: body, reply: "error", status: 429, forward: true},
+			{name: "upstream rejection", method: "POST", path: "/mcp/", body: list, reply: "error", status: 429, forward: true},
 			{name: "GET", method: "GET", path: "/mcp/", status: 405},
 			{name: "HEAD", method: "HEAD", path: "/mcp/", status: 405},
 			{name: "OPTIONS", method: "OPTIONS", path: "/mcp/", status: 405},
 			{name: "DELETE", method: "DELETE", path: aidataplane.ModelResponsesPath, status: 405},
-			{name: "slash mismatch", method: "POST", path: "/mcp", body: body, status: 404},
-			{name: "other namespace", method: "POST", path: "/mcp/", body: body, host: "gateway/team-b/public/listener/api", status: 404},
-			{name: "other port", method: "POST", path: "/mcp/", body: body, port: "8081", status: 404},
+			{name: "slash mismatch", method: "POST", path: "/mcp", body: list, status: 404},
+			{name: "other namespace", method: "POST", path: "/mcp/", body: list, host: "gateway/team-b/public/listener/api", status: 404},
+			{name: "other port", method: "POST", path: "/mcp/", body: list, port: "8081", status: 404},
+			{name: "required key missing", method: "POST", path: "/mcp/private", body: list, status: 401},
+			{name: "invalid key", method: "POST", path: "/mcp/private", body: list, token: "unknown-token", status: 401},
+			{name: "foreign key", method: "POST", path: "/mcp/private", body: list, token: "foreign-token", status: 401},
+			{name: "valid key without grant", method: "POST", path: "/mcp/private", body: call, mcpMethod: "tools/call", token: "denied-token", status: 403},
+			{name: "granted list", method: "POST", path: "/mcp/private", body: list, token: "allowed-token", status: 200, forward: true},
+			{name: "granted direct call", method: "POST", path: "/mcp/private", body: call, mcpMethod: "tools/call", token: "allowed-token", status: 200, forward: true},
 		} {
 			before := calls.Load()
 			request, err := http.NewRequestWithContext(t.Context(), tt.method, "http://example.com"+tt.path, strings.NewReader(tt.body))
@@ -379,6 +411,15 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 			request.Header.Set(aidataplane.EntryProtocolHeader, "mcp")
 			request.Header.Set("MCP-Protocol-Version", "2026-07-28")
 			request.Header.Set("Mcp-Method", "tools/list")
+			if tt.mcpMethod != "" {
+				request.Header.Set("Mcp-Method", tt.mcpMethod)
+				request.Header.Set("Mcp-Name", "search")
+			}
+
+			if tt.token != "" {
+				request.Header.Set("Authorization", "Bearer "+tt.token)
+			}
+
 			request.Header.Set("Mcp-Param-Unrecognized", "=?base64?opaque?=")
 			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set("Accept", "application/json, text/event-stream")
@@ -406,6 +447,10 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 
 			if tt.status == 405 && response.Header.Get("Allow") != "POST" {
 				t.Errorf("%s missing Allow: POST", tt.name)
+			}
+
+			if tt.status == 401 && response.Header.Get("WWW-Authenticate") != "Bearer" {
+				t.Errorf("%s missing WWW-Authenticate: Bearer", tt.name)
 			}
 
 			if tt.status == 200 && string(received) != `{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}` {

@@ -178,6 +178,7 @@ AIBackend 可被多条 ModelRoute 使用，也可访问该服务提供的多个�
 | spec.path | MCP 的精确入口路径，省略为 `/mcp`，沿用官方默认值 |
 | spec.backendRefs[].name | 第一切片只引用一个 Backend，采用单后端代理模式 |
 | spec.backendRefs[].path | MCP 上游端点路径，省略为 `/mcp`；沿用官方默认值，不从客户端拼接任意目标 URL |
+| spec.authentication | 可选，要求有效调用密钥并按调用方授权整条路由。参见 [调用方与路由授权](consumer-virtual-api-key.md) |
 
 安全设计确认后采用官方引用内的 `securityPolicy` 位置；本次基础资源字段不开放该字段，也不放置未实现的空安全对象。路由和后端路径采用可选字段：只对省略值默认 `/mcp`，显式空字符串拒绝；路径必须是绝对路径、不含 query/fragment，最大 1024 字符沿用官方 MCP 字段限制。入口采用精确匹配，不对路径做未经确认的尾斜杠改写。
 
@@ -449,7 +450,7 @@ MCPRoute 已接入资源编译、Delta ADS Loader、单次配置消费、受保�
 模型列表的 GET 与 MCP 的 POST 可共用 `/v1/models`。同路径 MCP 候选沿原有排序，失效首选不回退。
 协议校验、Origin、通知/SSE、源码依据及实际验证边界见
 [模型与 MCP 部署设计](ai-model-operations-and-deployment.md#首版-mcpstreamable-http2026-07-28)。
-旧稿未实现状态属于相应历史切片，当前不包含 legacy 会话、stdio、聚合、工具执行或凭据；上游 TLS 的本地实现见下一节。
+当前代理不管理 legacy 会话、stdio、聚合、工具执行或上游凭据。调用方密钥由路由入口验证，上游 TLS 的本地实现见下一节。
 
 ## 上游 TLS 首版
 

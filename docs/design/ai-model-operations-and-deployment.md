@@ -114,15 +114,15 @@ Origin 缺失时放行；存在时必须是单一合法来源，并与 Envoy 匹
 
 [Handler](../../internal/aiproxy/handler/mcpproxy.go) 负责 Origin、方法、有界读取与 JSON-RPC
 错误写回；[Service](../../internal/aiproxy/service/mcpproxy/service.go) 捕获一次配置、
-精确选路、校验信封并调用固定出口。未知参数 Header 可以透传，但移除逐跳 Header、
+精确选路、验证受保护路由的调用方密钥和授权、校验信封并调用固定出口。未知参数 Header 可以透传，但移除逐跳 Header、
 Authorization、Cookie、内部入口标记和 Envoy/Forwarded 控制字段。
 
 ### 控制台连接测试和工具试运行
 
 在「路由 → MCP」的详情页选择网关入口，查看可复制的服务地址。点击「测试连接」时，
-控制台用官方 MCP TypeScript SDK 从该入口发送 `server/discover`，并按需读取 `tools/list`。
-工具由后端声明。只有用户明确提交参数时，控制台才发送 `tools/call`。
-切换入口会清除上一入口的工具列表和测试结果。
+控制台用官方 MCP TypeScript SDK 从该入口发送 `server/discover`。SDK 按上游游标读取 `tools/list`，详情每页展示 10 个工具。
+工具由后端声明。只有用户明确提交参数时，控制台才发送 `tools/call`。受保护的路由需要填写本次试调使用的调用密钥。
+切换入口或修改试调密钥会清除工具列表和测试结果。路由的鉴权模式及授权名单在编辑页配置。
 
 部署时让控制台与用于在线测试的 MCP 入口共用浏览器源。开发环境通过 Vite 转发到
 本机 Envoy 的 HTTP 入口。浏览器不携带管理会话，Envoy 与 AI Proxy 继续执行已有协议校验。

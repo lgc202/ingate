@@ -99,6 +99,7 @@ CREATE TABLE mcproutes (
     path VARCHAR(1024) NOT NULL COMMENT '入口 MCP 路径',
     backend_name VARCHAR(253) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '网络后端标识',
     backend_path VARCHAR(1024) NOT NULL COMMENT '上游 MCP 路径',
+    authentication JSON NULL COMMENT '调用方鉴权模式和路由授权',
     version VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '对象版本，用于并发更新校验',
     created_at DATETIME(6) NOT NULL COMMENT 'MCP 路由创建时间',
     updated_at DATETIME(6) NOT NULL COMMENT '记录更新时间',

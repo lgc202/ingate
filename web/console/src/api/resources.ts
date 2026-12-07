@@ -1,5 +1,12 @@
 import { request } from './client.ts';
-import type { Kind, ModelRoute, Resources, Spec } from '../domain/resources.ts';
+import {
+  mcpRouteAuthenticationSpec,
+  type Kind,
+  type MCPRoute,
+  type ModelRoute,
+  type Resources,
+  type Spec,
+} from '../domain/resources.ts';
 
 export interface ListQuery {
   pageNum: number;
@@ -111,6 +118,9 @@ export async function saveResource<K extends Kind>(
     ...spec,
     namespace,
     ...(observed ? { name: observed.name, version: observed.version } : {}),
+    ...(kind === 'mcp-routes'
+      ? { authentication: mcpRouteAuthenticationSpec(spec as Spec<MCPRoute>) }
+      : {}),
   };
   const reply = await request<Record<string, unknown>>(path, {
     method: observed ? 'PUT' : 'POST',

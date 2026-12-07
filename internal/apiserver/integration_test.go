@@ -49,6 +49,10 @@ func TestResourceHTTPContract(t *testing.T) {
 				"parentRefs":  []any{map[string]any{"name": "missing-gateway"}},
 				"path":        "/tools/mcp",
 				"backendRefs": []any{map[string]any{"name": "missing-backend", "path": "/server/mcp"}},
+				"authentication": map[string]any{
+					"mode":   "Required",
+					"grants": []any{map[string]any{"consumerName": "caller"}},
+				},
 			},
 			updatedSpec: map[string]any{
 				"displayName": "更新展示名称",

@@ -4,7 +4,7 @@ import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object
 
-// MCPRoute 将 Gateway 的 MCP 入口映射到单个 Backend，不声明认证或聚合策略。
+// MCPRoute 将 Gateway 的 MCP 入口映射到单个 Backend，并声明调用方访问权限。
 type MCPRoute struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
@@ -33,6 +33,21 @@ type MCPRouteSpec struct {
 	Path *string `json:"path,omitempty"`
 	// +listType=atomic
 	BackendRefs []MCPBackendReference `json:"backendRefs"`
+	// Authentication 省略时允许公开访问。
+	Authentication *MCPRouteAuthentication `json:"authentication,omitempty"`
+}
+
+// MCPRouteAuthentication 声明下游调用方鉴权及路由授权。
+type MCPRouteAuthentication struct {
+	Mode ClientAuthMode `json:"mode"`
+	// Grants 为 Required 模式下获准访问整条路由的调用方。空名单拒绝所有请求。
+	// +listType=atomic
+	Grants []MCPRouteGrant `json:"grants,omitempty"`
+}
+
+// MCPRouteGrant 引用同命名空间的调用方。
+type MCPRouteGrant struct {
+	ConsumerName string `json:"consumerName"`
 }
 
 // MCPBackendReference 引用同一 Namespace 内的 Backend，并声明上游 MCP 路径。

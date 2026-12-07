@@ -21,7 +21,7 @@ test('MCP 试调只走同源入口或本机开发代理，保留配置的尾斜�
   assert.equal(mcpTestTarget(deployed, '//other.example.test/mcp', sameOrigin, false), undefined);
 });
 
-test('官方客户端发现服务、读取分页工具并区分 SSE 工具错误与 HTTP 成功', async (t) => {
+test('官方客户端携带调用密钥发现服务、读取分页工具并区分 SSE 工具错误与 HTTP 成功', async (t) => {
   const url = new URL('https://mcp.example.test/mcp/docs');
   const tool = { name: 'search_docs', inputSchema: { type: 'object' } };
   const requests: string[] = [];
@@ -32,6 +32,7 @@ test('官方客户端发现服务、读取分页工具并区分 SSE 工具错误
     assert.equal(String(target), url.href);
     assert.equal(options.credentials, 'omit');
     assert.equal(options.redirect, 'error');
+    assert.equal(headers.get('authorization'), 'Bearer example-caller-key');
     assert.equal(headers.get('mcp-protocol-version'), mcpProtocolVersion);
     assert.equal(headers.get('mcp-method'), body.method);
     assert.equal(body.params._meta['io.modelcontextprotocol/protocolVersion'], mcpProtocolVersion);
@@ -74,7 +75,7 @@ test('官方客户端发现服务、读取分页工具并区分 SSE 工具错误
     });
   });
 
-  const client = await createMCPTestClient(url);
+  const client = await createMCPTestClient(url, undefined, 'example-caller-key');
   t.after(() => client.close());
   const { signal } = new AbortController();
   const tools = await client.listTools(signal);

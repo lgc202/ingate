@@ -161,7 +161,9 @@ func (s aiResourceSource) same(previous aiResourceSource) bool {
 	}
 
 	if previous.mcp == nil || compareMeta(s.mcp.ObjectMeta, previous.mcp.ObjectMeta) != 0 ||
-		s.mcp.match.Path != previous.mcp.match.Path || s.mcpBackend != previous.mcpBackend || s.mcpTarget != previous.mcpTarget {
+		s.mcp.match.Path != previous.mcp.match.Path || s.mcpBackend != previous.mcpBackend || s.mcpTarget != previous.mcpTarget ||
+		s.mcp.requireConsumerAuth != previous.mcp.requireConsumerAuth ||
+		!slices.Equal(s.mcp.allowedConsumers, previous.mcp.allowedConsumers) {
 		return false
 	}
 
@@ -251,10 +253,12 @@ func (s aiResourceSource) compile(name string) *aidataplanev1.Resource {
 	}
 
 	compiled := &aidataplanev1.MCPRoute{
-		Origin:    aiResourceOrigin(s.mcp.ObjectMeta),
-		Path:      s.mcp.match.Path,
-		EntryRefs: refs,
-		Outcome:   &aidataplanev1.MCPRoute_Unavailable{Unavailable: &emptypb.Empty{}},
+		Origin:              aiResourceOrigin(s.mcp.ObjectMeta),
+		Path:                s.mcp.match.Path,
+		EntryRefs:           refs,
+		Outcome:             &aidataplanev1.MCPRoute_Unavailable{Unavailable: &emptypb.Empty{}},
+		RequireConsumerAuth: s.mcp.requireConsumerAuth,
+		AllowedConsumers:    s.mcp.allowedConsumers,
 	}
 	if s.mcpBackend != "" {
 		compiled.Outcome = &aidataplanev1.MCPRoute_Target{Target: &aidataplanev1.MCPTarget{

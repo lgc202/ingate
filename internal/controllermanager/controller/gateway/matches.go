@@ -43,9 +43,11 @@ type modelRule struct {
 
 type mcpRoute struct {
 	metav1.ObjectMeta
-	parents []gatewayv1alpha1.ParentReference
-	refs    []gatewayv1alpha1.MCPBackendReference
-	match   aidataplane.MCPRoute
+	parents             []gatewayv1alpha1.ParentReference
+	refs                []gatewayv1alpha1.MCPBackendReference
+	match               aidataplane.MCPRoute
+	requireConsumerAuth bool
+	allowedConsumers    []string
 }
 
 func compileHTTPRoute(route *gatewayv1alpha1.HTTPRoute) *httpRoute {
@@ -124,6 +126,15 @@ func compileMCPRoute(route *gatewayv1alpha1.MCPRoute) *mcpRoute {
 	}
 	if len(spec.BackendRefs) == 1 {
 		compiled.match.BackendPath = ptr.Deref(spec.BackendRefs[0].Path, "/mcp")
+	}
+
+	if auth := spec.Authentication; auth != nil && auth.Mode == gatewayv1alpha1.ClientAuthModeRequired {
+		compiled.requireConsumerAuth = true
+		for _, grant := range auth.Grants {
+			compiled.allowedConsumers = append(compiled.allowedConsumers, grant.ConsumerName)
+		}
+
+		slices.Sort(compiled.allowedConsumers)
 	}
 
 	return compiled

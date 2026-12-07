@@ -189,11 +189,11 @@ func TestResourceMCPOrderingAndNoFallback(t *testing.T) {
 	applyTestBatch(t, loader, second, entry, first)
 	view, _ := loader.Capture()
 
-	if _, err := view.ResolveMCP(8080, "host", "/mcp"); !errors.Is(err, ErrMCPBackendUnavailable) {
+	if _, err := view.ResolveMCP(8080, "host", "/mcp", nil, time.Now()); !errors.Is(err, ErrMCPBackendUnavailable) {
 		t.Errorf("ResolveMCP(first unavailable) error = %v, want refusal without fallback", err)
 	}
 
-	if _, err := view.ResolveMCP(8080, "host", "/mcp/"); !errors.Is(err, ErrMCPRouteNotFound) {
+	if _, err := view.ResolveMCP(8080, "host", "/mcp/", nil, time.Now()); !errors.Is(err, ErrMCPRouteNotFound) {
 		t.Errorf("ResolveMCP(trailing slash) error = %v, want exact path mismatch", err)
 	}
 
@@ -204,7 +204,7 @@ func TestResourceMCPOrderingAndNoFallback(t *testing.T) {
 	}
 
 	view, _ = loader.Capture()
-	got, err := view.ResolveMCP(8080, "host", "/mcp")
+	got, err := view.ResolveMCP(8080, "host", "/mcp", nil, time.Now())
 	if err != nil || got.BackendPath != "/stream" || got.TargetName != "target" {
 		t.Errorf("ResolveMCP(after delete winner) = (%+v, %v), want remaining configured target", got, err)
 	}

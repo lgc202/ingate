@@ -8,7 +8,7 @@ import {
   discoverAIBackendModels,
 } from './resources.ts';
 import { APIError } from './client.ts';
-import { resourceSpec } from '../domain/resources.ts';
+import { resourceSpec, type MCPRoute } from '../domain/resources.ts';
 
 const gateway = {
   name: 'edge',
@@ -125,6 +125,30 @@ test('更新使用字符串版本，创建不自己生成 name', async (t) => {
   assert.equal(bodies[0].name, 'edge');
   assert.equal(bodies[1].name, undefined);
   assert.equal(bodies[1].namespace, 'team-a');
+});
+
+test('MCP 路由仅在提交公开访问时清空授权名单', async (t) => {
+  const route: MCPRoute = {
+    name: 'tools',
+    namespace: 'team-a',
+    displayName: '工具',
+    version: '7',
+    authentication: { mode: 'CLIENT_AUTH_MODE_REQUIRED', grants: [{ consumerName: 'caller' }] },
+  };
+  const draft = resourceSpec('mcp-routes', route);
+  const payloads: MCPRoute['authentication'][] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    payloads.push(JSON.parse(options.body as string).authentication);
+    return Response.json({ route });
+  });
+
+  assert.ok(draft.authentication);
+  await saveResource('team-a', 'mcp-routes', draft, route);
+  draft.authentication.mode = 'CLIENT_AUTH_MODE_NONE';
+  await saveResource('team-a', 'mcp-routes', draft, route);
+
+  assert.deepEqual(payloads, [route.authentication, { mode: 'CLIENT_AUTH_MODE_NONE', grants: [] }]);
+  assert.deepEqual(draft.authentication?.grants, [{ consumerName: 'caller' }]);
 });
 
 test('版本冲突只返回错误，不隐式覆盖或自动重试', async (t) => {

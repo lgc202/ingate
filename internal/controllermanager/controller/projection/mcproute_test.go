@@ -29,6 +29,10 @@ func TestMCPRouteToMySQLPreservesConfig(t *testing.T) {
 			},
 			Path:        ptr.To("/工具/%2F/"),
 			BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "network", Path: ptr.To("/")}},
+			Authentication: &gatewayv1alpha1.MCPRouteAuthentication{
+				Mode:   gatewayv1alpha1.ClientAuthModeRequired,
+				Grants: []gatewayv1alpha1.MCPRouteGrant{{ConsumerName: "caller"}},
+			},
 		},
 	}
 	unchanged := route.DeepCopy()
@@ -46,6 +50,10 @@ func TestMCPRouteToMySQLPreservesConfig(t *testing.T) {
 		Path:        "/工具/%2F/",
 		BackendName: "network",
 		BackendPath: "/",
+		Authentication: &mysql.MCPRouteAuthentication{
+			Mode:   "Required",
+			Grants: []mysql.MCPRouteGrant{{ConsumerName: "caller"}},
+		},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("mcpRouteToMySQL(config) mismatch (-want +got):\n%s", diff)

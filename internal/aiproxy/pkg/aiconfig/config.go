@@ -19,8 +19,8 @@ var (
 	ErrModelBackendUnavailable = errors.New("model backend unavailable")
 	// ErrConsumerUnauthorized 表示下游调用方密钥缺失、格式非法、不存在、已停用或已过期。
 	ErrConsumerUnauthorized = errors.New("consumer key unauthorized")
-	// ErrConsumerForbidden 表示下游调用方密钥有效，但无权访问请求的模型。
-	ErrConsumerForbidden = errors.New("consumer key forbidden for model")
+	// ErrConsumerForbidden 表示下游调用方密钥有效，但无权访问命中的路由或模型。
+	ErrConsumerForbidden = errors.New("consumer key forbidden")
 	// ErrMCPRouteNotFound 表示指定入口没有路径完全相等的 MCP 路由。
 	ErrMCPRouteNotFound = errors.New("MCP route not found")
 	// ErrMCPBackendUnavailable 表示命中的 MCP 路由后端不可用，禁止回退到其他入口。
@@ -204,27 +204,43 @@ func (c *Config) ListModels(
 	return models, nil
 }
 
-// ResolveMCP 根据可信入口和请求路径，查出应使用的网络后端标识与固定上游路径。
+// ResolveMCP 按可信入口和完整路径匹配路由，验证调用方后交付固定上游目标。
 //
-// 调用方须先确定可信的入口（port、hostName）与请求路径；path 是 HTTP 请求 URL 的
-// 路径部分，不是客户端自报的 Header 或 Host。本方法在入口索引中查找完全相等（含尾斜杠）
-// 的路径，构建时已按创建时间、Namespace、name 决定同路径的首个候选。
-// 命中后 unavailable 表示后端失效，返回 ErrMCPBackendUnavailable，不回退到后面的
-// 候选或普通 HTTP。没有匹配返回 ErrMCPRouteNotFound。
-// 这里只选择目标与已默认化的上游路径，不解析或改写 MCP 消息、不连接上游。
-func (c *Config) ResolveMCP(port int32, hostName, path string) (MCPBackend, error) {
+// 受保护的路由使用命中路由所属命名空间验证密钥，再比对该路由的授权名单。
+// 同路径只处理按创建时间和资源身份选出的首个候选。鉴权失败或后端不可用时拒绝访问。
+func (c *Config) ResolveMCP(
+	port int32,
+	hostName, path string,
+	authorization []string,
+	now time.Time,
+) (MCPBackend, error) {
 	entry := c.entries[hostKey{port: port, name: hostName}]
+	var routes map[string]mcpCandidate
 	if entry != nil {
-		if candidate, exists := entry.mcp[path]; exists {
-			if candidate.unavailable {
-				return MCPBackend{}, fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrMCPBackendUnavailable)
-			}
+		routes = entry.mcp
+	}
 
-			return candidate.backend, nil
+	candidate, exists := routes[path]
+	if !exists {
+		return MCPBackend{}, fmt.Errorf("port %d host %q path %q: %w", port, hostName, path, ErrMCPRouteNotFound)
+	}
+
+	if candidate.requireConsumerAuth {
+		consumerName, ok := c.authenticateConsumer(candidate.origin.Namespace, authorization, now)
+		if !ok {
+			return MCPBackend{}, fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerUnauthorized)
+		}
+
+		if !slices.Contains(candidate.allowedConsumers, consumerName) {
+			return MCPBackend{}, fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerForbidden)
 		}
 	}
 
-	return MCPBackend{}, fmt.Errorf("port %d host %q path %q: %w", port, hostName, path, ErrMCPRouteNotFound)
+	if candidate.unavailable {
+		return MCPBackend{}, fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrMCPBackendUnavailable)
+	}
+
+	return candidate.backend, nil
 }
 
 // ApplyAuthentication 向新建的出站 Header 注入当前视图持有的上游凭据。
@@ -241,22 +257,27 @@ func (c *Config) authorizeConsumer(
 	authorization []string,
 	now time.Time,
 ) (string, error) {
-	token, ok := parseBearerToken(authorization)
+	consumerName, ok := c.authenticateConsumer(candidate.origin.Namespace, authorization, now)
 	if !ok {
 		return "", fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerUnauthorized)
 	}
 
-	digest := sha256.Sum256([]byte(token))
-	key, found := c.lookupActiveConsumerKey(candidate.origin.Namespace, digest, now)
-	if !found {
-		return "", fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerUnauthorized)
-	}
-
-	if !c.modelAuthorized(candidate, key.consumerName, modelName) {
+	if !c.modelAuthorized(candidate, consumerName, modelName) {
 		return "", fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerForbidden)
 	}
 
-	return key.consumerName, nil
+	return consumerName, nil
+}
+
+func (c *Config) authenticateConsumer(namespace string, authorization []string, now time.Time) (string, bool) {
+	token, ok := parseBearerToken(authorization)
+	if !ok {
+		return "", false
+	}
+
+	key, found := c.lookupActiveConsumerKey(namespace, sha256.Sum256([]byte(token)), now)
+
+	return key.consumerName, found
 }
 
 func (c *Config) modelAuthorized(candidate modelCandidate, consumerName, modelName string) bool {

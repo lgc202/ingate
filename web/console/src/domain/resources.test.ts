@@ -9,6 +9,7 @@ import {
   newSpec,
   title,
   type HTTPRoute,
+  type MCPRoute,
   type ModelRoute,
   type Backend,
 } from './resources.ts';
@@ -69,6 +70,21 @@ test('模型精确匹配和覆盖值不自动修剪或改变大小写', () => {
 
   assert.equal(spec.rules![0].matches![0].headers![0].value, ' Coding ');
   assert.equal(spec.rules![0].backendRefs![0].modelNameOverride, ' Code-V2 ');
+});
+
+test('完整 PUT 保留 MCP 路由的访问权限和调用方授权', () => {
+  const route: MCPRoute = {
+    ...identity,
+    authentication: { mode: 'CLIENT_AUTH_MODE_REQUIRED', grants: [{ consumerName: 'caller' }] },
+  };
+
+  const spec = resourceSpec('mcp-routes', route);
+
+  assert.deepEqual(spec.authentication, route.authentication);
+  assert.deepEqual(resourceSpec('mcp-routes', identity).authentication, {
+    mode: 'CLIENT_AUTH_MODE_NONE',
+    grants: [],
+  });
 });
 
 test('网络服务保留多端点权重；无 TLS 时显式提交 null 清除', () => {

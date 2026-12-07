@@ -60,6 +60,8 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1alpha1.LocalSecretReference{}.OpenAPIModelName():         schema_pkg_apis_gateway_v1alpha1_LocalSecretReference(ref),
 		v1alpha1.MCPBackendReference{}.OpenAPIModelName():          schema_pkg_apis_gateway_v1alpha1_MCPBackendReference(ref),
 		v1alpha1.MCPRoute{}.OpenAPIModelName():                     schema_pkg_apis_gateway_v1alpha1_MCPRoute(ref),
+		v1alpha1.MCPRouteAuthentication{}.OpenAPIModelName():       schema_pkg_apis_gateway_v1alpha1_MCPRouteAuthentication(ref),
+		v1alpha1.MCPRouteGrant{}.OpenAPIModelName():                schema_pkg_apis_gateway_v1alpha1_MCPRouteGrant(ref),
 		v1alpha1.MCPRouteList{}.OpenAPIModelName():                 schema_pkg_apis_gateway_v1alpha1_MCPRouteList(ref),
 		v1alpha1.MCPRouteSpec{}.OpenAPIModelName():                 schema_pkg_apis_gateway_v1alpha1_MCPRouteSpec(ref),
 		v1alpha1.MCPRouteStatus{}.OpenAPIModelName():               schema_pkg_apis_gateway_v1alpha1_MCPRouteStatus(ref),
@@ -1973,7 +1975,7 @@ func schema_pkg_apis_gateway_v1alpha1_MCPRoute(ref common.ReferenceCallback) com
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "MCPRoute 将 Gateway 的 MCP 入口映射到单个 Backend，不声明认证或聚合策略。",
+				Description: "MCPRoute 将 Gateway 的 MCP 入口映射到单个 Backend，并声明调用方访问权限。",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"kind": {
@@ -2014,6 +2016,68 @@ func schema_pkg_apis_gateway_v1alpha1_MCPRoute(ref common.ReferenceCallback) com
 		},
 		Dependencies: []string{
 			v1alpha1.MCPRouteSpec{}.OpenAPIModelName(), v1alpha1.MCPRouteStatus{}.OpenAPIModelName(), metav1.ObjectMeta{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_gateway_v1alpha1_MCPRouteAuthentication(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MCPRouteAuthentication 声明下游调用方鉴权及路由授权。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"mode": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"grants": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Grants 为 Required 模式下获准访问整条路由的调用方。空名单拒绝所有请求。",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(v1alpha1.MCPRouteGrant{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"mode"},
+			},
+		},
+		Dependencies: []string{
+			v1alpha1.MCPRouteGrant{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_gateway_v1alpha1_MCPRouteGrant(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MCPRouteGrant 引用同命名空间的调用方。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"consumerName": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+				},
+				Required: []string{"consumerName"},
+			},
+		},
 	}
 }
 
@@ -2120,12 +2184,18 @@ func schema_pkg_apis_gateway_v1alpha1_MCPRouteSpec(ref common.ReferenceCallback)
 							},
 						},
 					},
+					"authentication": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Authentication 省略时允许公开访问。",
+							Ref:         ref(v1alpha1.MCPRouteAuthentication{}.OpenAPIModelName()),
+						},
+					},
 				},
 				Required: []string{"parentRefs", "backendRefs"},
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.MCPBackendReference{}.OpenAPIModelName(), v1alpha1.ParentReference{}.OpenAPIModelName()},
+			v1alpha1.MCPBackendReference{}.OpenAPIModelName(), v1alpha1.MCPRouteAuthentication{}.OpenAPIModelName(), v1alpha1.ParentReference{}.OpenAPIModelName()},
 	}
 }
 

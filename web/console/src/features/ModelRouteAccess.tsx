@@ -93,7 +93,7 @@ export function ModelRouteAccess({
   };
 
   return (
-    <div className="model-access">
+    <div className="route-access">
       <div className="drawer-section-head">
         <strong>已授权的调用方</strong>
         {onChange &&
@@ -117,7 +117,7 @@ export function ModelRouteAccess({
       {grants.length === 0 ? (
         <p>暂无授权。此路由会拒绝未获授权的请求。</p>
       ) : (
-        <ul className="model-access-grants">
+        <ul className="route-access-grants">
           {grants.map((grant) => {
             const consumer = consumersByName.get(grant.consumerName);
             return (

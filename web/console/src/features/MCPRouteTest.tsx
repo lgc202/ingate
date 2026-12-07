@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Copy, Play } from 'lucide-react';
+import { Copy } from 'lucide-react';
 import { errorMessage } from '../api/client';
+import { Field } from '../components/ui';
 import {
   createMCPTestClient,
   mcpProtocolVersion,
@@ -11,7 +12,14 @@ import {
 } from '../api/mcp-test';
 import { getResource } from '../api/resources';
 import { gatewayRouteListeners, resolveGatewayAddress } from '../domain/curl';
-import { listenerProtocol, title, type Gateway, type MCPRoute } from '../domain/resources';
+import {
+  isMCPRouteAuthRequired,
+  listenerProtocol,
+  title,
+  type Gateway,
+  type MCPRoute,
+} from '../domain/resources';
+import { MCPToolList } from './MCPToolList';
 import { MCPToolTrial } from './MCPToolTrial';
 
 export function MCPRouteTest({ namespace, route }: { namespace: string; route: MCPRoute }) {
@@ -62,7 +70,11 @@ export function MCPRouteTest({ namespace, route }: { namespace: string; route: M
         </label>
       )}
       {target ? (
-        <MCPEntryTest key={entry?.id + target.publicURL} target={target} />
+        <MCPEntryTest
+          key={entry?.id + target.publicURL}
+          target={target}
+          requiresAuth={isMCPRouteAuthRequired(route)}
+        />
       ) : (
         <>
           <h3>对外地址</h3>
@@ -81,9 +93,10 @@ export function MCPRouteTest({ namespace, route }: { namespace: string; route: M
 
 type MCPTestClient = Awaited<ReturnType<typeof createMCPTestClient>>;
 
-function MCPEntryTest({ target }: { target: MCPTestTarget }) {
+function MCPEntryTest({ target, requiresAuth }: { target: MCPTestTarget; requiresAuth: boolean }) {
   const client = useRef<MCPTestClient | null>(null);
   const request = useRef<AbortController | null>(null);
+  const [callerKey, setCallerKey] = useState('');
   const [tools, setTools] = useState<MCPTool[]>();
   const [selected, setSelected] = useState<MCPTool>();
   const [checking, setChecking] = useState(false);
@@ -101,19 +114,27 @@ function MCPEntryTest({ target }: { target: MCPTestTarget }) {
     [],
   );
 
+  function clearConnection() {
+    void client.current?.close();
+    client.current = null;
+    setTools(undefined);
+    setConnectionError('');
+  }
+
   async function testConnection() {
     if (!testURL || request.current) return;
 
-    void client.current?.close();
-    client.current = null;
+    clearConnection();
     const controller = new AbortController();
     request.current = controller;
-    setTools(undefined);
-    setConnectionError('');
     setChecking(true);
 
     try {
-      const next = await createMCPTestClient(testURL, target.hostHeader);
+      const next = await createMCPTestClient(
+        testURL,
+        target.hostHeader,
+        requiresAuth ? callerKey.trim() : undefined,
+      );
       if (controller.signal.aborted) {
         await next.close();
         return;
@@ -145,104 +166,95 @@ function MCPEntryTest({ target }: { target: MCPTestTarget }) {
     }
   }
 
-  if (selected && client.current) {
-    return (
-      <MCPToolTrial tool={selected} client={client.current} onBack={() => setSelected(undefined)} />
-    );
-  }
+  const trialClient = selected ? client.current : null;
 
   return (
     <>
-      <div className="drawer-section-head">
-        <h3>对外地址</h3>
-        <button
-          type="button"
-          className="button small"
-          onClick={() => void copyAddress()}
-          aria-label="复制对外地址"
-        >
-          <Copy size={14} aria-hidden="true" />
-          {copyMessage === '已复制' ? copyMessage : '复制地址'}
-        </button>
-      </div>
-      <code className="code-snippet mcp-access-address">{target.publicURL}</code>
-      {copyMessage && copyMessage !== '已复制' && (
-        <span className="muted" role="status">
-          {copyMessage}
-        </span>
-      )}
-      <details className="technical">
-        <summary>查看接入配置</summary>
-        <dl>
-          <dt>传输方式</dt>
-          <dd>Streamable HTTP</dd>
-          <dt>协议版本</dt>
-          <dd>{mcpProtocolVersion}</dd>
-          {target.hostHeader && (
-            <>
-              <dt>本地请求 Host</dt>
-              <dd>{target.hostHeader}</dd>
-            </>
+      {selected && trialClient ? (
+        <MCPToolTrial tool={selected} client={trialClient} onBack={() => setSelected(undefined)} />
+      ) : (
+        <>
+          <div className="drawer-section-head">
+            <h3>对外地址</h3>
+            <button
+              type="button"
+              className="button small"
+              onClick={() => void copyAddress()}
+              aria-label="复制对外地址"
+            >
+              <Copy size={14} aria-hidden="true" />
+              {copyMessage === '已复制' ? copyMessage : '复制地址'}
+            </button>
+          </div>
+          <code className="code-snippet mcp-access-address">{target.publicURL}</code>
+          {copyMessage && copyMessage !== '已复制' && (
+            <span className="muted" role="status">
+              {copyMessage}
+            </span>
           )}
-        </dl>
-      </details>
-      <div className="drawer-section-head mcp-test-status">
-        <span role="status" className={tools ? 'mcp-test-ready' : undefined}>
-          {checking
-            ? '正在连接…'
-            : connectionError
-              ? '连接测试失败'
-              : tools
-                ? '连接通过'
-                : testURL
-                  ? '待验证'
-                  : '在线测试需要与控制台同源的入口'}
-        </span>
-        {testURL && (
-          <button
-            type="button"
-            className="button small"
-            disabled={checking}
-            onClick={() => void testConnection()}
-          >
-            测试连接
-          </button>
-        )}
-      </div>
-      {connectionError && (
-        <p role="alert" className="mcp-test-error">
-          {connectionError}
-        </p>
-      )}
-      {tools && (
-        <section className="drawer-section">
-          <h3>
-            工具 <span className="muted">{tools.length}</span>
-          </h3>
-          {!tools.length && <p className="muted">该入口当前没有提供工具。</p>}
-          {tools.length > 0 && (
-            <ul className="mcp-tool-list">
-              {tools.map((tool) => (
-                <li key={tool.name}>
-                  <div>
-                    <strong>{tool.title || tool.name}</strong>
-                    {tool.title && tool.title !== tool.name && <code>{tool.name}</code>}
-                    {tool.description && <small>{tool.description}</small>}
-                  </div>
-                  <button
-                    type="button"
-                    className="text-button"
-                    aria-label={'试运行 ' + tool.name}
-                    onClick={() => setSelected(tool)}
-                  >
-                    <Play size={13} aria-hidden="true" /> 试运行
-                  </button>
-                </li>
-              ))}
-            </ul>
+          <details className="technical">
+            <summary>查看接入配置</summary>
+            <dl>
+              <dt>传输方式</dt>
+              <dd>Streamable HTTP</dd>
+              <dt>协议版本</dt>
+              <dd>{mcpProtocolVersion}</dd>
+              {target.hostHeader && (
+                <>
+                  <dt>本地请求 Host</dt>
+                  <dd>{target.hostHeader}</dd>
+                </>
+              )}
+            </dl>
+          </details>
+          {requiresAuth && testURL && (
+            <Field label="调用密钥">
+              <input
+                aria-label="调用密钥"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="输入本次测试使用的密钥"
+                disabled={checking}
+                value={callerKey}
+                onChange={(event) => {
+                  setCallerKey(event.target.value);
+                  clearConnection();
+                }}
+              />
+            </Field>
           )}
-        </section>
+          <div className="drawer-section-head mcp-test-status">
+            <span role="status" className={tools ? 'mcp-test-ready' : undefined}>
+              {checking
+                ? '正在连接…'
+                : connectionError
+                  ? '连接测试失败'
+                  : tools
+                    ? '连接通过'
+                    : testURL
+                      ? '待验证'
+                      : '在线测试需要与控制台同源的入口'}
+            </span>
+            {testURL && (
+              <button
+                type="button"
+                className="button small"
+                disabled={checking || (requiresAuth && !callerKey.trim())}
+                onClick={() => void testConnection()}
+              >
+                测试连接
+              </button>
+            )}
+          </div>
+          {connectionError && (
+            <p role="alert" className="mcp-test-error">
+              {connectionError}
+            </p>
+          )}
+        </>
       )}
+      {tools && <MCPToolList tools={tools} hidden={trialClient !== null} onSelect={setSelected} />}
     </>
   );
 }

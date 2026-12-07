@@ -1312,31 +1312,40 @@ a.traffic-bar:hover span,
 
 .request-log-scroll {
   max-block-size: min(55dvh, 36rem);
+}
+
+.mcp-tool-scroll {
+  max-block-size: min(45dvh, 24rem);
+}
+
+.request-log-scroll,
+.mcp-tool-scroll {
   overflow: auto;
   scrollbar-gutter: stable;
 }
 
-.request-log-scroll:focus-visible {
+:is(.request-log-scroll, .mcp-tool-scroll):focus-visible {
   outline-offset: -2px;
 }
 
-.request-log-scroll::-webkit-scrollbar {
+:is(.request-log-scroll, .mcp-tool-scroll)::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
 
-.request-log-scroll::-webkit-scrollbar-thumb {
+:is(.request-log-scroll, .mcp-tool-scroll)::-webkit-scrollbar-thumb {
   border: 2px solid var(--card);
   border-radius: 8px;
   background: color-mix(in srgb, var(--muted) 55%, var(--surface));
 }
 
-.request-log-scroll::-webkit-scrollbar-thumb:hover {
+:is(.request-log-scroll, .mcp-tool-scroll)::-webkit-scrollbar-thumb:hover {
   background: var(--muted);
 }
 
 @supports not selector(::-webkit-scrollbar) {
-  .request-log-scroll {
+  .request-log-scroll,
+  .mcp-tool-scroll {
     scrollbar-width: thin;
     scrollbar-color: var(--muted) var(--card);
   }
@@ -2915,7 +2924,7 @@ dialog::backdrop {
   gap: 8px;
 }
 
-.model-access {
+.route-access {
   display: grid;
   gap: 8px;
   padding: 12px;
@@ -2940,19 +2949,19 @@ dialog::backdrop {
   padding-inline-start: 1.25em;
 }
 
-.model-access p {
+.route-access p {
   margin: 0;
   color: var(--muted);
 }
 
-.model-access-grants,
+.route-access-grants,
 .model-route-links {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.model-access-grants li,
+.route-access-grants li,
 .model-route-links li {
   display: flex;
   align-items: baseline;

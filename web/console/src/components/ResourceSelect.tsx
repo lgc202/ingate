@@ -15,6 +15,7 @@ export function ResourceSelect({
   loading,
   error,
   required = true,
+  clearable = !required,
   onChange,
   onSearch,
   onCreate,
@@ -30,6 +31,7 @@ export function ResourceSelect({
   loading: boolean;
   error?: string;
   required?: boolean;
+  clearable?: boolean;
   onChange: (value: string) => void;
   onSearch?: (query: string) => void;
   onCreate?: () => void;
@@ -51,7 +53,7 @@ export function ResourceSelect({
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
-  const visible = required ? matching : [{ value: '', label: '不限' }, ...matching];
+  const visible = clearable ? [{ value: '', label: '不限' }, ...matching] : matching;
   const activeIndex = Math.min(active, visible.length - 1);
 
   useEffect(() => {

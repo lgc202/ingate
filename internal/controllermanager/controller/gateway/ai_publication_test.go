@@ -2,7 +2,9 @@ package gateway
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -227,28 +229,74 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 		t.Fatalf("ResolveModel(compiled native ADS) = (%+v, %v), want configured protocol and target", model, err)
 	}
 
-	mcp, err := previous.ResolveMCP(8080, hostName, "/mcp")
+	mcp, err := previous.ResolveMCP(8080, hostName, "/mcp", nil, time.Now())
 	if err != nil || mcp.BackendPath != "/stream" || mcp.TargetName == "" {
 		t.Fatalf("ResolveMCP(compiled native ADS) = (%+v, %v), want configured MCP path and target", mcp, err)
 	}
 
-	fixtures.modelRoutes.Items[0].Spec.Rules[0].BackendRefs[0].ModelNameOverride = "code-v3"
-	setTestResources(t, reconciler, fixtures)
-	if _, err := reconciler.Reconcile(ctx, sharedRequest()); err != nil {
-		t.Fatalf("Reconcile(updated model) error = %v", err)
+	const consumerName = "docs-reader"
+	const token = "ads-test-key"
+	owners := testConsumerKeyOwner(consumerName)
+	fixtures.consumers.Items = []gatewayv1alpha1.Consumer{{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: consumerName, UID: owners[0].UID},
+	}}
+	fixtures.consumerKeys.Items = []gatewayv1alpha1.ConsumerKey{{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "docs-key", OwnerReferences: owners},
+		Spec: gatewayv1alpha1.ConsumerKeySpec{
+			ConsumerName: consumerName,
+			KeyHash:      fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(token))),
+			Enabled:      true,
+		},
+	}}
+	authentication := &gatewayv1alpha1.MCPRouteAuthentication{
+		Mode:   gatewayv1alpha1.ClientAuthModeRequired,
+		Grants: []gatewayv1alpha1.MCPRouteGrant{{ConsumerName: consumerName}},
 	}
 
+	fixtures.modelRoutes.Items[0].Spec.Rules[0].BackendRefs[0].ModelNameOverride = "code-v3"
+	fixtures.mcpRoutes.Items[0].Spec.Authentication = authentication
+	setTestResources(t, reconciler, fixtures)
+	if _, err := reconciler.Reconcile(ctx, sharedRequest()); err != nil {
+		t.Fatalf("Reconcile(updated model and MCP authorization) error = %v", err)
+	}
+
+	authorization := []string{"Bearer " + token}
 	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
 		view, _ := loader.Capture()
-		current, err := view.ResolveModel(8080, hostName, "coding")
+		now := time.Now()
+		current, modelErr := view.ResolveModel(8080, hostName, "coding")
+		_, noKeyErr := view.ResolveMCP(8080, hostName, "/mcp", nil, now)
+		withKey, keyErr := view.ResolveMCP(8080, hostName, "/mcp", authorization, now)
 
-		return err == nil && current.ModelNameOverride == "code-v3" && current.TargetName != model.TargetName, nil
+		modelUpdated := modelErr == nil && current.ModelNameOverride == "code-v3" && current.TargetName != model.TargetName
+		grantApplied := errors.Is(noKeyErr, aiconfig.ErrConsumerUnauthorized) && keyErr == nil && withKey == mcp
+
+		return modelUpdated && grantApplied, nil
 	}); err != nil {
-		t.Fatalf("ResolveModel(after native Delta update) error = %v", err)
+		t.Fatalf("wait for native ADS update of model and MCP grant: %v", err)
 	}
 
 	if retained, err := previous.ResolveModel(8080, hostName, "coding"); err != nil || retained != model {
 		t.Errorf("ResolveModel(captured before update) = (%+v, %v), want unchanged %+v", retained, err, model)
+	}
+
+	if retained, err := previous.ResolveMCP(8080, hostName, "/mcp", nil, time.Now()); err != nil || retained != mcp {
+		t.Errorf("ResolveMCP(captured before update) = (%+v, %v), want unchanged %+v", retained, err, mcp)
+	}
+
+	authentication.Grants = nil
+	setTestResources(t, reconciler, fixtures)
+	if _, err := reconciler.Reconcile(ctx, sharedRequest()); err != nil {
+		t.Fatalf("Reconcile(revoke MCP grant) error = %v", err)
+	}
+
+	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
+		view, _ := loader.Capture()
+		_, err := view.ResolveMCP(8080, hostName, "/mcp", authorization, time.Now())
+
+		return errors.Is(err, aiconfig.ErrConsumerForbidden), nil
+	}); err != nil {
+		t.Fatalf("ResolveMCP(after native ADS grant removal) did not return ErrConsumerForbidden: %v", err)
 	}
 
 	fixtures.modelRoutes.Items = nil
@@ -261,7 +309,7 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
 		view, loaded := loader.Capture()
 		_, modelErr := view.ResolveModel(8080, hostName, "coding")
-		_, mcpErr := view.ResolveMCP(8080, hostName, "/mcp")
+		_, mcpErr := view.ResolveMCP(8080, hostName, "/mcp", nil, time.Now())
 
 		return loaded && errors.Is(modelErr, aiconfig.ErrModelRouteNotFound) && errors.Is(mcpErr, aiconfig.ErrMCPRouteNotFound), nil
 	}); err != nil {

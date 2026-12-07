@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/aiconfig"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/mcpprotocol"
@@ -19,6 +20,10 @@ import (
 var (
 	// ErrRouteNotFound 表示可信入口没有匹配请求路径的 MCP 路由。
 	ErrRouteNotFound = errors.New("MCP route not found")
+	// ErrUnauthorized 表示命中路由要求有效的调用方密钥。
+	ErrUnauthorized = errors.New("MCP consumer key unauthorized")
+	// ErrForbidden 表示有效密钥的调用方无权访问命中的 MCP 路由。
+	ErrForbidden = errors.New("MCP consumer forbidden")
 	// ErrUnavailable 表示尚无可用配置，或选中的后端不可用。
 	ErrUnavailable = errors.New("MCP service unavailable")
 	// ErrForwardFailed 表示调用 Envoy 出口失败，原因链保留网络或取消错误。
@@ -66,9 +71,19 @@ func (s *Service) Forward(ctx context.Context, params RequestParams) (*http.Resp
 		return nil, ErrUnavailable
 	}
 
-	backend, err := config.ResolveMCP(params.ListenerPort, params.HostName, params.Path)
+	backend, err := config.ResolveMCP(
+		params.ListenerPort,
+		params.HostName,
+		params.Path,
+		params.Header.Values("Authorization"),
+		time.Now(),
+	)
 	if err != nil {
 		switch {
+		case errors.Is(err, aiconfig.ErrConsumerUnauthorized):
+			return nil, fmt.Errorf("%w: %w", ErrUnauthorized, err)
+		case errors.Is(err, aiconfig.ErrConsumerForbidden):
+			return nil, fmt.Errorf("%w: %w", ErrForbidden, err)
 		case errors.Is(err, aiconfig.ErrMCPRouteNotFound):
 			return nil, fmt.Errorf("%w: %w", ErrRouteNotFound, err)
 		case errors.Is(err, aiconfig.ErrMCPBackendUnavailable):

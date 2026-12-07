@@ -36,9 +36,11 @@ type CreateMCPRouteRequest struct {
 	// backend_refs 首版只接受一个网络 Backend。
 	BackendRefs []*MCPBackendReference `protobuf:"bytes,4,rep,name=backend_refs,json=backendRefs,proto3" json:"backend_refs,omitempty"`
 	// namespace 是本次操作的目标命名空间，必须显式指定。
-	Namespace     string `protobuf:"bytes,5,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Namespace string `protobuf:"bytes,5,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// authentication 省略时允许公开访问。
+	Authentication *MCPRouteAuthentication `protobuf:"bytes,6,opt,name=authentication,proto3" json:"authentication,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *CreateMCPRouteRequest) Reset() {
@@ -104,6 +106,13 @@ func (x *CreateMCPRouteRequest) GetNamespace() string {
 		return x.Namespace
 	}
 	return ""
+}
+
+func (x *CreateMCPRouteRequest) GetAuthentication() *MCPRouteAuthentication {
+	if x != nil {
+		return x.Authentication
+	}
+	return nil
 }
 
 // CreateMCPRouteReply 表示创建后的路由。
@@ -415,9 +424,11 @@ type UpdateMCPRouteRequest struct {
 	// display_name 是可修改且允许重复的展示名称，不改变资源引用。
 	DisplayName string `protobuf:"bytes,6,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// namespace 是本次操作的目标命名空间，必须显式指定。
-	Namespace     string `protobuf:"bytes,7,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Namespace string `protobuf:"bytes,7,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// authentication 完整替换路由的访问权限，省略时允许公开访问。
+	Authentication *MCPRouteAuthentication `protobuf:"bytes,8,opt,name=authentication,proto3" json:"authentication,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *UpdateMCPRouteRequest) Reset() {
@@ -497,6 +508,13 @@ func (x *UpdateMCPRouteRequest) GetNamespace() string {
 		return x.Namespace
 	}
 	return ""
+}
+
+func (x *UpdateMCPRouteRequest) GetAuthentication() *MCPRouteAuthentication {
+	if x != nil {
+		return x.Authentication
+	}
+	return nil
 }
 
 // UpdateMCPRouteReply 表示更新后的路由。
@@ -655,9 +673,11 @@ type MCPRoute struct {
 	// display_name 是供人阅读的名称，不用于资源引用。
 	DisplayName string `protobuf:"bytes,7,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// namespace 是资源所属的命名空间。
-	Namespace     string `protobuf:"bytes,8,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Namespace string `protobuf:"bytes,8,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// authentication 保存该路由的下游访问权限。
+	Authentication *MCPRouteAuthentication `protobuf:"bytes,9,opt,name=authentication,proto3" json:"authentication,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *MCPRoute) Reset() {
@@ -746,6 +766,111 @@ func (x *MCPRoute) GetNamespace() string {
 	return ""
 }
 
+func (x *MCPRoute) GetAuthentication() *MCPRouteAuthentication {
+	if x != nil {
+		return x.Authentication
+	}
+	return nil
+}
+
+// MCPRouteAuthentication 声明调用方鉴权模式及整条路由的授权名单。
+type MCPRouteAuthentication struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Mode          ClientAuthMode         `protobuf:"varint,1,opt,name=mode,proto3,enum=admin.v1.ClientAuthMode" json:"mode,omitempty"`
+	Grants        []*MCPRouteGrant       `protobuf:"bytes,2,rep,name=grants,proto3" json:"grants,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MCPRouteAuthentication) Reset() {
+	*x = MCPRouteAuthentication{}
+	mi := &file_admin_v1_mcproute_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MCPRouteAuthentication) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MCPRouteAuthentication) ProtoMessage() {}
+
+func (x *MCPRouteAuthentication) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_mcproute_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MCPRouteAuthentication.ProtoReflect.Descriptor instead.
+func (*MCPRouteAuthentication) Descriptor() ([]byte, []int) {
+	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *MCPRouteAuthentication) GetMode() ClientAuthMode {
+	if x != nil {
+		return x.Mode
+	}
+	return ClientAuthMode_CLIENT_AUTH_MODE_UNSPECIFIED
+}
+
+func (x *MCPRouteAuthentication) GetGrants() []*MCPRouteGrant {
+	if x != nil {
+		return x.Grants
+	}
+	return nil
+}
+
+// MCPRouteGrant 引用可访问整条路由的同命名空间调用方。
+type MCPRouteGrant struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ConsumerName  string                 `protobuf:"bytes,1,opt,name=consumer_name,json=consumerName,proto3" json:"consumer_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MCPRouteGrant) Reset() {
+	*x = MCPRouteGrant{}
+	mi := &file_admin_v1_mcproute_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MCPRouteGrant) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MCPRouteGrant) ProtoMessage() {}
+
+func (x *MCPRouteGrant) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_mcproute_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MCPRouteGrant.ProtoReflect.Descriptor instead.
+func (*MCPRouteGrant) Descriptor() ([]byte, []int) {
+	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *MCPRouteGrant) GetConsumerName() string {
+	if x != nil {
+		return x.ConsumerName
+	}
+	return ""
+}
+
 // MCPBackendReference 引用同一命名空间的网络 Backend，并声明上游 MCP 路径。
 type MCPBackendReference struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -759,7 +884,7 @@ type MCPBackendReference struct {
 
 func (x *MCPBackendReference) Reset() {
 	*x = MCPBackendReference{}
-	mi := &file_admin_v1_mcproute_proto_msgTypes[11]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -771,7 +896,7 @@ func (x *MCPBackendReference) String() string {
 func (*MCPBackendReference) ProtoMessage() {}
 
 func (x *MCPBackendReference) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_mcproute_proto_msgTypes[11]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -784,7 +909,7 @@ func (x *MCPBackendReference) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MCPBackendReference.ProtoReflect.Descriptor instead.
 func (*MCPBackendReference) Descriptor() ([]byte, []int) {
-	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{11}
+	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *MCPBackendReference) GetName() string {
@@ -805,7 +930,7 @@ var File_admin_v1_mcproute_proto protoreflect.FileDescriptor
 
 const file_admin_v1_mcproute_proto_rawDesc = "" +
 	"\n" +
-	"\x17admin/v1/mcproute.proto\x12\badmin.v1\x1a\x16admin/v1/gateway.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc8\x02\n" +
+	"\x17admin/v1/mcproute.proto\x12\badmin.v1\x1a\x16admin/v1/gateway.proto\x1a\x19admin/v1/modelroute.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x92\x03\n" +
 	"\x15CreateMCPRouteRequest\x12!\n" +
 	"\fdisplay_name\x18\x01 \x01(\tR\vdisplayName\x12F\n" +
 	"\vparent_refs\x18\x02 \x03(\v2\x19.admin.v1.ParentReferenceB\n" +
@@ -815,7 +940,8 @@ const file_admin_v1_mcproute_proto_rawDesc = "" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\bH\x00R\x04path\x88\x01\x01\x12L\n" +
 	"\fbackend_refs\x18\x04 \x03(\v2\x1d.admin.v1.MCPBackendReferenceB\n" +
 	"\xbaH\a\x92\x01\x04\b\x01\x10\x01R\vbackendRefs\x12H\n" +
-	"\tnamespace\x18\x05 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespaceB\a\n" +
+	"\tnamespace\x18\x05 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12H\n" +
+	"\x0eauthentication\x18\x06 \x01(\v2 .admin.v1.MCPRouteAuthenticationR\x0eauthenticationB\a\n" +
 	"\x05_path\"?\n" +
 	"\x13CreateMCPRouteReply\x12(\n" +
 	"\x05route\x18\x01 \x01(\v2\x12.admin.v1.MCPRouteR\x05route\"{\n" +
@@ -835,7 +961,7 @@ const file_admin_v1_mcproute_proto_rawDesc = "" +
 	"\x12ListMCPRoutesReply\x12*\n" +
 	"\x06routes\x18\x01 \x03(\v2\x12.admin.v1.MCPRouteR\x06routes\x12\x1f\n" +
 	"\vtotal_count\x18\x02 \x01(\x03R\n" +
-	"totalCount\"\x88\x03\n" +
+	"totalCount\"\xd2\x03\n" +
 	"\x15UpdateMCPRouteRequest\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12!\n" +
 	"\aversion\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aversion\x12F\n" +
@@ -847,14 +973,15 @@ const file_admin_v1_mcproute_proto_rawDesc = "" +
 	"\fbackend_refs\x18\x05 \x03(\v2\x1d.admin.v1.MCPBackendReferenceB\n" +
 	"\xbaH\a\x92\x01\x04\b\x01\x10\x01R\vbackendRefs\x12!\n" +
 	"\fdisplay_name\x18\x06 \x01(\tR\vdisplayName\x12H\n" +
-	"\tnamespace\x18\a \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespaceB\a\n" +
+	"\tnamespace\x18\a \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12H\n" +
+	"\x0eauthentication\x18\b \x01(\v2 .admin.v1.MCPRouteAuthenticationR\x0eauthenticationB\a\n" +
 	"\x05_path\"?\n" +
 	"\x13UpdateMCPRouteReply\x12(\n" +
 	"\x05route\x18\x01 \x01(\v2\x12.admin.v1.MCPRouteR\x05route\"~\n" +
 	"\x15DeleteMCPRouteRequest\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12H\n" +
 	"\tnamespace\x18\x02 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\"\x15\n" +
-	"\x13DeleteMCPRouteReply\"\xe2\x02\n" +
+	"\x13DeleteMCPRouteReply\"\xac\x03\n" +
 	"\bMCPRoute\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12F\n" +
 	"\vparent_refs\x18\x02 \x03(\v2\x19.admin.v1.ParentReferenceB\n" +
@@ -866,8 +993,16 @@ const file_admin_v1_mcproute_proto_rawDesc = "" +
 	"createTime\x12\x18\n" +
 	"\aversion\x18\x06 \x01(\tR\aversion\x12!\n" +
 	"\fdisplay_name\x18\a \x01(\tR\vdisplayName\x12\x1c\n" +
-	"\tnamespace\x18\b \x01(\tR\tnamespaceB\a\n" +
-	"\x05_path\"`\n" +
+	"\tnamespace\x18\b \x01(\tR\tnamespace\x12H\n" +
+	"\x0eauthentication\x18\t \x01(\v2 .admin.v1.MCPRouteAuthenticationR\x0eauthenticationB\a\n" +
+	"\x05_path\"\x9c\x02\n" +
+	"\x16MCPRouteAuthentication\x128\n" +
+	"\x04mode\x18\x01 \x01(\x0e2\x18.admin.v1.ClientAuthModeB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x04mode\x12:\n" +
+	"\x06grants\x18\x02 \x03(\v2\x17.admin.v1.MCPRouteGrantB\t\xbaH\x06\x92\x01\x03\x10\x80\x01R\x06grants:\x8b\x01\xbaH\x87\x01\x1a\x84\x01\n" +
+	"+mcp_route_authentication.grants_require_key\x12+grants require authentication mode Required\x1a(size(this.grants) == 0 || this.mode == 2\"=\n" +
+	"\rMCPRouteGrant\x12,\n" +
+	"\rconsumer_name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\fconsumerName\"`\n" +
 	"\x13MCPBackendReference\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12#\n" +
 	"\x04path\x18\x02 \x01(\tB\n" +
@@ -892,50 +1027,58 @@ func file_admin_v1_mcproute_proto_rawDescGZIP() []byte {
 	return file_admin_v1_mcproute_proto_rawDescData
 }
 
-var file_admin_v1_mcproute_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_admin_v1_mcproute_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_admin_v1_mcproute_proto_goTypes = []any{
-	(*CreateMCPRouteRequest)(nil), // 0: admin.v1.CreateMCPRouteRequest
-	(*CreateMCPRouteReply)(nil),   // 1: admin.v1.CreateMCPRouteReply
-	(*GetMCPRouteRequest)(nil),    // 2: admin.v1.GetMCPRouteRequest
-	(*GetMCPRouteReply)(nil),      // 3: admin.v1.GetMCPRouteReply
-	(*ListMCPRoutesRequest)(nil),  // 4: admin.v1.ListMCPRoutesRequest
-	(*ListMCPRoutesReply)(nil),    // 5: admin.v1.ListMCPRoutesReply
-	(*UpdateMCPRouteRequest)(nil), // 6: admin.v1.UpdateMCPRouteRequest
-	(*UpdateMCPRouteReply)(nil),   // 7: admin.v1.UpdateMCPRouteReply
-	(*DeleteMCPRouteRequest)(nil), // 8: admin.v1.DeleteMCPRouteRequest
-	(*DeleteMCPRouteReply)(nil),   // 9: admin.v1.DeleteMCPRouteReply
-	(*MCPRoute)(nil),              // 10: admin.v1.MCPRoute
-	(*MCPBackendReference)(nil),   // 11: admin.v1.MCPBackendReference
-	(*ParentReference)(nil),       // 12: admin.v1.ParentReference
-	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
+	(*CreateMCPRouteRequest)(nil),  // 0: admin.v1.CreateMCPRouteRequest
+	(*CreateMCPRouteReply)(nil),    // 1: admin.v1.CreateMCPRouteReply
+	(*GetMCPRouteRequest)(nil),     // 2: admin.v1.GetMCPRouteRequest
+	(*GetMCPRouteReply)(nil),       // 3: admin.v1.GetMCPRouteReply
+	(*ListMCPRoutesRequest)(nil),   // 4: admin.v1.ListMCPRoutesRequest
+	(*ListMCPRoutesReply)(nil),     // 5: admin.v1.ListMCPRoutesReply
+	(*UpdateMCPRouteRequest)(nil),  // 6: admin.v1.UpdateMCPRouteRequest
+	(*UpdateMCPRouteReply)(nil),    // 7: admin.v1.UpdateMCPRouteReply
+	(*DeleteMCPRouteRequest)(nil),  // 8: admin.v1.DeleteMCPRouteRequest
+	(*DeleteMCPRouteReply)(nil),    // 9: admin.v1.DeleteMCPRouteReply
+	(*MCPRoute)(nil),               // 10: admin.v1.MCPRoute
+	(*MCPRouteAuthentication)(nil), // 11: admin.v1.MCPRouteAuthentication
+	(*MCPRouteGrant)(nil),          // 12: admin.v1.MCPRouteGrant
+	(*MCPBackendReference)(nil),    // 13: admin.v1.MCPBackendReference
+	(*ParentReference)(nil),        // 14: admin.v1.ParentReference
+	(*timestamppb.Timestamp)(nil),  // 15: google.protobuf.Timestamp
+	(ClientAuthMode)(0),            // 16: admin.v1.ClientAuthMode
 }
 var file_admin_v1_mcproute_proto_depIdxs = []int32{
-	12, // 0: admin.v1.CreateMCPRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
-	11, // 1: admin.v1.CreateMCPRouteRequest.backend_refs:type_name -> admin.v1.MCPBackendReference
-	10, // 2: admin.v1.CreateMCPRouteReply.route:type_name -> admin.v1.MCPRoute
-	10, // 3: admin.v1.GetMCPRouteReply.route:type_name -> admin.v1.MCPRoute
-	10, // 4: admin.v1.ListMCPRoutesReply.routes:type_name -> admin.v1.MCPRoute
-	12, // 5: admin.v1.UpdateMCPRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
-	11, // 6: admin.v1.UpdateMCPRouteRequest.backend_refs:type_name -> admin.v1.MCPBackendReference
-	10, // 7: admin.v1.UpdateMCPRouteReply.route:type_name -> admin.v1.MCPRoute
-	12, // 8: admin.v1.MCPRoute.parent_refs:type_name -> admin.v1.ParentReference
-	11, // 9: admin.v1.MCPRoute.backend_refs:type_name -> admin.v1.MCPBackendReference
-	13, // 10: admin.v1.MCPRoute.create_time:type_name -> google.protobuf.Timestamp
-	0,  // 11: admin.v1.MCPRouteService.CreateMCPRoute:input_type -> admin.v1.CreateMCPRouteRequest
-	2,  // 12: admin.v1.MCPRouteService.GetMCPRoute:input_type -> admin.v1.GetMCPRouteRequest
-	4,  // 13: admin.v1.MCPRouteService.ListMCPRoutes:input_type -> admin.v1.ListMCPRoutesRequest
-	6,  // 14: admin.v1.MCPRouteService.UpdateMCPRoute:input_type -> admin.v1.UpdateMCPRouteRequest
-	8,  // 15: admin.v1.MCPRouteService.DeleteMCPRoute:input_type -> admin.v1.DeleteMCPRouteRequest
-	1,  // 16: admin.v1.MCPRouteService.CreateMCPRoute:output_type -> admin.v1.CreateMCPRouteReply
-	3,  // 17: admin.v1.MCPRouteService.GetMCPRoute:output_type -> admin.v1.GetMCPRouteReply
-	5,  // 18: admin.v1.MCPRouteService.ListMCPRoutes:output_type -> admin.v1.ListMCPRoutesReply
-	7,  // 19: admin.v1.MCPRouteService.UpdateMCPRoute:output_type -> admin.v1.UpdateMCPRouteReply
-	9,  // 20: admin.v1.MCPRouteService.DeleteMCPRoute:output_type -> admin.v1.DeleteMCPRouteReply
-	16, // [16:21] is the sub-list for method output_type
-	11, // [11:16] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	14, // 0: admin.v1.CreateMCPRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
+	13, // 1: admin.v1.CreateMCPRouteRequest.backend_refs:type_name -> admin.v1.MCPBackendReference
+	11, // 2: admin.v1.CreateMCPRouteRequest.authentication:type_name -> admin.v1.MCPRouteAuthentication
+	10, // 3: admin.v1.CreateMCPRouteReply.route:type_name -> admin.v1.MCPRoute
+	10, // 4: admin.v1.GetMCPRouteReply.route:type_name -> admin.v1.MCPRoute
+	10, // 5: admin.v1.ListMCPRoutesReply.routes:type_name -> admin.v1.MCPRoute
+	14, // 6: admin.v1.UpdateMCPRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
+	13, // 7: admin.v1.UpdateMCPRouteRequest.backend_refs:type_name -> admin.v1.MCPBackendReference
+	11, // 8: admin.v1.UpdateMCPRouteRequest.authentication:type_name -> admin.v1.MCPRouteAuthentication
+	10, // 9: admin.v1.UpdateMCPRouteReply.route:type_name -> admin.v1.MCPRoute
+	14, // 10: admin.v1.MCPRoute.parent_refs:type_name -> admin.v1.ParentReference
+	13, // 11: admin.v1.MCPRoute.backend_refs:type_name -> admin.v1.MCPBackendReference
+	15, // 12: admin.v1.MCPRoute.create_time:type_name -> google.protobuf.Timestamp
+	11, // 13: admin.v1.MCPRoute.authentication:type_name -> admin.v1.MCPRouteAuthentication
+	16, // 14: admin.v1.MCPRouteAuthentication.mode:type_name -> admin.v1.ClientAuthMode
+	12, // 15: admin.v1.MCPRouteAuthentication.grants:type_name -> admin.v1.MCPRouteGrant
+	0,  // 16: admin.v1.MCPRouteService.CreateMCPRoute:input_type -> admin.v1.CreateMCPRouteRequest
+	2,  // 17: admin.v1.MCPRouteService.GetMCPRoute:input_type -> admin.v1.GetMCPRouteRequest
+	4,  // 18: admin.v1.MCPRouteService.ListMCPRoutes:input_type -> admin.v1.ListMCPRoutesRequest
+	6,  // 19: admin.v1.MCPRouteService.UpdateMCPRoute:input_type -> admin.v1.UpdateMCPRouteRequest
+	8,  // 20: admin.v1.MCPRouteService.DeleteMCPRoute:input_type -> admin.v1.DeleteMCPRouteRequest
+	1,  // 21: admin.v1.MCPRouteService.CreateMCPRoute:output_type -> admin.v1.CreateMCPRouteReply
+	3,  // 22: admin.v1.MCPRouteService.GetMCPRoute:output_type -> admin.v1.GetMCPRouteReply
+	5,  // 23: admin.v1.MCPRouteService.ListMCPRoutes:output_type -> admin.v1.ListMCPRoutesReply
+	7,  // 24: admin.v1.MCPRouteService.UpdateMCPRoute:output_type -> admin.v1.UpdateMCPRouteReply
+	9,  // 25: admin.v1.MCPRouteService.DeleteMCPRoute:output_type -> admin.v1.DeleteMCPRouteReply
+	21, // [21:26] is the sub-list for method output_type
+	16, // [16:21] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_admin_v1_mcproute_proto_init() }
@@ -944,17 +1087,18 @@ func file_admin_v1_mcproute_proto_init() {
 		return
 	}
 	file_admin_v1_gateway_proto_init()
+	file_admin_v1_modelroute_proto_init()
 	file_admin_v1_mcproute_proto_msgTypes[0].OneofWrappers = []any{}
 	file_admin_v1_mcproute_proto_msgTypes[6].OneofWrappers = []any{}
 	file_admin_v1_mcproute_proto_msgTypes[10].OneofWrappers = []any{}
-	file_admin_v1_mcproute_proto_msgTypes[11].OneofWrappers = []any{}
+	file_admin_v1_mcproute_proto_msgTypes[13].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_admin_v1_mcproute_proto_rawDesc), len(file_admin_v1_mcproute_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

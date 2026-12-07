@@ -70,9 +70,11 @@ type modelCandidate struct {
 }
 
 type mcpCandidate struct {
-	unavailable bool
-	backend     MCPBackend
-	origin      *aidataplanev1.Origin
+	unavailable         bool
+	backend             MCPBackend
+	origin              *aidataplanev1.Origin
+	requireConsumerAuth bool
+	allowedConsumers    []string
 }
 
 type ruleKey struct {
@@ -369,9 +371,11 @@ func (v *entryConfig) addModelRule(rule *aidataplanev1.ModelRule, resources map[
 
 func (v *entryConfig) addMCPRoute(route *aidataplanev1.MCPRoute) {
 	candidate := mcpCandidate{
-		unavailable: route.GetUnavailable() != nil,
-		origin:      route.Origin,
-		backend:     MCPBackend{RouteName: route.Origin.Namespace + "/" + route.Origin.Name},
+		unavailable:         route.GetUnavailable() != nil,
+		origin:              route.Origin,
+		backend:             MCPBackend{RouteName: route.Origin.Namespace + "/" + route.Origin.Name},
+		requireConsumerAuth: route.GetRequireConsumerAuth(),
+		allowedConsumers:    route.GetAllowedConsumers(),
 	}
 	if target := route.GetTarget(); target != nil {
 		candidate.backend.NetworkBackendName = target.NetworkBackendName

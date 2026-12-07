@@ -6,6 +6,7 @@ import { errorMessage } from '../api/client';
 import { ResourceName } from '../components/ResourceName';
 import { Drawer } from '../components/ui';
 import {
+  isMCPRouteAuthRequired,
   isModelRouteAuthRequired,
   labels,
   timestamp,
@@ -21,6 +22,7 @@ import {
 } from '../domain/resources';
 import { credentialSummaryState } from '../domain/security';
 import { formatBaseURL } from '../domain/url';
+import { MCPRouteAccess } from './MCPRouteAccess';
 import { MCPRouteTest } from './MCPRouteTest';
 import { ModelRouteAccess } from './ModelRouteAccess';
 import { ModelRouteTest } from './ModelRouteTest';
@@ -466,8 +468,24 @@ function HTTPRouteDrawerBody({ namespace, route }: { namespace: string; route: H
 }
 
 function MCPRouteDrawerBody({ namespace, route }: { namespace: string; route: MCPRoute }) {
+  const requiresAuth = isMCPRouteAuthRequired(route);
+
   return (
     <>
+      <section className="drawer-section">
+        <h3>访问权限</h3>
+        <div className="kv-row">
+          <span>访问方式</span>
+          <strong>{requiresAuth ? '要求调用密钥' : '公开访问'}</strong>
+        </div>
+        {requiresAuth && (
+          <MCPRouteAccess
+            key={namespace}
+            namespace={namespace}
+            grants={route.authentication?.grants ?? []}
+          />
+        )}
+      </section>
       <MCPRouteTest
         key={`${namespace}/${route.name}/${route.version}`}
         namespace={namespace}

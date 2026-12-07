@@ -67,7 +67,6 @@ export default defineConfig({
             // 浏览器的 Origin 已通过同源检查，换成 Envoy 收到的 Host。
             upstream.setHeader('Origin', `http://${upstream.getHeader('Host')}`);
             upstream.removeHeader(developmentGateway.mcpHostHeader);
-            upstream.removeHeader('Authorization');
             upstream.removeHeader('Cookie');
           });
           proxy.on('proxyRes', (response) => {

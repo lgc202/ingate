@@ -40,7 +40,7 @@ export function mcpTestTarget(
   };
 }
 
-export async function createMCPTestClient(url: URL, hostHeader?: string) {
+export async function createMCPTestClient(url: URL, hostHeader?: string, callerKey?: string) {
   const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client');
   const client = new Client(
     { name: 'Ingate Console', version: '0.1.0' },
@@ -53,9 +53,13 @@ export async function createMCPTestClient(url: URL, hostHeader?: string) {
   let operation: AbortSignal | undefined;
   let status: number | undefined;
   let requestID: string | null = null;
+  const headers = new Headers();
+  if (hostHeader) headers.set(developmentGateway.mcpHostHeader, hostHeader);
+  if (callerKey) headers.set('Authorization', `Bearer ${callerKey}`);
+
   const transport = new StreamableHTTPClientTransport(url, {
     requestInit: {
-      headers: hostHeader ? { [developmentGateway.mcpHostHeader]: hostHeader } : undefined,
+      headers,
       cache: 'no-store',
       credentials: 'omit',
       redirect: 'error',

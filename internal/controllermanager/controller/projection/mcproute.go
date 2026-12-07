@@ -125,6 +125,15 @@ func mcpRouteToMySQL(route *gatewayv1alpha1.MCPRoute) mysql.MCPRoute {
 		})
 	}
 
+	if auth := route.Spec.Authentication; auth != nil {
+		result.Authentication = &mysql.MCPRouteAuthentication{Mode: string(auth.Mode)}
+		for _, grant := range auth.Grants {
+			result.Authentication.Grants = append(result.Authentication.Grants, mysql.MCPRouteGrant{
+				ConsumerName: grant.ConsumerName,
+			})
+		}
+	}
+
 	return result
 }
 

@@ -1002,9 +1002,13 @@ type MCPRoute struct {
 	//
 	//	*MCPRoute_Target
 	//	*MCPRoute_Unavailable
-	Outcome       isMCPRoute_Outcome `protobuf_oneof:"outcome"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Outcome isMCPRoute_Outcome `protobuf_oneof:"outcome"`
+	// require_consumer_auth 要求使用同命名空间的有效 ConsumerKey。
+	RequireConsumerAuth bool `protobuf:"varint,6,opt,name=require_consumer_auth,json=requireConsumerAuth,proto3" json:"require_consumer_auth,omitempty"`
+	// allowed_consumers 是受保护路由的调用方名单，空名单拒绝所有调用方。
+	AllowedConsumers []string `protobuf:"bytes,7,rep,name=allowed_consumers,json=allowedConsumers,proto3" json:"allowed_consumers,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *MCPRoute) Reset() {
@@ -1079,6 +1083,20 @@ func (x *MCPRoute) GetUnavailable() *emptypb.Empty {
 		if x, ok := x.Outcome.(*MCPRoute_Unavailable); ok {
 			return x.Unavailable
 		}
+	}
+	return nil
+}
+
+func (x *MCPRoute) GetRequireConsumerAuth() bool {
+	if x != nil {
+		return x.RequireConsumerAuth
+	}
+	return false
+}
+
+func (x *MCPRoute) GetAllowedConsumers() []string {
+	if x != nil {
+		return x.AllowedConsumers
 	}
 	return nil
 }
@@ -1231,7 +1249,7 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"\x06grants\x18\x03 \x03(\v2\x1f.aidataplane.v1.ModelRouteGrantB\t\xbaH\x06\x92\x01\x03\x10\x80\x01R\x06grants\"j\n" +
 	"\x0fModelRouteGrant\x12,\n" +
 	"\rconsumer_name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\fconsumerName\x12)\n" +
-	"\x06models\x18\x02 \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10\x80\x01\x18\x01\"\x04r\x02\x10\x01R\x06models\"\xb1\x02\n" +
+	"\x06models\x18\x02 \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10\x80\x01\x18\x01\"\x04r\x02\x10\x01R\x06models\"\xc4\x04\n" +
 	"\bMCPRoute\x12G\n" +
 	"\n" +
 	"entry_refs\x18\x01 \x03(\v2\x1e.aidataplane.v1.EntryReferenceB\b\xbaH\x05\x92\x01\x02\b\x01R\tentryRefs\x126\n" +
@@ -1239,7 +1257,10 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"\x04path\x18\x03 \x01(\tB\r\xbaH\n" +
 	"r\b\x10\x01\x18\x80\b:\x01/R\x04path\x123\n" +
 	"\x06target\x18\x04 \x01(\v2\x19.aidataplane.v1.MCPTargetH\x00R\x06target\x12:\n" +
-	"\vunavailable\x18\x05 \x01(\v2\x16.google.protobuf.EmptyH\x00R\vunavailableB\x10\n" +
+	"\vunavailable\x18\x05 \x01(\v2\x16.google.protobuf.EmptyH\x00R\vunavailable\x122\n" +
+	"\x15require_consumer_auth\x18\x06 \x01(\bR\x13requireConsumerAuth\x12>\n" +
+	"\x11allowed_consumers\x18\a \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10\x80\x01\x18\x01\"\x04r\x02\x10\x01R\x10allowedConsumers:\x9c\x01\xbaH\x98\x01\x1a\x95\x01\n" +
+	"(mcp_route.allowed_consumers_require_auth\x12(allowed consumers require authentication\x1a?size(this.allowed_consumers) == 0 || this.require_consumer_authB\x10\n" +
 	"\aoutcome\x12\x05\xbaH\x02\b\x01\"\xa2\x01\n" +
 	"\tMCPTarget\x129\n" +
 	"\x14network_backend_name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x12networkBackendName\x120\n" +

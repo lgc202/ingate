@@ -29,22 +29,24 @@ var (
 
 // CreateParams 保存创建 MCPRoute 所需的参数。
 type CreateParams struct {
-	Namespace   string
-	DisplayName string
-	ParentRefs  []gatewayv1alpha1.ParentReference
-	Path        *string
-	BackendRefs []gatewayv1alpha1.MCPBackendReference
+	Namespace      string
+	DisplayName    string
+	ParentRefs     []gatewayv1alpha1.ParentReference
+	Path           *string
+	BackendRefs    []gatewayv1alpha1.MCPBackendReference
+	Authentication *gatewayv1alpha1.MCPRouteAuthentication
 }
 
 // UpdateParams 保存完整替换 MCPRoute 可编辑配置所需的参数。
 type UpdateParams struct {
-	Namespace   string
-	Name        string
-	Version     string
-	DisplayName string
-	ParentRefs  []gatewayv1alpha1.ParentReference
-	Path        *string
-	BackendRefs []gatewayv1alpha1.MCPBackendReference
+	Namespace      string
+	Name           string
+	Version        string
+	DisplayName    string
+	ParentRefs     []gatewayv1alpha1.ParentReference
+	Path           *string
+	BackendRefs    []gatewayv1alpha1.MCPBackendReference
+	Authentication *gatewayv1alpha1.MCPRouteAuthentication
 }
 
 // ListParams 保存分页、展示名称包含匹配、Gateway 和后端精确筛选条件。
@@ -78,10 +80,11 @@ func (s *Service) Create(
 			Name:      "mcproute-" + strings.ToLower(rand.Text()),
 		},
 		Spec: gatewayv1alpha1.MCPRouteSpec{
-			DisplayName: params.DisplayName,
-			ParentRefs:  params.ParentRefs,
-			Path:        params.Path,
-			BackendRefs: params.BackendRefs,
+			DisplayName:    params.DisplayName,
+			ParentRefs:     params.ParentRefs,
+			Path:           params.Path,
+			BackendRefs:    params.BackendRefs,
+			Authentication: params.Authentication,
 		},
 	}
 
@@ -146,10 +149,11 @@ func (s *Service) Update(
 			ResourceVersion: params.Version,
 		},
 		Spec: gatewayv1alpha1.MCPRouteSpec{
-			DisplayName: params.DisplayName,
-			ParentRefs:  params.ParentRefs,
-			Path:        params.Path,
-			BackendRefs: params.BackendRefs,
+			DisplayName:    params.DisplayName,
+			ParentRefs:     params.ParentRefs,
+			Path:           params.Path,
+			BackendRefs:    params.BackendRefs,
+			Authentication: params.Authentication,
 		},
 	}
 

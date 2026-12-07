@@ -36,11 +36,12 @@ func (h *MCPRouteHandler) CreateMCPRoute(
 	req *adminv1.CreateMCPRouteRequest,
 ) (*adminv1.CreateMCPRouteReply, error) {
 	created, err := h.service.Create(ctx, mcprouteservice.CreateParams{
-		Namespace:   req.GetNamespace(),
-		DisplayName: req.GetDisplayName(),
-		ParentRefs:  mcpRouteParentsFromProto(req.GetParentRefs()),
-		Path:        req.Path,
-		BackendRefs: mcpRouteBackendRefsFromProto(req.GetBackendRefs()),
+		Namespace:      req.GetNamespace(),
+		DisplayName:    req.GetDisplayName(),
+		ParentRefs:     mcpRouteParentsFromProto(req.GetParentRefs()),
+		Path:           req.Path,
+		BackendRefs:    mcpRouteBackendRefsFromProto(req.GetBackendRefs()),
+		Authentication: mcpRouteAuthenticationFromProto(req.GetAuthentication()),
 	})
 	if err != nil {
 		return nil, toMCPRouteError(err)
@@ -93,13 +94,14 @@ func (h *MCPRouteHandler) UpdateMCPRoute(
 	req *adminv1.UpdateMCPRouteRequest,
 ) (*adminv1.UpdateMCPRouteReply, error) {
 	updated, err := h.service.Update(ctx, mcprouteservice.UpdateParams{
-		Namespace:   req.GetNamespace(),
-		DisplayName: req.GetDisplayName(),
-		Name:        req.GetName(),
-		Version:     req.GetVersion(),
-		ParentRefs:  mcpRouteParentsFromProto(req.GetParentRefs()),
-		Path:        req.Path,
-		BackendRefs: mcpRouteBackendRefsFromProto(req.GetBackendRefs()),
+		Namespace:      req.GetNamespace(),
+		DisplayName:    req.GetDisplayName(),
+		Name:           req.GetName(),
+		Version:        req.GetVersion(),
+		ParentRefs:     mcpRouteParentsFromProto(req.GetParentRefs()),
+		Path:           req.Path,
+		BackendRefs:    mcpRouteBackendRefsFromProto(req.GetBackendRefs()),
+		Authentication: mcpRouteAuthenticationFromProto(req.GetAuthentication()),
 	})
 	if err != nil {
 		return nil, toMCPRouteError(err)
@@ -141,14 +143,55 @@ func mcpRouteBackendRefsFromProto(refs []*adminv1.MCPBackendReference) []gateway
 	return result
 }
 
+func mcpRouteAuthenticationFromProto(auth *adminv1.MCPRouteAuthentication) *gatewayv1alpha1.MCPRouteAuthentication {
+	if auth == nil {
+		return nil
+	}
+
+	result := &gatewayv1alpha1.MCPRouteAuthentication{}
+	switch auth.GetMode() {
+	case adminv1.ClientAuthMode_CLIENT_AUTH_MODE_NONE:
+		result.Mode = gatewayv1alpha1.ClientAuthModeNone
+	case adminv1.ClientAuthMode_CLIENT_AUTH_MODE_REQUIRED:
+		result.Mode = gatewayv1alpha1.ClientAuthModeRequired
+	}
+
+	for _, grant := range auth.GetGrants() {
+		result.Grants = append(result.Grants, gatewayv1alpha1.MCPRouteGrant{ConsumerName: grant.GetConsumerName()})
+	}
+
+	return result
+}
+
+func mcpRouteAuthenticationToProto(auth *gatewayv1alpha1.MCPRouteAuthentication) *adminv1.MCPRouteAuthentication {
+	if auth == nil {
+		return nil
+	}
+
+	result := &adminv1.MCPRouteAuthentication{}
+	switch auth.Mode {
+	case gatewayv1alpha1.ClientAuthModeNone:
+		result.Mode = adminv1.ClientAuthMode_CLIENT_AUTH_MODE_NONE
+	case gatewayv1alpha1.ClientAuthModeRequired:
+		result.Mode = adminv1.ClientAuthMode_CLIENT_AUTH_MODE_REQUIRED
+	}
+
+	for _, grant := range auth.Grants {
+		result.Grants = append(result.Grants, &adminv1.MCPRouteGrant{ConsumerName: grant.ConsumerName})
+	}
+
+	return result
+}
+
 func mcpRouteToProto(route repository.MCPRouteInfo) *adminv1.MCPRoute {
 	result := &adminv1.MCPRoute{
-		Namespace:   route.Namespace,
-		Name:        route.Name,
-		DisplayName: route.DisplayName,
-		Path:        route.Path,
-		CreateTime:  timestamppb.New(route.CreateTime),
-		Version:     route.Version,
+		Namespace:      route.Namespace,
+		Name:           route.Name,
+		DisplayName:    route.DisplayName,
+		Path:           route.Path,
+		CreateTime:     timestamppb.New(route.CreateTime),
+		Version:        route.Version,
+		Authentication: mcpRouteAuthenticationToProto(route.Authentication),
 	}
 
 	for _, ref := range route.ParentRefs {
