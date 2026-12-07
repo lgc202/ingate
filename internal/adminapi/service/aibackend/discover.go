@@ -50,7 +50,7 @@ func (s *Service) DiscoverModels(
 		return nil, translateRepositoryError(err)
 	}
 
-	if s.backends == nil || aiBackend.BackendRef.Name == "" {
+	if aiBackend.BackendRef.Name == "" {
 		return nil, fmt.Errorf("%w: missing network backend reference", ErrDiscoveryUnavailable)
 	}
 
@@ -72,16 +72,16 @@ func (s *Service) DiscoverModels(
 		return nil, err
 	}
 
-	request, tlsServerName, err := buildDiscoveryRequest(ctx, aiBackend, backend, apiKey)
+	probeCtx, cancel := context.WithTimeout(ctx, discoveryTimeout)
+	defer cancel()
+
+	request, tlsServerName, err := buildDiscoveryRequest(probeCtx, aiBackend, backend, apiKey)
 	if err != nil {
 		return nil, err
 	}
 
-	probeCtx, cancel := context.WithTimeout(ctx, discoveryTimeout)
-	defer cancel()
-
 	client := s.newProbeClient(tlsServerName)
-	resp, err := client.Do(request.WithContext(probeCtx))
+	resp, err := client.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("%w: upstream request error", ErrDiscoveryFailed)
 	}
@@ -100,10 +100,6 @@ func (s *Service) DiscoverModels(
 }
 
 func (s *Service) resolveUpstreamAPIKey(ctx context.Context, namespace, aiBackendName string) (string, error) {
-	if s.policies == nil || s.credentials == nil {
-		return "", nil
-	}
-
 	matched, err := s.listPoliciesByTarget(ctx, namespace, map[string]struct{}{aiBackendName: {}})
 	if err != nil {
 		return "", translateRepositoryError(err)

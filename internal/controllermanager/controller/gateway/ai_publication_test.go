@@ -250,7 +250,7 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 	}}
 	authentication := &gatewayv1alpha1.MCPRouteAuthentication{
 		Mode:   gatewayv1alpha1.ClientAuthModeRequired,
-		Grants: []gatewayv1alpha1.MCPRouteGrant{{ConsumerName: consumerName}},
+		Grants: []gatewayv1alpha1.MCPRouteGrant{{ConsumerName: consumerName, Tools: []string{"search"}}},
 	}
 
 	fixtures.modelRoutes.Items[0].Spec.Rules[0].BackendRefs[0].ModelNameOverride = "code-v3"
@@ -269,7 +269,8 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 		withKey, keyErr := view.ResolveMCP(8080, hostName, "/mcp", authorization, now)
 
 		modelUpdated := modelErr == nil && current.ModelNameOverride == "code-v3" && current.TargetName != model.TargetName
-		grantApplied := errors.Is(noKeyErr, aiconfig.ErrConsumerUnauthorized) && keyErr == nil && withKey == mcp
+		grantApplied := errors.Is(noKeyErr, aiconfig.ErrConsumerUnauthorized) && keyErr == nil &&
+			withKey.TargetName == mcp.TargetName && withKey.RestrictsTools() && withKey.AllowsTool("search") && !withKey.AllowsTool("write")
 
 		return modelUpdated && grantApplied, nil
 	}); err != nil {
@@ -282,6 +283,21 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 
 	if retained, err := previous.ResolveMCP(8080, hostName, "/mcp", nil, time.Now()); err != nil || retained != mcp {
 		t.Errorf("ResolveMCP(captured before update) = (%+v, %v), want unchanged %+v", retained, err, mcp)
+	}
+
+	authentication.Grants[0].Tools = []string{"read"}
+	setTestResources(t, reconciler, fixtures)
+	if _, err := reconciler.Reconcile(ctx, sharedRequest()); err != nil {
+		t.Fatalf("Reconcile(change MCP tool scope) error = %v", err)
+	}
+
+	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
+		view, _ := loader.Capture()
+		resolved, err := view.ResolveMCP(8080, hostName, "/mcp", authorization, time.Now())
+
+		return err == nil && resolved.AllowsTool("read") && !resolved.AllowsTool("search"), nil
+	}); err != nil {
+		t.Fatalf("ResolveMCP(after native ADS scope change) did not apply the new tool list: %v", err)
 	}
 
 	authentication.Grants = nil

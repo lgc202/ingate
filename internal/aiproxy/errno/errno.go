@@ -53,8 +53,8 @@ var (
 	ErrMCPRouteNotFound = kratoserrors.NotFound("MCP_ROUTE_NOT_FOUND", "MCP route is not available at this entry")
 	// ErrMCPUnauthorized 表示受保护路由缺少有效调用方密钥。
 	ErrMCPUnauthorized = kratoserrors.Unauthorized("MCP_UNAUTHORIZED", "invalid or expired API key")
-	// ErrMCPForbidden 表示调用方没有当前路由的访问授权。
-	ErrMCPForbidden = kratoserrors.Forbidden("MCP_FORBIDDEN", "API key is not authorized for this MCP route")
+	// ErrMCPForbidden 表示调用方没有当前 MCP 请求的访问授权。
+	ErrMCPForbidden = kratoserrors.Forbidden("MCP_FORBIDDEN", "API key is not authorized for this MCP request")
 	// ErrMCPUnavailable 表示 MCP 配置或选中的后端不可用。
 	ErrMCPUnavailable = kratoserrors.ServiceUnavailable("MCP_UNAVAILABLE", "MCP service is unavailable")
 	// ErrRequestCanceled 表示请求已被取消。

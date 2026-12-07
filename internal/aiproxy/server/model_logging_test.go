@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -315,15 +314,7 @@ func readModelLog(t *testing.T, output io.Reader) modelLogRecord {
 
 func startModelLogLoader(t *testing.T) *aiconfig.Loader {
 	t.Helper()
-	data, err := os.ReadFile("../../pkg/aidataplane/testdata/v1.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	config, err := aidataplane.Decode(data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	config := configtest.LoadFixture(t, "../../pkg/aidataplane/testdata/v1.json")
 
 	source := configtest.New(t)
 	source.Publish(t, *config)
@@ -351,15 +342,8 @@ func newModelLoggingServer(
 ) http.Handler {
 	t.Helper()
 	client := &http.Client{Transport: transport}
-	model, err := handler.NewModelProxy(modelproxy.New(loader, client), 1024, logger)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	mcp, err := handler.NewMCPProxy(mcpproxy.New(loader, client), 1024, logger)
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := handler.NewModelProxy(modelproxy.New(loader, client), 1024, logger)
+	mcp := handler.NewMCPProxy(mcpproxy.New(loader, client), 1024, logger)
 
 	return New(testUnixListener(t), Handlers{ModelProxy: model, MCPProxy: mcp, ModelLogs: report}, logger)
 }

@@ -27,7 +27,6 @@ type httpRouteBinding struct {
 }
 
 type httpRouteParentResolution struct {
-	routeKey       client.ObjectKey
 	parentRef      gatewayv1alpha1.ParentReference
 	accepted       bool
 	reason         string
@@ -88,7 +87,6 @@ func (r *resolution) attachHTTPRouteParent(
 	used map[client.ObjectKey]bool,
 ) httpRouteParentResolution {
 	state := httpRouteParentResolution{
-		routeKey:  client.ObjectKey{Namespace: route.Namespace, Name: route.Name},
 		parentRef: parent,
 		reason:    "NoMatchingParent",
 		message:   "no accepted HTTP listener matches the parent reference",
@@ -146,15 +144,10 @@ func (r *resolution) bindHTTPRouteRules(
 
 func (r *Reconciler) updateHTTPRouteStatuses(
 	ctx context.Context,
-	routes []*httpRoute,
-	parents []httpRouteParentResolution,
+	statuses []*httpRouteStatus,
 ) error {
-	byKey := make(map[client.ObjectKey][]httpRouteParentResolution)
-	for _, parent := range parents {
-		byKey[parent.routeKey] = append(byKey[parent.routeKey], parent)
-	}
-
-	for _, compiled := range routes {
+	for _, status := range statuses {
+		compiled := status.route
 		key := client.ObjectKey{Namespace: compiled.Namespace, Name: compiled.Name}
 		var route gatewayv1alpha1.HTTPRoute
 		if err := r.client.Get(ctx, key, &route); err != nil {
@@ -170,8 +163,8 @@ func (r *Reconciler) updateHTTPRouteStatuses(
 			continue
 		}
 
-		desired := make([]gatewayv1alpha1.RouteParentStatus, 0, len(byKey[key]))
-		for _, state := range byKey[key] {
+		desired := make([]gatewayv1alpha1.RouteParentStatus, 0, len(status.parents))
+		for _, state := range status.parents {
 			parent := gatewayv1alpha1.RouteParentStatus{
 				ParentRef:      state.parentRef,
 				ControllerName: controllerName,

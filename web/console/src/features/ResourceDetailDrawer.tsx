@@ -1,13 +1,11 @@
 import { listenerProtocol } from '../domain/resources';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { discoverAIBackendModels, type DiscoveredModel } from '../api/resources';
 import { errorMessage } from '../api/client';
 import { ResourceName } from '../components/ResourceName';
-import { Drawer } from '../components/ui';
+import { Drawer, EditorSurface, Tabs } from '../components/ui';
 import {
-  isMCPRouteAuthRequired,
-  isModelRouteAuthRequired,
   labels,
   timestamp,
   title,
@@ -22,17 +20,26 @@ import {
 } from '../domain/resources';
 import { credentialSummaryState } from '../domain/security';
 import { formatBaseURL } from '../domain/url';
-import { MCPRouteAccess } from './MCPRouteAccess';
 import { MCPRouteTest } from './MCPRouteTest';
-import { ModelRouteAccess } from './ModelRouteAccess';
 import { ModelRouteTest } from './ModelRouteTest';
+import { RoutePermissions } from './RoutePermissions';
+
+export type RouteDetailTab = 'overview' | 'access' | 'trial';
+
+const routeTabs: { value: RouteDetailTab; label: string }[] = [
+  { value: 'overview', label: '概览' },
+  { value: 'access', label: '访问权限' },
+  { value: 'trial', label: '试调' },
+];
 
 export function ResourceDetailDrawer({
   namespace,
   kind,
   resource,
+  initialTab,
   onClose,
   onEdit,
+  onPermissionsSaved,
   onViewGatewayRoutes,
   onViewAIBackendRoutes,
   onViewBackendRoutes,
@@ -40,114 +47,175 @@ export function ResourceDetailDrawer({
   namespace: string;
   kind: Kind;
   resource: AnyResource;
+  initialTab: RouteDetailTab;
   onClose: () => void;
   onEdit: () => void;
+  onPermissionsSaved: (resource: ModelRoute | MCPRoute) => void;
   onViewGatewayRoutes?: (gateway: Gateway) => void;
   onViewAIBackendRoutes?: (model: AIBackend) => void;
   onViewBackendRoutes?: (backend: Backend, targetKind: 'http-routes' | 'mcp-routes') => void;
 }) {
-  const modelRoute = kind === 'model-routes' ? (resource as ModelRoute) : undefined;
-  const mcpRoute = kind === 'mcp-routes' ? (resource as MCPRoute) : undefined;
-  const [testingRoute, setTestingRoute] = useState('');
-  const testing = !!modelRoute && testingRoute === modelRoute.name;
+  if (kind === 'model-routes' || kind === 'mcp-routes') {
+    return (
+      <AIRouteDetail
+        routeProps={
+          kind === 'model-routes'
+            ? { kind, route: resource as ModelRoute }
+            : { kind, route: resource as MCPRoute }
+        }
+        initialTab={initialTab}
+        onClose={onClose}
+        onEdit={onEdit}
+        onPermissionsSaved={onPermissionsSaved}
+      />
+    );
+  }
 
   return (
     <Drawer
       namespace={namespace}
-      title={testing ? `${title(resource)} · 测试调用` : title(resource)}
+      title={title(resource)}
       onClose={onClose}
       footer={
-        testing ? (
-          <button type="button" className="button" onClick={() => setTestingRoute('')}>
-            返回详情
+        <>
+          <button type="button" className="button" onClick={onClose}>
+            关闭
           </button>
-        ) : (
-          <>
-            <button type="button" className="button" onClick={onClose}>
-              关闭
-            </button>
-            <button type="button" className="button primary" onClick={onEdit}>
-              编辑{labels[kind]}
-            </button>
-          </>
-        )
+          <button type="button" className="button primary" onClick={onEdit}>
+            编辑{labels[kind]}
+          </button>
+        </>
       }
     >
       <div className="drawer-detail">
-        {!testing && (
-          <>
-            {!mcpRoute && (
-              <div className="kv-list">
-                <div className="kv-row">
-                  <span>类型</span>
-                  <strong>{labels[kind]}</strong>
-                </div>
-                <div className="kv-row">
-                  <span>创建时间</span>
-                  <strong className="mono">{timestamp(resource.createTime)}</strong>
-                </div>
-              </div>
-            )}
-
-            {kind === 'gateways' && (
-              <GatewayDrawerBody gateway={resource as Gateway} onViewRoutes={onViewGatewayRoutes} />
-            )}
-            {kind === 'backends' && (
-              <BackendDrawerBody backend={resource as Backend} onViewRoutes={onViewBackendRoutes} />
-            )}
-            {kind === 'ai-backends' && (
-              <AIBackendDrawerBody
-                model={resource as AIBackend}
-                onViewRoutes={onViewAIBackendRoutes}
-              />
-            )}
-            {modelRoute && (
-              <>
-                {isModelRouteAuthRequired(modelRoute) ? (
-                  <ModelRouteAccess route={modelRoute} />
-                ) : (
-                  <p className="muted">公开访问</p>
-                )}
-                <ModelRouteDrawerBody namespace={namespace} route={modelRoute} />
-              </>
-            )}
-            {kind === 'http-routes' && (
-              <HTTPRouteDrawerBody namespace={namespace} route={resource as HTTPRoute} />
-            )}
-            {mcpRoute && <MCPRouteDrawerBody namespace={namespace} route={mcpRoute} />}
-          </>
+        <div className="kv-list">
+          <div className="kv-row">
+            <span>类型</span>
+            <strong>{labels[kind]}</strong>
+          </div>
+          <div className="kv-row">
+            <span>创建时间</span>
+            <strong className="mono">{timestamp(resource.createTime)}</strong>
+          </div>
+        </div>
+        {kind === 'gateways' && (
+          <GatewayDrawerBody gateway={resource as Gateway} onViewRoutes={onViewGatewayRoutes} />
         )}
-        {modelRoute && (
-          <ModelRouteTest
-            key={`${namespace}/${modelRoute.name}/${modelRoute.version}`}
-            namespace={namespace}
-            route={modelRoute}
-            testing={testing}
-            onTest={() => setTestingRoute(modelRoute.name)}
-          />
+        {kind === 'backends' && (
+          <BackendDrawerBody backend={resource as Backend} onViewRoutes={onViewBackendRoutes} />
         )}
-
-        {!testing && (
-          <details className="technical">
-            <summary>技术标识</summary>
-            <dl>
-              <dt>命名空间</dt>
-              <dd>{resource.namespace}</dd>
-              <dt>稳定标识</dt>
-              <dd>{resource.name}</dd>
-              <dt>版本</dt>
-              <dd>{resource.version}</dd>
-              {mcpRoute && (
-                <>
-                  <dt>创建时间</dt>
-                  <dd>{timestamp(resource.createTime)}</dd>
-                </>
-              )}
-            </dl>
-          </details>
+        {kind === 'ai-backends' && (
+          <AIBackendDrawerBody model={resource as AIBackend} onViewRoutes={onViewAIBackendRoutes} />
         )}
+        {kind === 'http-routes' && (
+          <HTTPRouteDrawerBody namespace={namespace} route={resource as HTTPRoute} />
+        )}
+        <TechnicalDetails resource={resource} />
       </div>
     </Drawer>
+  );
+}
+
+function AIRouteDetail({
+  routeProps,
+  initialTab,
+  onClose,
+  onEdit,
+  onPermissionsSaved,
+}: {
+  routeProps: { kind: 'model-routes'; route: ModelRoute } | { kind: 'mcp-routes'; route: MCPRoute };
+  initialTab: RouteDetailTab;
+  onClose: () => void;
+  onEdit: () => void;
+  onPermissionsSaved: (route: ModelRoute | MCPRoute) => void;
+}) {
+  const [tab, setTab] = useState(initialTab);
+  const id = useId();
+  const { route, kind } = routeProps;
+  const { namespace } = route;
+
+  return (
+    <EditorSurface
+      mode="page"
+      title={title(route)}
+      subtitle={routeProps.kind === 'mcp-routes' ? (routeProps.route.path ?? '/mcp') : undefined}
+      breadcrumbs={[{ label: '路由', onClick: onClose }, { label: labels[kind] }]}
+      namespace={namespace}
+      onClose={onClose}
+    >
+      <Tabs
+        label="路由详情"
+        panelId={id}
+        idPrefix={id}
+        items={routeTabs}
+        value={tab}
+        onChange={setTab}
+      />
+      <section
+        className="drawer-detail route-detail-panel"
+        role="tabpanel"
+        id={id}
+        aria-labelledby={id + '-' + tab}
+      >
+        {tab === 'overview' && (
+          <>
+            <div className="drawer-section-head">
+              <h2>转发配置</h2>
+              <button type="button" className="button small" onClick={onEdit}>
+                编辑路由
+              </button>
+            </div>
+            {routeProps.kind === 'model-routes' ? (
+              <ModelRouteDrawerBody namespace={namespace} route={routeProps.route} />
+            ) : (
+              <MCPRouteDrawerBody namespace={namespace} route={routeProps.route} />
+            )}
+          </>
+        )}
+        {tab === 'access' && <RoutePermissions {...routeProps} onSaved={onPermissionsSaved} />}
+        {routeProps.kind === 'model-routes' && tab !== 'access' && (
+          <ModelRouteTest
+            key={route.version}
+            namespace={namespace}
+            route={routeProps.route}
+            testing={tab === 'trial'}
+            onTest={() => setTab('trial')}
+          />
+        )}
+        {routeProps.kind === 'mcp-routes' && tab === 'trial' && (
+          <MCPRouteTest key={route.version} namespace={namespace} route={routeProps.route} />
+        )}
+        {tab === 'overview' && <TechnicalDetails resource={route} showCreationTime />}
+      </section>
+    </EditorSurface>
+  );
+}
+
+function TechnicalDetails({
+  resource,
+  showCreationTime,
+}: {
+  resource: AnyResource;
+  showCreationTime?: boolean;
+}) {
+  return (
+    <details className="technical">
+      <summary>技术标识</summary>
+      <dl>
+        <dt>命名空间</dt>
+        <dd>{resource.namespace}</dd>
+        <dt>稳定标识</dt>
+        <dd>{resource.name}</dd>
+        <dt>版本</dt>
+        <dd>{resource.version}</dd>
+        {showCreationTime && (
+          <>
+            <dt>创建时间</dt>
+            <dd>{timestamp(resource.createTime)}</dd>
+          </>
+        )}
+      </dl>
+    </details>
   );
 }
 
@@ -468,29 +536,8 @@ function HTTPRouteDrawerBody({ namespace, route }: { namespace: string; route: H
 }
 
 function MCPRouteDrawerBody({ namespace, route }: { namespace: string; route: MCPRoute }) {
-  const requiresAuth = isMCPRouteAuthRequired(route);
-
   return (
     <>
-      <section className="drawer-section">
-        <h3>访问权限</h3>
-        <div className="kv-row">
-          <span>访问方式</span>
-          <strong>{requiresAuth ? '要求调用密钥' : '公开访问'}</strong>
-        </div>
-        {requiresAuth && (
-          <MCPRouteAccess
-            key={namespace}
-            namespace={namespace}
-            grants={route.authentication?.grants ?? []}
-          />
-        )}
-      </section>
-      <MCPRouteTest
-        key={`${namespace}/${route.name}/${route.version}`}
-        namespace={namespace}
-        route={route}
-      />
       <ParentRefsList namespace={namespace} parents={route.parentRefs} />
       <section className="drawer-section">
         <h3>MCP 转发</h3>

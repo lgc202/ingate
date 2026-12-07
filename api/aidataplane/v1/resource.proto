@@ -155,10 +155,13 @@ message ModelRouteGrant {
 
 // MCPRoute 对应单个 MCPRoute 对象，不包含聚合、会话或工具状态。
 message MCPRoute {
+  reserved 7;
+  reserved "allowed_consumers";
+
   option (buf.validate.message).cel = {
-    id: "mcp_route.allowed_consumers_require_auth"
-    message: "allowed consumers require authentication"
-    expression: "size(this.allowed_consumers) == 0 || this.require_consumer_auth"
+    id: "mcp_route.grants_require_auth"
+    message: "grants require authentication"
+    expression: "size(this.grants) == 0 || this.require_consumer_auth"
   };
 
   repeated EntryReference entry_refs = 1 [(buf.validate.field).repeated.min_items = 1];
@@ -175,12 +178,18 @@ message MCPRoute {
   }
   // require_consumer_auth 要求使用同命名空间的有效 ConsumerKey。
   bool require_consumer_auth = 6;
-  // allowed_consumers 是受保护路由的调用方名单，空名单拒绝所有调用方。
-  repeated string allowed_consumers = 7 [(buf.validate.field).repeated = {
+  // grants 是受保护路由的授权，空名单拒绝所有调用方。
+  repeated MCPRouteGrant grants = 8 [(buf.validate.field).repeated.max_items = 128];
+}
+
+// MCPRouteGrant 保存一个调用方的工具范围。省略 tools 时授权整条路由。
+message MCPRouteGrant {
+  string consumer_name = 1 [(buf.validate.field).string.min_len = 1];
+  repeated string tools = 2 [(buf.validate.field).repeated = {
     max_items: 128
     unique: true
     items: {
-      string: {min_len: 1}
+      string: {min_len: 1, max_len: 128, pattern: "^[A-Za-z0-9_.-]+$"}
     }
   }];
 }

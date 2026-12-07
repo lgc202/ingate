@@ -2,14 +2,14 @@ package aidataplane
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
 	"k8s.io/utils/ptr"
 )
 
-func TestEncodeInvalidConfig(t *testing.T) {
+func TestValidateInvalidConfig(t *testing.T) {
 	tests := []struct {
 		name   string
 		change func(*Config)
@@ -295,19 +295,18 @@ func TestEncodeInvalidConfig(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c, _ := loadFixture(t)
+			c := loadFixture(t)
 			tt.change(&c)
 
-			data, err := Encode(c)
-			if err == nil || data != nil {
-				t.Errorf("Encode(%s) data/error = %s/%v, want nil data and validation error", tt.name, data, err)
+			if err := Validate(c); err == nil {
+				t.Errorf("Validate(%s) error = nil, want validation error", tt.name)
 			}
 		})
 	}
 }
 
-func TestEncodeUnavailableBackends(t *testing.T) {
-	c, _ := loadFixture(t)
+func TestValidateUnavailableBackends(t *testing.T) {
+	c := loadFixture(t)
 	host := &c.Listeners[0].Hosts[0]
 	host.Hostname = ptr.To("")
 	host.ModelRoutes[0].Headers = []HeaderMatch{}
@@ -316,31 +315,39 @@ func TestEncodeUnavailableBackends(t *testing.T) {
 	c.Backends = []Backend{}
 	c.NetworkBackends = []NetworkBackend{}
 
-	data, err := Encode(c)
-	if err != nil {
-		t.Fatalf("Encode(unavailable targets and catch-all) error = %v", err)
-	}
-
-	var decoded Config
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		t.Fatalf("Unmarshal(unavailable targets and catch-all) error = %v", err)
-	}
-
-	c.Revision = decoded.Revision
-	if diff := cmp.Diff(c, decoded); diff != "" {
-		t.Errorf("Encode(unavailable targets and catch-all) changed retained routes (-want +got):\n%s", diff)
+	if err := Validate(c); err != nil {
+		t.Fatalf("Validate(unavailable targets and catch-all) error = %v, want nil", err)
 	}
 }
 
-func TestEncodeIPAddresses(t *testing.T) {
+func TestValidateIPAddresses(t *testing.T) {
 	for _, address := range []string{"192.0.2.1", "2001:db8::1"} {
 		t.Run(address, func(t *testing.T) {
-			c, _ := loadFixture(t)
+			c := loadFixture(t)
 			c.NetworkBackends[0].Endpoints[0].Address = address
 
-			if _, err := Encode(c); err != nil {
-				t.Errorf("Encode(address %q) error = %v, want nil", address, err)
+			if err := Validate(c); err != nil {
+				t.Errorf("Validate(address %q) error = %v, want nil", address, err)
 			}
 		})
 	}
+}
+
+func loadFixture(t *testing.T) Config {
+	t.Helper()
+	data, err := os.ReadFile("testdata/v1.json")
+	if err != nil {
+		t.Fatalf("ReadFile(testdata/v1.json) error = %v", err)
+	}
+
+	var config Config
+	if err := json.Unmarshal(data, &config); err != nil {
+		t.Fatalf("Unmarshal(testdata/v1.json) error = %v", err)
+	}
+
+	if err := Validate(config); err != nil {
+		t.Fatalf("Validate(testdata/v1.json) error = %v", err)
+	}
+
+	return config
 }

@@ -29,18 +29,14 @@ type MCPProxyHandler struct {
 	logger              *slog.Logger
 }
 
-// NewMCPProxy 保存已构造的 MCP 用例和明确的请求体字节上限，不设置猜测性的默认值。
+// NewMCPProxy 保存已构造的 MCP 用例和已校验的请求体字节上限，不设置猜测性的默认值。
 // 请求错误与流写回使用注入的组件 Logger，不修改或依赖全局 Logger。
 func NewMCPProxy(
 	service *mcpproxy.Service,
 	maxRequestBodyBytes int64,
 	logger *slog.Logger,
-) (*MCPProxyHandler, error) {
-	if maxRequestBodyBytes <= 0 {
-		return nil, errors.New("MCP request body limit must be positive")
-	}
-
-	return &MCPProxyHandler{service: service, maxRequestBodyBytes: maxRequestBodyBytes, logger: logger}, nil
+) *MCPProxyHandler {
+	return &MCPProxyHandler{service: service, maxRequestBodyBytes: maxRequestBodyBytes, logger: logger}
 }
 
 // Forward 使用 Kratos 原生 HTTP Handler 签名，保留普通响应和流式响应的写入接口。
@@ -56,6 +52,14 @@ func (h *MCPProxyHandler) Forward(ctx kratoshttp.Context) error {
 		public, ok := errors.AsType[*kratoserrors.Error](err)
 		if !ok {
 			public = errno.ErrInternal
+		}
+
+		// 错误在此最终消费并写为 JSON-RPC 响应，不再继续返回；只在此处记录一次故障原因。
+		switch {
+		case errors.Is(public, errno.ErrMCPForwardFailed):
+			h.logger.ErrorContext(ctx, "AI Proxy MCP forwarding failed", "err", err)
+		case !ok || errors.Is(public, errno.ErrInternal):
+			h.logger.ErrorContext(ctx, "AI Proxy MCP request failed", "err", err)
 		}
 
 		code := mcpprotocol.CodeInvalidRequest
@@ -79,7 +83,7 @@ func (h *MCPProxyHandler) forwardRequest(
 	request *http.Request,
 ) error {
 	if err := ctx.Err(); err != nil {
-		return toMCPTransportError(ctx, err, h.logger)
+		return toMCPTransportError(err)
 	}
 
 	entry, ok := entryFromContext(ctx)
@@ -106,7 +110,7 @@ func (h *MCPProxyHandler) forwardRequest(
 		}
 
 		if err := ctx.Err(); err != nil {
-			return toMCPTransportError(ctx, err, h.logger)
+			return toMCPTransportError(err)
 		}
 
 		return errno.ErrMCPRequestReadFailed.WithCause(err)
@@ -127,7 +131,7 @@ func (h *MCPProxyHandler) forwardRequest(
 			return nil
 		}
 
-		return toMCPTransportError(ctx, err, h.logger)
+		return toMCPTransportError(err)
 	}
 
 	if err := writeUpstreamResponse(ctx, response, upstream, h.logger); err != nil {
@@ -215,7 +219,7 @@ func httpAuthority(scheme, authority string) (string, uint64, bool) {
 	return host, port, true
 }
 
-func toMCPTransportError(ctx context.Context, err error, logger *slog.Logger) error {
+func toMCPTransportError(err error) error {
 	switch {
 	case errors.Is(err, mcpproxy.ErrUnauthorized):
 		return errno.ErrMCPUnauthorized.WithCause(err)
@@ -230,11 +234,8 @@ func toMCPTransportError(ctx context.Context, err error, logger *slog.Logger) er
 	case errors.Is(err, context.DeadlineExceeded):
 		return errno.ErrDeadlineExceeded.WithCause(err)
 	case errors.Is(err, mcpproxy.ErrForwardFailed):
-		logger.ErrorContext(ctx, "AI Proxy MCP forwarding failed", "err", err)
 		return errno.ErrMCPForwardFailed.WithCause(err)
 	default:
-		// 未知错误只在此入站边界记录；Service 不打印，Server 只编码安全的公开结果。
-		logger.ErrorContext(ctx, "AI Proxy MCP request failed", "err", err)
 		return errno.ErrInternal.WithCause(err)
 	}
 }

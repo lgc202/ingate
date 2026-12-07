@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,22 +32,20 @@ func TestCompileAIGolden(t *testing.T) {
 		t.Fatalf("ReadFile(AI golden) error = %v", err)
 	}
 
-	var compact bytes.Buffer
-	if err := json.Compact(&compact, golden); err != nil {
-		t.Fatalf("Compact(AI golden) error = %v", err)
+	var want aidataplane.Config
+	if err := json.Unmarshal(golden, &want); err != nil {
+		t.Fatalf("Unmarshal(AI golden) error = %v", err)
 	}
 
-	data, err := encodeTestAI(snapshot)
+	got, err := compileAI(snapshot.compiled())
 	if err != nil {
-		t.Fatalf("encodeTestAI(golden) error = %v", err)
+		t.Fatalf("compileAI(golden) error = %v", err)
 	}
 
-	if !bytes.Equal(data, compact.Bytes()) {
-		t.Errorf("encodeTestAI(golden) = %s, want %s", data, compact.Bytes())
-	}
+	assertAIContent(t, want, got)
 
 	if diff := cmp.Diff(before, snapshot, cmp.AllowUnexported(resourceFixtures{})); diff != "" {
-		t.Errorf("encodeTestAI(golden) changed snapshot (-want +got):\n%s", diff)
+		t.Errorf("compileAI(golden) changed snapshot (-want +got):\n%s", diff)
 	}
 }
 
@@ -363,10 +360,7 @@ func TestCompileAIRouteRemoval(t *testing.T) {
 
 func TestCompileAIUnrelatedChanges(t *testing.T) {
 	snapshot := aiResourceSnapshot()
-	before, err := encodeTestAI(snapshot)
-	if err != nil {
-		t.Fatalf("encodeTestAI(original) error = %v", err)
-	}
+	before := compiledAIConfig(t, snapshot)
 
 	snapshot.gateways.Items[0].ResourceVersion = "new"
 	snapshot.aiBackends.Items[0].Spec.DisplayName = "renamed"
@@ -380,14 +374,8 @@ func TestCompileAIUnrelatedChanges(t *testing.T) {
 	snapshot.httpRoutes.Items = []gatewayv1alpha1.HTTPRoute{routeResource("ordinary", 1, "public", "api", "http-only", gatewayv1alpha1.PathMatchPrefix)}
 	snapshot.gateways.Items[0].Spec.Listeners = append(snapshot.gateways.Items[0].Spec.Listeners, listener("http-only", 9090, ""))
 
-	after, err := encodeTestAI(snapshot)
-	if err != nil {
-		t.Fatalf("encodeTestAI(unrelated changes) error = %v", err)
-	}
-
-	if !bytes.Equal(before, after) {
-		t.Errorf("encodeTestAI(unrelated changes) = %s, want unchanged payload %s", after, before)
-	}
+	after := compiledAIConfig(t, snapshot)
+	assertAIContent(t, before, after)
 }
 
 func TestCompileAISharedDataPlaneAndDeterminism(t *testing.T) {
@@ -415,11 +403,6 @@ func TestCompileAISharedDataPlaneAndDeterminism(t *testing.T) {
 		{Address: "a.example.com", Port: 8081, Weight: 1},
 	}
 	beforeEndpoints := slices.Clone(snapshot.backends.Items[0].Spec.Endpoints)
-
-	data, err := encodeTestAI(snapshot)
-	if err != nil {
-		t.Fatalf("encodeTestAI(shared data plane) error = %v", err)
-	}
 
 	got := compiledAIConfig(t, snapshot)
 
@@ -473,14 +456,8 @@ func TestCompileAISharedDataPlaneAndDeterminism(t *testing.T) {
 			slices.Reverse(snapshot.backends.Items[j].Spec.Endpoints)
 		}
 
-		repeated, err := encodeTestAI(snapshot)
-		if err != nil {
-			t.Fatalf("encodeTestAI(reordered snapshot %d) error = %v", i, err)
-		}
-
-		if !bytes.Equal(data, repeated) {
-			t.Errorf("encodeTestAI(reordered snapshot %d) = %s, want %s", i, repeated, data)
-		}
+		repeated := compiledAIConfig(t, snapshot)
+		assertAIContent(t, got, repeated)
 	}
 }
 
@@ -588,9 +565,8 @@ func TestCompileAIInvalidInputs(t *testing.T) {
 			snapshot := aiResourceSnapshot()
 			tt.change(&snapshot)
 
-			data, err := encodeTestAI(snapshot)
-			if err == nil || data != nil {
-				t.Errorf("encodeTestAI(%s) data/error = %s/%v, want nil data and error", tt.name, data, err)
+			if _, err := compileAI(snapshot.compiled()); err == nil {
+				t.Errorf("compileAI(%s) error = nil, want validation error", tt.name)
 			}
 		})
 	}
@@ -600,10 +576,10 @@ func TestCompileAIPathError(t *testing.T) {
 	snapshot := aiResourceSnapshot()
 	snapshot.aiBackends.Items[0].Spec.Schema.Prefix = "%zz"
 
-	_, err := encodeTestAI(snapshot)
+	_, err := compileAI(snapshot.compiled())
 
 	if _, ok := errors.AsType[*url.Error](err); !ok {
-		t.Errorf("encodeTestAI(prefix %%zz) error = %v, want wrapped *url.Error", err)
+		t.Errorf("compileAI(prefix %%zz) error = %v, want wrapped *url.Error", err)
 	}
 }
 
@@ -705,39 +681,21 @@ func compileAI(snapshot resources) (aidataplane.Config, error) {
 	return config, nil
 }
 
-// encodeTestAI 验证纯编译结果可以按共享契约编码，不在生产编译路径往返 JSON。
-func encodeTestAI(snapshot resourceFixtures) ([]byte, error) {
-	config, err := compileAI(snapshot.compiled())
-	if err != nil {
-		return nil, err
-	}
-
-	return aidataplane.Encode(config)
-}
-
 func compiledAIConfig(t *testing.T, snapshot resourceFixtures) aidataplane.Config {
 	t.Helper()
 
-	data, err := encodeTestAI(snapshot)
+	config, err := compileAI(snapshot.compiled())
 	if err != nil {
-		t.Fatalf("encodeTestAI() error = %v", err)
+		t.Fatalf("compileAI() error = %v", err)
 	}
 
-	config, err := aidataplane.Decode(data)
-	if err != nil || config == nil {
-		t.Fatalf("Decode(encodeTestAI()) config/error = %+v/%v, want complete config and nil error", config, err)
-	}
-
-	return *config
+	return config
 }
 
-// assertAIContent 比较完整业务内容；Decode 已验证各自 revision 与内容一致。
 func assertAIContent(t *testing.T, want, got aidataplane.Config) {
 	t.Helper()
 
-	want.Revision = ""
-	got.Revision = ""
 	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("encodeTestAI() content mismatch (-want +got):\n%s", diff)
+		t.Errorf("compileAI() content mismatch (-want +got):\n%s", diff)
 	}
 }

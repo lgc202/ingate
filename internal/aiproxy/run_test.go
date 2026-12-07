@@ -192,15 +192,7 @@ func TestAppStopTimeoutCancelsOpenStream(t *testing.T) {
 	peer.Start()
 	t.Cleanup(peer.Close)
 	ingress := unixListener(t, "ingress.sock")
-	data, err := os.ReadFile("../pkg/aidataplane/testdata/v1.json")
-	if err != nil {
-		t.Fatalf("ReadFile(shutdown config fixture) error = %v", err)
-	}
-
-	compiled, err := aidataplane.Decode(data)
-	if err != nil {
-		t.Fatalf("Decode(shutdown config) error = %v", err)
-	}
+	compiled := configtest.LoadFixture(t, "../pkg/aidataplane/testdata/v1.json")
 
 	source := configtest.New(t)
 	source.Publish(t, *compiled)

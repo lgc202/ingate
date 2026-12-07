@@ -1,6 +1,5 @@
 {
   "formatVersion": "v1",
-  "revision": "29e071533c8e5e4bb2f5c78460aeacd14bad01ffe4e7ee0a5450e5ab23a3cc0a",
   "listeners": [
     {
       "port": 8080,

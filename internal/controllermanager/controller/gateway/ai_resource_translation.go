@@ -163,7 +163,7 @@ func (s aiResourceSource) same(previous aiResourceSource) bool {
 	if previous.mcp == nil || compareMeta(s.mcp.ObjectMeta, previous.mcp.ObjectMeta) != 0 ||
 		s.mcp.match.Path != previous.mcp.match.Path || s.mcpBackend != previous.mcpBackend || s.mcpTarget != previous.mcpTarget ||
 		s.mcp.requireConsumerAuth != previous.mcp.requireConsumerAuth ||
-		!slices.Equal(s.mcp.allowedConsumers, previous.mcp.allowedConsumers) {
+		!slices.EqualFunc(s.mcp.grants, previous.mcp.grants, sameMCPRouteGrant) {
 		return false
 	}
 
@@ -258,8 +258,14 @@ func (s aiResourceSource) compile(name string) *aidataplanev1.Resource {
 		EntryRefs:           refs,
 		Outcome:             &aidataplanev1.MCPRoute_Unavailable{Unavailable: &emptypb.Empty{}},
 		RequireConsumerAuth: s.mcp.requireConsumerAuth,
-		AllowedConsumers:    s.mcp.allowedConsumers,
 	}
+	for _, grant := range s.mcp.grants {
+		compiled.Grants = append(compiled.Grants, &aidataplanev1.MCPRouteGrant{
+			ConsumerName: grant.ConsumerName,
+			Tools:        grant.Tools,
+		})
+	}
+
 	if s.mcpBackend != "" {
 		compiled.Outcome = &aidataplanev1.MCPRoute_Target{Target: &aidataplanev1.MCPTarget{
 			NetworkBackendName: s.mcpBackend,
@@ -293,4 +299,8 @@ func sameConsumerKey(a, b *compiledConsumerKey) bool {
 
 func sameModelRouteGrant(a, b gatewayv1alpha1.ModelRouteGrant) bool {
 	return a.ConsumerName == b.ConsumerName && slices.Equal(a.Models, b.Models)
+}
+
+func sameMCPRouteGrant(a, b gatewayv1alpha1.MCPRouteGrant) bool {
+	return a.ConsumerName == b.ConsumerName && slices.Equal(a.Tools, b.Tools)
 }

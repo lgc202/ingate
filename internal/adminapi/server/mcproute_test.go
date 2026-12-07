@@ -98,7 +98,7 @@ func TestCreateMCPRouteReturnsSavedStateHTTP(t *testing.T) {
 				BackendRefs: []*adminv1.MCPBackendReference{{Name: "network", Path: tt.backendPath}},
 				Authentication: &adminv1.MCPRouteAuthentication{
 					Mode:   adminv1.ClientAuthMode_CLIENT_AUTH_MODE_REQUIRED,
-					Grants: []*adminv1.MCPRouteGrant{{ConsumerName: "caller"}},
+					Grants: []*adminv1.MCPRouteGrant{{ConsumerName: "caller", Tools: []string{"search"}}},
 				},
 			}
 			reply, err := adminv1.NewMCPRouteServiceHTTPClient(httpClient).CreateMCPRoute(t.Context(), request)

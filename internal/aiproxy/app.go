@@ -112,24 +112,19 @@ func NewHTTPServer(
 	logger *slog.Logger,
 	report server.ModelLogReporter,
 ) (*kratoshttp.Server, func(), error) {
+	if maxRequestBodyBytes <= 0 {
+		return nil, nil, errors.New("request body limit must be positive")
+	}
+
 	client, err := envoyclient.New(egressSocket)
 	if err != nil {
 		return nil, nil, fmt.Errorf("create Envoy HTTP client: %w", err)
 	}
 
 	service := modelproxy.New(loader, client)
-	modelProxyHandler, err := handler.NewModelProxy(service, maxRequestBodyBytes, logger)
-	if err != nil {
-		client.CloseIdleConnections()
-		return nil, nil, fmt.Errorf("create model handler: %w", err)
-	}
-
+	modelProxyHandler := handler.NewModelProxy(service, maxRequestBodyBytes, logger)
 	mcpService := mcpproxy.New(loader, client)
-	mcpProxyHandler, err := handler.NewMCPProxy(mcpService, maxRequestBodyBytes, logger)
-	if err != nil {
-		client.CloseIdleConnections()
-		return nil, nil, fmt.Errorf("create MCP handler: %w", err)
-	}
+	mcpProxyHandler := handler.NewMCPProxy(mcpService, maxRequestBodyBytes, logger)
 
 	httpServer := server.New(listener, server.Handlers{
 		ModelProxy: modelProxyHandler, MCPProxy: mcpProxyHandler, ModelLogs: report,

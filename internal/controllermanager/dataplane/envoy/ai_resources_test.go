@@ -2,6 +2,7 @@ package envoy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"sync"
@@ -300,12 +301,16 @@ func aiFixture(t *testing.T) aidataplane.Config {
 		t.Fatalf("ReadFile(AI golden) error = %v", err)
 	}
 
-	config, err := aidataplane.Decode(data)
-	if err != nil {
-		t.Fatalf("Decode(AI golden) error = %v", err)
+	var config aidataplane.Config
+	if err := json.Unmarshal(data, &config); err != nil {
+		t.Fatalf("Unmarshal(AI golden) error = %v", err)
 	}
 
-	return *config
+	if err := aidataplane.Validate(config); err != nil {
+		t.Fatalf("Validate(AI golden) error = %v", err)
+	}
+
+	return config
 }
 
 // buildAIResources 让既有资源契约测试覆盖生产转换的首次构建，而非只验证参考实现。

@@ -190,19 +190,6 @@ func TestMCPProxyHandlerMiddlewarePrecedesRead(t *testing.T) {
 	})
 }
 
-func TestNewMCPProxyRejectsInvalidBodyLimit(t *testing.T) {
-	loader := aiconfig.NewLoader(nil, "test", slog.Default())
-
-	service := mcpproxy.New(loader, &http.Client{})
-	for _, limit := range []int64{0, -1} {
-		mcpProxyHandler, err := NewMCPProxy(service, limit, slog.Default())
-
-		if mcpProxyHandler != nil || err == nil {
-			t.Errorf("NewMCPProxy(limit %d) = (%v, %v), want nil and configuration error", limit, mcpProxyHandler, err)
-		}
-	}
-}
-
 func TestMCPTransportError(t *testing.T) {
 	for _, tt := range []struct {
 		name        string
@@ -255,8 +242,7 @@ func TestMCPTransportError(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-			mapped := toMCPTransportError(t.Context(), fmt.Errorf("private cause: %w", tt.cause), logger)
+			mapped := toMCPTransportError(fmt.Errorf("private cause: %w", tt.cause))
 			response := httptest.NewRecorder()
 			request := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 
@@ -341,11 +327,7 @@ func newMCPRouter(
 	options ...kratoshttp.ServerOption,
 ) *kratoshttp.Server {
 	t.Helper()
-	mcpProxyHandler, err := NewMCPProxy(service, limit, slog.Default())
-	if err != nil {
-		t.Fatalf("NewMCPProxy(test router) error = %v", err)
-	}
-
+	mcpProxyHandler := NewMCPProxy(service, limit, slog.Default())
 	options = append([]kratoshttp.ServerOption{kratoshttp.Timeout(0), kratoshttp.StrictSlash(false)}, options...)
 	router := kratoshttp.NewServer(options...)
 	router.Route("/").Handle("*", "/{path:.*}", mcpProxyHandler.Forward)

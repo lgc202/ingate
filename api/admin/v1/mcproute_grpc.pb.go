@@ -19,11 +19,12 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	MCPRouteService_CreateMCPRoute_FullMethodName = "/admin.v1.MCPRouteService/CreateMCPRoute"
-	MCPRouteService_GetMCPRoute_FullMethodName    = "/admin.v1.MCPRouteService/GetMCPRoute"
-	MCPRouteService_ListMCPRoutes_FullMethodName  = "/admin.v1.MCPRouteService/ListMCPRoutes"
-	MCPRouteService_UpdateMCPRoute_FullMethodName = "/admin.v1.MCPRouteService/UpdateMCPRoute"
-	MCPRouteService_DeleteMCPRoute_FullMethodName = "/admin.v1.MCPRouteService/DeleteMCPRoute"
+	MCPRouteService_CreateMCPRoute_FullMethodName   = "/admin.v1.MCPRouteService/CreateMCPRoute"
+	MCPRouteService_GetMCPRoute_FullMethodName      = "/admin.v1.MCPRouteService/GetMCPRoute"
+	MCPRouteService_ListMCPRoutes_FullMethodName    = "/admin.v1.MCPRouteService/ListMCPRoutes"
+	MCPRouteService_DiscoverMCPTools_FullMethodName = "/admin.v1.MCPRouteService/DiscoverMCPTools"
+	MCPRouteService_UpdateMCPRoute_FullMethodName   = "/admin.v1.MCPRouteService/UpdateMCPRoute"
+	MCPRouteService_DeleteMCPRoute_FullMethodName   = "/admin.v1.MCPRouteService/DeleteMCPRoute"
 )
 
 // MCPRouteServiceClient is the client API for MCPRouteService service.
@@ -38,6 +39,8 @@ type MCPRouteServiceClient interface {
 	GetMCPRoute(ctx context.Context, in *GetMCPRouteRequest, opts ...grpc.CallOption) (*GetMCPRouteReply, error)
 	// ListMCPRoutes 分页列出路由。
 	ListMCPRoutes(ctx context.Context, in *ListMCPRoutesRequest, opts ...grpc.CallOption) (*ListMCPRoutesReply, error)
+	// DiscoverMCPTools 读取目标服务的工具目录，供配置路由授权时选择。
+	DiscoverMCPTools(ctx context.Context, in *DiscoverMCPToolsRequest, opts ...grpc.CallOption) (*DiscoverMCPToolsReply, error)
 	// UpdateMCPRoute 完整替换路由的可编辑配置。
 	UpdateMCPRoute(ctx context.Context, in *UpdateMCPRouteRequest, opts ...grpc.CallOption) (*UpdateMCPRouteReply, error)
 	// DeleteMCPRoute 删除指定路由。
@@ -82,6 +85,16 @@ func (c *mCPRouteServiceClient) ListMCPRoutes(ctx context.Context, in *ListMCPRo
 	return out, nil
 }
 
+func (c *mCPRouteServiceClient) DiscoverMCPTools(ctx context.Context, in *DiscoverMCPToolsRequest, opts ...grpc.CallOption) (*DiscoverMCPToolsReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DiscoverMCPToolsReply)
+	err := c.cc.Invoke(ctx, MCPRouteService_DiscoverMCPTools_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *mCPRouteServiceClient) UpdateMCPRoute(ctx context.Context, in *UpdateMCPRouteRequest, opts ...grpc.CallOption) (*UpdateMCPRouteReply, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(UpdateMCPRouteReply)
@@ -114,6 +127,8 @@ type MCPRouteServiceServer interface {
 	GetMCPRoute(context.Context, *GetMCPRouteRequest) (*GetMCPRouteReply, error)
 	// ListMCPRoutes 分页列出路由。
 	ListMCPRoutes(context.Context, *ListMCPRoutesRequest) (*ListMCPRoutesReply, error)
+	// DiscoverMCPTools 读取目标服务的工具目录，供配置路由授权时选择。
+	DiscoverMCPTools(context.Context, *DiscoverMCPToolsRequest) (*DiscoverMCPToolsReply, error)
 	// UpdateMCPRoute 完整替换路由的可编辑配置。
 	UpdateMCPRoute(context.Context, *UpdateMCPRouteRequest) (*UpdateMCPRouteReply, error)
 	// DeleteMCPRoute 删除指定路由。
@@ -136,6 +151,9 @@ func (UnimplementedMCPRouteServiceServer) GetMCPRoute(context.Context, *GetMCPRo
 }
 func (UnimplementedMCPRouteServiceServer) ListMCPRoutes(context.Context, *ListMCPRoutesRequest) (*ListMCPRoutesReply, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListMCPRoutes not implemented")
+}
+func (UnimplementedMCPRouteServiceServer) DiscoverMCPTools(context.Context, *DiscoverMCPToolsRequest) (*DiscoverMCPToolsReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method DiscoverMCPTools not implemented")
 }
 func (UnimplementedMCPRouteServiceServer) UpdateMCPRoute(context.Context, *UpdateMCPRouteRequest) (*UpdateMCPRouteReply, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateMCPRoute not implemented")
@@ -218,6 +236,24 @@ func _MCPRouteService_ListMCPRoutes_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _MCPRouteService_DiscoverMCPTools_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DiscoverMCPToolsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MCPRouteServiceServer).DiscoverMCPTools(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MCPRouteService_DiscoverMCPTools_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MCPRouteServiceServer).DiscoverMCPTools(ctx, req.(*DiscoverMCPToolsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _MCPRouteService_UpdateMCPRoute_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(UpdateMCPRouteRequest)
 	if err := dec(in); err != nil {
@@ -272,6 +308,10 @@ var MCPRouteService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListMCPRoutes",
 			Handler:    _MCPRouteService_ListMCPRoutes_Handler,
+		},
+		{
+			MethodName: "DiscoverMCPTools",
+			Handler:    _MCPRouteService_DiscoverMCPTools_Handler,
 		},
 		{
 			MethodName: "UpdateMCPRoute",

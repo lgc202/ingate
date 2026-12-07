@@ -168,7 +168,7 @@ func newApp(
 	backendService := backendservice.New(backends)
 	aiBackendService := aibackendservice.New(aiBackends, backends, policies, credentials)
 	modelRouteService := modelrouteservice.New(modelRoutes)
-	mcpRouteService := mcprouteservice.New(mcpRoutes)
+	mcpRouteService := mcprouteservice.New(mcpRoutes, backends)
 	credentialService := credentialservice.New(credentials)
 	consumerService := consumerservice.New(consumers)
 	consumerKeyService := consumerkeyservice.New(consumerKeys, consumers)

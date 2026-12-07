@@ -66,16 +66,16 @@ func TestValidate(t *testing.T) {
 			body := []byte(tt.body)
 			original := bytes.Clone(body)
 
-			err := Validate(header, body)
+			_, err := ParseMessage(header, body)
 
 			if tt.code == 0 {
 				if err != nil {
-					t.Fatalf("Validate() = %v", err)
+					t.Fatalf("ParseMessage() = %v", err)
 				}
 			} else {
 				protocolErr, ok := errors.AsType[*Error](err)
 				if !ok || protocolErr.Code != tt.code {
-					t.Fatalf("Validate() = %v, want code %d", err, tt.code)
+					t.Fatalf("ParseMessage() = %v, want code %d", err, tt.code)
 				}
 			}
 

@@ -7,13 +7,10 @@ package aidataplane
 const FormatVersionV1 = "v1"
 
 // Config 是发布器使用的完整 AI 中间表示，不是 AI Proxy 的 ADS 消息。
-// 空数组表示撤销全部 AI 路由；Revision 只用于内部 JSON 编解码，不用于代理准入。
-// 字段顺序参与内容哈希，修改顺序必须同时评审格式契约与 golden 用例。
+// 空数组表示撤销全部 AI 路由。
 // 必填但允许为空的字符串使用 *string：nil 非法，指向空字符串的值合法。
 type Config struct {
-	FormatVersion string `json:"formatVersion"`
-	// Revision 由 Encode 计算；omitempty 仅用于哈希时排除该字段。
-	Revision        string           `json:"revision,omitempty"`
+	FormatVersion   string           `json:"formatVersion"`
 	Listeners       []Listener       `json:"listeners"`
 	Backends        []Backend        `json:"backends"`
 	NetworkBackends []NetworkBackend `json:"networkBackends"`

@@ -212,6 +212,7 @@ func TestNewHTTPServerRejectsInvalidConfiguration(t *testing.T) {
 	}{
 		{name: "relative egress", socket: "relative.sock", limit: 1},
 		{name: "zero body limit", socket: "/unused/egress.sock"},
+		{name: "negative body limit", socket: "/unused/egress.sock", limit: -1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			httpServer, closeIdle, err := NewHTTPServer(listener, loader, tt.socket, tt.limit, logger, nil)
@@ -334,15 +335,7 @@ func testModelPipelineStream(t *testing.T, operationPath, event string) {
 // loadedConfig 在 synctest 中通过原生内存 ADS 服务驱动真实 Loader。
 func loadedConfig(t *testing.T) *aiconfig.Loader {
 	t.Helper()
-	data, err := os.ReadFile("../pkg/aidataplane/testdata/v1.json")
-	if err != nil {
-		t.Fatalf("ReadFile(compiled configuration) error = %v", err)
-	}
-
-	compiled, err := aidataplane.Decode(data)
-	if err != nil {
-		t.Fatalf("Decode(test fixture) error = %v", err)
-	}
+	compiled := configtest.LoadFixture(t, "../pkg/aidataplane/testdata/v1.json")
 
 	source := configtest.New(t)
 	source.Publish(t, *compiled)

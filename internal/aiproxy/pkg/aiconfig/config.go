@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
@@ -61,7 +62,7 @@ type Model struct {
 	CreatedAt int64
 }
 
-// MCPBackend 是一次 MCP 精确路径匹配的网络与上游路径绑定，不包含会话或工具状态。
+// MCPBackend 保存一次 MCP 请求匹配的网络目标及调用方授权。
 type MCPBackend struct {
 	RouteName string
 	// NetworkBackendName 是 Backend 的编译标识，不是领域资源名称。
@@ -70,6 +71,8 @@ type MCPBackend struct {
 	BackendPath string
 	// TargetName 绑定网络快照，只能交给专用 Envoy 出口。
 	TargetName string
+	// grant 随请求捕获的视图固定，公开路由保持为空。
+	grant *aidataplanev1.MCPRouteGrant
 }
 
 type hostKey struct {
@@ -225,30 +228,28 @@ func (c *Config) ResolveMCP(
 		return MCPBackend{}, fmt.Errorf("port %d host %q path %q: %w", port, hostName, path, ErrMCPRouteNotFound)
 	}
 
+	backend := candidate.backend
 	if candidate.requireConsumerAuth {
 		consumerName, ok := c.authenticateConsumer(candidate.origin.Namespace, authorization, now)
 		if !ok {
 			return MCPBackend{}, fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerUnauthorized)
 		}
 
-		if !slices.Contains(candidate.allowedConsumers, consumerName) {
+		index := slices.IndexFunc(candidate.grants, func(grant *aidataplanev1.MCPRouteGrant) bool {
+			return grant.GetConsumerName() == consumerName
+		})
+		if index < 0 {
 			return MCPBackend{}, fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerForbidden)
 		}
+
+		backend.grant = candidate.grants[index]
 	}
 
 	if candidate.unavailable {
 		return MCPBackend{}, fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrMCPBackendUnavailable)
 	}
 
-	return candidate.backend, nil
-}
-
-// ApplyAuthentication 向新建的出站 Header 注入当前视图持有的上游凭据。
-// 匿名后端不增加认证 Header；调用方只传入自行构造的出站 Header。
-func (b ModelBackend) ApplyAuthentication(header http.Header) {
-	if b.apiKey != "" {
-		header.Set("Authorization", "Bearer "+b.apiKey)
-	}
+	return backend, nil
 }
 
 func (c *Config) authorizeConsumer(
@@ -302,6 +303,29 @@ func (c *Config) lookupActiveConsumerKey(namespace string, digest [32]byte, now 
 	}
 
 	return key, true
+}
+
+// ApplyAuthentication 向新建的出站 Header 注入当前视图持有的上游凭据。
+// 匿名后端不增加认证 Header；调用方只传入自行构造的出站 Header。
+func (b ModelBackend) ApplyAuthentication(header http.Header) {
+	if b.apiKey != "" {
+		header.Set("Authorization", "Bearer "+b.apiKey)
+	}
+}
+
+// RequiresConsumerKey 报告本次请求是否通过调用方密钥鉴权。
+func (b MCPBackend) RequiresConsumerKey() bool {
+	return b.grant != nil
+}
+
+// RestrictsTools 报告当前授权是否限定为指定工具。
+func (b MCPBackend) RestrictsTools() bool {
+	return len(b.grant.GetTools()) > 0
+}
+
+// AllowsTool 按原始工具名判断本次请求能否访问工具。
+func (b MCPBackend) AllowsTool(name string) bool {
+	return !b.RestrictsTools() || slices.Contains(b.grant.GetTools(), name)
 }
 
 func parseBearerToken(headers []string) (string, bool) {

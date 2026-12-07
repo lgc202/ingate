@@ -2,6 +2,7 @@ package validation
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -11,7 +12,9 @@ import (
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
 
-// ValidateMCPRoute 校验资源身份、父引用和路径，不解析 Backend 引用。
+var mcpToolNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+
+// ValidateMCPRoute 校验资源身份、父引用、路径和授权，不解析跨资源引用。
 func ValidateMCPRoute(route *gateway.MCPRoute) field.ErrorList {
 	errs := apivalidation.ValidateObjectMeta(
 		&route.ObjectMeta,
@@ -45,6 +48,38 @@ func ValidateMCPRouteStatusUpdate(next, previous *gateway.MCPRoute) field.ErrorL
 	return append(errs, validateRouteParentStatuses(next.Status.Parents, next.Generation)...)
 }
 
+// ValidMCPToolName 报告工具名是否可用于 MCP 路由授权。
+func ValidMCPToolName(name string) bool {
+	return mcpToolNamePattern.MatchString(name)
+}
+
+// ValidateMCPPath 校验可选的 MCP 绝对路径，供路由和目录探测复用。
+func ValidateMCPPath(value *string, path *field.Path) field.ErrorList {
+	if value == nil {
+		return nil
+	}
+
+	if *value == "" {
+		return field.ErrorList{field.Required(path, "an absolute path is required")}
+	}
+
+	var errs field.ErrorList
+	if utf8.RuneCountInString(*value) > 1024 {
+		errs = append(errs, field.TooLongCharacters(path, *value, 1024))
+	}
+
+	parsed, err := url.Parse(*value)
+	if err != nil {
+		return append(errs, field.Invalid(path, *value, "must be a valid absolute path"))
+	}
+
+	if !strings.HasPrefix(*value, "/") || parsed.IsAbs() || parsed.Host != "" || parsed.User != nil || strings.ContainsAny(*value, "?#") {
+		errs = append(errs, field.Invalid(path, *value, "must be an absolute path without authority, query or fragment"))
+	}
+
+	return errs
+}
+
 func validateMCPRouteSpec(spec *gateway.MCPRouteSpec, path *field.Path) field.ErrorList {
 	parentsPath := path.Child("parentRefs")
 	errs := validateParentRefs(spec.ParentRefs, parentsPath)
@@ -52,7 +87,7 @@ func validateMCPRouteSpec(spec *gateway.MCPRouteSpec, path *field.Path) field.Er
 		errs = append(errs, field.TooMany(parentsPath, len(spec.ParentRefs), 16))
 	}
 
-	errs = append(errs, validateMCPPath(spec.Path, path.Child("path"))...)
+	errs = append(errs, ValidateMCPPath(spec.Path, path.Child("path"))...)
 
 	refsPath := path.Child("backendRefs")
 	if len(spec.BackendRefs) != 1 {
@@ -62,7 +97,7 @@ func validateMCPRouteSpec(spec *gateway.MCPRouteSpec, path *field.Path) field.Er
 	for i, ref := range spec.BackendRefs {
 		refPath := refsPath.Index(i)
 		errs = append(errs, validateReferenceName(ref.Name, refPath.Child("name"))...)
-		errs = append(errs, validateMCPPath(ref.Path, refPath.Child("path"))...)
+		errs = append(errs, ValidateMCPPath(ref.Path, refPath.Child("path"))...)
 	}
 
 	if spec.Authentication != nil {
@@ -95,39 +130,39 @@ func validateMCPRouteAuthentication(auth *gateway.MCPRouteAuthentication, path *
 
 	seen := make(map[string]bool, len(auth.Grants))
 	for i, grant := range auth.Grants {
-		consumerPath := grantsPath.Index(i).Child("consumerName")
+		grantPath := grantsPath.Index(i)
+		consumerPath := grantPath.Child("consumerName")
 		errs = append(errs, validateReferenceName(grant.ConsumerName, consumerPath)...)
 		if seen[grant.ConsumerName] {
 			errs = append(errs, field.Duplicate(consumerPath, grant.ConsumerName))
 		}
 
 		seen[grant.ConsumerName] = true
+		errs = append(errs, validateMCPToolNames(grant.Tools, grantPath.Child("tools"))...)
 	}
 
 	return errs
 }
 
-func validateMCPPath(value *string, path *field.Path) field.ErrorList {
-	if value == nil {
-		return nil
-	}
-
-	if *value == "" {
-		return field.ErrorList{field.Required(path, "an absolute path is required")}
+func validateMCPToolNames(names []string, path *field.Path) field.ErrorList {
+	const maxTools = 128
+	if len(names) > maxTools {
+		return field.ErrorList{field.TooMany(path, len(names), maxTools)}
 	}
 
 	var errs field.ErrorList
-	if utf8.RuneCountInString(*value) > 1024 {
-		errs = append(errs, field.TooLongCharacters(path, *value, 1024))
-	}
+	seen := make(map[string]bool, len(names))
+	for i, name := range names {
+		namePath := path.Index(i)
+		if !ValidMCPToolName(name) {
+			errs = append(errs, field.Invalid(namePath, name, "use 1 to 128 letters, digits, underscores, hyphens or dots"))
+		}
 
-	parsed, err := url.Parse(*value)
-	if err != nil {
-		return append(errs, field.Invalid(path, *value, "must be a valid absolute path"))
-	}
+		if seen[name] {
+			errs = append(errs, field.Duplicate(namePath, name))
+		}
 
-	if !strings.HasPrefix(*value, "/") || parsed.IsAbs() || parsed.Host != "" || parsed.User != nil || strings.ContainsAny(*value, "?#") {
-		errs = append(errs, field.Invalid(path, *value, "must be an absolute path without authority, query or fragment"))
+		seen[name] = true
 	}
 
 	return errs

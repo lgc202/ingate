@@ -2040,7 +2040,7 @@ func schema_pkg_apis_gateway_v1alpha1_MCPRouteAuthentication(ref common.Referenc
 							},
 						},
 						SchemaProps: spec.SchemaProps{
-							Description: "Grants 为 Required 模式下获准访问整条路由的调用方。空名单拒绝所有请求。",
+							Description: "Grants 保存 Required 模式下各调用方的授权。空名单拒绝所有请求。",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
@@ -2072,6 +2072,25 @@ func schema_pkg_apis_gateway_v1alpha1_MCPRouteGrant(ref common.ReferenceCallback
 							Default: "",
 							Type:    []string{"string"},
 							Format:  "",
+						},
+					},
+					"tools": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Tools 是允许调用的工具名；省略时授权整条路由。",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
 						},
 					},
 				},

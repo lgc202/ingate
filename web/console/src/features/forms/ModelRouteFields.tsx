@@ -10,19 +10,13 @@ import { Section } from '../../components/ui';
 import { ModelCombobox } from '../../components/ModelCombobox';
 import { ResourcePicker, type CreateResource } from '../../components/ResourcePicker';
 import { ParentsFields } from './ParentsFields';
-import { ModelRouteAccess } from '../ModelRouteAccess';
 import {
   findModelRouteConflicts,
   modelRowsToRules,
   rulesToModelRows,
   type FlatModelRow,
 } from '../../domain/modelRows';
-import {
-  isModelRouteAuthRequired,
-  title,
-  type ModelRoute,
-  type Spec,
-} from '../../domain/resources';
+import { title, type ModelRoute, type Spec } from '../../domain/resources';
 
 interface DiscoveryState {
   loading: boolean;
@@ -36,14 +30,12 @@ export function ModelRouteFields({
   savedRoute,
   onChange,
   onCreate,
-  onGrantEditingChange,
 }: {
   namespace: string;
   value: Spec<ModelRoute>;
   savedRoute?: ModelRoute;
   onChange: (value: Spec<ModelRoute>) => void;
   onCreate?: CreateResource;
-  onGrantEditingChange: (editing: boolean) => void;
 }) {
   const [rows, setRows] = useState<FlatModelRow[]>(() => rulesToModelRows(value.rules ?? []));
   const [discoveries, setDiscoveries] = useState<Record<string, DiscoveryState>>({});
@@ -51,12 +43,6 @@ export function ModelRouteFields({
   const [routeCheckFailed, setRouteCheckFailed] = useState(false);
   const requestedBackends = useRef(new Set<string>());
   const draft = { ...value, namespace, name: savedRoute?.name };
-  const requireAuth = isModelRouteAuthRequired(value);
-  const authHint = requireAuth
-    ? isModelRouteAuthRequired(savedRoute)
-      ? '仅允许已授权的调用方使用有效密钥访问。'
-      : '保存后，仅允许已授权的调用方使用有效密钥访问。'
-    : '公开访问。开启后可指定允许访问的调用方。';
   const conflicts = findModelRouteConflicts(draft, routes);
 
   useEffect(() => {
@@ -128,46 +114,6 @@ export function ModelRouteFields({
         parents={value.parentRefs ?? []}
         onChange={(parentRefs) => onChange({ ...value, parentRefs })}
       />
-
-      <Section title="访问权限">
-        <div className="setting-toggle-row">
-          <div className="setting-toggle-copy">
-            <strong>要求调用密钥</strong>
-            <span>{authHint}</span>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={requireAuth}
-            aria-label="要求调用密钥"
-            className={requireAuth ? 'switch on' : 'switch'}
-            onClick={() => {
-              if (requireAuth) onGrantEditingChange(false);
-              onChange({
-                ...value,
-                authentication: {
-                  ...value.authentication,
-                  mode: requireAuth ? 'CLIENT_AUTH_MODE_NONE' : 'CLIENT_AUTH_MODE_REQUIRED',
-                },
-              });
-            }}
-          >
-            <span className="switch-thumb" />
-          </button>
-        </div>
-        {requireAuth && (
-          <ModelRouteAccess
-            route={draft}
-            onEditingChange={onGrantEditingChange}
-            onChange={(grants) =>
-              onChange({
-                ...value,
-                authentication: { mode: 'CLIENT_AUTH_MODE_REQUIRED', grants },
-              })
-            }
-          />
-        )}
-      </Section>
 
       <Section
         title="模型映射"

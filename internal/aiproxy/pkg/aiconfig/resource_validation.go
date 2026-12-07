@@ -46,6 +46,15 @@ func validateResource(resource *aidataplanev1.Resource) error {
 			return fmt.Errorf("MCP route path: %w", err)
 		}
 
+		seen := make(map[string]bool, len(payload.McpRoute.Grants))
+		for _, grant := range payload.McpRoute.Grants {
+			if seen[grant.ConsumerName] {
+				return fmt.Errorf("duplicate MCP route grant for consumer %q", grant.ConsumerName)
+			}
+
+			seen[grant.ConsumerName] = true
+		}
+
 		if target := payload.McpRoute.GetTarget(); target != nil {
 			if err := validateResourcePath(target.BackendPath); err != nil {
 				return fmt.Errorf("MCP backend path: %w", err)

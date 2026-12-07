@@ -104,14 +104,7 @@ func (r *Reconciler) reconcileHTTP(ctx context.Context, snapshot publication) er
 		return err
 	}
 
-	var routes []*httpRoute
-	var parents []httpRouteParentResolution
-	for _, status := range snapshot.statuses {
-		routes = append(routes, status.route)
-		parents = append(parents, status.parents...)
-	}
-
-	if err := r.updateHTTPRouteStatuses(ctx, routes, parents); err != nil {
+	if err := r.updateHTTPRouteStatuses(ctx, snapshot.statuses); err != nil {
 		return err
 	}
 

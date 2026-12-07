@@ -239,20 +239,18 @@ func TestHTTPRouteParentStatusesPreserveOwnershipAndTransitionTime(t *testing.T)
 	r := newTestReconciler(t, apiClient, publisherFunc(func(context.Context, dataplane.Config) error { return nil }))
 	parents := []httpRouteParentResolution{
 		{
-			routeKey:  client.ObjectKeyFromObject(&route),
 			parentRef: route.Spec.ParentRefs[0],
 			accepted:  true,
 			reason:    "Accepted",
 			message:   "attached",
 		},
 		{
-			routeKey:  client.ObjectKeyFromObject(&route),
 			parentRef: missing,
 			reason:    "NoMatchingParent",
 			message:   "missing Gateway",
 		},
 	}
-	if err := r.updateHTTPRouteStatuses(t.Context(), compileTestObjects([]gatewayv1alpha1.HTTPRoute{route}, compileHTTPRoute), parents); err != nil {
+	if err := r.updateHTTPRouteStatuses(t.Context(), []*httpRouteStatus{{route: compileHTTPRoute(&route), parents: parents}}); err != nil {
 		t.Fatalf("updateHTTPRouteStatuses(route) error = %v, want nil", err)
 	}
 
@@ -296,7 +294,7 @@ func TestHTTPRouteParentStatusesPreserveOwnershipAndTransitionTime(t *testing.T)
 		t.Errorf("input route changed (-want +got):\n%s", diff)
 	}
 
-	if err := r.updateHTTPRouteStatuses(t.Context(), compileTestObjects([]gatewayv1alpha1.HTTPRoute{stored}, compileHTTPRoute), parents); err != nil {
+	if err := r.updateHTTPRouteStatuses(t.Context(), []*httpRouteStatus{{route: compileHTTPRoute(&stored), parents: parents}}); err != nil {
 		t.Fatalf("repeat updateHTTPRouteStatuses(route) error = %v, want nil", err)
 	}
 

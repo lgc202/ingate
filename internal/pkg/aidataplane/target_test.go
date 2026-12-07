@@ -6,7 +6,7 @@ import (
 )
 
 func TestModelTargetName(t *testing.T) {
-	config, _ := loadFixture(t)
+	config := loadFixture(t)
 	backend, network := config.Backends[0], config.NetworkBackends[0]
 	const want = "ai/target/96914ad662f712bc8376b8a6ec1aee8de3bb4f51dcd55f0670220c8fbe183d07"
 
@@ -42,7 +42,7 @@ func TestModelTargetName(t *testing.T) {
 }
 
 func TestModelTargetNameOrderAndReferences(t *testing.T) {
-	config, _ := loadFixture(t)
+	config := loadFixture(t)
 	backend, network := config.Backends[0], config.NetworkBackends[0]
 	network.Endpoints = append(network.Endpoints, Endpoint{Address: "192.0.2.1", Port: 8081, Weight: 2})
 	before := slices.Clone(network.Endpoints)
@@ -73,7 +73,7 @@ func TestModelTargetNameOrderAndReferences(t *testing.T) {
 }
 
 func TestMCPTargetName(t *testing.T) {
-	config, _ := loadFixture(t)
+	config := loadFixture(t)
 	network := config.NetworkBackends[1]
 	const want = "ai/mcp-target/f302e6faf73db6eca1dab4385f17012e06b05d90e0ca416ddfcec9aa73fb4af3"
 
@@ -107,7 +107,7 @@ func TestMCPTargetName(t *testing.T) {
 }
 
 func TestMCPTargetNameOrderAndEmptyName(t *testing.T) {
-	config, _ := loadFixture(t)
+	config := loadFixture(t)
 	network := config.NetworkBackends[1]
 	network.Endpoints = append(network.Endpoints, Endpoint{Address: "192.0.2.1", Port: 8082, Weight: 2})
 	before := slices.Clone(network.Endpoints)

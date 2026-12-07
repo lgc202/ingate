@@ -40,7 +40,7 @@ type MCPRouteSpec struct {
 // MCPRouteAuthentication 声明下游调用方鉴权及路由授权。
 type MCPRouteAuthentication struct {
 	Mode ClientAuthMode `json:"mode"`
-	// Grants 为 Required 模式下获准访问整条路由的调用方。空名单拒绝所有请求。
+	// Grants 保存 Required 模式下各调用方的授权。空名单拒绝所有请求。
 	// +listType=atomic
 	Grants []MCPRouteGrant `json:"grants,omitempty"`
 }
@@ -48,6 +48,9 @@ type MCPRouteAuthentication struct {
 // MCPRouteGrant 引用同命名空间的调用方。
 type MCPRouteGrant struct {
 	ConsumerName string `json:"consumerName"`
+	// Tools 是允许调用的工具名；省略时授权整条路由。
+	// +listType=atomic
+	Tools []string `json:"tools,omitempty"`
 }
 
 // MCPBackendReference 引用同一 Namespace 内的 Backend，并声明上游 MCP 路径。

@@ -32,9 +32,10 @@ type MCPRouteAuthentication struct {
 	Grants []MCPRouteGrant `json:"grants,omitempty"`
 }
 
-// MCPRouteGrant 保存授权的调用方稳定名称。
+// MCPRouteGrant 保存调用方的稳定名称及授权工具范围。
 type MCPRouteGrant struct {
-	ConsumerName string `json:"consumerName"`
+	ConsumerName string   `json:"consumerName"`
+	Tools        []string `json:"tools,omitempty"`
 }
 
 // MCPRouteParent 保存路由 JSON 中的一个 Gateway 引用。

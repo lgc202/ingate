@@ -47,7 +47,7 @@ type mcpRoute struct {
 	refs                []gatewayv1alpha1.MCPBackendReference
 	match               aidataplane.MCPRoute
 	requireConsumerAuth bool
-	allowedConsumers    []string
+	grants              []gatewayv1alpha1.MCPRouteGrant
 }
 
 func compileHTTPRoute(route *gatewayv1alpha1.HTTPRoute) *httpRoute {
@@ -130,11 +130,15 @@ func compileMCPRoute(route *gatewayv1alpha1.MCPRoute) *mcpRoute {
 
 	if auth := spec.Authentication; auth != nil && auth.Mode == gatewayv1alpha1.ClientAuthModeRequired {
 		compiled.requireConsumerAuth = true
-		for _, grant := range auth.Grants {
-			compiled.allowedConsumers = append(compiled.allowedConsumers, grant.ConsumerName)
+		for i := range auth.Grants {
+			slices.Sort(auth.Grants[i].Tools)
 		}
 
-		slices.Sort(compiled.allowedConsumers)
+		slices.SortFunc(auth.Grants, func(a, b gatewayv1alpha1.MCPRouteGrant) int {
+			return cmp.Compare(a.ConsumerName, b.ConsumerName)
+		})
+
+		compiled.grants = auth.Grants
 	}
 
 	return compiled

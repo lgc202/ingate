@@ -34,6 +34,8 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"k8s.io/apimachinery/pkg/runtime"
+	corefake "k8s.io/client-go/kubernetes/fake"
+	metadatafake "k8s.io/client-go/metadata/fake"
 	k8stesting "k8s.io/client-go/testing"
 )
 
@@ -182,7 +184,11 @@ func TestAdminAPIAuthenticationSelection(t *testing.T) {
 		t.Errorf("POST Gateway without Session caused %d API Server calls, want 0", len(actions))
 	}
 
-	for _, path := range []string{"/api/admin/v1/namespaces/team-a/http-routes", "/api/admin/v1/namespaces/team-a/backends"} {
+	for _, path := range []string{
+		"/api/admin/v1/namespaces/team-a/http-routes",
+		"/api/admin/v1/namespaces/team-a/backends",
+		"/api/admin/v1/namespaces/team-a/backends/tools:discoverMCPTools",
+	} {
 		response = requestResource(httpServer, http.MethodPost, path, `{}`)
 		if response.Code != http.StatusUnauthorized {
 			t.Errorf("POST %s without Session status = %d, want 401", path, response.Code)
@@ -258,15 +264,16 @@ func newTestServersWithHandlers(
 	modelRoutes := repository.NewModelRoute(client.GatewayV1alpha1(), store)
 	mcpRoutes := repository.NewMCPRoute(client.GatewayV1alpha1(), store)
 	policies := repository.NewBackendSecurityPolicy(client.GatewayV1alpha1())
+	credentials := repository.NewCredential(corefake.NewSimpleClientset().CoreV1(), metadatafake.NewSimpleMetadataClient(runtime.NewScheme()))
 	consumerKeys := repository.NewConsumerKey(client.GatewayV1alpha1())
 	consumers := repository.NewConsumer(client.GatewayV1alpha1())
 
 	gatewayHandler := handler.NewGateway(gatewayservice.New(gateways))
 	routeHandler := handler.NewHTTPRoute(routeservice.New(routes))
 	backendHandler := handler.NewBackend(backendservice.New(backends))
-	aiBackendHandler := handler.NewAIBackend(aibackendservice.New(aiBackends, backends, policies, nil))
+	aiBackendHandler := handler.NewAIBackend(aibackendservice.New(aiBackends, backends, policies, credentials))
 	modelRouteHandler := handler.NewModelRoute(modelrouteservice.New(modelRoutes))
-	mcpRouteHandler := handler.NewMCPRoute(mcprouteservice.New(mcpRoutes))
+	mcpRouteHandler := handler.NewMCPRoute(mcprouteservice.New(mcpRoutes, backends))
 	policyHandler := handler.NewBackendSecurityPolicy(backendsecuritypolicyservice.New(policies))
 	consumerHandler := handler.NewConsumer(consumerservice.New(consumers))
 	consumerKeyHandler := handler.NewConsumerKey(consumerkeyservice.New(consumerKeys, consumers))

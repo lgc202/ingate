@@ -25,6 +25,7 @@ import { BackendFields } from './forms/ServiceFields';
 import { HTTPRouteFields } from './forms/HTTPRouteFields';
 import { ModelRouteFields } from './forms/ModelRouteFields';
 import { MCPRouteFields } from './forms/MCPRouteFields';
+import { RouteAccessModeField, type AccessMode } from './RoutePermissions';
 
 interface ResourceEditorProps {
   namespace: string;
@@ -71,30 +72,30 @@ function ResourceForm({
   );
   const [related, setRelated] = useState<{ kind: Kind; select: (resource: AnyResource) => void }>();
   const [savedRelated, setSavedRelated] = useState<string[]>([]);
-  const [saved, setSaved] = useState(false);
-  const [editingGrant, setEditingGrant] = useState(false);
+  const [accessMode, setAccessMode] = useState<AccessMode | ''>('');
   const createRelated: CreateResource = (targetKind, select) =>
     setRelated({ kind: targetKind, select });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const formID = useId();
 
-  const updateDraft = (resource: ResourceSpec) => {
-    setDraft(resource);
-    setSaved(false);
-  };
+  const chooseAccessMode = !observed && (kind === 'model-routes' || kind === 'mcp-routes');
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || saved || editingGrant) return;
+    if (busy || (chooseAccessMode && !accessMode)) return;
+
     setBusy(true);
     setError('');
     try {
-      const resource = await saveResource(namespace, kind, draft, observed);
-      if (kind === 'model-routes') {
-        setDraft(resourceSpec(kind, resource as ModelRoute));
-        setSaved(true);
-      }
+      const spec =
+        chooseAccessMode && accessMode
+          ? {
+              ...draft,
+              authentication: { mode: accessMode, grants: [] },
+            }
+          : draft;
+      const resource = await saveResource(namespace, kind, spec, observed);
       onSaved(resource);
     } catch (cause) {
       setError(errorMessage(cause));
@@ -134,8 +135,7 @@ function ResourceForm({
           namespace={namespace}
           value={draft as Spec<ModelRoute>}
           savedRoute={observed as ModelRoute | undefined}
-          onGrantEditingChange={setEditingGrant}
-          onChange={updateDraft}
+          onChange={setDraft}
         />
       );
       break;
@@ -161,20 +161,15 @@ function ResourceForm({
         footer={
           <>
             <button type="button" className="button" disabled={busy} onClick={close}>
-              {returnLabel || (saved ? '关闭' : '取消')}
+              {returnLabel || '取消'}
             </button>
-            <button
-              className="button primary"
-              form={formID}
-              disabled={busy || saved || editingGrant}
-              type="submit"
-            >
+            <button className="button primary" form={formID} disabled={busy} type="submit">
               {busy
                 ? '保存中…'
-                : saved
-                  ? '已保存'
-                  : observed
-                    ? '保存修改'
+                : observed
+                  ? '保存修改'
+                  : chooseAccessMode && accessMode === 'CLIENT_AUTH_MODE_REQUIRED'
+                    ? '保存并配置权限'
                     : returnLabel
                       ? '保存并继续'
                       : '创建' + labels[kind]}
@@ -198,11 +193,14 @@ function ResourceForm({
               <input
                 aria-label="资源名称"
                 value={draft.displayName}
-                onChange={(event) => updateDraft({ ...draft, displayName: event.target.value })}
+                onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
                 placeholder="便于辨认的展示名称"
               />
             </Field>
             {fields}
+            {chooseAccessMode && (
+              <RouteAccessModeField value={accessMode} onChange={setAccessMode} />
+            )}
           </fieldset>
         </form>
       </Drawer>

@@ -1,6 +1,5 @@
-// Package mcpprotocol 校验首版支持的 MCP Streamable HTTP（2026-07-28）请求信封。
-// 网关只校验 JSON-RPC 信封与标准镜像 Header 一致性；
-// 不解释方法参数语义、不维护工具 schema、不重建或改写正文，未知 Mcp-Param-* 原样转发。
+// Package mcpprotocol 校验 MCP Streamable HTTP（2026-07-28）请求信封和镜像 Header，
+// 并按已授权工具范围调整服务发现和工具目录响应。
 // 依据：https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http。
 package mcpprotocol
 
@@ -19,6 +18,16 @@ import (
 
 // Version 是首版唯一支持的 MCP 协议版本；声明其他版本或缺失版本头按官方规范拒绝。
 const Version = "2026-07-28"
+
+// 工具访问权限使用的 MCP 方法名。
+const (
+	// MethodDiscover 表示服务发现请求，按授权裁剪服务能力声明。
+	MethodDiscover = "server/discover"
+	// MethodListTools 表示工具目录查询请求，按授权过滤返回的工具条目。
+	MethodListTools = "tools/list"
+	// MethodCallTool 表示工具调用请求，转发前校验目标工具名权限。
+	MethodCallTool = "tools/call"
+)
 
 // 官方规范定义的 JSON-RPC 与 MCP 错误码。
 const (
@@ -62,6 +71,12 @@ type parsedMessage struct {
 	paramsURI   json.RawMessage
 }
 
+// Message 保留已经通过请求与 Header 一致性校验的字段。
+type Message struct {
+	Method string
+	Name   string
+}
+
 // Error 只公开可安全返回的消息，不暴露内部原因。
 func (e *Error) Error() string {
 	return fmt.Sprintf("MCP protocol error %d: %s", e.Code, e.Message)
@@ -88,31 +103,31 @@ func WriteError(w http.ResponseWriter, status, code int, message string, id json
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// Validate 校验现代请求的 JSON-RPC 结构与镜像 Header 一致性。
+// ParseMessage 校验 JSON-RPC 信封和镜像 Header，并返回可信的消息方法与名称。
 // 版本头必须存在且为 Version，并与正文 params._meta 的协议版本一致；请求还必须带
 // 与 method 一致的 Mcp-Method 和适用方法的 Mcp-Name。通知的 Header 要求本修订未定义，
-// 只校验版本后原样转发。返回 *Error 时调用方按 JSON-RPC 错误写回。
-func Validate(header http.Header, body []byte) error {
+// 只校验版本头。返回 *Error 时调用方按 JSON-RPC 错误写回。
+func ParseMessage(header http.Header, body []byte) (Message, error) {
 	parsed, err := parseMessage(body)
 	if err != nil {
-		return err
+		return Message{}, err
 	}
 
 	version, err := singleHeader(header, protocolVersionHeader)
 	if err != nil {
-		return headerMismatch("invalid MCP-Protocol-Version header", parsed.id)
+		return Message{}, headerMismatch("invalid MCP-Protocol-Version header", parsed.id)
 	}
 
 	if version == "" {
-		return headerMismatch("missing MCP-Protocol-Version header", parsed.id)
+		return Message{}, headerMismatch("missing MCP-Protocol-Version header", parsed.id)
 	}
 
 	if _, err := time.Parse(time.DateOnly, version); err != nil {
-		return headerMismatch("invalid MCP-Protocol-Version header", parsed.id)
+		return Message{}, headerMismatch("invalid MCP-Protocol-Version header", parsed.id)
 	}
 
 	if version != Version {
-		return &Error{
+		return Message{}, &Error{
 			Code:    CodeUnsupportedProtocolVersion,
 			Message: "Unsupported protocol version",
 			ID:      parsed.id,
@@ -121,55 +136,58 @@ func Validate(header http.Header, body []byte) error {
 	}
 
 	if parsed.isRequest && parsed.bodyVersion != version {
-		return headerMismatch("MCP-Protocol-Version header does not match body protocol version", parsed.id)
+		return Message{}, headerMismatch("MCP-Protocol-Version header does not match body protocol version", parsed.id)
 	}
 
+	message := Message{Method: parsed.method}
 	if !parsed.isRequest {
-		return nil
+		return message, nil
 	}
 
 	method, err := singleHeader(header, methodHeader)
 	if err != nil {
-		return headerMismatch("invalid Mcp-Method header", parsed.id)
+		return Message{}, headerMismatch("invalid Mcp-Method header", parsed.id)
 	}
 
 	if method == "" {
-		return headerMismatch("missing Mcp-Method header", parsed.id)
+		return Message{}, headerMismatch("missing Mcp-Method header", parsed.id)
 	}
 
 	if method != parsed.method {
-		return headerMismatch("Mcp-Method header does not match body method", parsed.id)
+		return Message{}, headerMismatch("Mcp-Method header does not match body method", parsed.id)
 	}
 
 	expectedField, required := messageName(parsed)
 	if !required {
-		return nil
+		return message, nil
 	}
 
 	raw, err := singleHeader(header, nameHeader)
 	if err != nil {
-		return headerMismatch("invalid Mcp-Name header", parsed.id)
+		return Message{}, headerMismatch("invalid Mcp-Name header", parsed.id)
 	}
 
 	if raw == "" {
-		return headerMismatch("missing Mcp-Name header", parsed.id)
+		return Message{}, headerMismatch("missing Mcp-Name header", parsed.id)
 	}
 
 	name, ok := decodeHeaderValue(raw)
 	if !ok {
-		return headerMismatch("invalid Mcp-Name header encoding", parsed.id)
+		return Message{}, headerMismatch("invalid Mcp-Name header encoding", parsed.id)
 	}
 
 	var expectedName *string
 	if err := json.Unmarshal(expectedField, &expectedName); err != nil || expectedName == nil {
-		return headerMismatch("missing or invalid body name", parsed.id)
+		return Message{}, headerMismatch("missing or invalid body name", parsed.id)
 	}
 
 	if name != *expectedName {
-		return headerMismatch("Mcp-Name header does not match body name", parsed.id)
+		return Message{}, headerMismatch("Mcp-Name header does not match body name", parsed.id)
 	}
 
-	return nil
+	message.Name = name
+
+	return message, nil
 }
 
 // parseMessage 复用项目已有的严格 JSON 解码器，在一次解码中检查信封字段和重复成员。
@@ -229,7 +247,7 @@ func parseMessage(body []byte) (parsedMessage, error) {
 // messageName 返回适用方法要求与 Mcp-Name 一致的正文值；其他方法不要求该 Header。
 func messageName(parsed parsedMessage) (json.RawMessage, bool) {
 	switch parsed.method {
-	case "tools/call", "prompts/get":
+	case MethodCallTool, "prompts/get":
 		return parsed.paramsName, true
 	case "resources/read":
 		return parsed.paramsURI, true

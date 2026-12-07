@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"testing"
 	"testing/synctest"
 
@@ -421,32 +420,14 @@ func readResponse(t *testing.T, response *http.Response) []byte {
 
 func fixtureConfig(t *testing.T) *aidataplane.Config {
 	t.Helper()
-	data, err := os.ReadFile("../../../pkg/aidataplane/testdata/v1.json")
-	if err != nil {
-		t.Fatalf("ReadFile(configuration fixture) error = %v", err)
-	}
 
-	config, err := aidataplane.Decode(data)
-	if err != nil {
-		t.Fatalf("Decode(configuration fixture) error = %v", err)
-	}
-
-	return config
+	return configtest.LoadFixture(t, "../../../pkg/aidataplane/testdata/v1.json")
 }
 
 func cloneTestConfig(t *testing.T, config *aidataplane.Config) *aidataplane.Config {
 	t.Helper()
-	data, err := aidataplane.Encode(*config)
-	if err != nil {
-		t.Fatalf("Encode(test configuration) error = %v", err)
-	}
 
-	compiled, err := aidataplane.Decode(data)
-	if err != nil {
-		t.Fatalf("Decode(test configuration) error = %v", err)
-	}
-
-	return compiled
+	return configtest.CloneConfig(t, *config)
 }
 
 func testMCPHeaders() http.Header {

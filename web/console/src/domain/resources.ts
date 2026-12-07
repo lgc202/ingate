@@ -148,6 +148,7 @@ export interface MCPBackendRef {
 
 export interface MCPRouteGrant {
   consumerName: string;
+  tools?: string[];
 }
 
 export interface MCPRouteAuthentication {
@@ -172,7 +173,11 @@ export function mcpRouteAuthenticationSpec(
   const required = isMCPRouteAuthRequired(route);
   return {
     mode: required ? 'CLIENT_AUTH_MODE_REQUIRED' : 'CLIENT_AUTH_MODE_NONE',
-    grants: required ? (route.authentication?.grants ?? []) : [],
+    grants: required
+      ? (route.authentication?.grants ?? []).map(({ consumerName, tools }) =>
+          tools?.length ? { consumerName, tools } : { consumerName },
+        )
+      : [],
   };
 }
 

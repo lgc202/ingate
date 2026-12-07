@@ -178,15 +178,13 @@ AIBackend 可被多条 ModelRoute 使用，也可访问该服务提供的多个�
 | spec.path | MCP 的精确入口路径，省略为 `/mcp`，沿用官方默认值 |
 | spec.backendRefs[].name | 第一切片只引用一个 Backend，采用单后端代理模式 |
 | spec.backendRefs[].path | MCP 上游端点路径，省略为 `/mcp`；沿用官方默认值，不从客户端拼接任意目标 URL |
-| spec.authentication | 可选，要求有效调用密钥并按调用方授权整条路由。参见 [调用方与路由授权](consumer-virtual-api-key.md) |
+| spec.authentication | 可选，要求有效调用密钥并按调用方授权整条路由或指定工具。参见 [调用方与路由授权](consumer-virtual-api-key.md) |
 
 安全设计确认后采用官方引用内的 `securityPolicy` 位置；本次基础资源字段不开放该字段，也不放置未实现的空安全对象。路由和后端路径采用可选字段：只对省略值默认 `/mcp`，显式空字符串拒绝；路径必须是绝对路径、不含 query/fragment，最大 1024 字符沿用官方 MCP 字段限制。入口采用精确匹配，不对路径做未经确认的尾斜杠改写。
 
 MCPRoute 不经过 AIBackend，因为它不需要模型 API schema 转换。首个切片限定远程 Streamable HTTP，不启动 stdio 命令；协议版本是 SDK/客户端/后端的运行兼容契约，暂不新增每路由 protocol.transport/versions 配置。单后端透明代理也要覆盖所选版本的正常请求、通知、流式响应、取消与协议错误，不能仅实现 tools/call 或丢弃自己暂时不解析的合法方法。
 
 这里的透明指保留所选版本的协议交互，不表示透传客户端身份。Origin 的允许范围、协议版本协商、对应版本要求的元数据一致性校验和必要 Header 的转发属于 MCP 切片的强制契约；在协议与客户端选择后逐项确定，不用一个普通 HTTP 反向代理测试替代。
-
-不在本稿加入 MCPBackend、工具聚合、工具前缀重命名、工具过滤、跨实例会话存储或 Redis 状态。当前只有一个实际 MCP 后端选择单元；未来若有独立的 MCP 服务复用与治理需求，再评审它的独立资源职责。
 
 MCP 实现版本必须在开发前明确选择，并记录能力矩阵。本轮查阅的 [2026-07-28 Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)已取消协议级会话和 GET 流端点；但 Agent Router v1.2.0 的 POST 主入口仍只调用 legacy 分支，modern 代码尚未接通，不能把 SDK 含有类型或分支当成发布网关端到端支持。没有旧 Ingate API 兼容压力，不等于外部客户端版本可以忽略；当前代码已选择 2026-07-28 单后端 POST 子集，具体约束见[运行契约](ai-model-operations-and-deployment.md#首版-mcpstreamable-http2026-07-28)；客户端与后端互操作仍需验证。
 
@@ -444,7 +442,7 @@ MySQL 事务、Namespace 自动清理、真实 Envoy 转发与 TLS、跨进程�
 ## MCP 首版运行边界（2026-10-16）
 
 MCPRoute 已接入资源编译、Delta ADS Loader、单次配置消费、受保护 UDS 与 Envoy 静态出口。
-资源保持单 Backend，path 与 backendPath 保留显式尾斜杠，不新增会话或工具配置字段。
+资源保持单 Backend，path 与 backendPath 保留显式尾斜杠。受保护路由可为各调用方限定工具范围。
 采用 2026-07-28 Streamable HTTP，只转发 POST。命中 MCP 精确路径后，其他方法返回
 405/Allow: POST。已启用模型路由的 Listener/Host 内，MCP 与模型创建路径重叠会使编译失败并保留有效配置。
 模型列表的 GET 与 MCP 的 POST 可共用 `/v1/models`。同路径 MCP 候选沿原有排序，失效首选不回退。

@@ -4,8 +4,10 @@ package configtest
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -100,6 +102,46 @@ func (s *Source) PublishResources(t *testing.T, resources []*aidataplanev1.Resou
 	}
 
 	s.names = names
+}
+
+// LoadFixture 读取并校验测试用的编译配置夹具，不用于生产分发。
+func LoadFixture(t *testing.T, path string) *aidataplane.Config {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile(%s) error = %v", path, err)
+	}
+
+	var config aidataplane.Config
+	if err := json.Unmarshal(data, &config); err != nil {
+		t.Fatalf("Unmarshal(%s) error = %v", path, err)
+	}
+
+	if err := aidataplane.Validate(config); err != nil {
+		t.Fatalf("Validate(%s) error = %v", path, err)
+	}
+
+	return &config
+}
+
+// CloneConfig 通过 JSON 往返深拷贝并校验测试配置夹具。
+func CloneConfig(t *testing.T, config aidataplane.Config) *aidataplane.Config {
+	t.Helper()
+	if err := aidataplane.Validate(config); err != nil {
+		t.Fatalf("Validate(test configuration) error = %v", err)
+	}
+
+	data, err := json.Marshal(config)
+	if err != nil {
+		t.Fatalf("Marshal(test configuration) error = %v", err)
+	}
+
+	var cloned aidataplane.Config
+	if err := json.Unmarshal(data, &cloned); err != nil {
+		t.Fatalf("Unmarshal(test configuration) error = %v", err)
+	}
+
+	return &cloned
 }
 
 // Resources 保留夹具的模型精确匹配、拒绝语义和受保护出口；不作为生产编译入口。

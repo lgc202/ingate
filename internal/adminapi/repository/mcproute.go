@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -179,6 +180,7 @@ func mcpRouteFromMySQL(route mysql.MCPRoute) MCPRouteInfo {
 		for _, grant := range auth.Grants {
 			result.Authentication.Grants = append(result.Authentication.Grants, gatewayv1alpha1.MCPRouteGrant{
 				ConsumerName: grant.ConsumerName,
+				Tools:        slices.Clone(grant.Tools),
 			})
 		}
 	}

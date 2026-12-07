@@ -28,7 +28,7 @@ func TestListMCPRoutesPreservesPathsAndParents(t *testing.T) {
 		Path:           "/工具/%2F/",
 		BackendName:    "network",
 		BackendPath:    "/upstream/",
-		Authentication: &MCPRouteAuthentication{Mode: "Required", Grants: []MCPRouteGrant{{ConsumerName: "caller"}}},
+		Authentication: &MCPRouteAuthentication{Mode: "Required", Grants: []MCPRouteGrant{{ConsumerName: "caller", Tools: []string{"search"}}}},
 	}
 	columns := []string{"namespace", "id", "name", "display_name", "version", "created_at", "parents", "path", "backend_name", "backend_path", "authentication"}
 	mock.ExpectBegin()

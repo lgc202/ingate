@@ -1,4 +1,4 @@
-import { request } from './client.ts';
+import { APIError, request } from './client.ts';
 import {
   mcpRouteAuthenticationSpec,
   type Kind,
@@ -156,4 +156,25 @@ export async function discoverAIBackendModels(
   }
 
   return models.filter((item): item is DiscoveredModel => Boolean(item?.id));
+}
+
+export async function discoverMCPTools(
+  namespace: string,
+  backendName: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  try {
+    const reply = await request<{ toolNames?: string[] }>(
+      `${collectionPath(namespace, 'backends')}/${encodeURIComponent(backendName)}:discoverMCPTools`,
+      { method: 'POST', body: JSON.stringify({ path }), signal },
+    );
+
+    return reply.toolNames ?? [];
+  } catch (cause) {
+    if (cause instanceof APIError && cause.status === 0) {
+      throw new Error('无法加载工具目录，请重试。', { cause });
+    }
+    throw cause;
+  }
 }

@@ -12,7 +12,7 @@ import (
 )
 
 // Validate 检查编译配置的结构与引用，不修改输入，也不代替领域裁决及排序。
-// 用于编码、解码和 Envoy 消费边界；不校验 Revision 与内容是否一致。
+// 用于控制面编译和 Envoy 消费边界。
 func Validate(c Config) error {
 	if c.FormatVersion != FormatVersionV1 {
 		return fmt.Errorf("unsupported formatVersion %q", c.FormatVersion)

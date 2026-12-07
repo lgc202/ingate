@@ -158,11 +158,13 @@ func TestDiscoverModelsErrorsAndAuthFailure(t *testing.T) {
 			mock.ExpectCommit()
 
 			gwClient := clientfake.NewSimpleClientset()
+			coreClient := corefake.NewSimpleClientset()
+			metaClient := metadatafake.NewSimpleMetadataClient(runtime.NewScheme())
 			svc := New(
 				repository.NewAIBackend(gwClient.GatewayV1alpha1(), store),
 				repository.NewBackend(gwClient.GatewayV1alpha1(), store),
 				repository.NewBackendSecurityPolicy(gwClient.GatewayV1alpha1()),
-				nil,
+				repository.NewCredential(coreClient.CoreV1(), metaClient),
 			)
 			svc.probeClient = func(string) *http.Client {
 				return &http.Client{

@@ -28,19 +28,15 @@ type ModelProxyHandler struct {
 	logger              *slog.Logger
 }
 
-// NewModelProxy 保存已构造的模型用例和明确的请求体字节上限，不设置猜测性的默认值。
+// NewModelProxy 保存已构造的模型用例和已校验的请求体字节上限，不设置猜测性的默认值。
 // Server 注册模型操作路径，并负责 ErrorEncoder。
 // 响应清理使用注入的组件 Logger，不修改或依赖全局 Logger。
 func NewModelProxy(
 	service *modelproxy.Service,
 	maxRequestBodyBytes int64,
 	logger *slog.Logger,
-) (*ModelProxyHandler, error) {
-	if maxRequestBodyBytes <= 0 {
-		return nil, errors.New("model request body limit must be positive")
-	}
-
-	return &ModelProxyHandler{service: service, maxRequestBodyBytes: maxRequestBodyBytes, logger: logger}, nil
+) *ModelProxyHandler {
+	return &ModelProxyHandler{service: service, maxRequestBodyBytes: maxRequestBodyBytes, logger: logger}
 }
 
 // ChatCompletion 使用 Kratos 原生 HTTP Handler 签名，保留普通响应和流式响应的写入接口。

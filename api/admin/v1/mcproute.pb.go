@@ -408,6 +408,112 @@ func (x *ListMCPRoutesReply) GetTotalCount() int64 {
 	return 0
 }
 
+// DiscoverMCPToolsRequest 引用同命名空间的网络 Backend，并指定上游 MCP 路径。
+type DiscoverMCPToolsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	BackendName   string                 `protobuf:"bytes,2,opt,name=backend_name,json=backendName,proto3" json:"backend_name,omitempty"`
+	Path          *string                `protobuf:"bytes,3,opt,name=path,proto3,oneof" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscoverMCPToolsRequest) Reset() {
+	*x = DiscoverMCPToolsRequest{}
+	mi := &file_admin_v1_mcproute_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscoverMCPToolsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscoverMCPToolsRequest) ProtoMessage() {}
+
+func (x *DiscoverMCPToolsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_mcproute_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscoverMCPToolsRequest.ProtoReflect.Descriptor instead.
+func (*DiscoverMCPToolsRequest) Descriptor() ([]byte, []int) {
+	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *DiscoverMCPToolsRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *DiscoverMCPToolsRequest) GetBackendName() string {
+	if x != nil {
+		return x.BackendName
+	}
+	return ""
+}
+
+func (x *DiscoverMCPToolsRequest) GetPath() string {
+	if x != nil && x.Path != nil {
+		return *x.Path
+	}
+	return ""
+}
+
+// DiscoverMCPToolsReply 包含可用于授权的上游工具名。
+type DiscoverMCPToolsReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ToolNames     []string               `protobuf:"bytes,1,rep,name=tool_names,json=toolNames,proto3" json:"tool_names,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscoverMCPToolsReply) Reset() {
+	*x = DiscoverMCPToolsReply{}
+	mi := &file_admin_v1_mcproute_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscoverMCPToolsReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscoverMCPToolsReply) ProtoMessage() {}
+
+func (x *DiscoverMCPToolsReply) ProtoReflect() protoreflect.Message {
+	mi := &file_admin_v1_mcproute_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscoverMCPToolsReply.ProtoReflect.Descriptor instead.
+func (*DiscoverMCPToolsReply) Descriptor() ([]byte, []int) {
+	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *DiscoverMCPToolsReply) GetToolNames() []string {
+	if x != nil {
+		return x.ToolNames
+	}
+	return nil
+}
+
 // UpdateMCPRouteRequest 表示完整替换路由的可编辑配置。
 type UpdateMCPRouteRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -433,7 +539,7 @@ type UpdateMCPRouteRequest struct {
 
 func (x *UpdateMCPRouteRequest) Reset() {
 	*x = UpdateMCPRouteRequest{}
-	mi := &file_admin_v1_mcproute_proto_msgTypes[6]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -445,7 +551,7 @@ func (x *UpdateMCPRouteRequest) String() string {
 func (*UpdateMCPRouteRequest) ProtoMessage() {}
 
 func (x *UpdateMCPRouteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_mcproute_proto_msgTypes[6]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -458,7 +564,7 @@ func (x *UpdateMCPRouteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateMCPRouteRequest.ProtoReflect.Descriptor instead.
 func (*UpdateMCPRouteRequest) Descriptor() ([]byte, []int) {
-	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{6}
+	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *UpdateMCPRouteRequest) GetName() string {
@@ -528,7 +634,7 @@ type UpdateMCPRouteReply struct {
 
 func (x *UpdateMCPRouteReply) Reset() {
 	*x = UpdateMCPRouteReply{}
-	mi := &file_admin_v1_mcproute_proto_msgTypes[7]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -540,7 +646,7 @@ func (x *UpdateMCPRouteReply) String() string {
 func (*UpdateMCPRouteReply) ProtoMessage() {}
 
 func (x *UpdateMCPRouteReply) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_mcproute_proto_msgTypes[7]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -553,7 +659,7 @@ func (x *UpdateMCPRouteReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateMCPRouteReply.ProtoReflect.Descriptor instead.
 func (*UpdateMCPRouteReply) Descriptor() ([]byte, []int) {
-	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{7}
+	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *UpdateMCPRouteReply) GetRoute() *MCPRoute {
@@ -576,7 +682,7 @@ type DeleteMCPRouteRequest struct {
 
 func (x *DeleteMCPRouteRequest) Reset() {
 	*x = DeleteMCPRouteRequest{}
-	mi := &file_admin_v1_mcproute_proto_msgTypes[8]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -588,7 +694,7 @@ func (x *DeleteMCPRouteRequest) String() string {
 func (*DeleteMCPRouteRequest) ProtoMessage() {}
 
 func (x *DeleteMCPRouteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_mcproute_proto_msgTypes[8]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -601,7 +707,7 @@ func (x *DeleteMCPRouteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteMCPRouteRequest.ProtoReflect.Descriptor instead.
 func (*DeleteMCPRouteRequest) Descriptor() ([]byte, []int) {
-	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{8}
+	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DeleteMCPRouteRequest) GetName() string {
@@ -627,7 +733,7 @@ type DeleteMCPRouteReply struct {
 
 func (x *DeleteMCPRouteReply) Reset() {
 	*x = DeleteMCPRouteReply{}
-	mi := &file_admin_v1_mcproute_proto_msgTypes[9]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -639,7 +745,7 @@ func (x *DeleteMCPRouteReply) String() string {
 func (*DeleteMCPRouteReply) ProtoMessage() {}
 
 func (x *DeleteMCPRouteReply) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_mcproute_proto_msgTypes[9]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -652,7 +758,7 @@ func (x *DeleteMCPRouteReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteMCPRouteReply.ProtoReflect.Descriptor instead.
 func (*DeleteMCPRouteReply) Descriptor() ([]byte, []int) {
-	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{9}
+	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{11}
 }
 
 // MCPRoute 表示面向产品调用方的路由。
@@ -682,7 +788,7 @@ type MCPRoute struct {
 
 func (x *MCPRoute) Reset() {
 	*x = MCPRoute{}
-	mi := &file_admin_v1_mcproute_proto_msgTypes[10]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -694,7 +800,7 @@ func (x *MCPRoute) String() string {
 func (*MCPRoute) ProtoMessage() {}
 
 func (x *MCPRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_mcproute_proto_msgTypes[10]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -707,7 +813,7 @@ func (x *MCPRoute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MCPRoute.ProtoReflect.Descriptor instead.
 func (*MCPRoute) Descriptor() ([]byte, []int) {
-	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{10}
+	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *MCPRoute) GetName() string {
@@ -784,7 +890,7 @@ type MCPRouteAuthentication struct {
 
 func (x *MCPRouteAuthentication) Reset() {
 	*x = MCPRouteAuthentication{}
-	mi := &file_admin_v1_mcproute_proto_msgTypes[11]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -796,7 +902,7 @@ func (x *MCPRouteAuthentication) String() string {
 func (*MCPRouteAuthentication) ProtoMessage() {}
 
 func (x *MCPRouteAuthentication) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_mcproute_proto_msgTypes[11]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -809,7 +915,7 @@ func (x *MCPRouteAuthentication) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MCPRouteAuthentication.ProtoReflect.Descriptor instead.
 func (*MCPRouteAuthentication) Descriptor() ([]byte, []int) {
-	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{11}
+	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *MCPRouteAuthentication) GetMode() ClientAuthMode {
@@ -826,17 +932,19 @@ func (x *MCPRouteAuthentication) GetGrants() []*MCPRouteGrant {
 	return nil
 }
 
-// MCPRouteGrant 引用可访问整条路由的同命名空间调用方。
+// MCPRouteGrant 授权同命名空间调用方访问指定工具或整条路由。
 type MCPRouteGrant struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ConsumerName  string                 `protobuf:"bytes,1,opt,name=consumer_name,json=consumerName,proto3" json:"consumer_name,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	ConsumerName string                 `protobuf:"bytes,1,opt,name=consumer_name,json=consumerName,proto3" json:"consumer_name,omitempty"`
+	// tools 省略时授权整条路由，填写时按工具名精确匹配。
+	Tools         []string `protobuf:"bytes,2,rep,name=tools,proto3" json:"tools,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MCPRouteGrant) Reset() {
 	*x = MCPRouteGrant{}
-	mi := &file_admin_v1_mcproute_proto_msgTypes[12]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -848,7 +956,7 @@ func (x *MCPRouteGrant) String() string {
 func (*MCPRouteGrant) ProtoMessage() {}
 
 func (x *MCPRouteGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_mcproute_proto_msgTypes[12]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -861,7 +969,7 @@ func (x *MCPRouteGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MCPRouteGrant.ProtoReflect.Descriptor instead.
 func (*MCPRouteGrant) Descriptor() ([]byte, []int) {
-	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{12}
+	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *MCPRouteGrant) GetConsumerName() string {
@@ -869,6 +977,13 @@ func (x *MCPRouteGrant) GetConsumerName() string {
 		return x.ConsumerName
 	}
 	return ""
+}
+
+func (x *MCPRouteGrant) GetTools() []string {
+	if x != nil {
+		return x.Tools
+	}
+	return nil
 }
 
 // MCPBackendReference 引用同一命名空间的网络 Backend，并声明上游 MCP 路径。
@@ -884,7 +999,7 @@ type MCPBackendReference struct {
 
 func (x *MCPBackendReference) Reset() {
 	*x = MCPBackendReference{}
-	mi := &file_admin_v1_mcproute_proto_msgTypes[13]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -896,7 +1011,7 @@ func (x *MCPBackendReference) String() string {
 func (*MCPBackendReference) ProtoMessage() {}
 
 func (x *MCPBackendReference) ProtoReflect() protoreflect.Message {
-	mi := &file_admin_v1_mcproute_proto_msgTypes[13]
+	mi := &file_admin_v1_mcproute_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -909,7 +1024,7 @@ func (x *MCPBackendReference) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MCPBackendReference.ProtoReflect.Descriptor instead.
 func (*MCPBackendReference) Descriptor() ([]byte, []int) {
-	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{13}
+	return file_admin_v1_mcproute_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *MCPBackendReference) GetName() string {
@@ -961,7 +1076,16 @@ const file_admin_v1_mcproute_proto_rawDesc = "" +
 	"\x12ListMCPRoutesReply\x12*\n" +
 	"\x06routes\x18\x01 \x03(\v2\x12.admin.v1.MCPRouteR\x06routes\x12\x1f\n" +
 	"\vtotal_count\x18\x02 \x01(\x03R\n" +
-	"totalCount\"\xd2\x03\n" +
+	"totalCount\"\xe2\x01\n" +
+	"\x17DiscoverMCPToolsRequest\x12H\n" +
+	"\tnamespace\x18\x01 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12O\n" +
+	"\fbackend_name\x18\x02 \x01(\tB,\xbaH)r'\x10\x01\x18\xfd\x012 ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$R\vbackendName\x12#\n" +
+	"\x04path\x18\x03 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\bH\x00R\x04path\x88\x01\x01B\a\n" +
+	"\x05_path\"6\n" +
+	"\x15DiscoverMCPToolsReply\x12\x1d\n" +
+	"\n" +
+	"tool_names\x18\x01 \x03(\tR\ttoolNames\"\xd2\x03\n" +
 	"\x15UpdateMCPRouteRequest\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12!\n" +
 	"\aversion\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aversion\x12F\n" +
@@ -1000,18 +1124,20 @@ const file_admin_v1_mcproute_proto_rawDesc = "" +
 	"\x04mode\x18\x01 \x01(\x0e2\x18.admin.v1.ClientAuthModeB\n" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x04mode\x12:\n" +
 	"\x06grants\x18\x02 \x03(\v2\x17.admin.v1.MCPRouteGrantB\t\xbaH\x06\x92\x01\x03\x10\x80\x01R\x06grants:\x8b\x01\xbaH\x87\x01\x1a\x84\x01\n" +
-	"+mcp_route_authentication.grants_require_key\x12+grants require authentication mode Required\x1a(size(this.grants) == 0 || this.mode == 2\"=\n" +
+	"+mcp_route_authentication.grants_require_key\x12+grants require authentication mode Required\x1a(size(this.grants) == 0 || this.mode == 2\"|\n" +
 	"\rMCPRouteGrant\x12,\n" +
-	"\rconsumer_name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\fconsumerName\"`\n" +
+	"\rconsumer_name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\fconsumerName\x12=\n" +
+	"\x05tools\x18\x02 \x03(\tB'\xbaH$\x92\x01!\x10\x80\x01\x18\x01\"\x1ar\x18\x10\x01\x18\x80\x012\x11^[A-Za-z0-9_.-]+$R\x05tools\"`\n" +
 	"\x13MCPBackendReference\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12#\n" +
 	"\x04path\x18\x02 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\bH\x00R\x04path\x88\x01\x01B\a\n" +
-	"\x05_path2\xdc\x05\n" +
+	"\x05_path2\x8f\a\n" +
 	"\x0fMCPRouteService\x12\x8c\x01\n" +
 	"\x0eCreateMCPRoute\x12\x1f.admin.v1.CreateMCPRouteRequest\x1a\x1d.admin.v1.CreateMCPRouteReply\":\x82\xd3\xe4\x93\x024:\x01*\"//api/admin/v1/namespaces/{namespace}/mcp-routes\x12\x87\x01\n" +
 	"\vGetMCPRoute\x12\x1c.admin.v1.GetMCPRouteRequest\x1a\x1a.admin.v1.GetMCPRouteReply\">\x82\xd3\xe4\x93\x028\x126/api/admin/v1/namespaces/{namespace}/mcp-routes/{name}\x12\x86\x01\n" +
-	"\rListMCPRoutes\x12\x1e.admin.v1.ListMCPRoutesRequest\x1a\x1c.admin.v1.ListMCPRoutesReply\"7\x82\xd3\xe4\x93\x021\x12//api/admin/v1/namespaces/{namespace}/mcp-routes\x12\x93\x01\n" +
+	"\rListMCPRoutes\x12\x1e.admin.v1.ListMCPRoutesRequest\x1a\x1c.admin.v1.ListMCPRoutesReply\"7\x82\xd3\xe4\x93\x021\x12//api/admin/v1/namespaces/{namespace}/mcp-routes\x12\xb0\x01\n" +
+	"\x10DiscoverMCPTools\x12!.admin.v1.DiscoverMCPToolsRequest\x1a\x1f.admin.v1.DiscoverMCPToolsReply\"X\x82\xd3\xe4\x93\x02R:\x01*\"M/api/admin/v1/namespaces/{namespace}/backends/{backend_name}:discoverMCPTools\x12\x93\x01\n" +
 	"\x0eUpdateMCPRoute\x12\x1f.admin.v1.UpdateMCPRouteRequest\x1a\x1d.admin.v1.UpdateMCPRouteReply\"A\x82\xd3\xe4\x93\x02;:\x01*\x1a6/api/admin/v1/namespaces/{namespace}/mcp-routes/{name}\x12\x90\x01\n" +
 	"\x0eDeleteMCPRoute\x12\x1f.admin.v1.DeleteMCPRouteRequest\x1a\x1d.admin.v1.DeleteMCPRouteReply\">\x82\xd3\xe4\x93\x028*6/api/admin/v1/namespaces/{namespace}/mcp-routes/{name}B*Z(github.com/lgc202/ingate/api/admin/v1;v1b\x06proto3"
 
@@ -1027,55 +1153,59 @@ func file_admin_v1_mcproute_proto_rawDescGZIP() []byte {
 	return file_admin_v1_mcproute_proto_rawDescData
 }
 
-var file_admin_v1_mcproute_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_admin_v1_mcproute_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_admin_v1_mcproute_proto_goTypes = []any{
-	(*CreateMCPRouteRequest)(nil),  // 0: admin.v1.CreateMCPRouteRequest
-	(*CreateMCPRouteReply)(nil),    // 1: admin.v1.CreateMCPRouteReply
-	(*GetMCPRouteRequest)(nil),     // 2: admin.v1.GetMCPRouteRequest
-	(*GetMCPRouteReply)(nil),       // 3: admin.v1.GetMCPRouteReply
-	(*ListMCPRoutesRequest)(nil),   // 4: admin.v1.ListMCPRoutesRequest
-	(*ListMCPRoutesReply)(nil),     // 5: admin.v1.ListMCPRoutesReply
-	(*UpdateMCPRouteRequest)(nil),  // 6: admin.v1.UpdateMCPRouteRequest
-	(*UpdateMCPRouteReply)(nil),    // 7: admin.v1.UpdateMCPRouteReply
-	(*DeleteMCPRouteRequest)(nil),  // 8: admin.v1.DeleteMCPRouteRequest
-	(*DeleteMCPRouteReply)(nil),    // 9: admin.v1.DeleteMCPRouteReply
-	(*MCPRoute)(nil),               // 10: admin.v1.MCPRoute
-	(*MCPRouteAuthentication)(nil), // 11: admin.v1.MCPRouteAuthentication
-	(*MCPRouteGrant)(nil),          // 12: admin.v1.MCPRouteGrant
-	(*MCPBackendReference)(nil),    // 13: admin.v1.MCPBackendReference
-	(*ParentReference)(nil),        // 14: admin.v1.ParentReference
-	(*timestamppb.Timestamp)(nil),  // 15: google.protobuf.Timestamp
-	(ClientAuthMode)(0),            // 16: admin.v1.ClientAuthMode
+	(*CreateMCPRouteRequest)(nil),   // 0: admin.v1.CreateMCPRouteRequest
+	(*CreateMCPRouteReply)(nil),     // 1: admin.v1.CreateMCPRouteReply
+	(*GetMCPRouteRequest)(nil),      // 2: admin.v1.GetMCPRouteRequest
+	(*GetMCPRouteReply)(nil),        // 3: admin.v1.GetMCPRouteReply
+	(*ListMCPRoutesRequest)(nil),    // 4: admin.v1.ListMCPRoutesRequest
+	(*ListMCPRoutesReply)(nil),      // 5: admin.v1.ListMCPRoutesReply
+	(*DiscoverMCPToolsRequest)(nil), // 6: admin.v1.DiscoverMCPToolsRequest
+	(*DiscoverMCPToolsReply)(nil),   // 7: admin.v1.DiscoverMCPToolsReply
+	(*UpdateMCPRouteRequest)(nil),   // 8: admin.v1.UpdateMCPRouteRequest
+	(*UpdateMCPRouteReply)(nil),     // 9: admin.v1.UpdateMCPRouteReply
+	(*DeleteMCPRouteRequest)(nil),   // 10: admin.v1.DeleteMCPRouteRequest
+	(*DeleteMCPRouteReply)(nil),     // 11: admin.v1.DeleteMCPRouteReply
+	(*MCPRoute)(nil),                // 12: admin.v1.MCPRoute
+	(*MCPRouteAuthentication)(nil),  // 13: admin.v1.MCPRouteAuthentication
+	(*MCPRouteGrant)(nil),           // 14: admin.v1.MCPRouteGrant
+	(*MCPBackendReference)(nil),     // 15: admin.v1.MCPBackendReference
+	(*ParentReference)(nil),         // 16: admin.v1.ParentReference
+	(*timestamppb.Timestamp)(nil),   // 17: google.protobuf.Timestamp
+	(ClientAuthMode)(0),             // 18: admin.v1.ClientAuthMode
 }
 var file_admin_v1_mcproute_proto_depIdxs = []int32{
-	14, // 0: admin.v1.CreateMCPRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
-	13, // 1: admin.v1.CreateMCPRouteRequest.backend_refs:type_name -> admin.v1.MCPBackendReference
-	11, // 2: admin.v1.CreateMCPRouteRequest.authentication:type_name -> admin.v1.MCPRouteAuthentication
-	10, // 3: admin.v1.CreateMCPRouteReply.route:type_name -> admin.v1.MCPRoute
-	10, // 4: admin.v1.GetMCPRouteReply.route:type_name -> admin.v1.MCPRoute
-	10, // 5: admin.v1.ListMCPRoutesReply.routes:type_name -> admin.v1.MCPRoute
-	14, // 6: admin.v1.UpdateMCPRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
-	13, // 7: admin.v1.UpdateMCPRouteRequest.backend_refs:type_name -> admin.v1.MCPBackendReference
-	11, // 8: admin.v1.UpdateMCPRouteRequest.authentication:type_name -> admin.v1.MCPRouteAuthentication
-	10, // 9: admin.v1.UpdateMCPRouteReply.route:type_name -> admin.v1.MCPRoute
-	14, // 10: admin.v1.MCPRoute.parent_refs:type_name -> admin.v1.ParentReference
-	13, // 11: admin.v1.MCPRoute.backend_refs:type_name -> admin.v1.MCPBackendReference
-	15, // 12: admin.v1.MCPRoute.create_time:type_name -> google.protobuf.Timestamp
-	11, // 13: admin.v1.MCPRoute.authentication:type_name -> admin.v1.MCPRouteAuthentication
-	16, // 14: admin.v1.MCPRouteAuthentication.mode:type_name -> admin.v1.ClientAuthMode
-	12, // 15: admin.v1.MCPRouteAuthentication.grants:type_name -> admin.v1.MCPRouteGrant
+	16, // 0: admin.v1.CreateMCPRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
+	15, // 1: admin.v1.CreateMCPRouteRequest.backend_refs:type_name -> admin.v1.MCPBackendReference
+	13, // 2: admin.v1.CreateMCPRouteRequest.authentication:type_name -> admin.v1.MCPRouteAuthentication
+	12, // 3: admin.v1.CreateMCPRouteReply.route:type_name -> admin.v1.MCPRoute
+	12, // 4: admin.v1.GetMCPRouteReply.route:type_name -> admin.v1.MCPRoute
+	12, // 5: admin.v1.ListMCPRoutesReply.routes:type_name -> admin.v1.MCPRoute
+	16, // 6: admin.v1.UpdateMCPRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
+	15, // 7: admin.v1.UpdateMCPRouteRequest.backend_refs:type_name -> admin.v1.MCPBackendReference
+	13, // 8: admin.v1.UpdateMCPRouteRequest.authentication:type_name -> admin.v1.MCPRouteAuthentication
+	12, // 9: admin.v1.UpdateMCPRouteReply.route:type_name -> admin.v1.MCPRoute
+	16, // 10: admin.v1.MCPRoute.parent_refs:type_name -> admin.v1.ParentReference
+	15, // 11: admin.v1.MCPRoute.backend_refs:type_name -> admin.v1.MCPBackendReference
+	17, // 12: admin.v1.MCPRoute.create_time:type_name -> google.protobuf.Timestamp
+	13, // 13: admin.v1.MCPRoute.authentication:type_name -> admin.v1.MCPRouteAuthentication
+	18, // 14: admin.v1.MCPRouteAuthentication.mode:type_name -> admin.v1.ClientAuthMode
+	14, // 15: admin.v1.MCPRouteAuthentication.grants:type_name -> admin.v1.MCPRouteGrant
 	0,  // 16: admin.v1.MCPRouteService.CreateMCPRoute:input_type -> admin.v1.CreateMCPRouteRequest
 	2,  // 17: admin.v1.MCPRouteService.GetMCPRoute:input_type -> admin.v1.GetMCPRouteRequest
 	4,  // 18: admin.v1.MCPRouteService.ListMCPRoutes:input_type -> admin.v1.ListMCPRoutesRequest
-	6,  // 19: admin.v1.MCPRouteService.UpdateMCPRoute:input_type -> admin.v1.UpdateMCPRouteRequest
-	8,  // 20: admin.v1.MCPRouteService.DeleteMCPRoute:input_type -> admin.v1.DeleteMCPRouteRequest
-	1,  // 21: admin.v1.MCPRouteService.CreateMCPRoute:output_type -> admin.v1.CreateMCPRouteReply
-	3,  // 22: admin.v1.MCPRouteService.GetMCPRoute:output_type -> admin.v1.GetMCPRouteReply
-	5,  // 23: admin.v1.MCPRouteService.ListMCPRoutes:output_type -> admin.v1.ListMCPRoutesReply
-	7,  // 24: admin.v1.MCPRouteService.UpdateMCPRoute:output_type -> admin.v1.UpdateMCPRouteReply
-	9,  // 25: admin.v1.MCPRouteService.DeleteMCPRoute:output_type -> admin.v1.DeleteMCPRouteReply
-	21, // [21:26] is the sub-list for method output_type
-	16, // [16:21] is the sub-list for method input_type
+	6,  // 19: admin.v1.MCPRouteService.DiscoverMCPTools:input_type -> admin.v1.DiscoverMCPToolsRequest
+	8,  // 20: admin.v1.MCPRouteService.UpdateMCPRoute:input_type -> admin.v1.UpdateMCPRouteRequest
+	10, // 21: admin.v1.MCPRouteService.DeleteMCPRoute:input_type -> admin.v1.DeleteMCPRouteRequest
+	1,  // 22: admin.v1.MCPRouteService.CreateMCPRoute:output_type -> admin.v1.CreateMCPRouteReply
+	3,  // 23: admin.v1.MCPRouteService.GetMCPRoute:output_type -> admin.v1.GetMCPRouteReply
+	5,  // 24: admin.v1.MCPRouteService.ListMCPRoutes:output_type -> admin.v1.ListMCPRoutesReply
+	7,  // 25: admin.v1.MCPRouteService.DiscoverMCPTools:output_type -> admin.v1.DiscoverMCPToolsReply
+	9,  // 26: admin.v1.MCPRouteService.UpdateMCPRoute:output_type -> admin.v1.UpdateMCPRouteReply
+	11, // 27: admin.v1.MCPRouteService.DeleteMCPRoute:output_type -> admin.v1.DeleteMCPRouteReply
+	22, // [22:28] is the sub-list for method output_type
+	16, // [16:22] is the sub-list for method input_type
 	16, // [16:16] is the sub-list for extension type_name
 	16, // [16:16] is the sub-list for extension extendee
 	0,  // [0:16] is the sub-list for field type_name
@@ -1090,15 +1220,16 @@ func file_admin_v1_mcproute_proto_init() {
 	file_admin_v1_modelroute_proto_init()
 	file_admin_v1_mcproute_proto_msgTypes[0].OneofWrappers = []any{}
 	file_admin_v1_mcproute_proto_msgTypes[6].OneofWrappers = []any{}
-	file_admin_v1_mcproute_proto_msgTypes[10].OneofWrappers = []any{}
-	file_admin_v1_mcproute_proto_msgTypes[13].OneofWrappers = []any{}
+	file_admin_v1_mcproute_proto_msgTypes[8].OneofWrappers = []any{}
+	file_admin_v1_mcproute_proto_msgTypes[12].OneofWrappers = []any{}
+	file_admin_v1_mcproute_proto_msgTypes[15].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_admin_v1_mcproute_proto_rawDesc), len(file_admin_v1_mcproute_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

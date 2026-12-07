@@ -3,6 +3,7 @@ package projection
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
@@ -130,6 +131,7 @@ func mcpRouteToMySQL(route *gatewayv1alpha1.MCPRoute) mysql.MCPRoute {
 		for _, grant := range auth.Grants {
 			result.Authentication.Grants = append(result.Authentication.Grants, mysql.MCPRouteGrant{
 				ConsumerName: grant.ConsumerName,
+				Tools:        slices.Clone(grant.Tools),
 			})
 		}
 	}

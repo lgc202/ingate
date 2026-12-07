@@ -1,5 +1,5 @@
 // Package mcpproxy 编排单后端 MCP Streamable HTTP 请求的入口解析、精确路径选择及 Envoy 出站调用。
-// 本包透明转发所选版本的 MCP 消息，不终止协议会话、只校验 JSON-RPC 信封、不执行工具。
+// 本包按路由授权处理 MCP 消息并转发到上游，不终止协议会话或执行工具。
 package mcpproxy
 
 import (
@@ -22,7 +22,7 @@ var (
 	ErrRouteNotFound = errors.New("MCP route not found")
 	// ErrUnauthorized 表示命中路由要求有效的调用方密钥。
 	ErrUnauthorized = errors.New("MCP consumer key unauthorized")
-	// ErrForbidden 表示有效密钥的调用方无权访问命中的 MCP 路由。
+	// ErrForbidden 表示有效密钥的调用方无权访问命中的路由、方法或工具。
 	ErrForbidden = errors.New("MCP consumer forbidden")
 	// ErrUnavailable 表示尚无可用配置，或选中的后端不可用。
 	ErrUnavailable = errors.New("MCP service unavailable")
@@ -57,7 +57,7 @@ func New(loader *aiconfig.Loader, client *http.Client) *Service {
 
 // Forward 用可信入口和请求路径选择单后端目标，再把原始 MCP 消息转发到固定 Envoy 出口。
 // 调用方须先确定可信入口；本方法不根据请求内容或客户端 Header 推断入口。
-// 一次调用只捕获一份 Go 配置；校验信封但不改写 JSON-RPC 正文，也不保存会话状态。
+// 一次调用只捕获一份 Go 配置，按它校验工具调用和筛选受保护的目录响应。
 // 失败返回 nil；已选后端不可用时拒绝，不尝试其他候选或普通 HTTP。
 // 成功交付响应 Body 的所有权，调用方须流式读取并关闭，不能将整个 SSE 缓存到内存。
 // 取消传播到出站请求及响应读取；入站 Handler 只允许 POST。
@@ -93,13 +93,28 @@ func (s *Service) Forward(ctx context.Context, params RequestParams) (*http.Resp
 		}
 	}
 
-	if err := mcpprotocol.Validate(params.Header, params.Body); err != nil {
+	message, err := mcpprotocol.ParseMessage(params.Header, params.Body)
+	if err != nil {
 		return nil, err
+	}
+
+	if backend.RestrictsTools() && !allowsMessage(backend, message) {
+		return nil, ErrForbidden
 	}
 
 	request, err := newMCPRequest(ctx, params, backend)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+
+	filterCatalog := backend.RequiresConsumerKey() &&
+		(message.Method == mcpprotocol.MethodListTools || message.Method == mcpprotocol.MethodDiscover)
+	if filterCatalog {
+		request.Header.Set("Accept-Encoding", "identity")
+		request.Header.Set("Cache-Control", "no-store")
+		for _, header := range []string{"If-None-Match", "If-Modified-Since", "Range", "If-Range"} {
+			request.Header.Del(header)
+		}
 	}
 
 	response, err := s.client.Do(request)
@@ -113,7 +128,24 @@ func (s *Service) Forward(ctx context.Context, params RequestParams) (*http.Resp
 		return nil, fmt.Errorf("%w: %w", ErrForwardFailed, cause)
 	}
 
+	if filterCatalog {
+		if err := mcpprotocol.FilterCatalogResponse(response, message.Method, backend.RestrictsTools(), backend.AllowsTool); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrForwardFailed, errors.Join(err, response.Body.Close()))
+		}
+	}
+
 	return response, nil
+}
+
+func allowsMessage(backend aiconfig.MCPBackend, message mcpprotocol.Message) bool {
+	switch message.Method {
+	case mcpprotocol.MethodDiscover, mcpprotocol.MethodListTools, "ping":
+		return true
+	case mcpprotocol.MethodCallTool:
+		return backend.AllowsTool(message.Name)
+	default:
+		return false
+	}
 }
 
 // newMCPRequest 只使用已选上游路径构造出站请求，不采用客户端 URL、查询参数或入站 Host。

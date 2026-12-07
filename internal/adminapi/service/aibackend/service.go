@@ -210,28 +210,22 @@ func (s *Service) enrichSummaries(
 	namespace string,
 	items []repository.AIBackendInfo,
 ) error {
-	if s.backends != nil {
-		refNames := make([]string, 0, len(items))
-		for _, item := range items {
-			if item.BackendRef.Name != "" {
-				refNames = append(refNames, item.BackendRef.Name)
-			}
-		}
-
-		loaded, err := s.backends.GetByNames(ctx, namespace, refNames)
-		if err != nil {
-			return err
-		}
-
-		for i := range items {
-			if found, ok := loaded[items[i].BackendRef.Name]; ok {
-				items[i].Backend = &found
-			}
+	refNames := make([]string, 0, len(items))
+	for _, item := range items {
+		if item.BackendRef.Name != "" {
+			refNames = append(refNames, item.BackendRef.Name)
 		}
 	}
 
-	if s.policies == nil {
-		return nil
+	loaded, err := s.backends.GetByNames(ctx, namespace, refNames)
+	if err != nil {
+		return err
+	}
+
+	for i := range items {
+		if found, ok := loaded[items[i].BackendRef.Name]; ok {
+			items[i].Backend = &found
+		}
 	}
 
 	targets := make(map[string]struct{}, len(items))
@@ -248,12 +242,9 @@ func (s *Service) enrichSummaries(
 		return nil
 	}
 
-	var credentialNames map[string]string
-	if s.credentials != nil {
-		credentialNames, err = s.listCredentialDisplayNames(ctx, namespace)
-		if err != nil {
-			return err
-		}
+	credentialNames, err := s.listCredentialDisplayNames(ctx, namespace)
+	if err != nil {
+		return err
 	}
 
 	for i := range items {

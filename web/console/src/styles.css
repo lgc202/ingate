@@ -2904,6 +2904,11 @@ dialog::backdrop {
   gap: 18px;
 }
 
+.route-detail-panel h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
 .drawer-section {
   display: flex;
   flex-direction: column;
@@ -2934,7 +2939,7 @@ dialog::backdrop {
   font-size: 13px;
 }
 
-.model-access-actions {
+.route-access-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -2954,6 +2959,26 @@ dialog::backdrop {
   color: var(--muted);
 }
 
+.mcp-tool-picker {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mcp-tool-picker-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.mcp-tool-picker .model-check-item {
+  overflow-wrap: anywhere;
+}
+
+.mcp-tool-picker-manual {
+  justify-self: start;
+}
+
 .route-access-grants,
 .model-route-links {
   list-style: none;
@@ -2961,7 +2986,6 @@ dialog::backdrop {
   padding: 0;
 }
 
-.route-access-grants li,
 .model-route-links li {
   display: flex;
   align-items: baseline;
@@ -2971,6 +2995,16 @@ dialog::backdrop {
   border-top: 1px solid var(--line);
 }
 
+.route-access-grants li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  align-items: baseline;
+  gap: 8px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.route-access-grants,
 .model-route-links {
   overflow-wrap: anywhere;
 }

@@ -102,6 +102,17 @@ func TestValidateMCPRoute(t *testing.T) {
 			wantField: "spec.authentication.grants[1].consumerName",
 			wantType:  field.ErrorTypeDuplicate,
 		},
+		{
+			name: "duplicate tool name",
+			mutate: func(r *gateway.MCPRoute) {
+				r.Spec.Authentication = &gateway.MCPRouteAuthentication{
+					Mode:   gateway.ClientAuthModeRequired,
+					Grants: []gateway.MCPRouteGrant{{ConsumerName: "caller", Tools: []string{"search", "search"}}},
+				}
+			},
+			wantField: "spec.authentication.grants[0].tools[1]",
+			wantType:  field.ErrorTypeDuplicate,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			route := validMCPRoute()

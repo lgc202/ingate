@@ -24,12 +24,10 @@ interface GrantDraft {
 
 export function ModelRouteAccess({
   route,
-  onChange,
-  onEditingChange,
+  onSave,
 }: {
   route: Pick<ModelRoute, 'namespace' | 'rules' | 'authentication'>;
-  onChange?: (grants: ModelRouteGrant[]) => void;
-  onEditingChange?: (editing: boolean) => void;
+  onSave: (grants: ModelRouteGrant[]) => Promise<boolean>;
 }) {
   const [result, setResult] = useState<{ consumers: Consumer[] } | { error: string }>();
   const [revision, setRevision] = useState(0);
@@ -57,7 +55,6 @@ export function ModelRouteAccess({
   const modelOptions = extractRouteModels(route);
   const matchesAll = modelRouteMatchesAll(route);
   const openGrant = (grant?: ModelRouteGrant) => {
-    onEditingChange?.(true);
     const models = grant?.models ?? [];
     setDraft({
       consumerName: grant?.consumerName ?? '',
@@ -70,38 +67,32 @@ export function ModelRouteAccess({
     });
   };
 
-  const closeGrant = () => {
-    setDraft(undefined);
-    onEditingChange?.(false);
-  };
-
   const extraModels = draft?.extraModels.split('\n').filter((model) => model.trim() !== '') ?? [];
   const selectedModels = [...new Set([...(draft?.models ?? []), ...extraModels])];
   const selectedModelsValid = selectedModels.length > 0 && selectedModels.length <= 128;
-  const applyGrant = () => {
-    if (!draft?.consumerName || !onChange || (!draft.allModels && !selectedModelsValid)) return;
+  const saveGrant = async () => {
+    if (!draft?.consumerName || (!draft.allModels && !selectedModelsValid)) return;
     const models = draft.allModels ? [] : selectedModels;
     const grant = { consumerName: draft.consumerName, models };
-    onChange(
+    const saved = await onSave(
       draft.originalConsumer
         ? grants.map((current) =>
             current.consumerName === draft.originalConsumer ? grant : current,
           )
         : [...grants, grant],
     );
-    closeGrant();
+    if (saved) setDraft(undefined);
   };
 
   return (
     <div className="route-access">
       <div className="drawer-section-head">
         <strong>已授权的调用方</strong>
-        {onChange &&
-          !draft &&
+        {!draft &&
           (grantLimitReached ? (
             <span className="muted">已达 {maxGrants} 个调用方上限</span>
           ) : (
-            <button type="button" className="button small" onClick={() => openGrant()}>
+            <button type="button" className="button small primary" onClick={() => openGrant()}>
               添加授权
             </button>
           ))}
@@ -115,7 +106,7 @@ export function ModelRouteAccess({
         </div>
       )}
       {grants.length === 0 ? (
-        <p>暂无授权。此路由会拒绝未获授权的请求。</p>
+        <p>暂无授权。此路由会拒绝所有调用方。</p>
       ) : (
         <ul className="route-access-grants">
           {grants.map((grant) => {
@@ -124,8 +115,8 @@ export function ModelRouteAccess({
               <li key={grant.consumerName}>
                 <strong>{consumer ? title(consumer) : grant.consumerName}</strong>
                 <span>{grant.models?.length ? grant.models.join('、') : '此路由的全部模型'}</span>
-                {onChange && !draft && (
-                  <div className="model-access-actions">
+                {!draft && (
+                  <div className="route-access-actions">
                     <button type="button" className="text-button" onClick={() => openGrant(grant)}>
                       编辑
                     </button>
@@ -133,7 +124,9 @@ export function ModelRouteAccess({
                       type="button"
                       className="text-button danger"
                       onClick={() =>
-                        onChange(grants.filter((item) => item.consumerName !== grant.consumerName))
+                        void onSave(
+                          grants.filter((item) => item.consumerName !== grant.consumerName),
+                        )
                       }
                     >
                       移除
@@ -148,7 +141,11 @@ export function ModelRouteAccess({
 
       {draft && (
         <>
-          {!draft.originalConsumer && (
+          {draft.originalConsumer ? (
+            <strong>
+              {consumersByName.get(draft.consumerName)?.displayName || draft.consumerName}
+            </strong>
+          ) : (
             <Field label="调用方">
               <ResourceSelect
                 label="调用方"
@@ -168,14 +165,16 @@ export function ModelRouteAccess({
               />
             </Field>
           )}
-          <label className="model-check-item">
-            <input
-              type="checkbox"
-              checked={draft.allModels}
-              onChange={(event) => setDraft({ ...draft, allModels: event.target.checked })}
-            />
-            <span>允许调用此路由的全部模型</span>
-          </label>
+          <Field label="模型范围">
+            <select
+              aria-label="模型授权范围"
+              value={draft.allModels ? 'all' : 'models'}
+              onChange={(event) => setDraft({ ...draft, allModels: event.target.value === 'all' })}
+            >
+              <option value="all">全部模型</option>
+              <option value="models">指定模型</option>
+            </select>
+          </Field>
           {!draft.allModels && (
             <Field label="允许调用的模型">
               <div className="model-checklist">
@@ -207,18 +206,17 @@ export function ModelRouteAccess({
               </div>
             </Field>
           )}
-          <div className="model-access-actions">
-            <span className="muted">结束授权编辑后可保存路由。</span>
-            <button type="button" className="button small" onClick={closeGrant}>
+          <div className="route-access-actions">
+            <button type="button" className="button small" onClick={() => setDraft(undefined)}>
               取消
             </button>
             <button
               type="button"
-              className="button small"
+              className="button small primary"
               disabled={!draft.consumerName || (!draft.allModels && !selectedModelsValid)}
-              onClick={applyGrant}
+              onClick={() => void saveGrant()}
             >
-              {draft.originalConsumer ? '应用更改' : '加入授权'}
+              保存授权
             </button>
           </div>
         </>

@@ -6,6 +6,7 @@ import {
   saveResource,
   deleteResource,
   discoverAIBackendModels,
+  discoverMCPTools,
 } from './resources.ts';
 import { APIError } from './client.ts';
 import { resourceSpec, type MCPRoute } from '../domain/resources.ts';
@@ -127,13 +128,49 @@ test('更新使用字符串版本，创建不自己生成 name', async (t) => {
   assert.equal(bodies[1].namespace, 'team-a');
 });
 
+test('MCP 路由整条路由授权提交省略 tools，指定工具授权保留 tools', async (t) => {
+  const route: MCPRoute = {
+    name: 'tools',
+    namespace: 'team-a',
+    displayName: '工具',
+    version: '7',
+    authentication: {
+      mode: 'CLIENT_AUTH_MODE_REQUIRED',
+      grants: [
+        { consumerName: 'whole-route-caller', tools: [] },
+        { consumerName: 'scoped-caller', tools: ['search'] },
+      ],
+    },
+  };
+  const payloads: MCPRoute['authentication'][] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    payloads.push(JSON.parse(options.body as string).authentication);
+    return Response.json({ route });
+  });
+
+  await saveResource('team-a', 'mcp-routes', resourceSpec('mcp-routes', route), route);
+
+  assert.deepEqual(payloads, [
+    {
+      mode: 'CLIENT_AUTH_MODE_REQUIRED',
+      grants: [
+        { consumerName: 'whole-route-caller' },
+        { consumerName: 'scoped-caller', tools: ['search'] },
+      ],
+    },
+  ]);
+});
+
 test('MCP 路由仅在提交公开访问时清空授权名单', async (t) => {
   const route: MCPRoute = {
     name: 'tools',
     namespace: 'team-a',
     displayName: '工具',
     version: '7',
-    authentication: { mode: 'CLIENT_AUTH_MODE_REQUIRED', grants: [{ consumerName: 'caller' }] },
+    authentication: {
+      mode: 'CLIENT_AUTH_MODE_REQUIRED',
+      grants: [{ consumerName: 'caller', tools: ['search'] }],
+    },
   };
   const draft = resourceSpec('mcp-routes', route);
   const payloads: MCPRoute['authentication'][] = [];
@@ -148,7 +185,7 @@ test('MCP 路由仅在提交公开访问时清空授权名单', async (t) => {
   await saveResource('team-a', 'mcp-routes', draft, route);
 
   assert.deepEqual(payloads, [route.authentication, { mode: 'CLIENT_AUTH_MODE_NONE', grants: [] }]);
-  assert.deepEqual(draft.authentication?.grants, [{ consumerName: 'caller' }]);
+  assert.deepEqual(draft.authentication.grants, [{ consumerName: 'caller', tools: ['search'] }]);
 });
 
 test('版本冲突只返回错误，不隐式覆盖或自动重试', async (t) => {
@@ -220,4 +257,16 @@ test('discoverAIBackendModels 调用自定义探测端点并过滤有效模型�
     { id: 'deepseek-chat', ownedBy: 'deepseek' },
     { id: 'deepseek-reasoner', ownedBy: 'deepseek' },
   ]);
+});
+
+test('MCP 授权目录使用所选服务和原始上游路径', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    assert.equal(url, '/api/admin/v1/namespaces/team-a/backends/docs:discoverMCPTools');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.body, JSON.stringify({ path: '/mcp/%2F/' }));
+    assert.equal(new Headers(options.headers).get('Authorization'), null);
+    return Response.json({ toolNames: ['search', 'read'] });
+  });
+
+  assert.deepEqual(await discoverMCPTools('team-a', 'docs', '/mcp/%2F/'), ['search', 'read']);
 });

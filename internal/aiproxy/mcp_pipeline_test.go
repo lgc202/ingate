@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -292,15 +291,7 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 	ingress := unixListener(t, "ingress.sock")
 
 	synctest.Test(t, func(t *testing.T) {
-		data, err := os.ReadFile("../pkg/aidataplane/testdata/v1.json")
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		compiled, err := aidataplane.Decode(data)
-		if err != nil {
-			t.Fatal(err)
-		}
+		compiled := configtest.LoadFixture(t, "../pkg/aidataplane/testdata/v1.json")
 
 		host := &compiled.Listeners[0].Hosts[0]
 		host.ModelRoutes = []aidataplane.ModelRoute{}
@@ -319,7 +310,7 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 		for _, resource := range resources {
 			if route := resource.GetMcpRoute(); route.GetPath() == "/mcp/private" {
 				route.RequireConsumerAuth = true
-				route.AllowedConsumers = []string{"allowed"}
+				route.Grants = []*aidataplanev1.MCPRouteGrant{{ConsumerName: "allowed"}}
 			}
 		}
 
@@ -453,8 +444,15 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 				t.Errorf("%s missing WWW-Authenticate: Bearer", tt.name)
 			}
 
-			if tt.status == 200 && string(received) != `{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}` {
-				t.Errorf("%s modified JSON response bytes", tt.name)
+			if tt.status == http.StatusOK {
+				want := `{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}`
+				if tt.path == "/mcp/private" && tt.mcpMethod == "" {
+					want = `{"id":1,"jsonrpc":"2.0","result":{"cacheScope":"private","tools":[],"ttlMs":0}}`
+				}
+
+				if string(received) != want {
+					t.Errorf("%s response = %s, want %s", tt.name, received, want)
+				}
 			}
 
 			if tt.status == 202 && len(received) != 0 {

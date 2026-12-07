@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -259,19 +258,6 @@ func TestModelProxyHandlerReadFailures(t *testing.T) {
 	}
 }
 
-func TestNewModelProxyRejectsInvalidBodyLimit(t *testing.T) {
-	loader := aiconfig.NewLoader(nil, "test", slog.Default())
-
-	service := modelproxy.New(loader, &http.Client{})
-	for _, limit := range []int64{0, -1} {
-		modelProxyHandler, err := NewModelProxy(service, limit, slog.Default())
-
-		if modelProxyHandler != nil || err == nil {
-			t.Errorf("NewModelProxy(limit %d) = (%v, %v), want nil and configuration error", limit, modelProxyHandler, err)
-		}
-	}
-}
-
 func TestModelTransportError(t *testing.T) {
 	for _, tt := range []struct {
 		name        string
@@ -399,11 +385,7 @@ func newModelRouter(
 	options ...kratoshttp.ServerOption,
 ) *kratoshttp.Server {
 	t.Helper()
-	modelProxyHandler, err := NewModelProxy(service, limit, slog.Default())
-	if err != nil {
-		t.Fatalf("NewModelProxy(test router) error = %v", err)
-	}
-
+	modelProxyHandler := NewModelProxy(service, limit, slog.Default())
 	options = append([]kratoshttp.ServerOption{kratoshttp.Timeout(0)}, options...)
 	router := kratoshttp.NewServer(options...)
 	router.Route("/").POST("/v1/chat/completions", modelProxyHandler.ChatCompletion)
@@ -449,15 +431,6 @@ func modelResponse(status int, body string, headers http.Header) *http.Response 
 
 func modelConfig(t *testing.T) *aidataplane.Config {
 	t.Helper()
-	data, err := os.ReadFile("../../pkg/aidataplane/testdata/v1.json")
-	if err != nil {
-		t.Fatalf("ReadFile(configuration fixture) error = %v", err)
-	}
 
-	config, err := aidataplane.Decode(data)
-	if err != nil {
-		t.Fatalf("Decode(configuration fixture) error = %v", err)
-	}
-
-	return config
+	return configtest.LoadFixture(t, "../../pkg/aidataplane/testdata/v1.json")
 }

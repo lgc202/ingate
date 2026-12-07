@@ -85,19 +85,21 @@ func TestStatusUpdatesConfirmOnlyCompiledGeneration(t *testing.T) {
 				},
 			})
 			r := New(statusClient, nil)
-			parents := []httpRouteParentResolution{{
-				routeKey:  client.ObjectKeyFromObject(&route),
-				parentRef: route.Spec.ParentRefs[0],
-				accepted:  true,
-				reason:    "Accepted",
-				message:   "attached",
+			statuses := []*httpRouteStatus{{
+				route: compiledRoute,
+				parents: []httpRouteParentResolution{{
+					parentRef: route.Spec.ParentRefs[0],
+					accepted:  true,
+					reason:    "Accepted",
+					message:   "attached",
+				}},
 			}}
 
 			if err := r.updateGatewayStatuses(t.Context(), []gatewayv1alpha1.Gateway{compiledGateway}, nil, nil, true); err != nil {
 				t.Fatalf("updateGatewayStatuses(%s) error = %v, want nil", tt.name, err)
 			}
 
-			if err := r.updateHTTPRouteStatuses(t.Context(), []*httpRoute{compiledRoute}, parents); err != nil {
+			if err := r.updateHTTPRouteStatuses(t.Context(), statuses); err != nil {
 				t.Fatalf("updateHTTPRouteStatuses(%s) error = %v, want nil", tt.name, err)
 			}
 

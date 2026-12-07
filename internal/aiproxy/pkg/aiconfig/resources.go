@@ -74,7 +74,7 @@ type mcpCandidate struct {
 	backend             MCPBackend
 	origin              *aidataplanev1.Origin
 	requireConsumerAuth bool
-	allowedConsumers    []string
+	grants              []*aidataplanev1.MCPRouteGrant
 }
 
 type ruleKey struct {
@@ -375,7 +375,7 @@ func (v *entryConfig) addMCPRoute(route *aidataplanev1.MCPRoute) {
 		origin:              route.Origin,
 		backend:             MCPBackend{RouteName: route.Origin.Namespace + "/" + route.Origin.Name},
 		requireConsumerAuth: route.GetRequireConsumerAuth(),
-		allowedConsumers:    route.GetAllowedConsumers(),
+		grants:              route.GetGrants(),
 	}
 	if target := route.GetTarget(); target != nil {
 		candidate.backend.NetworkBackendName = target.NetworkBackendName

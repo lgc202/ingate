@@ -30,6 +30,14 @@ service MCPRouteService {
     option (google.api.http) = {get: "/api/admin/v1/namespaces/{namespace}/mcp-routes"};
   }
 
+  // DiscoverMCPTools 读取目标服务的工具目录，供配置路由授权时选择。
+  rpc DiscoverMCPTools(DiscoverMCPToolsRequest) returns (DiscoverMCPToolsReply) {
+    option (google.api.http) = {
+      post: "/api/admin/v1/namespaces/{namespace}/backends/{backend_name}:discoverMCPTools"
+      body: "*"
+    };
+  }
+
   // UpdateMCPRoute 完整替换路由的可编辑配置。
   rpc UpdateMCPRoute(UpdateMCPRouteRequest) returns (UpdateMCPRouteReply) {
     option (google.api.http) = {
@@ -116,6 +124,26 @@ message ListMCPRoutesReply {
   int64 total_count = 2;
 }
 
+// DiscoverMCPToolsRequest 引用同命名空间的网络 Backend，并指定上游 MCP 路径。
+message DiscoverMCPToolsRequest {
+  string namespace = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 63
+    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+  }];
+  string backend_name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 253
+    pattern: "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+  }];
+  optional string path = 3 [(buf.validate.field).string = {min_len: 1, max_len: 1024}];
+}
+
+// DiscoverMCPToolsReply 包含可用于授权的上游工具名。
+message DiscoverMCPToolsReply {
+  repeated string tool_names = 1;
+}
+
 // UpdateMCPRouteRequest 表示完整替换路由的可编辑配置。
 message UpdateMCPRouteRequest {
   // name 是资源在所属命名空间内的稳定名称，不允许通过更新修改。
@@ -198,9 +226,17 @@ message MCPRouteAuthentication {
   repeated MCPRouteGrant grants = 2 [(buf.validate.field).repeated.max_items = 128];
 }
 
-// MCPRouteGrant 引用可访问整条路由的同命名空间调用方。
+// MCPRouteGrant 授权同命名空间调用方访问指定工具或整条路由。
 message MCPRouteGrant {
   string consumer_name = 1 [(buf.validate.field).string.min_len = 1];
+  // tools 省略时授权整条路由，填写时按工具名精确匹配。
+  repeated string tools = 2 [(buf.validate.field).repeated = {
+    max_items: 128
+    unique: true
+    items: {
+      string: {min_len: 1, max_len: 128, pattern: "^[A-Za-z0-9_.-]+$"}
+    }
+  }];
 }
 
 // MCPBackendReference 引用同一命名空间的网络 Backend，并声明上游 MCP 路径。

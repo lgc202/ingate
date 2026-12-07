@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -88,6 +89,23 @@ func (h *MCPRouteHandler) ListMCPRoutes(
 	return &adminv1.ListMCPRoutesReply{Routes: routes, TotalCount: page.TotalCount}, nil
 }
 
+// DiscoverMCPTools 读取所选 Backend 的工具目录。
+func (h *MCPRouteHandler) DiscoverMCPTools(
+	ctx context.Context,
+	req *adminv1.DiscoverMCPToolsRequest,
+) (*adminv1.DiscoverMCPToolsReply, error) {
+	names, err := h.service.DiscoverTools(ctx, mcprouteservice.DiscoverToolsParams{
+		Namespace:   req.GetNamespace(),
+		BackendName: req.GetBackendName(),
+		Path:        req.Path,
+	})
+	if err != nil {
+		return nil, toMCPRouteError(err)
+	}
+
+	return &adminv1.DiscoverMCPToolsReply{ToolNames: names}, nil
+}
+
 // UpdateMCPRoute 完整替换 MCPRoute 的可编辑配置。
 func (h *MCPRouteHandler) UpdateMCPRoute(
 	ctx context.Context,
@@ -157,7 +175,10 @@ func mcpRouteAuthenticationFromProto(auth *adminv1.MCPRouteAuthentication) *gate
 	}
 
 	for _, grant := range auth.GetGrants() {
-		result.Grants = append(result.Grants, gatewayv1alpha1.MCPRouteGrant{ConsumerName: grant.GetConsumerName()})
+		result.Grants = append(result.Grants, gatewayv1alpha1.MCPRouteGrant{
+			ConsumerName: grant.GetConsumerName(),
+			Tools:        slices.Clone(grant.GetTools()),
+		})
 	}
 
 	return result
@@ -177,7 +198,10 @@ func mcpRouteAuthenticationToProto(auth *gatewayv1alpha1.MCPRouteAuthentication)
 	}
 
 	for _, grant := range auth.Grants {
-		result.Grants = append(result.Grants, &adminv1.MCPRouteGrant{ConsumerName: grant.ConsumerName})
+		result.Grants = append(result.Grants, &adminv1.MCPRouteGrant{
+			ConsumerName: grant.ConsumerName,
+			Tools:        slices.Clone(grant.Tools),
+		})
 	}
 
 	return result
@@ -218,6 +242,10 @@ func toMCPRouteError(err error) error {
 		return errno.ErrMCPRouteNotFound.WithCause(err)
 	case errors.Is(err, mcprouteservice.ErrConflict):
 		return errno.ErrMCPRouteConflict.WithCause(err)
+	case errors.Is(err, mcprouteservice.ErrBackendNotFound):
+		return errno.ErrBackendNotFound.WithCause(err)
+	case errors.Is(err, mcprouteservice.ErrDiscoveryFailed):
+		return errno.ErrMCPToolDiscoveryFailed.WithCause(err)
 	default:
 		return errno.Fallback(err)
 	}

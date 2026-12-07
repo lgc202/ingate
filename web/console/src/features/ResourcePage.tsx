@@ -15,12 +15,14 @@ import {
   type Backend,
   type Gateway,
   type Kind,
+  type MCPRoute,
+  type ModelRoute,
 } from '../domain/resources';
 import { Confirm, InsetField, StatePanel, Tabs } from '../components/ui';
 import { ResourcePicker } from '../components/ResourcePicker';
 import { RowActions } from '../components/RowActions';
 import { ResourceCells } from './ResourceCells';
-import { ResourceDetailDrawer } from './ResourceDetailDrawer';
+import { ResourceDetailDrawer, type RouteDetailTab } from './ResourceDetailDrawer';
 import { ResourceEditor } from './ResourceEditor';
 
 type Page = 'gateways' | 'routes' | 'services';
@@ -72,7 +74,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
   const [noticeTone, setNoticeTone] = useState<'success' | 'warning' | 'error'>('success');
   const [syncing, setSyncing] = useState(false);
 
-  const [detail, setDetail] = useState<AnyResource>();
+  const [detail, setDetail] = useState<{ resource: AnyResource; tab: RouteDetailTab }>();
   const [editor, setEditor] = useState<{ observed?: AnyResource; fromDetail?: boolean }>();
   const [opening, setOpening] = useState(false);
 
@@ -205,7 +207,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
   };
 
   const openResource = useCallback(
-    async (name: string, forEdit: boolean) => {
+    async (name: string, action: 'edit' | 'overview' | 'access' = 'overview') => {
       openController.current?.abort();
       const controller = new AbortController();
       openController.current = controller;
@@ -217,15 +219,15 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
           kind,
           name,
           controller.signal,
-          kind === 'ai-backends' && !forEdit,
+          kind === 'ai-backends' && action !== 'edit',
         );
         if (controller.signal.aborted) return;
-        if (forEdit) {
+        if (action === 'edit') {
           setDetail(undefined);
           setEditor({ observed: fresh });
         } else {
           setEditor(undefined);
-          setDetail(fresh);
+          setDetail({ resource: fresh, tab: action });
         }
       } catch (cause) {
         if (!controller.signal.aborted) {
@@ -240,7 +242,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
   );
 
   useEffect(() => {
-    if (urlModelRoute) void openResource(urlModelRoute, false);
+    if (urlModelRoute) void openResource(urlModelRoute);
   }, [urlModelRoute, openResource]);
 
   const closeDetail = () => {
@@ -252,12 +254,17 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
     }
   };
 
+  const isAIRoute = kind === 'model-routes' || kind === 'mcp-routes';
   const handleSaved = (resource: AnyResource) => {
     const isCreate = !editor?.observed;
-    if (kind === 'model-routes') {
-      setEditor({ ...editor, observed: resource });
-    } else {
-      setEditor(undefined);
+    const protectedRoute =
+      isAIRoute &&
+      (resource as ModelRoute | MCPRoute).authentication?.mode === 'CLIENT_AUTH_MODE_REQUIRED';
+    setEditor(undefined);
+    if (isCreate && protectedRoute) {
+      setDetail({ resource, tab: 'access' });
+    } else if (editor?.fromDetail) {
+      setDetail({ resource, tab: 'overview' });
     }
 
     void syncAfterChange(
@@ -309,6 +316,31 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
   const hasFilters = Boolean(query.displayName || query.gatewayName || query.backendName);
   const routeServiceKind = kind === 'model-routes' ? 'ai-backends' : 'backends';
   const routeServiceLabel = kind === 'model-routes' ? '模型服务' : '后端服务';
+  const detailView = detail && (
+    <ResourceDetailDrawer
+      key={detail.resource.name}
+      namespace={namespace}
+      kind={kind}
+      resource={detail.resource}
+      initialTab={detail.tab}
+      onClose={closeDetail}
+      onEdit={() => {
+        closeDetail();
+        setEditor({ observed: detail.resource, fromDetail: isAIRoute });
+      }}
+      onPermissionsSaved={(resource) => {
+        setDetail((current) =>
+          current?.resource.name === resource.name ? { ...current, resource } : current,
+        );
+        void syncAfterChange({ saved: resource }, '已保存访问权限');
+      }}
+      onViewGatewayRoutes={kind === 'gateways' ? goGatewayRoutes : undefined}
+      onViewAIBackendRoutes={kind === 'ai-backends' ? goAIBackendRoutes : undefined}
+      onViewBackendRoutes={kind === 'backends' ? goBackendRoutes : undefined}
+    />
+  );
+
+  if (isAIRoute && detailView) return detailView;
 
   return (
     <div className="list-page">
@@ -459,7 +491,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
                         kind={kind}
                         resource={resource}
                         disabled={busy}
-                        onDetail={() => void openResource(resource.name, false)}
+                        onDetail={() => void openResource(resource.name)}
                         onViewGatewayRoutes={kind === 'gateways' ? goGatewayRoutes : undefined}
                         onViewAIBackendRoutes={
                           kind === 'ai-backends' ? goAIBackendRoutes : undefined
@@ -469,8 +501,20 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
                       <td>
                         <RowActions
                           disabled={busy}
-                          onDetail={() => void openResource(resource.name, false)}
-                          onEdit={() => void openResource(resource.name, true)}
+                          onDetail={() => void openResource(resource.name)}
+                          onEdit={() => void openResource(resource.name, 'edit')}
+                          extra={
+                            isAIRoute ? (
+                              <button
+                                type="button"
+                                className="text-button"
+                                disabled={busy}
+                                onClick={() => void openResource(resource.name, 'access')}
+                              >
+                                访问权限
+                              </button>
+                            ) : undefined
+                          }
                           onDelete={() => {
                             setDeleteError('');
                             setCandidate(resource);
@@ -533,22 +577,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
         </div>
       </section>
 
-      {detail && (
-        <ResourceDetailDrawer
-          key={detail.name}
-          namespace={namespace}
-          kind={kind}
-          resource={detail}
-          onClose={closeDetail}
-          onEdit={() => {
-            closeDetail();
-            setEditor({ observed: detail, fromDetail: kind === 'model-routes' });
-          }}
-          onViewGatewayRoutes={kind === 'gateways' ? goGatewayRoutes : undefined}
-          onViewAIBackendRoutes={kind === 'ai-backends' ? goAIBackendRoutes : undefined}
-          onViewBackendRoutes={kind === 'backends' ? goBackendRoutes : undefined}
-        />
-      )}
+      {detailView}
 
       {editor && (
         <ResourceEditor
@@ -557,7 +586,9 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
           observed={editor.observed}
           returnLabel={editor.fromDetail ? '返回路由详情' : undefined}
           onClose={() => {
-            if (editor.fromDetail) setDetail(editor.observed);
+            if (editor.fromDetail && editor.observed) {
+              setDetail({ resource: editor.observed, tab: 'overview' });
+            }
             setEditor(undefined);
           }}
           onSaved={handleSaved}
