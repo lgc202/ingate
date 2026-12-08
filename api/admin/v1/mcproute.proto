@@ -52,8 +52,8 @@ message CreateMCPRouteRequest {
   repeated ParentReference parent_refs = 2 [(buf.validate.field).repeated = {min_items: 1, max_items: 16}];
   // path 是入口绝对路径；省略时由 API Server 默认 /mcp，显式空值无效。
   optional string path = 3 [(buf.validate.field).string = {min_len: 1, max_len: 1024}];
-  // backend_refs 首版只接受一个 MCPBackend。
-  repeated MCPBackendReference backend_refs = 4 [(buf.validate.field).repeated = {min_items: 1, max_items: 1}];
+  // backend_refs 按声明顺序引用 1 到 16 个同命名空间内的 MCPBackend。
+  repeated MCPBackendReference backend_refs = 4 [(buf.validate.field).repeated = {min_items: 1, max_items: 16}];
   // namespace 是本次操作的目标命名空间，必须显式指定。
   string namespace = 5 [(buf.validate.field).string = {
     min_len: 1
@@ -126,8 +126,8 @@ message UpdateMCPRouteRequest {
   repeated ParentReference parent_refs = 3 [(buf.validate.field).repeated = {min_items: 1, max_items: 16}];
   // path 是入口绝对路径；完整 PUT 省略时重置为默认 /mcp。
   optional string path = 4 [(buf.validate.field).string = {min_len: 1, max_len: 1024}];
-  // backend_refs 首版只接受一个 MCPBackend。
-  repeated MCPBackendReference backend_refs = 5 [(buf.validate.field).repeated = {min_items: 1, max_items: 1}];
+  // backend_refs 按声明顺序引用 1 到 16 个同命名空间内的 MCPBackend。
+  repeated MCPBackendReference backend_refs = 5 [(buf.validate.field).repeated = {min_items: 1, max_items: 16}];
   // display_name 是可修改且允许重复的展示名称，不改变资源引用。
   string display_name = 6;
   // namespace 是本次操作的目标命名空间，必须显式指定。
@@ -169,7 +169,7 @@ message MCPRoute {
   repeated ParentReference parent_refs = 2 [(buf.validate.field).repeated = {min_items: 1, max_items: 16}];
   // path 是入口绝对路径。
   optional string path = 3;
-  // backend_refs 引用同一命名空间内的一个 MCPBackend。
+  // backend_refs 按声明顺序引用同一命名空间内的 MCPBackend。
   repeated MCPBackendReference backend_refs = 4;
   // create_time 是资源的创建时间。
   google.protobuf.Timestamp create_time = 5;
@@ -201,7 +201,7 @@ message MCPRouteAuthentication {
 // MCPRouteGrant 授权同命名空间调用方访问指定工具或整条路由。
 message MCPRouteGrant {
   string consumer_name = 1 [(buf.validate.field).string.min_len = 1];
-  // tools 省略时授权整条路由，填写时按工具名精确匹配。
+  // tools 省略时授权整条路由，填写时按对外暴露工具名精确匹配。
   repeated string tools = 2 [(buf.validate.field).repeated = {
     max_items: 128
     unique: true
@@ -211,7 +211,7 @@ message MCPRouteGrant {
   }];
 }
 
-// MCPBackendReference 引用同一命名空间的 MCPBackend。
+// MCPBackendReference 引用同一命名空间的 MCPBackend，并声明该路由暴露的工具。
 message MCPBackendReference {
   reserved 2;
   reserved "path";
@@ -221,5 +221,20 @@ message MCPBackendReference {
     min_len: 1
     max_len: 253
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+  }];
+  // tool_prefix 将工具暴露为 <tool_prefix>__<upstream_tool_name>。
+  // 每个引用都必须配置前缀，在同一路由内唯一。
+  string tool_prefix = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+    pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+  }];
+  // tools 是路由级工具白名单，填写上游原始工具名。省略或为空时暴露该后端的全部工具。
+  repeated string tools = 4 [(buf.validate.field).repeated = {
+    max_items: 128
+    unique: true
+    items: {
+      string: {min_len: 1, max_len: 128, pattern: "^[A-Za-z0-9_.-]+$"}
+    }
   }];
 }

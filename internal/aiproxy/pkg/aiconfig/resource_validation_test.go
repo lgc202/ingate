@@ -1,6 +1,7 @@
 package aiconfig
 
 import (
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -71,6 +72,41 @@ func TestResourceBatchRejectsAmbiguousIdentityAndReusedVersion(t *testing.T) {
 			candidate, err := state.apply(response)
 			if err == nil || candidate != nil {
 				t.Errorf("apply(%s) = (%v, %v), want no candidate and rejection", kind, candidate, err)
+			}
+		})
+	}
+}
+
+func TestValidateResourceRejectsAmbiguousMCPPrefixesAndOverlongTools(t *testing.T) {
+	_, model := testResources()
+	resource := testAuthenticatedMCPRoute(model)
+	first := resource.GetMcpRoute().Targets[0]
+	first.ToolPrefix = ""
+	if err := validateResource(resource); err == nil {
+		t.Fatal("validateResource(single target with no prefix) = nil, want rejection")
+	}
+
+	first.ToolPrefix = "github"
+	second := proto.CloneOf(first)
+	second.ToolPrefix = "jira"
+	resource.GetMcpRoute().Targets = append(resource.GetMcpRoute().Targets, second)
+	if err := validateResource(resource); err != nil {
+		t.Fatalf("validateResource(two distinct prefixes) = %v", err)
+	}
+
+	for _, tc := range []struct {
+		name, prefix string
+		tools        []string
+	}{
+		{name: "missing prefix"},
+		{name: "duplicate prefix", prefix: "github"},
+		{name: "overlong combined name", prefix: "jira", tools: []string{strings.Repeat("x", 123)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			second.ToolPrefix, second.AllowedTools = tc.prefix, tc.tools
+
+			if err := validateResource(resource); err == nil {
+				t.Error("validateResource() accepted invalid MCP targets")
 			}
 		})
 	}

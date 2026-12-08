@@ -32,7 +32,7 @@ func TestAITranslationReusesUnaffectedEntriesAndTargets(t *testing.T) {
 	}
 
 	config.Listeners[0].Hosts[0].ModelRoutes[0].Headers[0].Value = "new-model"
-	config.Listeners[0].Hosts[0].MCPRoutes[0].BackendPath = "/new-upstream"
+	config.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendPath = "/new-upstream"
 
 	matching := compileTestAI(t, &again, config)
 
@@ -163,7 +163,7 @@ func TestAITranslationWithdrawsUnusedResources(t *testing.T) {
 	}
 
 	for i := range config.Listeners[0].Hosts[0].MCPRoutes {
-		config.Listeners[0].Hosts[0].MCPRoutes[i].BackendName = new("")
+		config.Listeners[0].Hosts[0].MCPRoutes[i].Targets[0] = aidataplane.MCPRouteTarget{}
 	}
 
 	unavailable := compileTestAI(t, &disabled, config)

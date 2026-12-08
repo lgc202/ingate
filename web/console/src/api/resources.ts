@@ -1,6 +1,8 @@
 import { APIError, request } from './client.ts';
+import { validateMCPBackendRefs } from '../domain/mcpRoute.ts';
 import {
   isUpstreamServiceKind,
+  mcpBackendRefsSpec,
   mcpRouteAuthenticationSpec,
   type Kind,
   type MCPRoute,
@@ -134,14 +136,24 @@ export async function saveResource<K extends Kind>(
 ): Promise<Resources[K]> {
   const path =
     collectionPath(namespace, kind) + (observed ? '/' + encodeURIComponent(observed.name) : '');
+  const mcpRoute = kind === 'mcp-routes' ? (spec as Spec<MCPRoute>) : undefined;
+  if (mcpRoute) {
+    const errors = validateMCPBackendRefs(mcpRoute.backendRefs ?? []);
+    if (errors.count) throw new Error(errors.count);
+    for (const [index, { name, toolPrefix, tools }] of errors.refs.entries()) {
+      const message = name || toolPrefix || tools;
+      if (message) throw new Error(`第 ${index + 1} 个 MCP 服务：${message}`);
+    }
+  }
+
   const body = {
     ...spec,
     namespace,
     ...(observed ? { name: observed.name, version: observed.version } : {}),
-    ...(kind === 'mcp-routes'
+    ...(mcpRoute
       ? {
-          authentication: mcpRouteAuthenticationSpec(spec as Spec<MCPRoute>),
-          backendRefs: (spec as Spec<MCPRoute>).backendRefs?.map(({ name }) => ({ name })),
+          authentication: mcpRouteAuthenticationSpec(mcpRoute),
+          backendRefs: mcpBackendRefsSpec(mcpRoute.backendRefs),
         }
       : {}),
   };

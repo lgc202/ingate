@@ -29,6 +29,7 @@ type publication struct {
 	mcpAuthentications   map[string]*backendAuthentication
 	modelStatuses        []backendStatus
 	mcpStatuses          []backendStatus
+	mcpRoutes            []*mcpRoute
 	authenticationErr    error
 	consumerKeys         []*compiledConsumerKey
 	certificates         map[string]*dataplane.ListenerTLSSettings
@@ -43,6 +44,7 @@ func (s *compilationSource) readPublication() publication {
 		selection: s.selection.Get(),
 		tables:    s.tables.List(),
 		statuses:  s.httpStatuses.List(),
+		mcpRoutes: s.mcpRoutes.projected.List(),
 		networks:  make(map[string]*networkBackend),
 	}
 	for _, backend := range s.backends.projected.List() {
@@ -167,7 +169,7 @@ func (s *compilationSource) checkEntryVersions(p publication) error {
 		versions["model/"+route.ResourceName()] = compiledVersion{model: route}
 	}
 
-	for _, route := range s.mcpRoutes.projected.List() {
+	for _, route := range p.mcpRoutes {
 		versions["mcp/"+route.ResourceName()] = compiledVersion{mcp: route}
 	}
 
@@ -416,7 +418,7 @@ func (t *entryTable) aiHost() aidataplane.Host {
 
 	host.MCPRoutes = slices.Clone(host.MCPRoutes)
 	for i := range host.MCPRoutes {
-		host.MCPRoutes[i].BackendName = new(*host.MCPRoutes[i].BackendName)
+		host.MCPRoutes[i].Targets = slices.Clone(host.MCPRoutes[i].Targets)
 	}
 
 	return host

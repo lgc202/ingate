@@ -35,6 +35,10 @@ const (
 	CodeParseError = -32700
 	// CodeInvalidRequest 表示正文不是合法的 JSON-RPC 请求或通知。
 	CodeInvalidRequest = -32600
+	// CodeMethodNotFound 表示路由不支持该 JSON-RPC 方法。
+	CodeMethodNotFound = -32601
+	// CodeInvalidParams 表示请求参数不适用于该路由。
+	CodeInvalidParams = -32602
 	// CodeInternalError 表示网关无法完成请求，不公开内部失败原因。
 	CodeInternalError = -32603
 	// CodeHeaderMismatch 表示镜像 Header 缺失、畸形或与正文不一致。
@@ -69,12 +73,24 @@ type parsedMessage struct {
 	bodyVersion string
 	paramsName  json.RawMessage
 	paramsURI   json.RawMessage
+	hasCursor   bool
 }
 
 // Message 保留已经通过请求与 Header 一致性校验的字段。
 type Message struct {
-	Method string
-	Name   string
+	Method    string
+	Name      string
+	ID        json.RawMessage
+	HasCursor bool
+}
+
+// EncodeNameHeader 按 MCP 镜像头规则编码工具名，包含字面 Base64 标记转义。
+func EncodeNameHeader(name string) string {
+	if name == "" || name != strings.TrimSpace(name) || strings.ContainsFunc(name, invalidHeaderRune) || isEncodedHeaderValue(name) {
+		return base64Prefix + base64.StdEncoding.EncodeToString([]byte(name)) + base64Suffix
+	}
+
+	return name
 }
 
 // Error 只公开可安全返回的消息，不暴露内部原因。
@@ -139,7 +155,7 @@ func ParseMessage(header http.Header, body []byte) (Message, error) {
 		return Message{}, headerMismatch("MCP-Protocol-Version header does not match body protocol version", parsed.id)
 	}
 
-	message := Message{Method: parsed.method}
+	message := Message{Method: parsed.method, ID: parsed.id, HasCursor: parsed.hasCursor}
 	if !parsed.isRequest {
 		return message, nil
 	}
@@ -204,9 +220,10 @@ func parseMessage(body []byte) (parsedMessage, error) {
 		Result  json.RawMessage `json:"result"`
 		Error   json.RawMessage `json:"error"`
 		Params  *struct {
-			Name json.RawMessage `json:"name"`
-			URI  json.RawMessage `json:"uri"`
-			Meta struct {
+			Name   json.RawMessage `json:"name"`
+			URI    json.RawMessage `json:"uri"`
+			Cursor json.RawMessage `json:"cursor"`
+			Meta   struct {
 				Version string `json:"io.modelcontextprotocol/protocolVersion"`
 			} `json:"_meta"`
 		} `json:"params"`
@@ -226,12 +243,8 @@ func parseMessage(body []byte) (parsedMessage, error) {
 	}
 
 	id := envelope.ID
-	if len(id) != 0 && id[0] != '"' {
-		// MCP 的数字 id 必须是整数；不接受 null、布尔、对象、数组或小数。
-		number := strings.TrimPrefix(string(id), "-")
-		if number == "" || strings.IndexFunc(number, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
-			return parsedMessage{}, &Error{Code: CodeInvalidRequest, Message: "invalid JSON-RPC request id"}
-		}
+	if len(id) != 0 && !validMessageID(id) {
+		return parsedMessage{}, &Error{Code: CodeInvalidRequest, Message: "invalid JSON-RPC request id"}
 	}
 
 	parsed := parsedMessage{id: id, method: envelope.Method, isRequest: len(id) != 0}
@@ -239,9 +252,29 @@ func parseMessage(body []byte) (parsedMessage, error) {
 		parsed.paramsName = envelope.Params.Name
 		parsed.paramsURI = envelope.Params.URI
 		parsed.bodyVersion = envelope.Params.Meta.Version
+		if cursor := envelope.Params.Cursor; parsed.method == MethodListTools && len(cursor) != 0 {
+			var value string
+			// 非空游标和非法类型都交由聚合路由拒绝，透传仍由上游解释。
+			parsed.hasCursor = json.Unmarshal(cursor, &value) != nil || value != ""
+		}
 	}
 
 	return parsed, nil
+}
+
+// validMessageID 检查已解码的 JSON 值是否为 MCP 允许的字符串或整数。
+func validMessageID(id json.RawMessage) bool {
+	if len(id) == 0 {
+		return false
+	}
+
+	if id[0] == '"' {
+		return true
+	}
+
+	number := strings.TrimPrefix(string(id), "-")
+
+	return number != "" && !strings.ContainsFunc(number, func(r rune) bool { return r < '0' || r > '9' })
 }
 
 // messageName 返回适用方法要求与 Mcp-Name 一致的正文值；其他方法不要求该 Header。
@@ -272,10 +305,8 @@ func singleHeader(header http.Header, name string) (string, error) {
 		return "", errors.New("empty header")
 	}
 
-	for _, r := range value {
-		if r != '\t' && (r < 0x20 || r > 0x7e) {
-			return "", errors.New("invalid header characters")
-		}
+	if strings.ContainsFunc(value, invalidHeaderRune) {
+		return "", errors.New("invalid header characters")
 	}
 
 	return value, nil
@@ -283,7 +314,7 @@ func singleHeader(header http.Header, name string) (string, error) {
 
 // decodeHeaderValue 解码 Base64 sentinel；普通值原样返回，非法编码返回 false。
 func decodeHeaderValue(value string) (string, bool) {
-	if !strings.HasPrefix(value, base64Prefix) || !strings.HasSuffix(value, base64Suffix) {
+	if !isEncodedHeaderValue(value) {
 		return value, true
 	}
 
@@ -298,6 +329,14 @@ func decodeHeaderValue(value string) (string, bool) {
 	}
 
 	return string(decoded), true
+}
+
+func invalidHeaderRune(r rune) bool {
+	return r != '\t' && (r < 0x20 || r > 0x7e)
+}
+
+func isEncodedHeaderValue(value string) bool {
+	return strings.HasPrefix(value, base64Prefix) && strings.HasSuffix(value, base64Suffix)
 }
 
 func headerMismatch(message string, id json.RawMessage) *Error {

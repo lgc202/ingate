@@ -10,7 +10,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// MCPRoute 保存单行路由投影，JSON 数组保留父引用的声明顺序。
+// MCPRoute 保存单行路由投影，JSON 数组保留父引用和后端引用的声明顺序。
 type MCPRoute struct {
 	ID             uint64                  `gorm:"column:id;primaryKey;autoIncrement"`
 	Namespace      string                  `gorm:"column:namespace"`
@@ -21,8 +21,16 @@ type MCPRoute struct {
 	UpdatedAt      time.Time               `gorm:"column:updated_at;autoCreateTime;autoUpdateTime"`
 	Parents        []MCPRouteParent        `gorm:"column:parents;serializer:json"`
 	Path           string                  `gorm:"column:path"`
-	MCPBackendName string                  `gorm:"column:mcp_backend_name"`
+	BackendRefs    []MCPRouteBackendRef    `gorm:"column:backend_refs;serializer:json"`
 	Authentication *MCPRouteAuthentication `gorm:"column:authentication;serializer:json"`
+}
+
+// MCPRouteBackendRef 保存后端名称、工具前缀和上游工具白名单。
+type MCPRouteBackendRef struct {
+	Name string `json:"name"`
+	// ToolPrefix 是该引用在路由内唯一的对外工具名前缀。
+	ToolPrefix string   `json:"toolPrefix"`
+	Tools      []string `json:"tools,omitempty"`
 }
 
 // MCPRouteAuthentication 保存路由鉴权模式及调用方授权。
@@ -84,7 +92,7 @@ func (s *Store) UpsertMCPRoute(ctx context.Context, route MCPRoute) error {
 		}
 
 		if err := tx.Model(&row).
-			Select("display_name", "version", "created_at", "parents", "path", "mcp_backend_name", "authentication").
+			Select("display_name", "version", "created_at", "parents", "path", "backend_refs", "authentication").
 			Updates(&route).Error; err != nil {
 			return fmt.Errorf("update MCPRoute projection: %w", err)
 		}
@@ -143,7 +151,7 @@ func (s *Store) ListMCPRoutes(ctx context.Context, params MCPRouteListParams) (M
 		}
 
 		if params.BackendName != "" {
-			query = query.Where("mcp_backend_name = ?", params.BackendName)
+			query = query.Where("JSON_CONTAINS(backend_refs, JSON_OBJECT('name', ?))", params.BackendName)
 		}
 
 		if err := query.Count(&result.TotalCount).Error; err != nil {

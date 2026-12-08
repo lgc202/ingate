@@ -55,8 +55,11 @@ func TestResourceStructuralConstraints(t *testing.T) {
 	}
 	mcp := &aidataplanev1.MCPRoute{
 		EntryRefs: []*aidataplanev1.EntryReference{ref}, Origin: origin, Path: "/mcp",
-		Outcome: &aidataplanev1.MCPRoute_Unavailable{Unavailable: &emptypb.Empty{}},
+		Targets: []*aidataplanev1.MCPTarget{{ToolPrefix: "tools", Resolution: &aidataplanev1.MCPTarget_Unavailable{Unavailable: &emptypb.Empty{}}}},
 	}
+	missingPrefix := proto.CloneOf(mcp)
+	missingPrefix.Targets[0].ToolPrefix = ""
+
 	tests := []struct {
 		name    string
 		message proto.Message
@@ -64,6 +67,7 @@ func TestResourceStructuralConstraints(t *testing.T) {
 	}{
 		{name: "unavailable_catch_all", message: rule},
 		{name: "unavailable_mcp", message: mcp},
+		{name: "single_mcp_target_without_prefix", message: missingPrefix, wantErr: true},
 		{name: "no_resource_payload", message: &aidataplanev1.Resource{Name: "missing"}, wantErr: true},
 		{name: "empty_resource_name", message: &aidataplanev1.Resource{Payload: &aidataplanev1.Resource_ModelRule{ModelRule: rule}}, wantErr: true},
 		{name: "invalid_port", message: &aidataplanev1.Entry{Port: 65536, HostName: "entry"}, wantErr: true},
@@ -72,8 +76,8 @@ func TestResourceStructuralConstraints(t *testing.T) {
 		{name: "nil_model_target", message: &aidataplanev1.ModelRule{Origin: origin, EntryRefs: rule.EntryRefs, Matches: rule.Matches, Outcome: &aidataplanev1.ModelRule_Target{}}, wantErr: true},
 		{name: "no_model_condition", message: &aidataplanev1.ModelMatch{}, wantErr: true},
 		{name: "empty_exact_model", message: &aidataplanev1.ModelMatch{Condition: &aidataplanev1.ModelMatch_Exact{}}, wantErr: true},
-		{name: "no_mcp_outcome", message: &aidataplanev1.MCPRoute{Origin: origin, EntryRefs: mcp.EntryRefs, Path: "/mcp"}, wantErr: true},
-		{name: "relative_mcp_path", message: &aidataplanev1.MCPRoute{Origin: origin, EntryRefs: mcp.EntryRefs, Path: "mcp", Outcome: mcp.Outcome}, wantErr: true},
+		{name: "no_mcp_targets", message: &aidataplanev1.MCPRoute{Origin: origin, EntryRefs: mcp.EntryRefs, Path: "/mcp"}, wantErr: true},
+		{name: "relative_mcp_path", message: &aidataplanev1.MCPRoute{Origin: origin, EntryRefs: mcp.EntryRefs, Path: "mcp", Targets: mcp.Targets}, wantErr: true},
 		{name: "unknown_schema", message: &aidataplanev1.APISchema{Name: 7, Prefix: "/v1"}, wantErr: true},
 		{name: "unspecified_schema", message: &aidataplanev1.APISchema{Prefix: "/v1"}, wantErr: true},
 		{name: "relative_schema_prefix", message: &aidataplanev1.APISchema{Name: aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI, Prefix: "v1"}, wantErr: true},
@@ -115,7 +119,7 @@ func TestTargetAuthenticationContract(t *testing.T) {
 					NetworkBackendName: "network", TargetName: "target",
 					AuthenticationRef: tt.ref, AuthenticationHeader: tt.header, AuthenticationPrefix: tt.prefix,
 				},
-				&aidataplanev1.MCPTarget{
+				&aidataplanev1.MCPTargetEndpoint{
 					NetworkBackendName: "network", BackendPath: "/mcp", TargetName: "target",
 					AuthenticationRef: tt.ref, AuthenticationHeader: tt.header, AuthenticationPrefix: tt.prefix,
 				},

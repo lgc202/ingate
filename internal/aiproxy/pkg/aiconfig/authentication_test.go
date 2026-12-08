@@ -38,9 +38,9 @@ func TestAuthenticationUpdatesOnlyDependentViews(t *testing.T) {
 	mcpFallback := proto.CloneOf(mcp)
 	mcpFallback.Name = "mcp-fallback"
 	mcpFallback.GetMcpRoute().Origin.Name = "z-fallback"
-	mcpFallback.GetMcpRoute().GetTarget().AuthenticationRef = ""
-	mcpFallback.GetMcpRoute().GetTarget().AuthenticationHeader = ""
-	mcpFallback.GetMcpRoute().GetTarget().AuthenticationPrefix = ""
+	mcpFallback.GetMcpRoute().GetTargets()[0].GetEndpoint().AuthenticationRef = ""
+	mcpFallback.GetMcpRoute().GetTargets()[0].GetEndpoint().AuthenticationHeader = ""
+	mcpFallback.GetMcpRoute().GetTargets()[0].GetEndpoint().AuthenticationPrefix = ""
 	applyTestBatch(t, loader, entry, rule, fallback, otherEntry, otherRule, mcpEntry, mcp, mcpFallback)
 	missing, _ := loader.Capture()
 
@@ -86,8 +86,13 @@ func TestAuthenticationUpdatesOnlyDependentViews(t *testing.T) {
 		t.Errorf("removed authentication error = %v, want unavailable without fallback", err)
 	}
 
-	if _, err := removed.ResolveMCP(8080, "mcp-host", "/mcp", nil, time.Now()); !errors.Is(err, ErrMCPBackendUnavailable) {
-		t.Errorf("ResolveMCP after credential removal error = %v, want unavailable", err)
+	route, err := removed.ResolveMCP(8080, "mcp-host", "/mcp", nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if target, ok := route.TargetForPrefix("target-0"); !ok || !target.Unavailable {
+		t.Errorf("TargetForPrefix after credential removal = (%+v, %t), want unavailable", target, ok)
 	}
 
 	assertModelAuthorization(t, rotated, "Bearer sk-rotated")
@@ -184,7 +189,7 @@ func TestReservedAuthenticationHeadersAreNACKed(t *testing.T) {
 			changedModel := proto.CloneOf(rule)
 			changedModel.GetModelRule().GetTarget().AuthenticationHeader = header
 			changedMCP := proto.CloneOf(mcp)
-			changedMCP.GetMcpRoute().GetTarget().AuthenticationHeader = header
+			changedMCP.GetMcpRoute().GetTargets()[0].GetEndpoint().AuthenticationHeader = header
 			for _, changed := range []*aidataplanev1.Resource{changedModel, changedMCP} {
 				stream := &feedbackStream{responses: []*discoveryv3.DeltaDiscoveryResponse{initial, testBatch(t, authentication, changed)}}
 				loader := NewLoader(&feedbackClient{stream: stream}, "test", slog.Default())
@@ -215,7 +220,7 @@ func TestAuthenticationTargetRejectsNonPrintablePrefix(t *testing.T) {
 		target.AuthenticationHeader = "Authorization"
 		target.AuthenticationPrefix = prefix
 		mcp := testAuthenticatedMCPRoute(rule)
-		mcp.GetMcpRoute().GetTarget().AuthenticationPrefix = prefix
+		mcp.GetMcpRoute().GetTargets()[0].GetEndpoint().AuthenticationPrefix = prefix
 
 		for _, resource := range []*aidataplanev1.Resource{rule, mcp} {
 			if err := validateResource(resource); err == nil {
@@ -230,10 +235,10 @@ func testAuthenticatedMCPRoute(rule *aidataplanev1.Resource) *aidataplanev1.Reso
 
 	return &aidataplanev1.Resource{Name: "mcp", Payload: &aidataplanev1.Resource_McpRoute{McpRoute: &aidataplanev1.MCPRoute{
 		EntryRefs: model.EntryRefs, Origin: model.Origin, Path: "/mcp",
-		Outcome: &aidataplanev1.MCPRoute_Target{Target: &aidataplanev1.MCPTarget{
+		Targets: []*aidataplanev1.MCPTarget{{ToolPrefix: "target-0", Resolution: &aidataplanev1.MCPTarget_Endpoint{Endpoint: &aidataplanev1.MCPTargetEndpoint{
 			NetworkBackendName: "network", BackendPath: "/stream", TargetName: "target",
 			AuthenticationRef: "authentication/team-a/key", AuthenticationHeader: "X-API-Key", AuthenticationPrefix: "Token ",
-		}},
+		}}}},
 	}}}
 }
 
@@ -245,7 +250,7 @@ func assertMCPAuthentication(t *testing.T, config *Config, want string) {
 	}
 
 	header := http.Header{"X-Api-Key": {"forged"}}
-	backend.ApplyAuthentication(header)
+	backend.Targets[0].ApplyAuthentication(header)
 	if got := header.Values("X-API-Key"); len(got) != 1 || got[0] != want {
 		t.Error("outbound MCP request does not carry exactly one captured credential")
 	}
@@ -271,5 +276,77 @@ func testAuthentication(key string) *aidataplanev1.Resource {
 		Payload: &aidataplanev1.Resource_Authentication{Authentication: &aidataplanev1.Authentication{
 			ApiKey: key,
 		}},
+	}
+}
+
+func TestAggregatedMCPAuthenticationUpdatesTargetsIndependently(t *testing.T) {
+	loader := NewLoader(nil, "test", slog.New(slog.DiscardHandler))
+	entry, rule := testResources()
+	otherEntry, _ := testResources()
+	otherEntry.Name, otherEntry.GetEntry().HostName = "other-entry", "other-host"
+	resource := testAuthenticatedMCPRoute(rule)
+	route := resource.GetMcpRoute()
+	first := route.Targets[0]
+	first.ToolPrefix = "github"
+	second := proto.CloneOf(first)
+	second.ToolPrefix = "jira"
+	second.GetEndpoint().AuthenticationRef = "authentication/team-a/jira"
+	shared := proto.CloneOf(first)
+	shared.ToolPrefix = "shared"
+	route.Targets = append(route.Targets, second, shared)
+	key := testAuthentication("github-key")
+	jira := testAuthentication("jira-key")
+	jira.Name = second.GetEndpoint().AuthenticationRef
+	applyTestBatch(t, loader, entry, otherEntry, resource, key, jira)
+	initial, _ := loader.Capture()
+
+	if refs := resourceAuthenticationRefs(resource); len(refs) != 2 {
+		t.Fatalf("resourceAuthenticationRefs() = %v, want two unique references", refs)
+	}
+
+	check := func(view *Config, prefix, value string, unavailable bool) {
+		t.Helper()
+		resolved, err := view.ResolveMCP(8080, "host", "/mcp", nil, time.Now())
+		if err != nil || len(resolved.Targets) != 3 {
+			t.Fatalf("ResolveMCP(aggregate) = route %q, error %v, want three targets", resolved.RouteName, err)
+		}
+
+		target, ok := resolved.TargetForPrefix(prefix)
+		header := make(http.Header)
+		target.ApplyAuthentication(header)
+		if !ok || target.Unavailable != unavailable || header.Get("X-API-Key") != value {
+			t.Errorf("target %s found/unavailable/matching credential = %t/%t/%t, want true/%t/true", prefix, ok, target.Unavailable, header.Get("X-API-Key") == value, unavailable)
+		}
+	}
+
+	check(initial, "github", "Token github-key", false)
+	check(initial, "jira", "Token jira-key", false)
+	jira.GetAuthentication().ApiKey = "jira-rotated"
+	applyTestBatch(t, loader, jira)
+	rotated, _ := loader.Capture()
+	check(rotated, "github", "Token github-key", false)
+	check(rotated, "jira", "Token jira-rotated", false)
+	check(initial, "jira", "Token jira-key", false)
+
+	removal := testBatch(t)
+	removal.RemovedResources = []string{key.Name}
+	if err := loader.apply(removal); err != nil {
+		t.Fatalf("apply remove github authentication: %v", err)
+	}
+
+	removed, _ := loader.Capture()
+	check(removed, "github", "", true)
+	check(removed, "shared", "", true)
+	check(removed, "jira", "Token jira-rotated", false)
+	unrelated := hostKey{port: 8080, name: "other-host"}
+	if initial.entries[unrelated] != removed.entries[unrelated] {
+		t.Error("unrelated entry was rebuilt after authentication changes")
+	}
+
+	changed := proto.CloneOf(resource)
+	changed.GetMcpRoute().Targets = changed.GetMcpRoute().Targets[1:2]
+	applyTestBatch(t, loader, changed)
+	if users := loader.state.byAuthentication[key.Name]; len(users) != 0 {
+		t.Errorf("removed reference still indexes MCP route: %v", users)
 	}
 }

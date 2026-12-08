@@ -270,25 +270,25 @@ func TestValidateInvalidConfig(t *testing.T) {
 		{
 			name: "mcp backend authority",
 			change: func(c *Config) {
-				c.Listeners[0].Hosts[0].MCPRoutes[0].BackendPath = "//other/stream"
+				c.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendPath = "//other/stream"
 			},
 		},
 		{
 			name: "mcp long path",
 			change: func(c *Config) {
-				c.Listeners[0].Hosts[0].MCPRoutes[0].BackendPath = "/" + strings.Repeat("a", 1024)
+				c.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendPath = "/" + strings.Repeat("a", 1024)
 			},
 		},
 		{
 			name: "mcp reference",
 			change: func(c *Config) {
-				c.Listeners[0].Hosts[0].MCPRoutes[0].BackendName = ptr.To("missing")
+				c.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendName = "missing"
 			},
 		},
 		{
-			name: "nil mcp reference",
+			name: "nil mcp targets",
 			change: func(c *Config) {
-				c.Listeners[0].Hosts[0].MCPRoutes[0].BackendName = nil
+				c.Listeners[0].Hosts[0].MCPRoutes[0].Targets = nil
 			},
 		},
 	}
@@ -311,7 +311,7 @@ func TestValidateUnavailableBackends(t *testing.T) {
 	host.Hostname = ptr.To("")
 	host.ModelRoutes[0].Headers = []HeaderMatch{}
 	host.ModelRoutes[0].BackendName = ptr.To("")
-	host.MCPRoutes[0].BackendName = ptr.To("")
+	host.MCPRoutes[0].Targets[0] = MCPRouteTarget{}
 	c.Backends = []Backend{}
 	c.NetworkBackends = []NetworkBackend{}
 

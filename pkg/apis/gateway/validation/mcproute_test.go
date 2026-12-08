@@ -66,20 +66,6 @@ func TestValidateMCPRoute(t *testing.T) {
 			wantType:  field.ErrorTypeInvalid,
 		},
 		{
-			name:      "no MCPBackend",
-			mutate:    func(r *gateway.MCPRoute) { r.Spec.BackendRefs = nil },
-			wantField: "spec.backendRefs",
-			wantType:  field.ErrorTypeInvalid,
-		},
-		{
-			name: "multiple MCPBackends",
-			mutate: func(r *gateway.MCPRoute) {
-				r.Spec.BackendRefs = append(r.Spec.BackendRefs, gateway.MCPBackendReference{Name: "another"})
-			},
-			wantField: "spec.backendRefs",
-			wantType:  field.ErrorTypeInvalid,
-		},
-		{
 			name:      "empty MCPBackend name",
 			mutate:    func(r *gateway.MCPRoute) { r.Spec.BackendRefs[0].Name = "" },
 			wantField: "spec.backendRefs[0].name",
@@ -131,6 +117,147 @@ func TestValidateMCPRoute(t *testing.T) {
 
 			if tt.wantField != "" && (len(errs) != 1 || errs[0].Field != tt.wantField || errs[0].Type != tt.wantType) {
 				t.Errorf("ValidateMCPRoute(%s) = %v, want one %s error at %s", tt.name, errs, tt.wantType, tt.wantField)
+			}
+		})
+	}
+}
+
+func TestValidateMCPRouteBackendRefs(t *testing.T) {
+	refs := make([]gateway.MCPBackendReference, 17)
+	for i := range refs {
+		name := fmt.Sprintf("backend-%d", i)
+		refs[i] = gateway.MCPBackendReference{Name: name, ToolPrefix: name}
+	}
+
+	tools := make([]string, 129)
+	for i := range tools {
+		tools[i] = fmt.Sprintf("tool-%d", i)
+	}
+
+	maxPrefix := strings.Repeat("a", 32)
+	for _, tt := range []struct {
+		name      string
+		refs      []gateway.MCPBackendReference
+		wantField string
+		wantType  field.ErrorType
+	}{
+		{name: "single backend", refs: []gateway.MCPBackendReference{{Name: "one", ToolPrefix: "one"}}},
+		{name: "single backend with tools", refs: []gateway.MCPBackendReference{{Name: "one", ToolPrefix: "one", Tools: tools[:128]}}},
+		{
+			name: "single backend with prefix and tools at exposed name limit",
+			refs: []gateway.MCPBackendReference{{Name: "one", ToolPrefix: maxPrefix, Tools: []string{strings.Repeat("a", 94)}}},
+		},
+		{
+			name: "same upstream tool on distinct backends",
+			refs: []gateway.MCPBackendReference{
+				{Name: "one.example", ToolPrefix: "a", Tools: []string{"Search__issue"}},
+				{Name: "two", ToolPrefix: "b-2", Tools: []string{"Search__issue"}},
+			},
+		},
+		{
+			name:      "missing prefix on single backend",
+			refs:      []gateway.MCPBackendReference{{Name: "one"}},
+			wantField: "spec.backendRefs[0].toolPrefix",
+			wantType:  field.ErrorTypeRequired,
+		},
+		{name: "maximum backends", refs: refs[:16]},
+		{name: "no backend", wantField: "spec.backendRefs", wantType: field.ErrorTypeRequired},
+		{name: "too many backends", refs: refs, wantField: "spec.backendRefs", wantType: field.ErrorTypeTooMany},
+		{
+			name: "duplicate backend name",
+			refs: []gateway.MCPBackendReference{
+				{Name: "one", ToolPrefix: "a"}, {Name: "one", ToolPrefix: "b"},
+			},
+			wantField: "spec.backendRefs[1].name",
+			wantType:  field.ErrorTypeDuplicate,
+		},
+		{
+			name: "duplicate prefix",
+			refs: []gateway.MCPBackendReference{
+				{Name: "one", ToolPrefix: "a"}, {Name: "two", ToolPrefix: "a"},
+			},
+			wantField: "spec.backendRefs[1].toolPrefix",
+			wantType:  field.ErrorTypeDuplicate,
+		},
+		{
+			name: "missing prefix on one of multiple backends",
+			refs: []gateway.MCPBackendReference{
+				{Name: "one", ToolPrefix: "a"}, {Name: "two"},
+			},
+			wantField: "spec.backendRefs[1].toolPrefix",
+			wantType:  field.ErrorTypeRequired,
+		},
+		{
+			name:      "underscore in prefix",
+			refs:      []gateway.MCPBackendReference{{Name: "one", ToolPrefix: "a_b"}},
+			wantField: "spec.backendRefs[0].toolPrefix",
+			wantType:  field.ErrorTypeInvalid,
+		},
+		{
+			name:      "dot in prefix",
+			refs:      []gateway.MCPBackendReference{{Name: "one", ToolPrefix: "a.b"}},
+			wantField: "spec.backendRefs[0].toolPrefix",
+			wantType:  field.ErrorTypeInvalid,
+		},
+		{
+			name:      "uppercase in prefix",
+			refs:      []gateway.MCPBackendReference{{Name: "one", ToolPrefix: "Ab"}},
+			wantField: "spec.backendRefs[0].toolPrefix",
+			wantType:  field.ErrorTypeInvalid,
+		},
+		{
+			name:      "hyphen at end of prefix",
+			refs:      []gateway.MCPBackendReference{{Name: "one", ToolPrefix: "a-"}},
+			wantField: "spec.backendRefs[0].toolPrefix",
+			wantType:  field.ErrorTypeInvalid,
+		},
+		{
+			name:      "prefix longer than 32 characters",
+			refs:      []gateway.MCPBackendReference{{Name: "one", ToolPrefix: maxPrefix + "a"}},
+			wantField: "spec.backendRefs[0].toolPrefix",
+			wantType:  field.ErrorTypeInvalid,
+		},
+		{
+			name:      "duplicate tool name",
+			refs:      []gateway.MCPBackendReference{{Name: "one", ToolPrefix: "one", Tools: []string{"search", "search"}}},
+			wantField: "spec.backendRefs[0].tools[1]",
+			wantType:  field.ErrorTypeDuplicate,
+		},
+		{
+			name:      "invalid tool name",
+			refs:      []gateway.MCPBackendReference{{Name: "one", ToolPrefix: "one", Tools: []string{"search issues"}}},
+			wantField: "spec.backendRefs[0].tools[0]",
+			wantType:  field.ErrorTypeInvalid,
+		},
+		{
+			name:      "too many tools",
+			refs:      []gateway.MCPBackendReference{{Name: "one", ToolPrefix: "one", Tools: tools}},
+			wantField: "spec.backendRefs[0].tools",
+			wantType:  field.ErrorTypeTooMany,
+		},
+		{
+			name:      "exposed tool name longer than 128 characters",
+			refs:      []gateway.MCPBackendReference{{Name: "one", ToolPrefix: maxPrefix, Tools: []string{strings.Repeat("a", 95)}}},
+			wantField: "spec.backendRefs[0].tools[0]",
+			wantType:  field.ErrorTypeInvalid,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			route := validMCPRoute()
+			route.Spec.BackendRefs = tt.refs
+
+			errs := ValidateMCPRoute(route)
+
+			if tt.wantField == "" {
+				if len(errs) != 0 {
+					t.Errorf("ValidateMCPRoute() = %v, want no errors", errs)
+				}
+
+				return
+			}
+
+			if len(errs) != 1 || errs[0].Field != tt.wantField || errs[0].Type != tt.wantType {
+				t.Errorf("ValidateMCPRoute() = %v, want one %s error at %s", errs, tt.wantType, tt.wantField)
 			}
 		})
 	}
@@ -241,7 +368,7 @@ func validMCPRoute() *gateway.MCPRoute {
 		Spec: gateway.MCPRouteSpec{
 			DisplayName: "工具入口",
 			ParentRefs:  []gateway.ParentReference{{Name: "missing-gateway"}},
-			BackendRefs: []gateway.MCPBackendReference{{Name: "missing-backend"}},
+			BackendRefs: []gateway.MCPBackendReference{{Name: "missing-backend", ToolPrefix: "tools"}},
 		},
 	}
 }

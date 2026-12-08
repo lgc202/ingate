@@ -186,12 +186,20 @@ test('模型和 MCP 服务只提交可写配置，保留显式空前缀和 MCP �
   });
 });
 
-test('MCP 路由只保存 MCP 服务名和独立的入口路径', () => {
-  const backendRefs = [{ name: 'docs', path: '/old' }];
+test('MCP 路由保留服务前缀和工具白名单，忽略旧版服务路径字段', () => {
+  const backendRefs = [
+    { name: 'docs', toolPrefix: 'docs', path: '/old', tools: ['search'] },
+    { name: 'github', toolPrefix: 'git', tools: [] },
+  ];
   const spec = resourceSpec('mcp-routes', { ...identity, path: '/entry', backendRefs });
 
-  assert.deepEqual(spec.backendRefs, [{ name: 'docs' }]);
+  assert.deepEqual(spec.backendRefs, [
+    { name: 'docs', toolPrefix: 'docs', tools: ['search'] },
+    { name: 'github', toolPrefix: 'git' },
+  ]);
   assert.equal(spec.path, '/entry');
+  spec.backendRefs![0].tools!.push('read');
+  assert.deepEqual(backendRefs[0].tools, ['search']);
 });
 
 test('请求头预览使用占位符，区分省略前缀和显式空前缀', () => {

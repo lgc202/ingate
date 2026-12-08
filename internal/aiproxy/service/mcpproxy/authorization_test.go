@@ -14,6 +14,7 @@ import (
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/configtest"
+	"github.com/lgc202/ingate/internal/aiproxy/pkg/mcpprotocol"
 )
 
 func TestForwardScopesCatalogAndCallsByConsumer(t *testing.T) {
@@ -25,8 +26,8 @@ func TestForwardScopesCatalogAndCallsByConsumer(t *testing.T) {
 			if route := resource.GetMcpRoute(); route != nil {
 				route.RequireConsumerAuth = true
 				route.Grants = []*aidataplanev1.MCPRouteGrant{
-					{ConsumerName: "catalog-reader", Tools: []string{"search"}},
-					{ConsumerName: "document-reader", Tools: []string{"read"}},
+					{ConsumerName: "catalog-reader", Tools: []string{"target-0__search"}},
+					{ConsumerName: "document-reader", Tools: []string{"target-0__read"}},
 					{ConsumerName: "whole-route"},
 				}
 			}
@@ -61,10 +62,6 @@ func TestForwardScopesCatalogAndCallsByConsumer(t *testing.T) {
 
 			var result string
 			switch request.Header.Get("Mcp-Method") {
-			case "server/discover":
-				result = `{"capabilities":{"tools":{"listChanged":true},"prompts":{},"resources":{}},"ttlMs":30000,"cacheScope":"public"}`
-			case "prompts/list":
-				result = `{"prompts":[{"name":"summary"}]}`
 			case "tools/call":
 				result = `{"content":[{"type":"text","text":"ok"}]}`
 			default:
@@ -81,13 +78,16 @@ func TestForwardScopesCatalogAndCallsByConsumer(t *testing.T) {
 			}, nil
 		})
 
+		const listBody = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
+		const callBody = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"target-0__search","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
 		for _, tt := range []struct {
 			consumer, method, name, body string
 			tools                        []string
-			cursor                       string
 			wantContains                 []string
 			wantAbsent                   []string
 			denied                       bool
+			unsupported                  bool
+			wantCalls                    int
 		}{
 			{
 				consumer: "catalog-reader", method: "server/discover",
@@ -98,27 +98,24 @@ func TestForwardScopesCatalogAndCallsByConsumer(t *testing.T) {
 			{
 				consumer: "whole-route", method: "server/discover",
 				body:         `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
-				wantContains: []string{`"listChanged":true`, `"prompts":{}`, `"resources":{}`, `"cacheScope":"private"`, `"ttlMs":0`},
-			},
-			{
-				consumer: "catalog-reader", method: "prompts/list",
-				body:   `{"jsonrpc":"2.0","id":1,"method":"prompts/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
-				denied: true,
+				wantContains: []string{`"capabilities":{"tools":{}}`, `"cacheScope":"private"`, `"ttlMs":0`},
+				wantAbsent:   []string{"listChanged", "prompts", "resources"},
 			},
 			{
 				consumer: "whole-route", method: "prompts/list",
-				body:         `{"jsonrpc":"2.0","id":1,"method":"prompts/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
-				wantContains: []string{`"name":"summary"`},
+				body:        `{"jsonrpc":"2.0","id":1,"method":"prompts/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
+				unsupported: true,
 			},
-			{consumer: "catalog-reader", method: "tools/list", body: testMCPBody, tools: []string{"search"}, cursor: "opaque"},
-			{consumer: "document-reader", method: "tools/list", body: testMCPBody, cursor: "opaque"},
-			{consumer: "document-reader", method: "tools/list", body: strings.Replace(testMCPBody, `"params":{`, `"params":{"cursor":"opaque",`, 1), tools: []string{"read"}},
-			{consumer: "catalog-reader", method: "tools/call", name: "search", body: `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`},
-			{consumer: "document-reader", method: "tools/call", name: "search", body: `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`, denied: true},
+			{consumer: "catalog-reader", method: "tools/list", body: listBody, tools: []string{"target-0__search"}, wantCalls: 2},
+			{consumer: "document-reader", method: "tools/list", body: listBody, tools: []string{"target-0__read"}, wantCalls: 2},
+			{consumer: "whole-route", method: "tools/list", body: listBody, tools: []string{"target-0__search", "target-0__read"}, wantCalls: 2},
+			{consumer: "catalog-reader", method: "tools/call", name: "target-0__search", body: callBody, wantCalls: 1},
+			{consumer: "document-reader", method: "tools/call", name: "target-0__search", body: callBody, denied: true},
 		} {
 			before := calls
 			header := testMCPHeaders()
 			header.Set("Mcp-Method", tt.method)
+			header.Del("Mcp-Name")
 			if tt.name != "" {
 				header.Set("Mcp-Name", tt.name)
 			}
@@ -141,16 +138,26 @@ func TestForwardScopesCatalogAndCallsByConsumer(t *testing.T) {
 				continue
 			}
 
+			if tt.unsupported {
+				protocolErr, ok := errors.AsType[*mcpprotocol.Error](err)
+				if !ok || protocolErr.Code != mcpprotocol.CodeMethodNotFound || response != nil || calls != before {
+					t.Errorf("Forward(%s, %s) = (%v, %v), upstream calls = %d, want method not found without forwarding", tt.consumer, tt.method, response, err, calls-before)
+				}
+
+				continue
+			}
+
 			if err != nil {
 				t.Fatalf("Forward(%s, %s) error = %v", tt.consumer, tt.method, err)
 			}
 
 			data := readResponse(t, response)
-			if tt.method != "tools/list" {
-				if calls != before+1 {
-					t.Errorf("Forward(%s, %s) upstream calls = %d, want 1", tt.consumer, tt.method, calls-before)
-				}
 
+			if calls != before+tt.wantCalls {
+				t.Errorf("Forward(%s, %s) upstream calls = %d, want %d", tt.consumer, tt.method, calls-before, tt.wantCalls)
+			}
+
+			if tt.method != "tools/list" {
 				if tt.method == "tools/call" && !strings.Contains(string(data), `"text":"ok"`) {
 					t.Errorf("Forward(%s, %s) body = %s, want a successful call", tt.consumer, tt.name, data)
 				}
@@ -191,8 +198,8 @@ func TestForwardScopesCatalogAndCallsByConsumer(t *testing.T) {
 				names = append(names, tool.Name)
 			}
 
-			if !slices.Equal(names, tt.tools) || catalog.Result.NextCursor != tt.cursor {
-				t.Errorf("catalog(%s) tools = %v, cursor = %q, want %v and %q", tt.consumer, names, catalog.Result.NextCursor, tt.tools, tt.cursor)
+			if !slices.Equal(names, tt.tools) || catalog.Result.NextCursor != "" {
+				t.Errorf("catalog(%s) tools = %v, cursor = %q, want %v without a cursor", tt.consumer, names, catalog.Result.NextCursor, tt.tools)
 			}
 
 			if catalog.Result.CacheScope != "private" || catalog.Result.TTL != 0 || response.Header.Get("Cache-Control") != "private, no-store" {

@@ -33,7 +33,10 @@ func TestMCPRouteDefaultingPreservesExplicitPath(t *testing.T) {
 				DisplayName: "工具入口",
 				ParentRefs:  []ParentReference{{Name: "edge", SectionName: "http"}},
 				Path:        tt.input,
-				BackendRefs: []MCPBackendReference{{Name: "tool-service"}},
+				BackendRefs: []MCPBackendReference{
+					{Name: "tool-service", ToolPrefix: "tools", Tools: []string{"search"}},
+					{Name: "docs-service", ToolPrefix: "docs"},
+				},
 			}}
 			want := route.DeepCopy()
 			want.Spec.Path = ptr.To(tt.want)
@@ -69,7 +72,10 @@ func TestMCPRouteConversion(t *testing.T) {
 			DisplayName: "工具入口",
 			ParentRefs:  []ParentReference{{Name: "edge", SectionName: "http"}},
 			Path:        ptr.To("/tools/mcp/"),
-			BackendRefs: []MCPBackendReference{{Name: "tool-service"}},
+			BackendRefs: []MCPBackendReference{
+				{Name: "tool-service", ToolPrefix: "tools", Tools: []string{"search", "create__issue"}},
+				{Name: "docs-service", ToolPrefix: "docs"},
+			},
 		},
 		Status: MCPRouteStatus{Parents: []RouteParentStatus{{
 			ParentRef:      ParentReference{Name: "edge", SectionName: "http"},
@@ -86,7 +92,10 @@ func TestMCPRouteConversion(t *testing.T) {
 		DisplayName: "工具入口",
 		ParentRefs:  []gateway.ParentReference{{Name: "edge", SectionName: "http"}},
 		Path:        ptr.To("/tools/mcp/"),
-		BackendRefs: []gateway.MCPBackendReference{{Name: "tool-service"}},
+		BackendRefs: []gateway.MCPBackendReference{
+			{Name: "tool-service", ToolPrefix: "tools", Tools: []string{"search", "create__issue"}},
+			{Name: "docs-service", ToolPrefix: "docs"},
+		},
 	}
 	if diff := cmp.Diff(wantSpec, internal.Spec); diff != "" {
 		t.Errorf("Scheme.Convert(MCPRoute, internal).Spec mismatch (-want +got):\n%s", diff)

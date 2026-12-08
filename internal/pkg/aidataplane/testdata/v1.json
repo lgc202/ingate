@@ -24,8 +24,12 @@
             {
               "name": "team-a/tools",
               "path": "/mcp",
-              "backendName": "team-a/tools-network",
-              "backendPath": "/stream"
+              "targets": [
+                {
+                  "backendName": "team-a/tools-network",
+                  "backendPath": "/stream"
+                }
+              ]
             }
           ]
         }

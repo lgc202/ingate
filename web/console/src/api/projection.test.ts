@@ -17,8 +17,8 @@ test('投影比较保留路由规则的先后顺序', () => {
     ...saved,
     parentRefs: [{ name: 'edge' }],
     rules: [
-      { name: 'first', backendRefs: [{ name: 'one' }] },
-      { name: 'second', backendRefs: [{ name: 'two' }] },
+      { name: 'first', backendRefs: [{ name: 'one', toolPrefix: 'one' }] },
+      { name: 'second', backendRefs: [{ name: 'two', toolPrefix: 'two' }] },
     ],
   };
 

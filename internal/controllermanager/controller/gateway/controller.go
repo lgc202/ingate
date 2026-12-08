@@ -88,6 +88,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result
 		statusErr = r.reconcileBackendStatuses(ctx, snapshot)
 	}
 
+	if aiErr == nil {
+		statusErr = errors.Join(statusErr, r.updateMCPRouteStatuses(ctx, snapshot.mcpRoutes, snapshot.mcpStatuses))
+	}
+
 	return ctrl.Result{}, errors.Join(httpErr, aiErr, statusErr)
 }
 

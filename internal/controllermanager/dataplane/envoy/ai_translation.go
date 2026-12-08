@@ -79,8 +79,10 @@ func (t *aiTranslation) compile(config aidataplane.Config, ingressSocket, egress
 			}
 
 			for _, route := range host.MCPRoutes {
-				if *route.BackendName != "" {
-					usedNetworks[*route.BackendName] = true
+				for _, target := range route.Targets {
+					if target.BackendName != "" {
+						usedNetworks[target.BackendName] = true
+					}
 				}
 			}
 		}

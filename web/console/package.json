@@ -11,7 +11,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "node --experimental-strip-types --test src/api/*.test.ts src/domain/*.test.ts",
+    "test": "node --experimental-strip-types --test src/api/*.test.ts src/domain/*.test.ts && vitest run --environment jsdom src/features/ src/domain/mcpRoute.spec.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
@@ -23,11 +23,15 @@
     "react-router-dom": "7.18.5"
   },
   "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "4.7.0",
+    "jsdom": "31.0.1",
     "prettier": "3.6.2",
     "typescript": "5.9.3",
-    "vite": "6.4.5"
+    "vite": "6.4.5",
+    "vitest": "4.1.12"
   }
 }

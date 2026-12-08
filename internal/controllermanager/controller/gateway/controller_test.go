@@ -293,7 +293,7 @@ func newFakeClient(t *testing.T, objects ...client.Object) client.WithWatch {
 	return fake.NewClientBuilder().
 		WithScheme(newTestScheme(t)).
 		WithObjects(objects...).
-		WithStatusSubresource(&gatewayv1alpha1.Gateway{}, &gatewayv1alpha1.HTTPRoute{}, &gatewayv1alpha1.AIBackend{}, &gatewayv1alpha1.MCPBackend{}).
+		WithStatusSubresource(&gatewayv1alpha1.Gateway{}, &gatewayv1alpha1.HTTPRoute{}, &gatewayv1alpha1.AIBackend{}, &gatewayv1alpha1.MCPBackend{}, &gatewayv1alpha1.MCPRoute{}).
 		Build()
 }
 

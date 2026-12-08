@@ -4,7 +4,8 @@ import { listConsumers } from '../api/security';
 import { ResourceSelect } from '../components/ResourceSelect';
 import { Field } from '../components/ui';
 import { discoverMCPBackendTools } from '../api/resources';
-import { title, type MCPRouteGrant } from '../domain/resources';
+import { exposedMCPToolName, isMCPToolName } from '../domain/mcpRoute';
+import { title, type MCPBackendReference, type MCPRouteGrant } from '../domain/resources';
 import type { Consumer } from '../domain/security';
 import { MCPToolPicker } from './MCPToolPicker';
 
@@ -15,20 +16,24 @@ interface GrantDraft {
   tools: string[];
 }
 
-interface ToolCatalog {
-  key: string;
+interface BackendToolCatalog {
   names: string[];
   error?: string;
 }
 
+interface ToolCatalog {
+  key: string;
+  results: Array<BackendToolCatalog | undefined>;
+}
+
 export function MCPRouteAccess({
   namespace,
-  backendName,
+  backendRefs,
   grants,
   onSave,
 }: {
   namespace: string;
-  backendName: string;
+  backendRefs: MCPBackendReference[];
   grants: MCPRouteGrant[];
   onSave: (grants: MCPRouteGrant[]) => Promise<boolean>;
 }) {
@@ -40,11 +45,15 @@ export function MCPRouteAccess({
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const hasRoom = grants.length < maxGrants;
   const loadConsumers = grants.length > 0 || draft !== undefined;
-  const catalogKey = JSON.stringify([namespace, backendName, catalogAttempt]);
+  const catalogKey = JSON.stringify([namespace, backendRefs, catalogAttempt]);
   const toolCatalog = catalog?.key === catalogKey ? catalog : undefined;
-  const canLoadCatalog = Boolean(backendName);
+  const canLoadCatalog = backendRefs.some(({ name }) => Boolean(name));
+  const canRefreshCatalog = backendRefs.some(({ name, tools }) => name && !tools?.length);
   const loadCatalog =
-    !!draft?.consumerName && draft.scope === 'tools' && canLoadCatalog && !toolCatalog;
+    !!draft?.consumerName &&
+    draft.scope === 'tools' &&
+    canLoadCatalog &&
+    !toolCatalog?.results.every(Boolean);
 
   useEffect(() => {
     if (!loadConsumers) return;
@@ -66,19 +75,44 @@ export function MCPRouteAccess({
     if (!loadCatalog) return;
 
     const controller = new AbortController();
-    void discoverMCPBackendTools(namespace, backendName, controller.signal).then(
-      (names) => {
-        if (!controller.signal.aborted) setCatalog({ key: catalogKey, names });
-      },
-      (cause) => {
-        if (!controller.signal.aborted) {
-          setCatalog({ key: catalogKey, names: [], error: errorMessage(cause) });
-        }
-      },
-    );
+    const results: ToolCatalog['results'] = backendRefs.map(() => undefined);
+
+    function recordResult(index: number, result: BackendToolCatalog) {
+      if (controller.signal.aborted) return;
+      results[index] = result;
+      setCatalog({ key: catalogKey, results: [...results] });
+    }
+
+    backendRefs.forEach(({ name, toolPrefix, tools }, index) => {
+      if (!toolPrefix) {
+        recordResult(index, { names: [], error: '请先为此 MCP 服务配置工具前缀。' });
+        return;
+      }
+
+      function exposedCatalog(names: string[]) {
+        return names
+          .filter(isMCPToolName)
+          .map((tool) => exposedMCPToolName(toolPrefix, tool))
+          .filter(isMCPToolName);
+      }
+
+      if (tools?.length || !name) {
+        recordResult(index, { names: exposedCatalog(tools ?? []) });
+        return;
+      }
+
+      void discoverMCPBackendTools(namespace, name, controller.signal).then(
+        (names) => recordResult(index, { names: exposedCatalog(names) }),
+        (cause) =>
+          recordResult(index, {
+            names: [],
+            error: `无法发现 MCP 服务 ${name} 的工具。${errorMessage(cause)}`,
+          }),
+      );
+    });
 
     return () => controller.abort();
-  }, [loadCatalog, catalogKey, namespace, backendName]);
+  }, [loadCatalog, catalogKey, namespace, backendRefs]);
 
   const consumersByName = new Map(consumers?.map((consumer) => [consumer.name, consumer]));
   const authorized = new Set(grants.map((grant) => grant.consumerName));
@@ -203,12 +237,17 @@ export function MCPRouteAccess({
           </Field>
           {draft.consumerName && draft.scope === 'tools' && (
             <MCPToolPicker
-              names={toolCatalog?.names ?? []}
+              names={toolCatalog?.results.flatMap((result) => result?.names ?? []) ?? []}
               selected={draft.tools}
               loading={loadCatalog}
-              error={toolCatalog?.error}
+              errors={toolCatalog?.results.flatMap((result) =>
+                result?.error ? [result.error] : [],
+              )}
               canLoad={canLoadCatalog}
-              onRefresh={() => setCatalogAttempt((attempt) => attempt + 1)}
+              emptyMessage="此路由未关联 MCP 服务。"
+              onRefresh={
+                canRefreshCatalog ? () => setCatalogAttempt((attempt) => attempt + 1) : undefined
+              }
               onChange={(tools) => setDraft({ ...draft, tools })}
             />
           )}

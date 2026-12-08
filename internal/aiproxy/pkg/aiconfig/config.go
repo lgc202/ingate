@@ -24,8 +24,6 @@ var (
 	ErrConsumerForbidden = errors.New("consumer key forbidden")
 	// ErrMCPRouteNotFound 表示指定入口没有路径完全相等的 MCP 路由。
 	ErrMCPRouteNotFound = errors.New("MCP route not found")
-	// ErrMCPBackendUnavailable 表示命中的 MCP 路由后端不可用，禁止回退到其他入口。
-	ErrMCPBackendUnavailable = errors.New("MCP backend unavailable")
 )
 
 // Config 是已接受资源生成的不可变查询视图，可由多个在途请求共同持有。
@@ -64,22 +62,26 @@ type Model struct {
 	CreatedAt int64
 }
 
-// MCPBackend 保存一次 MCP 请求匹配的网络目标及调用方授权。
-type MCPBackend struct {
-	RouteName string
-	// ConsumerName 只在调用方密钥校验通过时填写，公开路由保持为空。
+// MCPRouteView 保存命中路由、调用方授权和有序的目标副本。
+type MCPRouteView struct {
+	RouteName    string
 	ConsumerName string
-	// NetworkBackendName 是 Backend 的编译标识，不是领域资源名称。
+	Targets      []MCPTarget
+	grant        *aidataplanev1.MCPRouteGrant
+	byPrefix     map[string]int
+}
+
+// MCPTarget 保存一个上游的工具范围、固定路径和出口。
+type MCPTarget struct {
+	ToolPrefix         string
+	Unavailable        bool
 	NetworkBackendName string
-	// BackendPath 是已默认化的上游路径；Go 只拼接这一条固定路径，不从请求派生目标。
-	BackendPath string
-	// TargetName 绑定网络快照，只能交给专用 Envoy 出口。
-	TargetName string
-	// grant 随请求捕获的视图固定，公开路由保持为空。
-	grant      *aidataplanev1.MCPRouteGrant
-	authHeader string
-	authPrefix string
-	apiKey     string
+	BackendPath        string
+	TargetName         string
+	allowedTools       []string
+	authHeader         string
+	authPrefix         string
+	apiKey             string
 }
 
 type hostKey struct {
@@ -214,16 +216,16 @@ func (c *Config) ListModels(
 	return models, nil
 }
 
-// ResolveMCP 按可信入口和完整路径匹配路由，验证调用方后交付固定上游目标。
+// ResolveMCP 按可信入口和完整路径匹配路由，验证调用方后交付有序上游目标。
 //
 // 受保护的路由使用命中路由所属命名空间验证密钥，再比对该路由的授权名单。
-// 同路径只处理按创建时间和资源身份选出的首个候选。鉴权失败或后端不可用时拒绝访问。
+// 同路径只处理按创建时间和资源身份选出的首个候选。鉴权通过后由调用方按目标可用性处理请求。
 func (c *Config) ResolveMCP(
 	port int32,
 	hostName, path string,
 	authorization []string,
 	now time.Time,
-) (MCPBackend, error) {
+) (MCPRouteView, error) {
 	entry := c.entries[hostKey{port: port, name: hostName}]
 	var routes map[string]mcpCandidate
 	if entry != nil {
@@ -232,35 +234,32 @@ func (c *Config) ResolveMCP(
 
 	candidate, exists := routes[path]
 	if !exists {
-		return MCPBackend{}, fmt.Errorf("port %d host %q path %q: %w", port, hostName, path, ErrMCPRouteNotFound)
+		return MCPRouteView{}, fmt.Errorf("port %d host %q path %q: %w", port, hostName, path, ErrMCPRouteNotFound)
 	}
 
-	backend := candidate.backend
+	route := candidate.route
 	if candidate.requireConsumerAuth {
 		consumerName, ok := c.authenticateConsumer(candidate.origin.Namespace, authorization, now)
 		if !ok {
-			return MCPBackend{RouteName: backend.RouteName},
-				fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerUnauthorized)
+			return MCPRouteView{RouteName: route.RouteName},
+				fmt.Errorf("route %q: %w", route.RouteName, ErrConsumerUnauthorized)
 		}
 
 		index := slices.IndexFunc(candidate.grants, func(grant *aidataplanev1.MCPRouteGrant) bool {
 			return grant.GetConsumerName() == consumerName
 		})
 		if index < 0 {
-			return MCPBackend{RouteName: backend.RouteName, ConsumerName: consumerName},
-				fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrConsumerForbidden)
+			return MCPRouteView{RouteName: route.RouteName, ConsumerName: consumerName},
+				fmt.Errorf("route %q: %w", route.RouteName, ErrConsumerForbidden)
 		}
 
-		backend.ConsumerName = consumerName
-		backend.grant = candidate.grants[index]
+		route.ConsumerName = consumerName
+		route.grant = candidate.grants[index]
 	}
 
-	if candidate.unavailable {
-		return MCPBackend{RouteName: backend.RouteName, ConsumerName: backend.ConsumerName},
-			fmt.Errorf("route %q: %w", candidate.backend.RouteName, ErrMCPBackendUnavailable)
-	}
+	route.Targets = slices.Clone(route.Targets)
 
-	return backend, nil
+	return route, nil
 }
 
 func (c *Config) authorizeConsumer(
@@ -324,26 +323,36 @@ func (b ModelBackend) ApplyAuthentication(header http.Header) {
 	}
 }
 
-// ApplyAuthentication 将上游凭据写入出站 Header，覆盖客户端提供的同名头。
-func (b MCPBackend) ApplyAuthentication(header http.Header) {
-	if b.authHeader != "" && b.apiKey != "" {
-		header.Set(b.authHeader, b.authPrefix+b.apiKey)
+// ApplyAuthentication 将当前目标的上游凭据写入出站 Header。
+func (t MCPTarget) ApplyAuthentication(header http.Header) {
+	if t.authHeader != "" && t.apiKey != "" {
+		header.Set(t.authHeader, t.authPrefix+t.apiKey)
 	}
 }
 
-// RequiresConsumerKey 报告本次请求是否通过调用方密钥鉴权。
-func (b MCPBackend) RequiresConsumerKey() bool {
-	return b.grant != nil
+// AllowsUpstreamTool 检查上游原名是否匹配目标的路由白名单。
+func (t MCPTarget) AllowsUpstreamTool(name string) bool {
+	return len(t.allowedTools) == 0 || slices.Contains(t.allowedTools, name)
 }
 
-// RestrictsTools 报告当前授权是否限定为指定工具。
-func (b MCPBackend) RestrictsTools() bool {
-	return len(b.grant.GetTools()) > 0
+// RestrictsTools 报告调用方授权是否限定为指定工具。
+func (r MCPRouteView) RestrictsTools() bool {
+	return len(r.grant.GetTools()) > 0
 }
 
-// AllowsTool 按原始工具名判断本次请求能否访问工具。
-func (b MCPBackend) AllowsTool(name string) bool {
-	return !b.RestrictsTools() || slices.Contains(b.grant.GetTools(), name)
+// AllowsConsumerTool 检查调用方授权是否匹配对外暴露的工具名。
+func (r MCPRouteView) AllowsConsumerTool(name string) bool {
+	return !r.RestrictsTools() || slices.Contains(r.grant.GetTools(), name)
+}
+
+// TargetForPrefix 查找路由内工具前缀对应的目标。
+func (r MCPRouteView) TargetForPrefix(prefix string) (MCPTarget, bool) {
+	index, ok := r.byPrefix[prefix]
+	if !ok {
+		return MCPTarget{}, false
+	}
+
+	return r.Targets[index], true
 }
 
 func parseBearerToken(headers []string) (string, bool) {

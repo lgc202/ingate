@@ -116,7 +116,7 @@ func TestBuildAIResourcesRejectsAndRevokes(t *testing.T) {
 	}
 
 	config.Listeners[0].Hosts[0].ModelRoutes[0].BackendName = new("")
-	config.Listeners[0].Hosts[0].MCPRoutes[0].BackendName = new("")
+	config.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0] = aidataplane.MCPRouteTarget{}
 
 	resources, err := buildAIResources(config, "/run/ingate/ingress.sock", "")
 	if err != nil || len(resources.listeners) != 0 || len(resources.clusters) != 1 || len(resources.ingressRoutes) != 1 {
@@ -322,4 +322,48 @@ func buildAIResources(config aidataplane.Config, ingressSocket, egressSocket str
 	}
 
 	return translated.resources, nil
+}
+
+func TestBuildAIResourcesRegistersEveryMCPExitWithOneIngressRoute(t *testing.T) {
+	config := aiFixture(t)
+	host := &config.Listeners[0].Hosts[0]
+	host.ModelRoutes = []aidataplane.ModelRoute{}
+	config.Backends = []aidataplane.Backend{}
+	host.MCPRoutes[0].Targets = append(host.MCPRoutes[0].Targets,
+		aidataplane.MCPRouteTarget{BackendName: config.NetworkBackends[0].Name, BackendPath: "/other"},
+		aidataplane.MCPRouteTarget{},
+	)
+
+	resources, err := buildAIResources(config, "/run/ingate/ingress.sock", "/run/ingate/egress.sock")
+	if err != nil {
+		t.Fatalf("buildAIResources(aggregate): %v", err)
+	}
+
+	ingress := resources.ingressRoutes[entryKey{routeName: routeName(config.Listeners[0].Port), hostName: host.Name}]
+	if len(ingress) != 1 || ingress[0].GetMatch().GetPath() != "/mcp" {
+		t.Fatalf("aggregated MCP ingress = %v, want a single exact /mcp route", ingress)
+	}
+
+	egress := resources.routes[0].VirtualHosts[0].Routes
+	if len(resources.clusters) != 3 || len(egress) != 3 || egress[2].GetDirectResponse().GetStatus() != 503 {
+		t.Fatalf("aggregated MCP clusters/routes = %d/%d, want ingress, two distinct exit clusters and 503 fallback", len(resources.clusters), len(egress))
+	}
+
+	for _, network := range config.NetworkBackends {
+		target, err := aidataplane.MCPTargetName(network)
+		if err != nil {
+			t.Fatalf("MCPTargetName(%s): %v", network.Name, err)
+		}
+
+		found := false
+		for _, route := range egress[:2] {
+			if route.GetMatch().GetHeaders()[0].GetStringMatch().GetExact() == target && route.GetRoute().GetCluster() == clusterName(target) {
+				found = true
+			}
+		}
+
+		if !found {
+			t.Errorf("MCP network %s is missing exit target %s", network.Name, target)
+		}
+	}
 }

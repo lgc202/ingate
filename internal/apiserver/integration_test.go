@@ -59,7 +59,7 @@ func TestResourceHTTPContract(t *testing.T) {
 				"displayName": "重复展示名称",
 				"parentRefs":  []any{map[string]any{"name": "missing-gateway"}},
 				"path":        "/tools/mcp",
-				"backendRefs": []any{map[string]any{"name": "missing-mcp-backend"}},
+				"backendRefs": []any{map[string]any{"name": "missing-mcp-backend", "toolPrefix": "tools"}},
 				"authentication": map[string]any{
 					"mode":   "Required",
 					"grants": []any{map[string]any{"consumerName": "caller", "tools": []any{"search"}}},
@@ -69,7 +69,7 @@ func TestResourceHTTPContract(t *testing.T) {
 				"displayName": "更新展示名称",
 				"parentRefs":  []any{map[string]any{"name": "missing-gateway"}},
 				"path":        "/tools/mcp/",
-				"backendRefs": []any{map[string]any{"name": "another-missing-mcp-backend"}},
+				"backendRefs": []any{map[string]any{"name": "another-missing-mcp-backend", "toolPrefix": "tools"}},
 			},
 		},
 		{
@@ -202,7 +202,7 @@ func TestMCPRouteDefaultingAndValidation(t *testing.T) {
 		"metadata":   map[string]any{"name": "tools"},
 		"spec": map[string]any{
 			"parentRefs":  []any{map[string]any{"name": "missing-gateway"}},
-			"backendRefs": []any{map[string]any{"name": "missing-mcp-backend"}},
+			"backendRefs": []any{map[string]any{"name": "missing-mcp-backend", "toolPrefix": "tools"}},
 		},
 	}}
 	created, err := resources.Create(t.Context(), route, metav1.CreateOptions{})
@@ -219,7 +219,7 @@ func TestMCPRouteDefaultingAndValidation(t *testing.T) {
 		t.Errorf("Create(MCPRoute).path = %v, want /mcp", got.Spec.Path)
 	}
 
-	if diff := cmp.Diff([]gatewayv1alpha1.MCPBackendReference{{Name: "missing-mcp-backend"}}, got.Spec.BackendRefs); diff != "" {
+	if diff := cmp.Diff([]gatewayv1alpha1.MCPBackendReference{{Name: "missing-mcp-backend", ToolPrefix: "tools"}}, got.Spec.BackendRefs); diff != "" {
 		t.Errorf("Create(MCPRoute).backendRefs mismatch (-want +got):\n%s", diff)
 	}
 
@@ -230,18 +230,105 @@ func TestMCPRouteDefaultingAndValidation(t *testing.T) {
 		t.Errorf("Create(MCPRoute empty entry path) error = %v, want Invalid", err)
 	}
 
+	missingPrefix := route.DeepCopy()
+	missingPrefix.SetName("missing-tool-prefix")
+	delete(missingPrefix.Object["spec"].(map[string]any)["backendRefs"].([]any)[0].(map[string]any), "toolPrefix")
+
+	_, err = resources.Create(t.Context(), missingPrefix, metav1.CreateOptions{})
+	if !apierrors.IsInvalid(err) {
+		t.Fatalf("Create(MCPRoute single backend without prefix) error = %v, want Invalid", err)
+	}
+
+	if cause, found := apierrors.StatusCause(err, metav1.CauseTypeFieldValueRequired); !found || cause.Field != "spec.backendRefs[0].toolPrefix" {
+		t.Errorf("Create(MCPRoute single backend without prefix) cause = %v, want Required at spec.backendRefs[0].toolPrefix", cause)
+	}
+
 	for _, key := range []string{"path", "securityPolicy"} {
 		t.Run(key, func(t *testing.T) {
 			unknown := route.DeepCopy()
 			unknown.SetName("unknown-backend-field")
 			unknown.Object["spec"].(map[string]any)["backendRefs"] = []any{map[string]any{
-				"name": "missing-mcp-backend", key: "unexpected",
+				"name": "missing-mcp-backend", "toolPrefix": "tools", key: "unexpected",
 			}}
 			if _, err := resources.Create(t.Context(), unknown, metav1.CreateOptions{FieldValidation: metav1.FieldValidationStrict}); !apierrors.IsBadRequest(err) {
 				t.Errorf("strict Create(MCPRoute backendRef.%s) error = %v, want BadRequest", key, err)
 			}
 		})
 	}
+}
+
+func TestMCPRouteAggregatedBackendStorage(t *testing.T) {
+	client := startGatewayAPI(t)
+	resources := client.Resource(gatewayv1alpha1.SchemeGroupVersion.WithResource("mcproutes")).Namespace("team-a")
+	spec := map[string]any{
+		"parentRefs": []any{map[string]any{"name": "missing-gateway"}},
+		"path":       "/mcp",
+		"backendRefs": []any{
+			map[string]any{"name": "search-service", "toolPrefix": "search", "tools": []any{"search"}},
+			map[string]any{"name": "docs-service", "toolPrefix": "docs", "tools": []any{"search", "get__page"}},
+		},
+	}
+	route := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": gatewayv1alpha1.SchemeGroupVersion.String(),
+		"kind":       "MCPRoute",
+		"metadata":   map[string]any{"name": "aggregated"},
+		"spec":       spec,
+	}}
+
+	invalid := route.DeepCopy()
+	invalid.Object["spec"].(map[string]any)["backendRefs"].([]any)[1].(map[string]any)["toolPrefix"] = "search"
+
+	_, err := resources.Create(t.Context(), invalid, metav1.CreateOptions{FieldValidation: metav1.FieldValidationStrict})
+	if !apierrors.IsInvalid(err) {
+		t.Fatalf("Create(MCPRoute duplicate prefix) error = %v, want Invalid", err)
+	}
+
+	if cause, found := apierrors.StatusCause(err, metav1.CauseTypeFieldValueDuplicate); !found || cause.Field != "spec.backendRefs[1].toolPrefix" {
+		t.Errorf("Create(MCPRoute duplicate prefix) cause = %v, want Duplicate at spec.backendRefs[1].toolPrefix", cause)
+	}
+
+	created, err := resources.Create(t.Context(), route, metav1.CreateOptions{FieldValidation: metav1.FieldValidationStrict})
+	if err != nil {
+		t.Fatalf("Create(aggregated MCPRoute) error = %v, want nil", err)
+	}
+
+	stored, err := resources.Get(t.Context(), created.GetName(), metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("Get(created MCPRoute) error = %v, want nil", err)
+	}
+
+	assertSpec(t, stored, spec)
+
+	next := stored.DeepCopy()
+	nextSpec := runtime.DeepCopyJSON(spec)
+	nextSpec["backendRefs"].([]any)[0] = map[string]any{
+		"name": "search-service", "toolPrefix": "lookup", "tools": []any{"find"},
+	}
+	next.Object["spec"] = nextSpec
+
+	updated, err := resources.Update(t.Context(), next, metav1.UpdateOptions{FieldValidation: metav1.FieldValidationStrict})
+	if err != nil {
+		t.Fatalf("Update(aggregated MCPRoute) error = %v, want nil", err)
+	}
+
+	invalid = updated.DeepCopy()
+	delete(invalid.Object["spec"].(map[string]any)["backendRefs"].([]any)[1].(map[string]any), "toolPrefix")
+
+	_, err = resources.Update(t.Context(), invalid, metav1.UpdateOptions{FieldValidation: metav1.FieldValidationStrict})
+	if !apierrors.IsInvalid(err) {
+		t.Fatalf("Update(MCPRoute missing prefix) error = %v, want Invalid", err)
+	}
+
+	if cause, found := apierrors.StatusCause(err, metav1.CauseTypeFieldValueRequired); !found || cause.Field != "spec.backendRefs[1].toolPrefix" {
+		t.Errorf("Update(MCPRoute missing prefix) cause = %v, want Required at spec.backendRefs[1].toolPrefix", cause)
+	}
+
+	stored, err = resources.Get(t.Context(), updated.GetName(), metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("Get(updated MCPRoute) error = %v, want nil", err)
+	}
+
+	assertSpec(t, stored, nextSpec)
 }
 
 func TestHTTPRouteDefaultingAndValidation(t *testing.T) {

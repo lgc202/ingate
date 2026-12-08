@@ -196,18 +196,26 @@ func Resources(t *testing.T, config aidataplane.Config) []*aidataplanev1.Resourc
 				parts := strings.SplitN(route.Name, "/", 2)
 				compiled := &aidataplanev1.MCPRoute{
 					EntryRefs: []*aidataplanev1.EntryReference{ref}, Path: route.Path,
-					Origin:  &aidataplanev1.Origin{Namespace: parts[0], Name: parts[1], CreationTime: timestamppb.New(time.Unix(int64(index), 0))},
-					Outcome: &aidataplanev1.MCPRoute_Unavailable{Unavailable: &emptypb.Empty{}},
+					Origin: &aidataplanev1.Origin{Namespace: parts[0], Name: parts[1], CreationTime: timestamppb.New(time.Unix(int64(index), 0))},
 				}
-				if *route.BackendName != "" {
-					target, err := aidataplane.MCPTargetName(networks[*route.BackendName])
-					if err != nil {
-						t.Fatalf("MCPTargetName(test binding) error = %v", err)
+				for i, backend := range route.Targets {
+					target := &aidataplanev1.MCPTarget{
+						ToolPrefix: fmt.Sprintf("target-%d", i),
+						Resolution: &aidataplanev1.MCPTarget_Unavailable{Unavailable: &emptypb.Empty{}},
 					}
 
-					compiled.Outcome = &aidataplanev1.MCPRoute_Target{Target: &aidataplanev1.MCPTarget{
-						NetworkBackendName: *route.BackendName, BackendPath: route.BackendPath, TargetName: target,
-					}}
+					if backend.BackendName != "" {
+						name, err := aidataplane.MCPTargetName(networks[backend.BackendName])
+						if err != nil {
+							t.Fatalf("MCPTargetName(test binding) error = %v", err)
+						}
+
+						target.Resolution = &aidataplanev1.MCPTarget_Endpoint{Endpoint: &aidataplanev1.MCPTargetEndpoint{
+							NetworkBackendName: backend.BackendName, BackendPath: backend.BackendPath, TargetName: name,
+						}}
+					}
+
+					compiled.Targets = append(compiled.Targets, target)
 				}
 
 				resources = append(resources, &aidataplanev1.Resource{Name: fmt.Sprintf("mcp/%d/%s/%d", listener.Port, host.Name, index), Payload: &aidataplanev1.Resource_McpRoute{McpRoute: compiled}})

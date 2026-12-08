@@ -355,7 +355,7 @@ func newModelLoggingServer(
 	t.Helper()
 	client := &http.Client{Transport: transport}
 	model := handler.NewModelProxy(modelproxy.New(loader, client), 1024, logger)
-	mcp := handler.NewMCPProxy(mcpproxy.New(loader, client), 1024, logger)
+	mcp := handler.NewMCPProxy(mcpproxy.New(loader, client, logger), 1024, logger)
 
 	return New(testUnixListener(t), Handlers{ModelProxy: model, MCPProxy: mcp, AccessLogs: report}, logger)
 }

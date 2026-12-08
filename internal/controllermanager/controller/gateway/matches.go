@@ -116,7 +116,7 @@ func compileModelRoute(route *gatewayv1alpha1.ModelRoute) *modelRoute {
 func compileMCPRoute(route *gatewayv1alpha1.MCPRoute) *mcpRoute {
 	spec := route.Spec.DeepCopy()
 	compiled := &mcpRoute{
-		ObjectMeta: projectForwardingMeta(route),
+		ObjectMeta: projectResourceMeta(route),
 		parents:    spec.ParentRefs,
 		refs:       spec.BackendRefs,
 		match: aidataplane.MCPRoute{
@@ -124,6 +124,10 @@ func compileMCPRoute(route *gatewayv1alpha1.MCPRoute) *mcpRoute {
 			Path: ptr.Deref(spec.Path, "/mcp"),
 		},
 	}
+	for i := range compiled.refs {
+		slices.Sort(compiled.refs[i].Tools)
+	}
+
 	if auth := spec.Authentication; auth != nil && auth.Mode == gatewayv1alpha1.ClientAuthModeRequired {
 		compiled.requireConsumerAuth = true
 		for i := range auth.Grants {

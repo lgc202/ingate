@@ -6,6 +6,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/structured-merge-diff/v6/fieldpath"
 
 	gatewayapi "github.com/lgc202/ingate/pkg/apis/gateway"
@@ -40,6 +41,13 @@ func TestStrategyProtectsStatusAndGeneration(t *testing.T) {
 		t.Error("Validate(no Backend) = no errors, want validation error")
 	}
 
+	route.Spec.BackendRefs = []gatewayapi.MCPBackendReference{{Name: "tool-service"}}
+
+	missingPrefix := strategy.Validate(ctx, route)
+	if len(missingPrefix) != 1 || missingPrefix[0].Field != "spec.backendRefs[0].toolPrefix" || missingPrefix[0].Type != field.ErrorTypeRequired {
+		t.Errorf("Validate(single backend without prefix) = %v, want Required at spec.backendRefs[0].toolPrefix", missingPrefix)
+	}
+
 	previous := testMCPRoute()
 	previous.ResourceVersion = "1"
 	previous.Generation = 3
@@ -57,25 +65,27 @@ func TestStrategyProtectsStatusAndGeneration(t *testing.T) {
 	}
 
 	next := previous.DeepCopy()
-	changedPath := "/tools/mcp"
-	next.Spec.Path = &changedPath
+	next.Spec.BackendRefs[0].Tools[0] = "list"
 	next.Status = gatewayapi.MCPRouteStatus{}
+
 	strategy.PrepareForUpdate(ctx, next, previous)
 	if next.Generation != previous.Generation+1 {
-		t.Errorf("PrepareForUpdate(changed path).Generation = %d, want %d", next.Generation, previous.Generation+1)
+		t.Errorf("PrepareForUpdate(changed tools).Generation = %d, want %d", next.Generation, previous.Generation+1)
 	}
 
 	if diff := cmp.Diff(previous.Status, next.Status); diff != "" {
-		t.Errorf("PrepareForUpdate(changed path).Status mismatch (-want +got):\n%s", diff)
+		t.Errorf("PrepareForUpdate(changed tools).Status mismatch (-want +got):\n%s", diff)
 	}
 
 	if errs := strategy.ValidateUpdate(ctx, next, previous); len(errs) != 0 {
 		t.Errorf("ValidateUpdate(valid MCPRoute) = %v, want no errors", errs)
 	}
 
-	next.Spec.BackendRefs[0].Name = ""
-	if errs := strategy.ValidateUpdate(ctx, next, previous); len(errs) == 0 {
-		t.Error("ValidateUpdate(empty Backend reference) = no errors, want validation error")
+	next.Spec.BackendRefs[1].ToolPrefix = next.Spec.BackendRefs[0].ToolPrefix
+
+	errs := strategy.ValidateUpdate(ctx, next, previous)
+	if len(errs) != 1 || errs[0].Field != "spec.backendRefs[1].toolPrefix" || errs[0].Type != field.ErrorTypeDuplicate {
+		t.Errorf("ValidateUpdate(duplicate prefix) = %v, want one Duplicate error at spec.backendRefs[1].toolPrefix", errs)
 	}
 }
 
@@ -136,8 +146,11 @@ func testMCPRoute() *gatewayapi.MCPRoute {
 	return &gatewayapi.MCPRoute{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "tools"},
 		Spec: gatewayapi.MCPRouteSpec{
-			ParentRefs:  []gatewayapi.ParentReference{{Name: "edge"}},
-			BackendRefs: []gatewayapi.MCPBackendReference{{Name: "tool-service"}},
+			ParentRefs: []gatewayapi.ParentReference{{Name: "edge"}},
+			BackendRefs: []gatewayapi.MCPBackendReference{
+				{Name: "tool-service", ToolPrefix: "tools", Tools: []string{"search"}},
+				{Name: "docs-service", ToolPrefix: "docs"},
+			},
 		},
 	}
 }

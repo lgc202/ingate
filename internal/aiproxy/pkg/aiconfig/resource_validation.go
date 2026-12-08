@@ -67,18 +67,8 @@ func validateResource(resource *aidataplanev1.Resource) error {
 			seen[grant.ConsumerName] = true
 		}
 
-		if target := payload.McpRoute.GetTarget(); target != nil {
-			if err := validateResourcePath(target.BackendPath); err != nil {
-				return fmt.Errorf("MCP backend path: %w", err)
-			}
-
-			if strings.ContainsAny(target.TargetName, " \t\r\n") {
-				return errors.New("MCP target name must be a single header token")
-			}
-
-			if err := validateTargetAuthentication(target.AuthenticationRef, target.AuthenticationHeader, target.AuthenticationPrefix); err != nil {
-				return err
-			}
+		if err := validateMCPTargets(payload.McpRoute.Targets); err != nil {
+			return err
 		}
 	case *aidataplanev1.Resource_ConsumerKey:
 		key := payload.ConsumerKey
@@ -111,6 +101,42 @@ func validateResource(resource *aidataplanev1.Resource) error {
 		}
 
 		seen[key] = true
+	}
+
+	return nil
+}
+
+func validateMCPTargets(targets []*aidataplanev1.MCPTarget) error {
+	prefixes := make(map[string]bool, len(targets))
+	for _, target := range targets {
+		prefix := target.ToolPrefix
+		if prefix == "" || prefixes[prefix] {
+			return errors.New("MCP targets require unique, nonempty tool prefixes")
+		}
+
+		prefixes[prefix] = true
+		for _, tool := range target.AllowedTools {
+			if len(prefix)+2+len(tool) > 128 {
+				return errors.New("prefixed MCP tool name exceeds 128 characters")
+			}
+		}
+
+		endpoint := target.GetEndpoint()
+		if endpoint == nil {
+			continue
+		}
+
+		if err := validateResourcePath(endpoint.BackendPath); err != nil {
+			return fmt.Errorf("MCP backend path: %w", err)
+		}
+
+		if strings.ContainsAny(endpoint.TargetName, " \t\r\n") {
+			return errors.New("MCP target name must be a single header token")
+		}
+
+		if err := validateTargetAuthentication(endpoint.AuthenticationRef, endpoint.AuthenticationHeader, endpoint.AuthenticationPrefix); err != nil {
+			return err
+		}
 	}
 
 	return nil

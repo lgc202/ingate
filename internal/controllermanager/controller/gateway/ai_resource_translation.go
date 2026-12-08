@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"buf.build/go/protovalidate"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -49,7 +50,7 @@ type aiResourceSource struct {
 	ruleIndex          int
 	modelTarget        *aidataplanev1.ModelTarget
 	mcp                *mcpRoute
-	mcpTarget          *aidataplanev1.MCPTarget
+	mcpTargets         []*aidataplanev1.MCPTarget
 	refs               []aiEntryReference
 	resource           *aidataplanev1.Resource
 }
@@ -168,12 +169,8 @@ func (s aiResourceSource) same(previous aiResourceSource) bool {
 		return false
 	}
 
-	return s.mcpTarget.GetNetworkBackendName() == previous.mcpTarget.GetNetworkBackendName() &&
-		s.mcpTarget.GetTargetName() == previous.mcpTarget.GetTargetName() &&
-		s.mcpTarget.GetBackendPath() == previous.mcpTarget.GetBackendPath() &&
-		s.mcpTarget.GetAuthenticationRef() == previous.mcpTarget.GetAuthenticationRef() &&
-		s.mcpTarget.GetAuthenticationHeader() == previous.mcpTarget.GetAuthenticationHeader() &&
-		s.mcpTarget.GetAuthenticationPrefix() == previous.mcpTarget.GetAuthenticationPrefix()
+	return slices.EqualFunc(s.mcpTargets, previous.mcpTargets,
+		func(a, b *aidataplanev1.MCPTarget) bool { return proto.Equal(a, b) })
 }
 
 func (s aiResourceSource) compile(name string) *aidataplanev1.Resource {
@@ -262,7 +259,7 @@ func (s aiResourceSource) compile(name string) *aidataplanev1.Resource {
 		Origin:              aiResourceOrigin(s.mcp.ObjectMeta),
 		Path:                s.mcp.match.Path,
 		EntryRefs:           refs,
-		Outcome:             &aidataplanev1.MCPRoute_Unavailable{Unavailable: &emptypb.Empty{}},
+		Targets:             s.mcpTargets,
 		RequireConsumerAuth: s.mcp.requireConsumerAuth,
 	}
 	for _, grant := range s.mcp.grants {
@@ -270,10 +267,6 @@ func (s aiResourceSource) compile(name string) *aidataplanev1.Resource {
 			ConsumerName: grant.ConsumerName,
 			Tools:        grant.Tools,
 		})
-	}
-
-	if s.mcpTarget != nil {
-		compiled.Outcome = &aidataplanev1.MCPRoute_Target{Target: s.mcpTarget}
 	}
 
 	return &aidataplanev1.Resource{Name: name, Payload: &aidataplanev1.Resource_McpRoute{McpRoute: compiled}}

@@ -219,7 +219,7 @@ func TestMCPToolGrantConstraintsMatchAcrossBoundaries(t *testing.T) {
 				EntryRefs: []*aidataplanev1.EntryReference{{Port: 8080, HostName: "gateway/team-a/edge/listener/http"}},
 				Origin:    &aidataplanev1.Origin{Namespace: "team-a", Name: "tools", CreationTime: timestamppb.Now()},
 				Path:      "/mcp",
-				Outcome:   &aidataplanev1.MCPRoute_Unavailable{Unavailable: &emptypb.Empty{}},
+				Targets:   []*aidataplanev1.MCPTarget{{ToolPrefix: "target-0", Resolution: &aidataplanev1.MCPTarget_Unavailable{Unavailable: &emptypb.Empty{}}}},
 			}
 			if tt.required {
 				adminAuth.Mode = adminv1.ClientAuthMode_CLIENT_AUTH_MODE_REQUIRED
@@ -237,7 +237,7 @@ func TestMCPToolGrantConstraintsMatchAcrossBoundaries(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "tools"},
 				Spec: gateway.MCPRouteSpec{
 					ParentRefs:     []gateway.ParentReference{{Name: "edge"}},
-					BackendRefs:    []gateway.MCPBackendReference{{Name: "docs"}},
+					BackendRefs:    []gateway.MCPBackendReference{{Name: "docs", ToolPrefix: "docs"}},
 					Authentication: domainAuth,
 				},
 			}

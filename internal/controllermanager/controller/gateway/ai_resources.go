@@ -5,6 +5,7 @@ import (
 	"path"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -157,20 +158,30 @@ func (c *aiResourceCompilation) addMCPRoute(route *mcpRoute, match aidataplane.M
 	name := "mcp/" + route.ResourceName()
 	source := c.sources[name]
 	source.mcp = route
-	if network := *match.BackendName; network != "" {
-		ref := route.refs[0]
-		authentication := c.mcpAuthentications[path.Join(route.Namespace, ref.Name)]
-		if authentication != nil && !authentication.policy.policyInvalid {
-			policy := authentication.policy
-			source.mcpTarget = &aidataplanev1.MCPTarget{
-				NetworkBackendName:   network,
-				BackendPath:          match.BackendPath,
-				TargetName:           c.mcpTargets[network].name,
-				AuthenticationRef:    policy.authRef,
-				AuthenticationHeader: policy.authHeader,
-				AuthenticationPrefix: policy.authPrefix,
+	if source.mcpTargets == nil {
+		source.mcpTargets = make([]*aidataplanev1.MCPTarget, 0, len(route.refs))
+		for i, ref := range route.refs {
+			target := &aidataplanev1.MCPTarget{
+				ToolPrefix:   ref.ToolPrefix,
+				AllowedTools: ref.Tools,
+				Resolution:   &aidataplanev1.MCPTarget_Unavailable{Unavailable: &emptypb.Empty{}},
 			}
-			c.addAuthentication(authentication)
+			network := match.Targets[i]
+			authentication := c.mcpAuthentications[path.Join(route.Namespace, ref.Name)]
+			if network.BackendName != "" && authentication != nil && !authentication.policy.policyInvalid {
+				policy := authentication.policy
+				target.Resolution = &aidataplanev1.MCPTarget_Endpoint{Endpoint: &aidataplanev1.MCPTargetEndpoint{
+					NetworkBackendName:   network.BackendName,
+					BackendPath:          network.BackendPath,
+					TargetName:           c.mcpTargets[network.BackendName].name,
+					AuthenticationRef:    policy.authRef,
+					AuthenticationHeader: policy.authHeader,
+					AuthenticationPrefix: policy.authPrefix,
+				}}
+				c.addAuthentication(authentication)
+			}
+
+			source.mcpTargets = append(source.mcpTargets, target)
 		}
 	}
 

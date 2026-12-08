@@ -40,7 +40,7 @@ func TestResourceNamespaceHTTPBoundary(t *testing.T) {
 		{path: "http-routes", body: `{"parentRefs":[{"name":"edge"}],"rules":[{"backendRefs":[{"name":"network"}]}]}`},
 		{path: "ai-backends", body: `{"backendRef":{"name":"network"},"schema":{"name":"OpenAI"}}`},
 		{path: "model-routes", body: `{"parentRefs":[{"name":"edge"}],"rules":[{"backendRefs":[{"name":"models"}]}]}`},
-		{path: "mcp-routes", body: `{"parentRefs":[{"name":"edge"}],"backendRefs":[{"name":"network"}]}`},
+		{path: "mcp-routes", body: `{"parentRefs":[{"name":"edge"}],"backendRefs":[{"name":"network","toolPrefix":"network"}]}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {

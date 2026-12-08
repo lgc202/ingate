@@ -462,7 +462,7 @@ func projectionTestCases() []projectionTestCase {
 					DisplayName: "工具路由",
 					ParentRefs:  []gatewayv1alpha1.ParentReference{{Name: "edge", SectionName: "http"}},
 					Path:        ptr.To("/tools/mcp/"),
-					BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "mcp-docs"}},
+					BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "mcp-docs", ToolPrefix: "mcp-docs"}},
 					Authentication: &gatewayv1alpha1.MCPRouteAuthentication{
 						Mode:   gatewayv1alpha1.ClientAuthModeRequired,
 						Grants: []gatewayv1alpha1.MCPRouteGrant{{ConsumerName: "caller"}},
@@ -472,15 +472,15 @@ func projectionTestCases() []projectionTestCase {
 			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewMCPRoute(c, s) },
 			expectCreate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
 				expectProjectionLookup(mock, "mcproutes", key, false)
-				mock.ExpectExec("INSERT INTO `mcproutes` (`namespace`,`name`,`display_name`,`version`,`created_at`,`updated_at`,`parents`,`path`,`mcp_backend_name`,`authentication`) VALUES (?,?,?,?,?,?,?,?,?,?)").
-					WithArgs(key.Namespace, key.Name, "工具路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, "/tools/mcp/", "mcp-docs", `{"mode":"Required","grants":[{"consumerName":"caller"}]}`).
+				mock.ExpectExec("INSERT INTO `mcproutes` (`namespace`,`name`,`display_name`,`version`,`created_at`,`updated_at`,`parents`,`path`,`backend_refs`,`authentication`) VALUES (?,?,?,?,?,?,?,?,?,?)").
+					WithArgs(key.Namespace, key.Name, "工具路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, "/tools/mcp/", `[{"name":"mcp-docs","toolPrefix":"mcp-docs"}]`, `{"mode":"Required","grants":[{"consumerName":"caller"}]}`).
 					WillReturnResult(sqlmock.NewResult(41, 1))
 				mock.ExpectCommit()
 			},
 			expectUpdate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
 				expectProjectionLookup(mock, "mcproutes", key, true)
-				mock.ExpectExec("UPDATE `mcproutes` SET `display_name`=?,`version`=?,`created_at`=?,`updated_at`=?,`parents`=?,`path`=?,`mcp_backend_name`=?,`authentication`=? WHERE `id` = ?").
-					WithArgs("工具路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, "/tools/mcp/", "mcp-docs", `{"mode":"Required","grants":[{"consumerName":"caller"}]}`, 41).
+				mock.ExpectExec("UPDATE `mcproutes` SET `display_name`=?,`version`=?,`created_at`=?,`updated_at`=?,`parents`=?,`path`=?,`backend_refs`=?,`authentication`=? WHERE `id` = ?").
+					WithArgs("工具路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, "/tools/mcp/", `[{"name":"mcp-docs","toolPrefix":"mcp-docs"}]`, `{"mode":"Required","grants":[{"consumerName":"caller"}]}`, 41).
 					WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectCommit()
 			},

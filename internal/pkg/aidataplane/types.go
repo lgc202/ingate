@@ -74,13 +74,17 @@ type APISchemaName string
 // APISchemaOpenAI 表示 OpenAI 格式，不承诺支持其全部操作。
 const APISchemaOpenAI APISchemaName = "OpenAI"
 
-// MCPRoute 关联精确入口路径、网络后端与已默认化的上游路径。
+// MCPRoute 关联一个精确入口路径与有序的上游目标。
 type MCPRoute struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
-	// BackendName 必须非 nil；指向空字符串时保留匹配并拒绝。
-	BackendName *string `json:"backendName"`
-	BackendPath string  `json:"backendPath"`
+	Name    string           `json:"name"`
+	Path    string           `json:"path"`
+	Targets []MCPRouteTarget `json:"targets"`
+}
+
+// MCPRouteTarget 保存网络后端与固定上游路径，零值表示不可用。
+type MCPRouteTarget struct {
+	BackendName string `json:"backendName"`
+	BackendPath string `json:"backendPath"`
 }
 
 // NetworkBackend 保存当前配置引用的网络快照，不让 Go 自建端点池。

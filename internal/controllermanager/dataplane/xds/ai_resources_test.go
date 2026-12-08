@@ -287,3 +287,67 @@ func publishTestAIResources(t *testing.T, publisher *Publisher, resources []*aid
 		t.Fatalf("publish(AI Proxy resources) error = %v", err)
 	}
 }
+
+func TestAIProxyDeltaADSPublishesOrderedMCPTargets(t *testing.T) {
+	publisher := NewPublisher("", "", nil)
+	resources := aiTestResources()
+	model := resources[1].GetModelRule()
+	route := &aidataplanev1.MCPRoute{
+		Origin:    &aidataplanev1.Origin{Namespace: "team-a", Name: "tools", CreationTime: model.Origin.CreationTime},
+		EntryRefs: model.EntryRefs,
+		Path:      "/mcp",
+	}
+	for _, prefix := range []string{"jira", "github"} {
+		route.Targets = append(route.Targets, &aidataplanev1.MCPTarget{
+			ToolPrefix: prefix, AllowedTools: []string{"search"},
+			Resolution: &aidataplanev1.MCPTarget_Endpoint{Endpoint: &aidataplanev1.MCPTargetEndpoint{
+				NetworkBackendName: "team-a/" + prefix, BackendPath: "/stream", TargetName: "target-" + prefix,
+			}},
+		})
+	}
+
+	const name = "mcp/team-a/tools"
+	resources = append(resources, &aidataplanev1.Resource{Name: name, Payload: &aidataplanev1.Resource_McpRoute{McpRoute: route}})
+	publishTestAIResources(t, publisher, resources)
+	client := newTestADSClient(t, publisher, logr.Discard())
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	stream, err := client.DeltaAggregatedResources(ctx)
+	if err != nil {
+		t.Fatalf("DeltaAggregatedResources(MCP): %v", err)
+	}
+
+	sendTestDelta(t, stream, &discoveryv3.DeltaDiscoveryRequest{
+		Node:    &corev3.Node{Id: "aiproxy-1", Cluster: sharedDataPlaneCluster},
+		TypeUrl: aidataplanev1.ResourceType, ResourceNamesSubscribe: []string{"*"},
+	})
+	assertRoute := func(resource *discoveryv3.Resource, expected *aidataplanev1.MCPRoute) {
+		t.Helper()
+		var decoded aidataplanev1.Resource
+		if err := resource.Resource.UnmarshalTo(&decoded); err != nil {
+			t.Fatalf("decode MCPRoute: %v", err)
+		}
+
+		if diff := cmp.Diff(expected, decoded.GetMcpRoute(), protocmp.Transform()); diff != "" {
+			t.Errorf("ADS MCPRoute mismatch (-want +got):\n%s", diff)
+		}
+	}
+	initial := receiveTestDelta(t, stream)
+	index := slices.IndexFunc(initial.Resources, func(resource *discoveryv3.Resource) bool { return resource.Name == name })
+	if index < 0 {
+		t.Fatalf("initial Delta ADS resources omit %s", name)
+	}
+
+	assertRoute(initial.Resources[index], route)
+	sendTestDelta(t, stream, &discoveryv3.DeltaDiscoveryRequest{TypeUrl: aidataplanev1.ResourceType, ResponseNonce: initial.Nonce})
+
+	route.Targets[1].Resolution = &aidataplanev1.MCPTarget_Unavailable{Unavailable: &emptypb.Empty{}}
+	publishTestAIResources(t, publisher, resources)
+	update := receiveTestDelta(t, stream)
+	if len(update.Resources) != 1 || update.Resources[0].Name != name || len(update.RemovedResources) != 0 ||
+		update.Resources[0].Version == initial.Resources[index].Version {
+		t.Fatalf("Delta ADS target failure = %v, want only the changed MCP route", update)
+	}
+
+	assertRoute(update.Resources[0], route)
+}

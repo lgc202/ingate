@@ -1,5 +1,5 @@
-// Package mcpproxy 编排单后端 MCP Streamable HTTP 请求的入口解析、精确路径选择及 Envoy 出站调用。
-// 本包按路由授权处理 MCP 消息并转发到上游，不终止协议会话或执行工具。
+// Package mcpproxy 编排 MCP Streamable HTTP 请求的入口解析、精确路径选择及 Envoy 出站调用。
+// 本包按路由聚合带前缀的工具目录，并将调用发给对应的上游。
 package mcpproxy
 
 import (
@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -56,19 +57,20 @@ type ResolvedRoute struct {
 type Service struct {
 	loader *aiconfig.Loader
 	client *http.Client
+	logger *slog.Logger
 }
 
-// New 注入已构造的 Loader 和 envoyclient.New 返回的原生 Client。
-// 二者的运行、连接池清理及停止顺序由组件组合根负责。
-func New(loader *aiconfig.Loader, client *http.Client) *Service {
-	return &Service{loader: loader, client: client}
+// New 注入 Loader、组件 Logger 和 envoyclient.New 返回的原生 Client。
+// Loader 生命周期及 Client 连接池清理由组件组合根负责。
+func New(loader *aiconfig.Loader, client *http.Client, logger *slog.Logger) *Service {
+	return &Service{loader: loader, client: client, logger: logger}
 }
 
-// Forward 用可信入口和请求路径选择单后端目标，再把原始 MCP 消息转发到固定 Envoy 出口。
+// Forward 按可信入口和请求路径匹配 MCPRoute，通过固定 Envoy 出口访问上游。
 // 调用方须先确定可信入口；本方法不根据请求内容或客户端 Header 推断入口。
-// 一次调用只捕获一份 Go 配置，按它校验工具调用和筛选受保护的目录响应。
+// 一次调用只捕获一份 Go 配置，按它校验工具调用、筛选或聚合目录。
 // 失败返回 nil；已解析出的路由、调用方、后端或消息标识仍随结果返回供日志记录。
-// 已选后端不可用时拒绝，不尝试其他候选或普通 HTTP。
+// 直接调用命中的工具目标不可用时拒绝，聚合目录仍可保留其他目标的结果。
 // 成功交付响应 Body 的所有权，调用方须流式读取并关闭，不能将整个 SSE 缓存到内存。
 // 取消传播到出站请求及响应读取；入站 Handler 只允许 POST。
 func (s *Service) Forward(ctx context.Context, params RequestParams) (*http.Response, ResolvedRoute, error) {
@@ -81,7 +83,7 @@ func (s *Service) Forward(ctx context.Context, params RequestParams) (*http.Resp
 		return nil, ResolvedRoute{}, ErrUnavailable
 	}
 
-	backend, err := config.ResolveMCP(
+	view, err := config.ResolveMCP(
 		params.ListenerPort,
 		params.HostName,
 		params.Path,
@@ -89,7 +91,7 @@ func (s *Service) Forward(ctx context.Context, params RequestParams) (*http.Resp
 		time.Now(),
 	)
 	if err != nil {
-		route := ResolvedRoute{RouteName: backend.RouteName, ConsumerName: backend.ConsumerName}
+		route := ResolvedRoute{RouteName: view.RouteName, ConsumerName: view.ConsumerName}
 		switch {
 		case errors.Is(err, aiconfig.ErrConsumerUnauthorized):
 			return nil, route, fmt.Errorf("%w: %w", ErrUnauthorized, err)
@@ -97,17 +99,14 @@ func (s *Service) Forward(ctx context.Context, params RequestParams) (*http.Resp
 			return nil, route, fmt.Errorf("%w: %w", ErrForbidden, err)
 		case errors.Is(err, aiconfig.ErrMCPRouteNotFound):
 			return nil, ResolvedRoute{}, fmt.Errorf("%w: %w", ErrRouteNotFound, err)
-		case errors.Is(err, aiconfig.ErrMCPBackendUnavailable):
-			return nil, route, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		default:
 			return nil, route, err
 		}
 	}
 
 	route := ResolvedRoute{
-		RouteName:    backend.RouteName,
-		ConsumerName: backend.ConsumerName,
-		BackendName:  backend.NetworkBackendName,
+		RouteName:    view.RouteName,
+		ConsumerName: view.ConsumerName,
 	}
 
 	message, err := mcpprotocol.ParseMessage(params.Header, params.Body)
@@ -117,58 +116,28 @@ func (s *Service) Forward(ctx context.Context, params RequestParams) (*http.Resp
 
 	route.MCPMethod = message.Method
 	route.MCPName = message.Name
-	if backend.RestrictsTools() && !allowsMessage(backend, message) {
-		return nil, route, ErrForbidden
-	}
 
-	request, err := newMCPRequest(ctx, params, backend)
-	if err != nil {
-		return nil, route, fmt.Errorf("%w: %w", ErrUnavailable, err)
-	}
+	return s.handleMessage(ctx, params, view, message, route)
+}
 
-	filterCatalog := backend.RequiresConsumerKey() &&
-		(message.Method == mcpprotocol.MethodListTools || message.Method == mcpprotocol.MethodDiscover)
-	if filterCatalog {
-		request.Header.Set("Accept-Encoding", "identity")
-		request.Header.Set("Cache-Control", "no-store")
-		for _, header := range []string{"If-None-Match", "If-Modified-Since", "Range", "If-Range"} {
-			request.Header.Del(header)
-		}
-	}
-
+func (s *Service) forwardRequest(request *http.Request) (*http.Response, error) {
 	response, err := s.client.Do(request)
 	if err != nil {
-		return nil, route, fmt.Errorf("%w: %w", ErrForwardFailed, err)
+		return nil, fmt.Errorf("%w: %w", ErrForwardFailed, err)
 	}
 
 	if response.StatusCode == http.StatusSwitchingProtocols {
 		// MCP 没有请求协议升级；不能把上游双向连接当作普通正文交付。
 		cause := errors.Join(errors.New("unexpected MCP protocol upgrade"), response.Body.Close())
-		return nil, route, fmt.Errorf("%w: %w", ErrForwardFailed, cause)
+
+		return nil, fmt.Errorf("%w: %w", ErrForwardFailed, cause)
 	}
 
-	if filterCatalog {
-		if err := mcpprotocol.FilterCatalogResponse(response, message.Method, backend.RestrictsTools(), backend.AllowsTool); err != nil {
-			return nil, route, fmt.Errorf("%w: %w", ErrForwardFailed, errors.Join(err, response.Body.Close()))
-		}
-	}
-
-	return response, route, nil
-}
-
-func allowsMessage(backend aiconfig.MCPBackend, message mcpprotocol.Message) bool {
-	switch message.Method {
-	case mcpprotocol.MethodDiscover, mcpprotocol.MethodListTools, "ping":
-		return true
-	case mcpprotocol.MethodCallTool:
-		return backend.AllowsTool(message.Name)
-	default:
-		return false
-	}
+	return response, nil
 }
 
 // newMCPRequest 只使用已选上游路径构造出站请求，不采用客户端 URL、查询参数或入站 Host。
-func newMCPRequest(ctx context.Context, params RequestParams, backend aiconfig.MCPBackend) (*http.Request, error) {
+func newMCPRequest(ctx context.Context, params RequestParams, backend aiconfig.MCPTarget) (*http.Request, error) {
 	request, err := http.NewRequestWithContext(
 		ctx,
 		params.Method,

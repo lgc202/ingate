@@ -35,10 +35,10 @@ func TestPlaintextPublicationPreservesReferencesAndOmitsCredentials(t *testing.T
 			Origin:    &aidataplanev1.Origin{Namespace: "team-a", Name: "tools", CreationTime: model.Origin.CreationTime},
 			EntryRefs: model.EntryRefs,
 			Path:      "/mcp",
-			Outcome: &aidataplanev1.MCPRoute_Target{Target: &aidataplanev1.MCPTarget{
+			Targets: []*aidataplanev1.MCPTarget{{ToolPrefix: "target-0", Resolution: &aidataplanev1.MCPTarget_Endpoint{Endpoint: &aidataplanev1.MCPTargetEndpoint{
 				NetworkBackendName: "team-a/backend", BackendPath: "/stream", TargetName: "ai/mcp-target/test",
 				AuthenticationRef: reference, AuthenticationHeader: "X-API-Key", AuthenticationPrefix: "Token ",
-			}},
+			}}}},
 		}},
 	})
 	resources = append(resources, &aidataplanev1.Resource{
@@ -70,8 +70,8 @@ func TestPlaintextPublicationPreservesReferencesAndOmitsCredentials(t *testing.T
 		t.Fatal("plaintext publication lost all model rules")
 	}
 
-	mcp := publisher.aiResources.resources["mcp/team-a/tools"].GetMcpRoute().GetTarget()
-	if want := resources[len(resources)-2].GetMcpRoute().GetTarget(); !proto.Equal(mcp, want) {
+	mcp := publisher.aiResources.resources["mcp/team-a/tools"].GetMcpRoute().GetTargets()[0].GetEndpoint()
+	if want := resources[len(resources)-2].GetMcpRoute().GetTargets()[0].GetEndpoint(); !proto.Equal(mcp, want) {
 		t.Error("plaintext publication changed or dropped the MCP credential reference")
 	}
 

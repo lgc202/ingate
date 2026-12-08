@@ -21,7 +21,7 @@ import (
 type resourceState struct {
 	resources map[string]versionedResource
 	byEntry   map[hostKey]map[string]bool
-	// byAuthentication 关联认证资源名与模型规则名，缺失的认证也保留使用者索引。
+	// byAuthentication 关联认证资源名与模型规则或 MCP 路由名，缺失的认证也保留使用者索引。
 	byAuthentication    map[string]map[string]bool
 	views               map[hostKey]*entryConfig
 	consumerKeys        *consumerKeyTable
@@ -70,8 +70,7 @@ type modelCandidate struct {
 }
 
 type mcpCandidate struct {
-	unavailable         bool
-	backend             MCPBackend
+	route               MCPRouteView
 	origin              *aidataplanev1.Origin
 	requireConsumerAuth bool
 	grants              []*aidataplanev1.MCPRouteGrant
@@ -132,11 +131,18 @@ func (s *resourceState) apply(response *discoveryv3.DeltaDiscoveryResponse) (*re
 			modelAuthorizationsChanged = true
 		}
 
-		oldReference := resourceAuthenticationRef(previous.message)
-		newReference := resourceAuthenticationRef(resource.message)
-		if oldReference != newReference {
-			next.changeAuthentication(oldReference, name, false, changedReferences)
-			next.changeAuthentication(newReference, name, true, changedReferences)
+		oldReferences := resourceAuthenticationRefs(previous.message)
+		newReferences := resourceAuthenticationRefs(resource.message)
+		for _, reference := range oldReferences {
+			if !slices.Contains(newReferences, reference) {
+				next.changeAuthentication(reference, name, false, changedReferences)
+			}
+		}
+
+		for _, reference := range newReferences {
+			if !slices.Contains(oldReferences, reference) {
+				next.changeAuthentication(reference, name, true, changedReferences)
+			}
 		}
 
 		for _, key := range resourceEntries(previous.message) {
@@ -165,8 +171,8 @@ func (s *resourceState) apply(response *discoveryv3.DeltaDiscoveryResponse) (*re
 		}
 
 		for _, state := range []*resourceState{s, next} {
-			for rule := range state.byAuthentication[name] {
-				for _, key := range resourceEntries(state.resources[rule].message) {
+			for resource := range state.byAuthentication[name] {
+				for _, key := range resourceEntries(state.resources[resource].message) {
 					affected[key] = true
 				}
 			}
@@ -274,7 +280,7 @@ func (s *resourceState) changeEntry(key hostKey, name string, add bool, affected
 	}
 }
 
-func (s *resourceState) changeAuthentication(reference, rule string, add bool, changed map[string]bool) {
+func (s *resourceState) changeAuthentication(reference, resource string, add bool, changed map[string]bool) {
 	if reference == "" {
 		return
 	}
@@ -289,9 +295,9 @@ func (s *resourceState) changeAuthentication(reference, rule string, add bool, c
 	}
 
 	if add {
-		s.byAuthentication[reference][rule] = true
+		s.byAuthentication[reference][resource] = true
 	} else {
-		delete(s.byAuthentication[reference], rule)
+		delete(s.byAuthentication[reference], resource)
 	}
 }
 
@@ -373,26 +379,19 @@ func (v *entryConfig) addModelRule(rule *aidataplanev1.ModelRule, resources map[
 
 func (v *entryConfig) addMCPRoute(route *aidataplanev1.MCPRoute, resources map[string]versionedResource) {
 	candidate := mcpCandidate{
-		unavailable:         route.GetUnavailable() != nil,
 		origin:              route.Origin,
-		backend:             MCPBackend{RouteName: route.Origin.Namespace + "/" + route.Origin.Name},
 		requireConsumerAuth: route.GetRequireConsumerAuth(),
 		grants:              route.GetGrants(),
+		route: MCPRouteView{
+			RouteName: route.Origin.Namespace + "/" + route.Origin.Name,
+			Targets:   make([]MCPTarget, len(route.Targets)),
+			byPrefix:  make(map[string]int, len(route.Targets)),
+		},
 	}
-	if target := route.GetTarget(); target != nil {
-		candidate.backend.NetworkBackendName = target.NetworkBackendName
-		candidate.backend.BackendPath = target.BackendPath
-		candidate.backend.TargetName = target.TargetName
-		if target.AuthenticationRef != "" {
-			authentication := resources[target.AuthenticationRef].message.GetAuthentication()
-			if authentication == nil {
-				candidate.unavailable = true
-			} else {
-				candidate.backend.authHeader = target.AuthenticationHeader
-				candidate.backend.authPrefix = target.AuthenticationPrefix
-				candidate.backend.apiKey = authentication.ApiKey
-			}
-		}
+
+	for i, target := range route.Targets {
+		candidate.route.Targets[i] = resolveMCPTarget(target, resources)
+		candidate.route.byPrefix[target.ToolPrefix] = i
 	}
 
 	previous, exists := v.mcp[route.Path]
@@ -481,15 +480,51 @@ func (s *resourceState) buildModelAuthorizations() (*modelAuthorizationTable, er
 	return &modelAuthorizationTable{byRoute: byRoute}, nil
 }
 
-func resourceAuthenticationRef(resource *aidataplanev1.Resource) string {
+func resolveMCPTarget(target *aidataplanev1.MCPTarget, resources map[string]versionedResource) MCPTarget {
+	resolved := MCPTarget{ToolPrefix: target.ToolPrefix, allowedTools: target.AllowedTools}
+	endpoint := target.GetEndpoint()
+	if endpoint == nil {
+		resolved.Unavailable = true
+
+		return resolved
+	}
+
+	resolved.NetworkBackendName = endpoint.NetworkBackendName
+	resolved.BackendPath = endpoint.BackendPath
+	resolved.TargetName = endpoint.TargetName
+	if endpoint.AuthenticationRef != "" {
+		authentication := resources[endpoint.AuthenticationRef].message.GetAuthentication()
+		if authentication == nil {
+			resolved.Unavailable = true
+		} else {
+			resolved.authHeader = endpoint.AuthenticationHeader
+			resolved.authPrefix = endpoint.AuthenticationPrefix
+			resolved.apiKey = authentication.ApiKey
+		}
+	}
+
+	return resolved
+}
+
+func resourceAuthenticationRefs(resource *aidataplanev1.Resource) []string {
 	switch payload := resource.GetPayload().(type) {
 	case *aidataplanev1.Resource_ModelRule:
-		return payload.ModelRule.GetTarget().GetAuthenticationRef()
+		if ref := payload.ModelRule.GetTarget().GetAuthenticationRef(); ref != "" {
+			return []string{ref}
+		}
 	case *aidataplanev1.Resource_McpRoute:
-		return payload.McpRoute.GetTarget().GetAuthenticationRef()
-	default:
-		return ""
+		var refs []string
+		for _, target := range payload.McpRoute.Targets {
+			ref := target.GetEndpoint().GetAuthenticationRef()
+			if ref != "" && !slices.Contains(refs, ref) {
+				refs = append(refs, ref)
+			}
+		}
+
+		return refs
 	}
+
+	return nil
 }
 
 func resourceEntries(resource *aidataplanev1.Resource) []hostKey {

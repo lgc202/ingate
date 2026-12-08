@@ -28,7 +28,7 @@
    - `Backend`：纯网络后端（端点、权重、传输层 TLS），不承载应用协议与业务凭据。
    - `AIBackend`（模型服务）：承载网络后端引用、模型 API 协议/前缀、上游认证策略与模型发现（`:discoverModels`）。
    - `MCPBackend`（MCP 服务）：承载网络后端引用、上游 MCP 路径、上游认证策略与工具发现（`:discoverTools`）。
-   - `ModelRoute` / `MCPRoute`：只管网关入口挂载、路由匹配与下游调用方鉴权/授权，直接引用 `AIBackend` / `MCPBackend`，天然支持同一上游服务被多条路由复用及未来多后端聚合。
+   - `ModelRoute` / `MCPRoute`：只管网关入口挂载、路由匹配与下游调用方鉴权/授权，直接引用 `AIBackend` / `MCPBackend`，天然支持同一上游服务被多条路由复用，MCPRoute 可聚合多个服务的工具。
 2. **统一且可扩展的上游认证契约（`UpstreamSecurityPolicy`）**：
    - `AIBackend` 与 `MCPBackend` 共用同一套内联 `securityPolicy` 结构（`type: APIKey` + `apiKey: { secretRef, header, prefix }`），同时支持默认 `Authorization: Bearer` 与自定义请求头/前缀，并预留 `OAuth2` 等未来认证类型的同级扩展位。
    - 取消独立 `BackendSecurityPolicy` 对象后，不再存在多策略附着冲突（`Conflicted`），凭据解析状态直接由 Controller 写入 `AIBackend.status.conditions` 与 `MCPBackend.status.conditions`。
@@ -107,16 +107,18 @@ type MCPBackendStatus struct {
 
 ### 4. 精简 `MCPRoute`（`mcproute.go`）
 
-- `MCPBackendReference` 精简为仅引用同 Namespace 的 `MCPBackend`：
+`MCPBackendReference` 引用同命名空间的 MCPBackend，并配置对外工具名前缀和路由白名单。
 
 ```go
 // MCPBackendReference 引用同一 Namespace 内的 MCPBackend。
 type MCPBackendReference struct {
-	Name string `json:"name"`
+	Name       string   `json:"name"`
+	ToolPrefix string   `json:"toolPrefix"`
+	Tools      []string `json:"tools,omitempty"`
 }
 ```
 
-- 不再在 `MCPRoute` 上保存上游 `path` 或 `securityPolicy`。
+- 路由引用 1 到 16 个 MCPBackend，每个引用必填同路由内唯一的 `toolPrefix`。上游路径和认证由 MCPBackend 定义。
 
 ### 5. 移除 `BackendSecurityPolicy`
 
@@ -164,7 +166,7 @@ type MCPBackendReference struct {
 
 - `AIBackend`：`modelBackend` → `modelBackendBinding`（关联 `networkBackend` + 同空间 `credentialSecret`）。
 - `MCPBackend`：`mcpBackend` → `mcpBackendBinding`（关联 `networkBackend` + 同空间 `credentialSecret`）。
-- `MCPRoute`：通过 `mcpBackendBinding` 解析网络后端、上游 `path` 与上游认证配置；若引用的 `MCPBackend` 不存在、正在删除或其关联 `Backend` 不可用，路由保留匹配并标记 `Unavailable`（返回 503）。
+- `MCPRoute`：通过 `mcpBackendBinding` 解析网络后端、上游 `path` 与上游认证配置；若引用的 `MCPBackend` 不存在、正在删除或其关联 `Backend` 不可用，保留路由匹配，仅将该目标标记为 `Unavailable`。调用该目标的工具返回 503。
 - 状态回写（`ResolvedRefs` Condition，写入 `AIBackend.status.conditions` 与 `MCPBackend.status.conditions`）：
   - 若 `Backend` 缺失或正在删除：`Status=False`, `Reason=BackendNotFound`（当同时配置了无效凭据时，若 Secret 不存在/无效则优先报告 `SecretNotFound` / `InvalidSecret`，以便用户直接识别凭据异常）。
   - 若配置了 `securityPolicy` 但 `Secret` 不存在：`Status=False`, `Reason=SecretNotFound`。
@@ -185,7 +187,7 @@ type MCPBackendReference struct {
 
 - `aibackends`：新增 `security_policy JSON NULL COMMENT '上游模型服务认证策略'`。
 - 新增 `mcpbackends` 表：`id`、`namespace`、`name`、`display_name`、`backend_name`、`path`、`security_policy JSON NULL`、`version`、`created_at`、`updated_at`（唯一键 `(namespace, name)`）。
-- `mcproutes`：将 `backend_name` + `backend_path` 替换为 `mcp_backend_name VARCHAR(253) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'MCP 服务标识'`。
+- `mcproutes`：将 `backend_name` 和 `backend_path` 改为 MCP 服务引用。当前投影使用 `backend_refs JSON NOT NULL` 保存有序引用，详见 [MCP 路由工具聚合与授权设计](mcp-route-aggregation.md)。
 - 所有 `security_policy` 列仅保存认证元数据（`type`、`apiKey.secretName`、`header`、`prefix`），绝不存明文密钥。
 
 ### 2. Admin API（`api/admin/v1/`）

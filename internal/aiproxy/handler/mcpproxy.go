@@ -267,6 +267,10 @@ func mcpProtocolErrorReason(code int) string {
 		return "MCP_HEADER_MISMATCH"
 	case mcpprotocol.CodeUnsupportedProtocolVersion:
 		return "MCP_UNSUPPORTED_PROTOCOL_VERSION"
+	case mcpprotocol.CodeMethodNotFound:
+		return "MCP_METHOD_NOT_FOUND"
+	case mcpprotocol.CodeInvalidParams:
+		return "MCP_INVALID_PARAMS"
 	case mcpprotocol.CodeInternalError:
 		return "MCP_INTERNAL_ERROR"
 	default:

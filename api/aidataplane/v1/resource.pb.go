@@ -1010,21 +1010,18 @@ func (x *ModelRouteGrant) GetModels() []string {
 	return nil
 }
 
-// MCPRoute 对应单个 MCPRoute 对象，不包含聚合、会话或工具状态。
+// MCPRoute 对应单个 MCPRoute 对象，包含有序目标与调用方工具授权。
 type MCPRoute struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	EntryRefs []*EntryReference      `protobuf:"bytes,1,rep,name=entry_refs,json=entryRefs,proto3" json:"entry_refs,omitempty"`
 	Origin    *Origin                `protobuf:"bytes,2,opt,name=origin,proto3" json:"origin,omitempty"`
 	Path      string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
-	// Types that are valid to be assigned to Outcome:
-	//
-	//	*MCPRoute_Target
-	//	*MCPRoute_Unavailable
-	Outcome isMCPRoute_Outcome `protobuf_oneof:"outcome"`
 	// require_consumer_auth 要求使用同命名空间的有效 ConsumerKey。
 	RequireConsumerAuth bool `protobuf:"varint,6,opt,name=require_consumer_auth,json=requireConsumerAuth,proto3" json:"require_consumer_auth,omitempty"`
 	// grants 是受保护路由的授权，空名单拒绝所有调用方。
-	Grants        []*MCPRouteGrant `protobuf:"bytes,8,rep,name=grants,proto3" json:"grants,omitempty"`
+	Grants []*MCPRouteGrant `protobuf:"bytes,8,rep,name=grants,proto3" json:"grants,omitempty"`
+	// targets 按 MCPRoute.spec.backendRefs 声明顺序保留，每个目标独立标记可用性。
+	Targets       []*MCPTarget `protobuf:"bytes,9,rep,name=targets,proto3" json:"targets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1080,31 +1077,6 @@ func (x *MCPRoute) GetPath() string {
 	return ""
 }
 
-func (x *MCPRoute) GetOutcome() isMCPRoute_Outcome {
-	if x != nil {
-		return x.Outcome
-	}
-	return nil
-}
-
-func (x *MCPRoute) GetTarget() *MCPTarget {
-	if x != nil {
-		if x, ok := x.Outcome.(*MCPRoute_Target); ok {
-			return x.Target
-		}
-	}
-	return nil
-}
-
-func (x *MCPRoute) GetUnavailable() *emptypb.Empty {
-	if x != nil {
-		if x, ok := x.Outcome.(*MCPRoute_Unavailable); ok {
-			return x.Unavailable
-		}
-	}
-	return nil
-}
-
 func (x *MCPRoute) GetRequireConsumerAuth() bool {
 	if x != nil {
 		return x.RequireConsumerAuth
@@ -1119,21 +1091,12 @@ func (x *MCPRoute) GetGrants() []*MCPRouteGrant {
 	return nil
 }
 
-type isMCPRoute_Outcome interface {
-	isMCPRoute_Outcome()
+func (x *MCPRoute) GetTargets() []*MCPTarget {
+	if x != nil {
+		return x.Targets
+	}
+	return nil
 }
-
-type MCPRoute_Target struct {
-	Target *MCPTarget `protobuf:"bytes,4,opt,name=target,proto3,oneof"`
-}
-
-type MCPRoute_Unavailable struct {
-	Unavailable *emptypb.Empty `protobuf:"bytes,5,opt,name=unavailable,proto3,oneof"`
-}
-
-func (*MCPRoute_Target) isMCPRoute_Outcome() {}
-
-func (*MCPRoute_Unavailable) isMCPRoute_Outcome() {}
 
 // MCPRouteGrant 保存一个调用方的工具范围。省略 tools 时授权整条路由。
 type MCPRouteGrant struct {
@@ -1188,20 +1151,20 @@ func (x *MCPRouteGrant) GetTools() []string {
 	return nil
 }
 
-// MCPTarget 携带固定上游路径及内容寻址出口；网络连接仍由 Envoy 管理。
+// MCPTarget 携带一个路由后端的工具范围与解析结果。
 type MCPTarget struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	NetworkBackendName string                 `protobuf:"bytes,1,opt,name=network_backend_name,json=networkBackendName,proto3" json:"network_backend_name,omitempty"`
-	BackendPath        string                 `protobuf:"bytes,2,opt,name=backend_path,json=backendPath,proto3" json:"backend_path,omitempty"`
-	TargetName         string                 `protobuf:"bytes,3,opt,name=target_name,json=targetName,proto3" json:"target_name,omitempty"`
-	// 空字符串表示匿名；非空时必须解析到可用 Authentication，否则拒绝请求。
-	AuthenticationRef string `protobuf:"bytes,4,opt,name=authentication_ref,json=authenticationRef,proto3" json:"authentication_ref,omitempty"`
-	// authentication_header 是控制面已默认化的请求头名。
-	AuthenticationHeader string `protobuf:"bytes,5,opt,name=authentication_header,json=authenticationHeader,proto3" json:"authentication_header,omitempty"`
-	// authentication_prefix 是控制面已默认化的前缀，空值表示直接注入密钥。
-	AuthenticationPrefix string `protobuf:"bytes,6,opt,name=authentication_prefix,json=authenticationPrefix,proto3" json:"authentication_prefix,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// tool_prefix 是同一路由内唯一的工具前缀。
+	ToolPrefix string `protobuf:"bytes,7,opt,name=tool_prefix,json=toolPrefix,proto3" json:"tool_prefix,omitempty"`
+	// allowed_tools 为路由级上游工具白名单，省略表示不限制。
+	AllowedTools []string `protobuf:"bytes,8,rep,name=allowed_tools,json=allowedTools,proto3" json:"allowed_tools,omitempty"`
+	// Types that are valid to be assigned to Resolution:
+	//
+	//	*MCPTarget_Endpoint
+	//	*MCPTarget_Unavailable
+	Resolution    isMCPTarget_Resolution `protobuf_oneof:"resolution"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MCPTarget) Reset() {
@@ -1234,42 +1197,143 @@ func (*MCPTarget) Descriptor() ([]byte, []int) {
 	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{14}
 }
 
-func (x *MCPTarget) GetNetworkBackendName() string {
+func (x *MCPTarget) GetToolPrefix() string {
+	if x != nil {
+		return x.ToolPrefix
+	}
+	return ""
+}
+
+func (x *MCPTarget) GetAllowedTools() []string {
+	if x != nil {
+		return x.AllowedTools
+	}
+	return nil
+}
+
+func (x *MCPTarget) GetResolution() isMCPTarget_Resolution {
+	if x != nil {
+		return x.Resolution
+	}
+	return nil
+}
+
+func (x *MCPTarget) GetEndpoint() *MCPTargetEndpoint {
+	if x != nil {
+		if x, ok := x.Resolution.(*MCPTarget_Endpoint); ok {
+			return x.Endpoint
+		}
+	}
+	return nil
+}
+
+func (x *MCPTarget) GetUnavailable() *emptypb.Empty {
+	if x != nil {
+		if x, ok := x.Resolution.(*MCPTarget_Unavailable); ok {
+			return x.Unavailable
+		}
+	}
+	return nil
+}
+
+type isMCPTarget_Resolution interface {
+	isMCPTarget_Resolution()
+}
+
+type MCPTarget_Endpoint struct {
+	Endpoint *MCPTargetEndpoint `protobuf:"bytes,9,opt,name=endpoint,proto3,oneof"`
+}
+
+type MCPTarget_Unavailable struct {
+	Unavailable *emptypb.Empty `protobuf:"bytes,10,opt,name=unavailable,proto3,oneof"`
+}
+
+func (*MCPTarget_Endpoint) isMCPTarget_Resolution() {}
+
+func (*MCPTarget_Unavailable) isMCPTarget_Resolution() {}
+
+// MCPTargetEndpoint 携带固定上游路径及内容寻址出口；网络连接仍由 Envoy 管理。
+type MCPTargetEndpoint struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	NetworkBackendName string                 `protobuf:"bytes,1,opt,name=network_backend_name,json=networkBackendName,proto3" json:"network_backend_name,omitempty"`
+	BackendPath        string                 `protobuf:"bytes,2,opt,name=backend_path,json=backendPath,proto3" json:"backend_path,omitempty"`
+	TargetName         string                 `protobuf:"bytes,3,opt,name=target_name,json=targetName,proto3" json:"target_name,omitempty"`
+	// 空字符串表示匿名；非空时必须解析到可用 Authentication，否则拒绝请求。
+	AuthenticationRef string `protobuf:"bytes,4,opt,name=authentication_ref,json=authenticationRef,proto3" json:"authentication_ref,omitempty"`
+	// authentication_header 是控制面已默认化的请求头名。
+	AuthenticationHeader string `protobuf:"bytes,5,opt,name=authentication_header,json=authenticationHeader,proto3" json:"authentication_header,omitempty"`
+	// authentication_prefix 是控制面已默认化的前缀，空值表示直接注入密钥。
+	AuthenticationPrefix string `protobuf:"bytes,6,opt,name=authentication_prefix,json=authenticationPrefix,proto3" json:"authentication_prefix,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *MCPTargetEndpoint) Reset() {
+	*x = MCPTargetEndpoint{}
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MCPTargetEndpoint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MCPTargetEndpoint) ProtoMessage() {}
+
+func (x *MCPTargetEndpoint) ProtoReflect() protoreflect.Message {
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MCPTargetEndpoint.ProtoReflect.Descriptor instead.
+func (*MCPTargetEndpoint) Descriptor() ([]byte, []int) {
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *MCPTargetEndpoint) GetNetworkBackendName() string {
 	if x != nil {
 		return x.NetworkBackendName
 	}
 	return ""
 }
 
-func (x *MCPTarget) GetBackendPath() string {
+func (x *MCPTargetEndpoint) GetBackendPath() string {
 	if x != nil {
 		return x.BackendPath
 	}
 	return ""
 }
 
-func (x *MCPTarget) GetTargetName() string {
+func (x *MCPTargetEndpoint) GetTargetName() string {
 	if x != nil {
 		return x.TargetName
 	}
 	return ""
 }
 
-func (x *MCPTarget) GetAuthenticationRef() string {
+func (x *MCPTargetEndpoint) GetAuthenticationRef() string {
 	if x != nil {
 		return x.AuthenticationRef
 	}
 	return ""
 }
 
-func (x *MCPTarget) GetAuthenticationHeader() string {
+func (x *MCPTargetEndpoint) GetAuthenticationHeader() string {
 	if x != nil {
 		return x.AuthenticationHeader
 	}
 	return ""
 }
 
-func (x *MCPTarget) GetAuthenticationPrefix() string {
+func (x *MCPTargetEndpoint) GetAuthenticationPrefix() string {
 	if x != nil {
 		return x.AuthenticationPrefix
 	}
@@ -1351,23 +1415,31 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"\x06grants\x18\x03 \x03(\v2\x1f.aidataplane.v1.ModelRouteGrantB\t\xbaH\x06\x92\x01\x03\x10\x80\x01R\x06grants\"j\n" +
 	"\x0fModelRouteGrant\x12,\n" +
 	"\rconsumer_name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\fconsumerName\x12)\n" +
-	"\x06models\x18\x02 \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10\x80\x01\x18\x01\"\x04r\x02\x10\x01R\x06models\"\xbb\x04\n" +
+	"\x06models\x18\x02 \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10\x80\x01\x18\x01\"\x04r\x02\x10\x01R\x06models\"\x9a\x04\n" +
 	"\bMCPRoute\x12G\n" +
 	"\n" +
 	"entry_refs\x18\x01 \x03(\v2\x1e.aidataplane.v1.EntryReferenceB\b\xbaH\x05\x92\x01\x02\b\x01R\tentryRefs\x126\n" +
 	"\x06origin\x18\x02 \x01(\v2\x16.aidataplane.v1.OriginB\x06\xbaH\x03\xc8\x01\x01R\x06origin\x12!\n" +
 	"\x04path\x18\x03 \x01(\tB\r\xbaH\n" +
-	"r\b\x10\x01\x18\x80\b:\x01/R\x04path\x123\n" +
-	"\x06target\x18\x04 \x01(\v2\x19.aidataplane.v1.MCPTargetH\x00R\x06target\x12:\n" +
-	"\vunavailable\x18\x05 \x01(\v2\x16.google.protobuf.EmptyH\x00R\vunavailable\x122\n" +
+	"r\b\x10\x01\x18\x80\b:\x01/R\x04path\x122\n" +
 	"\x15require_consumer_auth\x18\x06 \x01(\bR\x13requireConsumerAuth\x12@\n" +
-	"\x06grants\x18\b \x03(\v2\x1d.aidataplane.v1.MCPRouteGrantB\t\xbaH\x06\x92\x01\x03\x10\x80\x01R\x06grants:y\xbaHv\x1at\n" +
-	"\x1dmcp_route.grants_require_auth\x12\x1dgrants require authentication\x1a4size(this.grants) == 0 || this.require_consumer_authB\x10\n" +
-	"\aoutcome\x12\x05\xbaH\x02\b\x01J\x04\b\a\x10\bR\x11allowed_consumers\"|\n" +
+	"\x06grants\x18\b \x03(\v2\x1d.aidataplane.v1.MCPRouteGrantB\t\xbaH\x06\x92\x01\x03\x10\x80\x01R\x06grants\x12?\n" +
+	"\atargets\x18\t \x03(\v2\x19.aidataplane.v1.MCPTargetB\n" +
+	"\xbaH\a\x92\x01\x04\b\x01\x10\x10R\atargets:y\xbaHv\x1at\n" +
+	"\x1dmcp_route.grants_require_auth\x12\x1dgrants require authentication\x1a4size(this.grants) == 0 || this.require_consumer_authJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\a\x10\bR\x06targetR\vunavailableR\x11allowed_consumers\"|\n" +
 	"\rMCPRouteGrant\x12,\n" +
 	"\rconsumer_name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\fconsumerName\x12=\n" +
-	"\x05tools\x18\x02 \x03(\tB'\xbaH$\x92\x01!\x10\x80\x01\x18\x01\"\x1ar\x18\x10\x01\x18\x80\x012\x11^[A-Za-z0-9_.-]+$R\x05tools\"\xa4\x06\n" +
-	"\tMCPTarget\x129\n" +
+	"\x05tools\x18\x02 \x03(\tB'\xbaH$\x92\x01!\x10\x80\x01\x18\x01\"\x1ar\x18\x10\x01\x18\x80\x012\x11^[A-Za-z0-9_.-]+$R\x05tools\"\xb8\x02\n" +
+	"\tMCPTarget\x12K\n" +
+	"\vtool_prefix\x18\a \x01(\tB*\xbaH'r%\x10\x01\x18 2\x1f^[a-z0-9]([a-z0-9-]*[a-z0-9])?$R\n" +
+	"toolPrefix\x12L\n" +
+	"\rallowed_tools\x18\b \x03(\tB'\xbaH$\x92\x01!\x10\x80\x01\x18\x01\"\x1ar\x18\x10\x01\x18\x80\x012\x11^[A-Za-z0-9_.-]+$R\fallowedTools\x12?\n" +
+	"\bendpoint\x18\t \x01(\v2!.aidataplane.v1.MCPTargetEndpointH\x00R\bendpoint\x12:\n" +
+	"\vunavailable\x18\n" +
+	" \x01(\v2\x16.google.protobuf.EmptyH\x00R\vunavailableB\x13\n" +
+	"\n" +
+	"resolution\x12\x05\xbaH\x02\b\x01\"\xbc\x06\n" +
+	"\x11MCPTargetEndpoint\x129\n" +
 	"\x14network_backend_name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x12networkBackendName\x120\n" +
 	"\fbackend_path\x18\x02 \x01(\tB\r\xbaH\n" +
 	"r\b\x10\x01\x18\x80\b:\x01/R\vbackendPath\x12(\n" +
@@ -1375,9 +1447,9 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"targetName\x12\xac\x01\n" +
 	"\x12authentication_ref\x18\x04 \x01(\tB}\xbaHzrx2v^(authentication/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)?$R\x11authenticationRef\x12=\n" +
 	"\x15authentication_header\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\x14authenticationHeader\x12<\n" +
-	"\x15authentication_prefix\x18\x06 \x01(\tB\a\xbaH\x04r\x02\x18@R\x14authenticationPrefix:\xd3\x02\xbaH\xcf\x02\x1a\xb2\x01\n" +
-	"\x1fmcptarget.authentication_header\x12Hauthentication_header must be set exactly when authentication_ref is set\x1aE(this.authentication_ref != '') == (this.authentication_header != '')\x1a\x97\x01\n" +
-	"\x1fmcptarget.authentication_prefix\x121authentication_prefix requires authentication_ref\x1aAthis.authentication_ref != '' || this.authentication_prefix == ''*L\n" +
+	"\x15authentication_prefix\x18\x06 \x01(\tB\a\xbaH\x04r\x02\x18@R\x14authenticationPrefix:\xe3\x02\xbaH\xdf\x02\x1a\xba\x01\n" +
+	"'mcptargetendpoint.authentication_header\x12Hauthentication_header must be set exactly when authentication_ref is set\x1aE(this.authentication_ref != '') == (this.authentication_header != '')\x1a\x9f\x01\n" +
+	"'mcptargetendpoint.authentication_prefix\x121authentication_prefix requires authentication_ref\x1aAthis.authentication_ref != '' || this.authentication_prefix == ''*L\n" +
 	"\rAPISchemaName\x12\x1f\n" +
 	"\x1bAPI_SCHEMA_NAME_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16API_SCHEMA_NAME_OPENAI\x10\x01B;Z9github.com/lgc202/ingate/api/aidataplane/v1;aidataplanev1b\x06proto3"
@@ -1395,7 +1467,7 @@ func file_aidataplane_v1_resource_proto_rawDescGZIP() []byte {
 }
 
 var file_aidataplane_v1_resource_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_aidataplane_v1_resource_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_aidataplane_v1_resource_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_aidataplane_v1_resource_proto_goTypes = []any{
 	(APISchemaName)(0),              // 0: aidataplane.v1.APISchemaName
 	(*Resource)(nil),                // 1: aidataplane.v1.Resource
@@ -1413,8 +1485,9 @@ var file_aidataplane_v1_resource_proto_goTypes = []any{
 	(*MCPRoute)(nil),                // 13: aidataplane.v1.MCPRoute
 	(*MCPRouteGrant)(nil),           // 14: aidataplane.v1.MCPRouteGrant
 	(*MCPTarget)(nil),               // 15: aidataplane.v1.MCPTarget
-	(*timestamppb.Timestamp)(nil),   // 16: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),           // 17: google.protobuf.Empty
+	(*MCPTargetEndpoint)(nil),       // 16: aidataplane.v1.MCPTargetEndpoint
+	(*timestamppb.Timestamp)(nil),   // 17: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),           // 18: google.protobuf.Empty
 }
 var file_aidataplane_v1_resource_proto_depIdxs = []int32{
 	2,  // 0: aidataplane.v1.Resource.entry:type_name -> aidataplane.v1.Entry
@@ -1423,27 +1496,28 @@ var file_aidataplane_v1_resource_proto_depIdxs = []int32{
 	9,  // 3: aidataplane.v1.Resource.authentication:type_name -> aidataplane.v1.Authentication
 	11, // 4: aidataplane.v1.Resource.model_route_authorization:type_name -> aidataplane.v1.ModelRouteAuthorization
 	10, // 5: aidataplane.v1.Resource.consumer_key:type_name -> aidataplane.v1.ConsumerKey
-	16, // 6: aidataplane.v1.Origin.creation_time:type_name -> google.protobuf.Timestamp
+	17, // 6: aidataplane.v1.Origin.creation_time:type_name -> google.protobuf.Timestamp
 	3,  // 7: aidataplane.v1.ModelRule.entry_refs:type_name -> aidataplane.v1.EntryReference
 	4,  // 8: aidataplane.v1.ModelRule.origin:type_name -> aidataplane.v1.Origin
 	6,  // 9: aidataplane.v1.ModelRule.matches:type_name -> aidataplane.v1.ModelMatch
 	8,  // 10: aidataplane.v1.ModelRule.target:type_name -> aidataplane.v1.ModelTarget
-	17, // 11: aidataplane.v1.ModelRule.unavailable:type_name -> google.protobuf.Empty
-	17, // 12: aidataplane.v1.ModelMatch.all:type_name -> google.protobuf.Empty
+	18, // 11: aidataplane.v1.ModelRule.unavailable:type_name -> google.protobuf.Empty
+	18, // 12: aidataplane.v1.ModelMatch.all:type_name -> google.protobuf.Empty
 	0,  // 13: aidataplane.v1.APISchema.name:type_name -> aidataplane.v1.APISchemaName
 	7,  // 14: aidataplane.v1.ModelTarget.schema:type_name -> aidataplane.v1.APISchema
-	16, // 15: aidataplane.v1.ConsumerKey.expires_at:type_name -> google.protobuf.Timestamp
+	17, // 15: aidataplane.v1.ConsumerKey.expires_at:type_name -> google.protobuf.Timestamp
 	12, // 16: aidataplane.v1.ModelRouteAuthorization.grants:type_name -> aidataplane.v1.ModelRouteGrant
 	3,  // 17: aidataplane.v1.MCPRoute.entry_refs:type_name -> aidataplane.v1.EntryReference
 	4,  // 18: aidataplane.v1.MCPRoute.origin:type_name -> aidataplane.v1.Origin
-	15, // 19: aidataplane.v1.MCPRoute.target:type_name -> aidataplane.v1.MCPTarget
-	17, // 20: aidataplane.v1.MCPRoute.unavailable:type_name -> google.protobuf.Empty
-	14, // 21: aidataplane.v1.MCPRoute.grants:type_name -> aidataplane.v1.MCPRouteGrant
-	22, // [22:22] is the sub-list for method output_type
-	22, // [22:22] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	14, // 19: aidataplane.v1.MCPRoute.grants:type_name -> aidataplane.v1.MCPRouteGrant
+	15, // 20: aidataplane.v1.MCPRoute.targets:type_name -> aidataplane.v1.MCPTarget
+	16, // 21: aidataplane.v1.MCPTarget.endpoint:type_name -> aidataplane.v1.MCPTargetEndpoint
+	18, // 22: aidataplane.v1.MCPTarget.unavailable:type_name -> google.protobuf.Empty
+	23, // [23:23] is the sub-list for method output_type
+	23, // [23:23] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_aidataplane_v1_resource_proto_init() }
@@ -1467,9 +1541,9 @@ func file_aidataplane_v1_resource_proto_init() {
 		(*ModelMatch_Exact)(nil),
 		(*ModelMatch_All)(nil),
 	}
-	file_aidataplane_v1_resource_proto_msgTypes[12].OneofWrappers = []any{
-		(*MCPRoute_Target)(nil),
-		(*MCPRoute_Unavailable)(nil),
+	file_aidataplane_v1_resource_proto_msgTypes[14].OneofWrappers = []any{
+		(*MCPTarget_Endpoint)(nil),
+		(*MCPTarget_Unavailable)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1477,7 +1551,7 @@ func file_aidataplane_v1_resource_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_aidataplane_v1_resource_proto_rawDesc), len(file_aidataplane_v1_resource_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   15,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

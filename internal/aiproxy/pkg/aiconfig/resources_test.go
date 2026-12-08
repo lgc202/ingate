@@ -180,17 +180,22 @@ func TestResourceMCPOrderingAndNoFallback(t *testing.T) {
 	entry, rule := testResources()
 	first := &aidataplanev1.Resource{Name: "first", Payload: &aidataplanev1.Resource_McpRoute{McpRoute: &aidataplanev1.MCPRoute{
 		EntryRefs: rule.GetModelRule().EntryRefs, Origin: rule.GetModelRule().Origin, Path: "/mcp",
-		Outcome: &aidataplanev1.MCPRoute_Unavailable{Unavailable: &emptypb.Empty{}},
+		Targets: []*aidataplanev1.MCPTarget{{ToolPrefix: "target-0", Resolution: &aidataplanev1.MCPTarget_Unavailable{Unavailable: &emptypb.Empty{}}}},
 	}}}
 	second := proto.CloneOf(first)
 	second.Name = "second"
 	second.GetMcpRoute().Origin.Name = "z"
-	second.GetMcpRoute().Outcome = &aidataplanev1.MCPRoute_Target{Target: &aidataplanev1.MCPTarget{NetworkBackendName: "network", BackendPath: "/stream", TargetName: "target"}}
+	second.GetMcpRoute().Targets[0].Resolution = &aidataplanev1.MCPTarget_Endpoint{Endpoint: &aidataplanev1.MCPTargetEndpoint{NetworkBackendName: "network", BackendPath: "/stream", TargetName: "target"}}
 	applyTestBatch(t, loader, second, entry, first)
 	view, _ := loader.Capture()
 
-	if _, err := view.ResolveMCP(8080, "host", "/mcp", nil, time.Now()); !errors.Is(err, ErrMCPBackendUnavailable) {
-		t.Errorf("ResolveMCP(first unavailable) error = %v, want refusal without fallback", err)
+	got, err := view.ResolveMCP(8080, "host", "/mcp", nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if target, ok := got.TargetForPrefix("target-0"); !ok || !target.Unavailable {
+		t.Errorf("TargetForPrefix(first unavailable) = (%+v, %t), want unavailable without fallback", target, ok)
 	}
 
 	if _, err := view.ResolveMCP(8080, "host", "/mcp/", nil, time.Now()); !errors.Is(err, ErrMCPRouteNotFound) {
@@ -204,8 +209,8 @@ func TestResourceMCPOrderingAndNoFallback(t *testing.T) {
 	}
 
 	view, _ = loader.Capture()
-	got, err := view.ResolveMCP(8080, "host", "/mcp", nil, time.Now())
-	if err != nil || got.BackendPath != "/stream" || got.TargetName != "target" {
+	got, err = view.ResolveMCP(8080, "host", "/mcp", nil, time.Now())
+	if err != nil || got.Targets[0].BackendPath != "/stream" || got.Targets[0].TargetName != "target" {
 		t.Errorf("ResolveMCP(after delete winner) = (%+v, %v), want remaining configured target", got, err)
 	}
 }

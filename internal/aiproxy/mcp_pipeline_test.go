@@ -10,18 +10,31 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+	"k8s.io/apimachinery/pkg/util/wait"
+
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
+	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/aiconfig"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/configtest"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/envoyclient"
+	"github.com/lgc202/ingate/internal/aiproxy/pkg/mcpprotocol"
+	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
+	"github.com/lgc202/ingate/internal/pkg/version"
 )
+
+type mcpPipelineLogReporter struct {
+	events []*alsv1.MCPLog
+}
 
 func TestNewHTTPServerConnectsMCPPipeline(t *testing.T) {
 	var calls atomic.Int32
@@ -69,17 +82,18 @@ func TestNewHTTPServerConnectsMCPPipeline(t *testing.T) {
 		}
 
 		t.Cleanup(closeIdle)
-		request := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`))
+		request := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"target-0__search","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`))
 		request.Header.Set(aidataplane.ListenerPortHeader, "8080")
 		request.Header.Set(aidataplane.HostNameHeader, "gateway/team-a/public/listener/api")
 		request.Header.Set("Mcp-Protocol-Version", "2026-07-28")
-		request.Header.Set("Mcp-Method", "tools/list")
+		request.Header.Set("Mcp-Method", "tools/call")
+		request.Header.Set("Mcp-Name", "target-0__search")
 		response := httptest.NewRecorder()
 
 		httpServer.ServeHTTP(response, request)
 
-		if response.Code != http.StatusOK || response.Body.String() != `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}` || calls.Load() != 1 {
-			t.Errorf("assembled MCP pipeline = (%d, %s, calls %d), want unchanged peer response and one call", response.Code, response.Body, calls.Load())
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"name":"search"`) || calls.Load() != 1 {
+			t.Errorf("assembled MCP pipeline = (%d, %s, calls %d), want peer echo with upstream tool name and one call", response.Code, response.Body, calls.Load())
 		}
 
 		deleteRequest := httptest.NewRequest(http.MethodDelete, "/mcp", nil)
@@ -195,7 +209,7 @@ func TestMCPPipelineStreamsBeforeCompletionAndCancelsUpstream(t *testing.T) {
 		}
 
 		t.Cleanup(client.CloseIdleConnections)
-		request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://ingate-ai-ingress/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`))
+		request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://ingate-ai-ingress/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"target-0__search","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`))
 		if err != nil {
 			t.Fatalf("NewRequestWithContext(MCP stream) error = %v", err)
 		}
@@ -203,7 +217,8 @@ func TestMCPPipelineStreamsBeforeCompletionAndCancelsUpstream(t *testing.T) {
 		request.Header.Set(aidataplane.ListenerPortHeader, "8080")
 		request.Header.Set(aidataplane.HostNameHeader, "gateway/team-a/public/listener/api")
 		request.Header.Set("Mcp-Protocol-Version", "2026-07-28")
-		request.Header.Set("Mcp-Method", "tools/list")
+		request.Header.Set("Mcp-Method", "tools/call")
+		request.Header.Set("Mcp-Name", "target-0__search")
 		response, err := client.Do(request)
 		if err != nil {
 			t.Fatalf("Do(MCP stream) error = %v", err)
@@ -235,8 +250,7 @@ func TestMCPPipelineStreamsBeforeCompletionAndCancelsUpstream(t *testing.T) {
 // TestMCPPipelineExactEntriesAndResponses 使用双 UDS 验证协议标记只选择入口类型，
 // 路径和目标仍须来自本次捕获配置；不允许透传客户端选择或回退到模型路径。
 func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
-	const list = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
-	const call = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
+	const call = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"target-0__search","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
 	var calls atomic.Int32
 	egress := unixListener(t, "egress.sock")
 	peer := &httptest.Server{Listener: egress, Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -263,13 +277,9 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 			t.Error("unknown MCP parameter header lost")
 		}
 
-		if strings.Contains(string(body), `"method":"custom/notification"`) {
-			w.WriteHeader(http.StatusAccepted)
-			return
-		}
-
-		if string(body) != list && string(body) != call {
-			t.Errorf("modified JSON request bytes: %s", body)
+		message, err := mcpprotocol.ParseMessage(r.Header, body)
+		if err != nil || message.Method != mcpprotocol.MethodCallTool || message.Name != "search" || string(message.ID) != "1" {
+			t.Errorf("outbound call = %s (%v), want search with ID 1", body, err)
 		}
 
 		if r.Header.Get("X-Test-Response") == "error" {
@@ -296,7 +306,7 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 		host := &compiled.Listeners[0].Hosts[0]
 		host.ModelRoutes = []aidataplane.ModelRoute{}
 		route := host.MCPRoutes[0]
-		route.BackendPath = "/stream/"
+		route.Targets[0].BackendPath = "/stream/"
 		host.MCPRoutes = []aidataplane.MCPRoute{}
 		for i, path := range []string{"/mcp/", aidataplane.ModelResponsesPath, aidataplane.ModelChatCompletionsPath, aidataplane.ModelListPath, "/mcp/private"} {
 			candidate := route
@@ -360,25 +370,24 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 			status                                int
 			forward                               bool
 		}{
-			{name: "trailing slash", method: "POST", path: "/mcp/?ignored=yes", body: list, status: 200, forward: true},
-			{name: "MCP-only responses path", method: "POST", path: aidataplane.ModelResponsesPath, body: list, status: 200, forward: true},
-			{name: "MCP-only chat path", method: "POST", path: aidataplane.ModelChatCompletionsPath, body: list, status: 200, forward: true},
-			{name: "MCP-only models POST", method: "POST", path: aidataplane.ModelListPath, body: list, status: 200, forward: true},
+			{name: "trailing slash", method: "POST", path: "/mcp/?ignored=yes", body: call, status: 200, forward: true},
+			{name: "MCP-only responses path", method: "POST", path: aidataplane.ModelResponsesPath, body: call, status: 200, forward: true},
+			{name: "MCP-only chat path", method: "POST", path: aidataplane.ModelChatCompletionsPath, body: call, status: 200, forward: true},
+			{name: "MCP-only models POST", method: "POST", path: aidataplane.ModelListPath, body: call, status: 200, forward: true},
 			{name: "MCP-only models GET", method: "GET", path: aidataplane.ModelListPath, status: 405},
-			{name: "notification", method: "POST", path: "/mcp/", body: `{"jsonrpc":"2.0","method":"custom/notification"}`, status: 202, forward: true},
-			{name: "upstream rejection", method: "POST", path: "/mcp/", body: list, reply: "error", status: 429, forward: true},
+			{name: "unsupported method", method: "POST", path: "/mcp/", body: `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`, mcpMethod: "resources/list", status: 400},
+			{name: "upstream rejection", method: "POST", path: "/mcp/", body: call, reply: "error", status: 429, forward: true},
 			{name: "GET", method: "GET", path: "/mcp/", status: 405},
 			{name: "HEAD", method: "HEAD", path: "/mcp/", status: 405},
 			{name: "OPTIONS", method: "OPTIONS", path: "/mcp/", status: 405},
 			{name: "DELETE", method: "DELETE", path: aidataplane.ModelResponsesPath, status: 405},
-			{name: "slash mismatch", method: "POST", path: "/mcp", body: list, status: 404},
-			{name: "other namespace", method: "POST", path: "/mcp/", body: list, host: "gateway/team-b/public/listener/api", status: 404},
-			{name: "other port", method: "POST", path: "/mcp/", body: list, port: "8081", status: 404},
-			{name: "required key missing", method: "POST", path: "/mcp/private", body: list, status: 401},
-			{name: "invalid key", method: "POST", path: "/mcp/private", body: list, token: "unknown-token", status: 401},
-			{name: "foreign key", method: "POST", path: "/mcp/private", body: list, token: "foreign-token", status: 401},
+			{name: "slash mismatch", method: "POST", path: "/mcp", body: call, status: 404},
+			{name: "other namespace", method: "POST", path: "/mcp/", body: call, host: "gateway/team-b/public/listener/api", status: 404},
+			{name: "other port", method: "POST", path: "/mcp/", body: call, port: "8081", status: 404},
+			{name: "required key missing", method: "POST", path: "/mcp/private", body: call, status: 401},
+			{name: "invalid key", method: "POST", path: "/mcp/private", body: call, token: "unknown-token", status: 401},
+			{name: "foreign key", method: "POST", path: "/mcp/private", body: call, token: "foreign-token", status: 401},
 			{name: "valid key without grant", method: "POST", path: "/mcp/private", body: call, mcpMethod: "tools/call", token: "denied-token", status: 403},
-			{name: "granted list", method: "POST", path: "/mcp/private", body: list, token: "allowed-token", status: 200, forward: true},
 			{name: "granted direct call", method: "POST", path: "/mcp/private", body: call, mcpMethod: "tools/call", token: "allowed-token", status: 200, forward: true},
 		} {
 			before := calls.Load()
@@ -401,10 +410,14 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 			request.Header.Set(aidataplane.HostNameHeader, hostName)
 			request.Header.Set(aidataplane.EntryProtocolHeader, "mcp")
 			request.Header.Set("MCP-Protocol-Version", "2026-07-28")
-			request.Header.Set("Mcp-Method", "tools/list")
 			if tt.mcpMethod != "" {
 				request.Header.Set("Mcp-Method", tt.mcpMethod)
-				request.Header.Set("Mcp-Name", "search")
+			} else {
+				request.Header.Set("Mcp-Method", "tools/call")
+			}
+
+			if tt.mcpMethod == "" || tt.mcpMethod == "tools/call" {
+				request.Header.Set("Mcp-Name", "target-0__search")
 			}
 
 			if tt.token != "" {
@@ -446,17 +459,13 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 
 			if tt.status == http.StatusOK {
 				want := `{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}`
-				if tt.path == "/mcp/private" && tt.mcpMethod == "" {
-					want = `{"id":1,"jsonrpc":"2.0","result":{"cacheScope":"private","tools":[],"ttlMs":0}}`
-				}
-
 				if string(received) != want {
 					t.Errorf("%s response = %s, want %s", tt.name, received, want)
 				}
 			}
 
-			if tt.status == 202 && len(received) != 0 {
-				t.Error("notification has response body")
+			if tt.mcpMethod == "resources/list" && !strings.Contains(string(received), `"code":-32601`) {
+				t.Errorf("unsupported method response = %s, want JSON-RPC code -32601", received)
 			}
 
 			if tt.status == 429 && (response.Header.Get("Retry-After") != "2" || !strings.Contains(string(received), `"message":"busy"`)) {
@@ -464,4 +473,413 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestMCPPipelineAggregatesToolsAndIsolatesFailedTargets(t *testing.T) {
+	const host = "gateway/team-a/public/listener/api"
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	egress := unixListener(t, "aggregate-out.sock")
+	var failGitHub, failJira atomic.Bool
+	var jiraStarted sync.Once
+	jiraReached := make(chan struct{})
+	peer := &httptest.Server{Listener: egress, Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		var request struct {
+			ID     json.RawMessage `json:"id"`
+			Params struct {
+				Name      string                     `json:"name"`
+				Cursor    string                     `json:"cursor"`
+				Arguments map[string]int             `json:"arguments"`
+				Meta      map[string]json.RawMessage `json:"_meta"`
+			} `json:"params"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Errorf("decode %s request: %v", name, err)
+
+			return
+		}
+
+		if (name != "github" && name != "jira") || r.Header.Get(aidataplane.TargetHeader) != "target-"+name ||
+			r.Header.Get("X-Provider-Key") != "Token key-"+name || r.Header.Get("Authorization") != "" ||
+			r.Header.Get("MCP-Protocol-Version") != mcpprotocol.Version || string(request.Params.Meta["io.modelcontextprotocol/protocolVersion"]) != `"2026-07-28"` {
+			t.Errorf("invalid upstream target, credentials or mirrored version for %q", name)
+
+			return
+		}
+
+		if (name == "github" && failGitHub.Load()) || (name == "jira" && failJira.Load()) {
+			w.WriteHeader(http.StatusInternalServerError)
+
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Header.Get("Mcp-Method") {
+		case mcpprotocol.MethodListTools:
+			if r.Header.Get("Mcp-Name") != "" || request.Params.Name != "" || request.Params.Arguments != nil || string(request.Params.Meta["io.modelcontextprotocol/clientCapabilities"]) != "{}" {
+				t.Error("tools/list carried tool arguments or lacked client capabilities")
+			}
+
+			if name == "jira" {
+				jiraStarted.Do(func() { close(jiraReached) })
+				w.Header().Set("Content-Type", "text/event-stream")
+				if request.Params.Cursor == "" {
+					_, err := fmt.Fprintf(w, ": ready\r\n\r\ndata: {\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"tools\":[],\"nextCursor\":\"next\"}}\r\n\r\n", request.ID)
+					if err != nil {
+						t.Error(err)
+					}
+
+					return
+				}
+
+				if request.Params.Cursor != "next" {
+					t.Errorf("jira cursor = %q, want next", request.Params.Cursor)
+				}
+
+				_, err := fmt.Fprintf(w, "data: {\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"tools\":[{\"name\":\"search\",\"description\":\"jira\"}]}}\n\n", request.ID)
+				if err != nil {
+					t.Error(err)
+				}
+
+				return
+			}
+
+			select {
+			case <-jiraReached:
+			case <-r.Context().Done():
+				t.Error("github catalog did not overlap the jira request")
+
+				return
+			}
+
+			if _, err := fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"search","description":"github"},{"name":"search","description":"duplicate"},{"name":"write"}]}}`, request.ID); err != nil {
+				t.Error(err)
+			}
+		case mcpprotocol.MethodCallTool:
+			if request.Params.Name != "search" || r.Header.Get("Mcp-Name") != "search" || request.Params.Arguments["limit"] != 2 ||
+				string(request.Params.Meta["trace"]) != `"client"` || string(request.ID) != `"req-7"` {
+				t.Errorf("tools/call to %s did not preserve the request fields or rewrite the name", name)
+			}
+
+			body := fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"backend":%q}}`, request.ID, name)
+			if name == "jira" {
+				w.Header().Set("Content-Type", "text/event-stream")
+				body = "data: " + body + "\n\n"
+			}
+
+			if _, err := io.WriteString(w, body); err != nil {
+				t.Error(err)
+			}
+		default:
+			t.Errorf("unexpected upstream method %q", r.Header.Get("Mcp-Method"))
+		}
+	})}}
+	peer.Start()
+	t.Cleanup(peer.Close)
+
+	resources := aggregateMCPPipelineResources(t)
+	source := configtest.New(t)
+	source.PublishResources(t, resources)
+	logger := slog.New(slog.DiscardHandler)
+	loader := aiconfig.NewLoader(source.Client, "test", logger)
+	done := make(chan error, 1)
+	go func() { done <- loader.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Loader.Run() = %v", err)
+		}
+	})
+
+	reporter := new(mcpPipelineLogReporter)
+	server, closeIdle, err := NewHTTPServer(unixListener(t, "aggregate-in.sock"), loader, egress.Addr().String(), 4096, logger, reporter)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(closeIdle)
+	waitForTargets := func(githubUnavailable, jiraUnavailable bool) {
+		t.Helper()
+		err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 3*time.Second, true, func(context.Context) (bool, error) {
+			view, loaded := loader.Capture()
+			if !loaded {
+				return false, nil
+			}
+
+			route, err := view.ResolveMCP(8080, host, "/mcp", nil, time.Now())
+
+			return err == nil && len(route.Targets) == 2 &&
+				route.Targets[0].Unavailable == githubUnavailable && route.Targets[1].Unavailable == jiraUnavailable, nil
+		})
+		if err != nil {
+			t.Fatalf("wait for MCP targets unavailable=(%t,%t): %v", githubUnavailable, jiraUnavailable, err)
+		}
+	}
+
+	send := func(path, method, name, cursor, token string) *httptest.ResponseRecorder {
+		t.Helper()
+		params := map[string]any{"_meta": map[string]any{
+			"io.modelcontextprotocol/protocolVersion":    mcpprotocol.Version,
+			"io.modelcontextprotocol/clientCapabilities": struct{}{},
+			"trace": "client",
+		}}
+		if name != "" {
+			params["name"], params["arguments"] = name, map[string]int{"limit": 2}
+		}
+
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+
+		body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": "req-7", "method": method, "params": params})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		request := httptest.NewRequestWithContext(ctx, http.MethodPost, path, strings.NewReader(string(body)))
+		request.Header.Set(aidataplane.ListenerPortHeader, "8080")
+		request.Header.Set(aidataplane.HostNameHeader, host)
+		request.Header.Set(aidataplane.EntryProtocolHeader, "mcp")
+		request.Header.Set("MCP-Protocol-Version", mcpprotocol.Version)
+		request.Header.Set("Mcp-Method", method)
+		request.Header.Set("X-Request-ID", "9dd9f723-e5cb-4c1a-bb47-47af8a2c077e")
+		request.Header.Set(accesslog.StartTimeHeader, time.Now().Format(time.RFC3339Nano))
+		if name != "" {
+			request.Header.Set("Mcp-Name", name)
+		}
+
+		if token != "" {
+			request.Header.Set("Authorization", "Bearer "+token)
+		}
+
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, request)
+
+		return response
+	}
+
+	waitForTargets(false, false)
+	listed := send("/mcp", mcpprotocol.MethodListTools, "", "", "")
+	assertMCPPipelineTools(t, listed, "github__search", "jira__search")
+	if !strings.Contains(listed.Body.String(), `"resultType":"complete"`) ||
+		!strings.Contains(listed.Body.String(), `"cacheScope":"private"`) ||
+		!strings.Contains(listed.Body.String(), `"ttlMs":0`) {
+		t.Errorf("aggregated tools/list = %s, want MCP 2026-07-28 resultType and cache fields", listed.Body)
+	}
+
+	for _, prefix := range []string{"github", "jira"} {
+		name := prefix + "__search"
+		response := send("/mcp", mcpprotocol.MethodCallTool, name, "", "")
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"backend":"`+prefix+`"`) {
+			t.Errorf("tools/call %s = %d %s, want successful call to %s", name, response.Code, response.Body, prefix)
+		}
+
+		if len(reporter.events) == 0 {
+			t.Fatal("MCP access log reporter received no events")
+		}
+
+		log := reporter.events[len(reporter.events)-1]
+		if log.GetBackendName() != "team-a/"+prefix+"-network" || log.GetMcpName() != name || log.GetMcpMethod() != mcpprotocol.MethodCallTool {
+			t.Errorf("tools/call %s access log = %v, want matched network backend and exposed name", name, log)
+		}
+	}
+
+	discovery := send("/mcp", mcpprotocol.MethodDiscover, "", "", "")
+	if discovery.Code != http.StatusOK || discovery.Header().Get("Cache-Control") != "private, no-store" ||
+		!strings.Contains(discovery.Body.String(), `"resultType":"complete"`) ||
+		!strings.Contains(discovery.Body.String(), `"supportedVersions":["2026-07-28"]`) ||
+		!strings.Contains(discovery.Body.String(), `"capabilities":{"tools":{}}`) ||
+		!strings.Contains(discovery.Body.String(), `"cacheScope":"private"`) ||
+		!strings.Contains(discovery.Body.String(), `"ttlMs":0`) {
+		t.Errorf("aggregated discovery = %d %s, want MCP 2026-07-28 local discovery result", discovery.Code, discovery.Body)
+	}
+
+	var discoveryEnvelope struct {
+		Result struct {
+			Meta map[string]struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"_meta"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(discovery.Body.Bytes(), &discoveryEnvelope); err != nil {
+		t.Fatalf("decode aggregated server/discover result: %v", err)
+	}
+
+	const serverInfoKey = "io.modelcontextprotocol/serverInfo"
+	serverInfo := discoveryEnvelope.Result.Meta[serverInfoKey]
+	if serverInfo.Name != "team-a/tools" || serverInfo.Version != version.Get().String() {
+		t.Errorf("aggregated server/discover serverInfo = %+v, want name team-a/tools and version %q", serverInfo, version.Get().String())
+	}
+
+	ping := send("/mcp", "ping", "", "", "")
+	if ping.Code != http.StatusOK || !strings.Contains(ping.Body.String(), `"id":"req-7","result":{}`) {
+		t.Errorf("aggregated ping = %d %s, want local result with request ID", ping.Code, ping.Body)
+	}
+
+	assertMCPPipelineError(t, send("/mcp", mcpprotocol.MethodListTools, "", "cursor", ""), http.StatusBadRequest, mcpprotocol.CodeInvalidParams)
+	assertMCPPipelineError(t, send("/mcp", "resources/list", "", "", ""), http.StatusBadRequest, mcpprotocol.CodeMethodNotFound)
+	assertMCPPipelineError(t, send("/mcp", mcpprotocol.MethodCallTool, "other__search", "", ""), http.StatusBadRequest, mcpprotocol.CodeInvalidParams)
+	assertMCPPipelineError(t, send("/mcp", mcpprotocol.MethodCallTool, "github__write", "", ""), http.StatusBadRequest, mcpprotocol.CodeInvalidParams)
+	assertMCPPipelineTools(t, send("/secured", mcpprotocol.MethodListTools, "", "", "allowed-token"), "github__search")
+	assertMCPPipelineError(t, send("/secured", mcpprotocol.MethodCallTool, "jira__search", "", "allowed-token"), http.StatusForbidden, 0)
+	if got := send("/secured", mcpprotocol.MethodCallTool, "github__search", "", "allowed-token"); got.Code != http.StatusOK {
+		t.Errorf("tools/call granted exposed name = %d, want 200", got.Code)
+	}
+
+	for _, tc := range []struct{ path, token string }{{"/single", ""}, {"/single-secured", "allowed-token"}} {
+		assertMCPPipelineTools(t, send(tc.path, mcpprotocol.MethodListTools, "", "", tc.token), "github__search")
+		assertMCPPipelineError(t, send(tc.path, mcpprotocol.MethodCallTool, "github__write", "", tc.token), http.StatusBadRequest, mcpprotocol.CodeInvalidParams)
+		if call := send(tc.path, mcpprotocol.MethodCallTool, "github__search", "", tc.token); call.Code != http.StatusOK {
+			t.Errorf("single target call on %s = %d %s, want 200", tc.path, call.Code, call.Body)
+		}
+
+		response := send(tc.path, mcpprotocol.MethodDiscover, "", "", tc.token)
+		if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "listChanged") || strings.Contains(response.Body.String(), "resources") {
+			t.Errorf("single %s discovery = %d %s, want only tools capability", tc.path, response.Code, response.Body)
+		}
+	}
+
+	assertMCPPipelineError(t, send("/single", mcpprotocol.MethodCallTool, "search", "", ""), http.StatusBadRequest, mcpprotocol.CodeInvalidParams)
+	assertMCPPipelineError(t, send("/single-secured", mcpprotocol.MethodCallTool, "search", "", "allowed-token"), http.StatusForbidden, 0)
+
+	failGitHub.Store(true)
+	assertMCPPipelineTools(t, send("/mcp", mcpprotocol.MethodListTools, "", "", ""), "jira__search")
+	assertMCPPipelineError(t, send("/mcp", mcpprotocol.MethodCallTool, "github__search", "", ""), http.StatusServiceUnavailable, 0)
+	failJira.Store(true)
+	assertMCPPipelineError(t, send("/mcp", mcpprotocol.MethodListTools, "", "", ""), http.StatusBadGateway, 0)
+	failGitHub.Store(false)
+	failJira.Store(false)
+
+	resources = slices.DeleteFunc(resources, func(r *aidataplanev1.Resource) bool { return r.Name == "authentication/team-a/github" })
+	source.PublishResources(t, resources)
+	waitForTargets(true, false)
+	assertMCPPipelineTools(t, send("/mcp", mcpprotocol.MethodListTools, "", "", ""), "jira__search")
+	assertMCPPipelineError(t, send("/mcp", mcpprotocol.MethodCallTool, "github__search", "", ""), http.StatusServiceUnavailable, 0)
+	if got := send("/mcp", mcpprotocol.MethodCallTool, "jira__search", "", ""); got.Code != http.StatusOK {
+		t.Errorf("tools/call jira with github credential missing = %d, want 200", got.Code)
+	}
+
+	resources = slices.DeleteFunc(resources, func(r *aidataplanev1.Resource) bool { return r.GetAuthentication() != nil })
+	source.PublishResources(t, resources)
+	waitForTargets(true, true)
+	assertMCPPipelineError(t, send("/mcp", mcpprotocol.MethodListTools, "", "", ""), http.StatusServiceUnavailable, 0)
+}
+
+func (r *mcpPipelineLogReporter) Begin() bool                    { return true }
+func (r *mcpPipelineLogReporter) End()                           {}
+func (r *mcpPipelineLogReporter) Enqueue(*alsv1.ModelLog)        {}
+func (r *mcpPipelineLogReporter) SkipMissingIdentity()           {}
+func (r *mcpPipelineLogReporter) EnqueueMCP(event *alsv1.MCPLog) { r.events = append(r.events, event) }
+
+func aggregateMCPPipelineResources(t *testing.T) []*aidataplanev1.Resource {
+	t.Helper()
+	config := configtest.LoadFixture(t, "../pkg/aidataplane/testdata/v1.json")
+	resources := configtest.Resources(t, *config)
+	var routeResource *aidataplanev1.Resource
+	for _, resource := range resources {
+		if resource.GetMcpRoute() != nil {
+			routeResource = resource
+			break
+		}
+	}
+
+	route := routeResource.GetMcpRoute()
+	route.Targets = nil
+	for _, name := range []string{"github", "jira"} {
+		ref := "authentication/team-a/" + name
+		route.Targets = append(route.Targets, &aidataplanev1.MCPTarget{
+			ToolPrefix:   name,
+			AllowedTools: []string{"search"},
+			Resolution: &aidataplanev1.MCPTarget_Endpoint{Endpoint: &aidataplanev1.MCPTargetEndpoint{
+				NetworkBackendName: "team-a/" + name + "-network", BackendPath: "/" + name, TargetName: "target-" + name,
+				AuthenticationRef: ref, AuthenticationHeader: "X-Provider-Key", AuthenticationPrefix: "Token ",
+			}},
+		})
+		resources = append(resources, &aidataplanev1.Resource{
+			Name:    ref,
+			Payload: &aidataplanev1.Resource_Authentication{Authentication: &aidataplanev1.Authentication{ApiKey: "key-" + name}},
+		})
+	}
+
+	resources = append(resources, &aidataplanev1.Resource{
+		Name: "consumer-key/team-a/allowed-key",
+		Payload: &aidataplanev1.Resource_ConsumerKey{ConsumerKey: &aidataplanev1.ConsumerKey{
+			Namespace: "team-a", Name: "allowed-key", ConsumerName: "allowed",
+			KeyHash: fmt.Sprintf("%x", sha256.Sum256([]byte("allowed-token"))),
+		}},
+	})
+
+	for _, tc := range []struct {
+		name   string
+		single bool
+		grant  []string
+	}{
+		{name: "secured", grant: []string{"github__search"}},
+		{name: "single", single: true},
+		{name: "single-secured", single: true, grant: []string{"github__search", "github__write"}},
+	} {
+		resource := proto.CloneOf(routeResource)
+		resource.Name = "mcp/team-a/" + tc.name
+		route := resource.GetMcpRoute()
+		route.Path, route.Origin.Name = "/"+tc.name, tc.name
+		if tc.single {
+			route.Targets = route.Targets[:1]
+		}
+
+		if tc.grant != nil {
+			route.RequireConsumerAuth = true
+			route.Grants = []*aidataplanev1.MCPRouteGrant{{ConsumerName: "allowed", Tools: tc.grant}}
+		}
+
+		resources = append(resources, resource)
+	}
+
+	return resources
+}
+
+func assertMCPPipelineTools(t *testing.T, response *httptest.ResponseRecorder, want ...string) {
+	t.Helper()
+	var catalog struct {
+		ID     string `json:"id"`
+		Result struct {
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &catalog); err != nil {
+		t.Fatalf("decode tools/list %d %s: %v", response.Code, response.Body, err)
+	}
+
+	var names []string
+	for _, tool := range catalog.Result.Tools {
+		names = append(names, tool.Name)
+	}
+
+	if response.Code != http.StatusOK || catalog.ID != "req-7" || !slices.Equal(names, want) {
+		t.Errorf("tools/list = %d id=%q tools=%v, want 200 id=req-7 tools=%v", response.Code, catalog.ID, names, want)
+	}
+}
+
+func assertMCPPipelineError(t *testing.T, response *httptest.ResponseRecorder, status, code int) {
+	t.Helper()
+	if response.Code != status {
+		t.Errorf("MCP response = %d %s, want status %d", response.Code, response.Body, status)
+	}
+
+	if code != 0 {
+		var rpc struct {
+			ID    string `json:"id"`
+			Error struct {
+				Code int `json:"code"`
+			} `json:"error"`
+		}
+		err := json.Unmarshal(response.Body.Bytes(), &rpc)
+		if err != nil || rpc.ID != "req-7" || rpc.Error.Code != code {
+			t.Errorf("MCP JSON-RPC error = %s (%v), want code %d and id req-7", response.Body, err, code)
+		}
+	}
 }

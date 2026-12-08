@@ -42,7 +42,8 @@ func TestBackendAuthenticationOverHTTP(t *testing.T) {
 						target.AuthenticationPrefix = style.prefix
 					}
 
-					if target := resource.GetMcpRoute().GetTarget(); target != nil {
+					if route := resource.GetMcpRoute(); route != nil {
+						target := route.Targets[0].GetEndpoint()
 						target.AuthenticationRef = ref
 						target.AuthenticationHeader = style.header
 						target.AuthenticationPrefix = style.prefix
@@ -83,7 +84,7 @@ func TestBackendAuthenticationOverHTTP(t *testing.T) {
 						body     string
 					}{
 						{protocol: "model", path: aidataplane.ModelChatCompletionsPath, body: `{"model":"coding"}`},
-						{protocol: "mcp", path: "/mcp", body: `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`},
+						{protocol: "mcp", path: "/mcp", body: `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"target-0__search","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`},
 					} {
 						request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, req.path, strings.NewReader(req.body))
 						request.Header.Set(aidataplane.EntryProtocolHeader, req.protocol)
@@ -93,7 +94,8 @@ func TestBackendAuthenticationOverHTTP(t *testing.T) {
 						request.Header.Add(style.header, "forged")
 						request.Header.Add(style.header, "another-forged-value")
 						if req.protocol == "mcp" {
-							request.Header.Set("Mcp-Method", "tools/list")
+							request.Header.Set("Mcp-Method", "tools/call")
+							request.Header.Set("Mcp-Name", "target-0__search")
 							request.Header.Set("Mcp-Protocol-Version", "2026-07-28")
 							request.Header.Set("Content-Type", "application/json")
 							request.Header.Set("Accept", "application/json, text/event-stream")

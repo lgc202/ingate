@@ -33,7 +33,7 @@ type CreateMCPRouteRequest struct {
 	ParentRefs []*ParentReference `protobuf:"bytes,2,rep,name=parent_refs,json=parentRefs,proto3" json:"parent_refs,omitempty"`
 	// path 是入口绝对路径；省略时由 API Server 默认 /mcp，显式空值无效。
 	Path *string `protobuf:"bytes,3,opt,name=path,proto3,oneof" json:"path,omitempty"`
-	// backend_refs 首版只接受一个 MCPBackend。
+	// backend_refs 按声明顺序引用 1 到 16 个同命名空间内的 MCPBackend。
 	BackendRefs []*MCPBackendReference `protobuf:"bytes,4,rep,name=backend_refs,json=backendRefs,proto3" json:"backend_refs,omitempty"`
 	// namespace 是本次操作的目标命名空间，必须显式指定。
 	Namespace string `protobuf:"bytes,5,opt,name=namespace,proto3" json:"namespace,omitempty"`
@@ -419,7 +419,7 @@ type UpdateMCPRouteRequest struct {
 	ParentRefs []*ParentReference `protobuf:"bytes,3,rep,name=parent_refs,json=parentRefs,proto3" json:"parent_refs,omitempty"`
 	// path 是入口绝对路径；完整 PUT 省略时重置为默认 /mcp。
 	Path *string `protobuf:"bytes,4,opt,name=path,proto3,oneof" json:"path,omitempty"`
-	// backend_refs 首版只接受一个 MCPBackend。
+	// backend_refs 按声明顺序引用 1 到 16 个同命名空间内的 MCPBackend。
 	BackendRefs []*MCPBackendReference `protobuf:"bytes,5,rep,name=backend_refs,json=backendRefs,proto3" json:"backend_refs,omitempty"`
 	// display_name 是可修改且允许重复的展示名称，不改变资源引用。
 	DisplayName string `protobuf:"bytes,6,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
@@ -664,7 +664,7 @@ type MCPRoute struct {
 	ParentRefs []*ParentReference `protobuf:"bytes,2,rep,name=parent_refs,json=parentRefs,proto3" json:"parent_refs,omitempty"`
 	// path 是入口绝对路径。
 	Path *string `protobuf:"bytes,3,opt,name=path,proto3,oneof" json:"path,omitempty"`
-	// backend_refs 引用同一命名空间内的一个 MCPBackend。
+	// backend_refs 按声明顺序引用同一命名空间内的 MCPBackend。
 	BackendRefs []*MCPBackendReference `protobuf:"bytes,4,rep,name=backend_refs,json=backendRefs,proto3" json:"backend_refs,omitempty"`
 	// create_time 是资源的创建时间。
 	CreateTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
@@ -830,7 +830,7 @@ func (x *MCPRouteAuthentication) GetGrants() []*MCPRouteGrant {
 type MCPRouteGrant struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	ConsumerName string                 `protobuf:"bytes,1,opt,name=consumer_name,json=consumerName,proto3" json:"consumer_name,omitempty"`
-	// tools 省略时授权整条路由，填写时按工具名精确匹配。
+	// tools 省略时授权整条路由，填写时按对外暴露工具名精确匹配。
 	Tools         []string `protobuf:"bytes,2,rep,name=tools,proto3" json:"tools,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -880,11 +880,16 @@ func (x *MCPRouteGrant) GetTools() []string {
 	return nil
 }
 
-// MCPBackendReference 引用同一命名空间的 MCPBackend。
+// MCPBackendReference 引用同一命名空间的 MCPBackend，并声明该路由暴露的工具。
 type MCPBackendReference struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// name 是 MCPBackend 的稳定名称，不要求引用已存在。
-	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// tool_prefix 将工具暴露为 <tool_prefix>__<upstream_tool_name>。
+	// 每个引用都必须配置前缀，在同一路由内唯一。
+	ToolPrefix string `protobuf:"bytes,3,opt,name=tool_prefix,json=toolPrefix,proto3" json:"tool_prefix,omitempty"`
+	// tools 是路由级工具白名单，填写上游原始工具名。省略或为空时暴露该后端的全部工具。
+	Tools         []string `protobuf:"bytes,4,rep,name=tools,proto3" json:"tools,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -926,6 +931,20 @@ func (x *MCPBackendReference) GetName() string {
 	return ""
 }
 
+func (x *MCPBackendReference) GetToolPrefix() string {
+	if x != nil {
+		return x.ToolPrefix
+	}
+	return ""
+}
+
+func (x *MCPBackendReference) GetTools() []string {
+	if x != nil {
+		return x.Tools
+	}
+	return nil
+}
+
 var File_admin_v1_mcproute_proto protoreflect.FileDescriptor
 
 const file_admin_v1_mcproute_proto_rawDesc = "" +
@@ -939,7 +958,7 @@ const file_admin_v1_mcproute_proto_rawDesc = "" +
 	"\x04path\x18\x03 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\bH\x00R\x04path\x88\x01\x01\x12L\n" +
 	"\fbackend_refs\x18\x04 \x03(\v2\x1d.admin.v1.MCPBackendReferenceB\n" +
-	"\xbaH\a\x92\x01\x04\b\x01\x10\x01R\vbackendRefs\x12H\n" +
+	"\xbaH\a\x92\x01\x04\b\x01\x10\x10R\vbackendRefs\x12H\n" +
 	"\tnamespace\x18\x05 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12H\n" +
 	"\x0eauthentication\x18\x06 \x01(\v2 .admin.v1.MCPRouteAuthenticationR\x0eauthenticationB\a\n" +
 	"\x05_path\"?\n" +
@@ -971,7 +990,7 @@ const file_admin_v1_mcproute_proto_rawDesc = "" +
 	"\x04path\x18\x04 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\bH\x00R\x04path\x88\x01\x01\x12L\n" +
 	"\fbackend_refs\x18\x05 \x03(\v2\x1d.admin.v1.MCPBackendReferenceB\n" +
-	"\xbaH\a\x92\x01\x04\b\x01\x10\x01R\vbackendRefs\x12!\n" +
+	"\xbaH\a\x92\x01\x04\b\x01\x10\x10R\vbackendRefs\x12!\n" +
 	"\fdisplay_name\x18\x06 \x01(\tR\vdisplayName\x12H\n" +
 	"\tnamespace\x18\a \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12H\n" +
 	"\x0eauthentication\x18\b \x01(\v2 .admin.v1.MCPRouteAuthenticationR\x0eauthenticationB\a\n" +
@@ -1003,9 +1022,12 @@ const file_admin_v1_mcproute_proto_rawDesc = "" +
 	"+mcp_route_authentication.grants_require_key\x12+grants require authentication mode Required\x1a(size(this.grants) == 0 || this.mode == 2\"|\n" +
 	"\rMCPRouteGrant\x12,\n" +
 	"\rconsumer_name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\fconsumerName\x12=\n" +
-	"\x05tools\x18\x02 \x03(\tB'\xbaH$\x92\x01!\x10\x80\x01\x18\x01\"\x1ar\x18\x10\x01\x18\x80\x012\x11^[A-Za-z0-9_.-]+$R\x05tools\"\x84\x01\n" +
+	"\x05tools\x18\x02 \x03(\tB'\xbaH$\x92\x01!\x10\x80\x01\x18\x01\"\x1ar\x18\x10\x01\x18\x80\x012\x11^[A-Za-z0-9_.-]+$R\x05tools\"\x90\x02\n" +
 	"\x13MCPBackendReference\x12a\n" +
-	"\x04name\x18\x01 \x01(\tBM\xbaHJrH\x10\x01\x18\xfd\x012A^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$R\x04nameJ\x04\b\x02\x10\x03R\x04path2\xdc\x05\n" +
+	"\x04name\x18\x01 \x01(\tBM\xbaHJrH\x10\x01\x18\xfd\x012A^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$R\x04name\x12K\n" +
+	"\vtool_prefix\x18\x03 \x01(\tB*\xbaH'r%\x10\x01\x18 2\x1f^[a-z0-9]([a-z0-9-]*[a-z0-9])?$R\n" +
+	"toolPrefix\x12=\n" +
+	"\x05tools\x18\x04 \x03(\tB'\xbaH$\x92\x01!\x10\x80\x01\x18\x01\"\x1ar\x18\x10\x01\x18\x80\x012\x11^[A-Za-z0-9_.-]+$R\x05toolsJ\x04\b\x02\x10\x03R\x04path2\xdc\x05\n" +
 	"\x0fMCPRouteService\x12\x8c\x01\n" +
 	"\x0eCreateMCPRoute\x12\x1f.admin.v1.CreateMCPRouteRequest\x1a\x1d.admin.v1.CreateMCPRouteReply\":\x82\xd3\xe4\x93\x024:\x01*\"//api/admin/v1/namespaces/{namespace}/mcp-routes\x12\x87\x01\n" +
 	"\vGetMCPRoute\x12\x1c.admin.v1.GetMCPRouteRequest\x1a\x1a.admin.v1.GetMCPRouteReply\">\x82\xd3\xe4\x93\x028\x126/api/admin/v1/namespaces/{namespace}/mcp-routes/{name}\x12\x86\x01\n" +

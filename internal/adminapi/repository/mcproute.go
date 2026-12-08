@@ -160,7 +160,6 @@ func mcpRouteFromMySQL(route mysql.MCPRoute) MCPRouteInfo {
 		Name:        route.Name,
 		DisplayName: route.DisplayName,
 		Path:        ptr.To(route.Path),
-		BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: route.MCPBackendName}},
 		CreateTime:  route.CreatedAt,
 		Version:     route.Version,
 	}
@@ -169,6 +168,14 @@ func mcpRouteFromMySQL(route mysql.MCPRoute) MCPRouteInfo {
 		result.ParentRefs = append(result.ParentRefs, gatewayv1alpha1.ParentReference{
 			Name:        ref.Name,
 			SectionName: ref.SectionName,
+		})
+	}
+
+	for _, ref := range route.BackendRefs {
+		result.BackendRefs = append(result.BackendRefs, gatewayv1alpha1.MCPBackendReference{
+			Name:       ref.Name,
+			ToolPrefix: ref.ToolPrefix,
+			Tools:      slices.Clone(ref.Tools),
 		})
 	}
 

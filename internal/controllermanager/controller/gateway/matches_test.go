@@ -155,7 +155,13 @@ func TestAIObjectCompilationIgnoresDisplayChanges(t *testing.T) {
 		t.Errorf("display change affected ModelRoute matches (-want +got):\n%s", diff)
 	}
 
-	if diff := cmp.Diff(beforeMCP, compileMCPRoute(mcp), cmp.AllowUnexported(mcpRoute{})); diff != "" {
+	afterMCP := compileMCPRoute(mcp)
+	if afterMCP.Generation != mcp.Generation {
+		t.Errorf("MCPRoute observed generation = %d, want %d", afterMCP.Generation, mcp.Generation)
+	}
+
+	afterMCP.Generation = beforeMCP.Generation
+	if diff := cmp.Diff(beforeMCP, afterMCP, cmp.AllowUnexported(mcpRoute{})); diff != "" {
 		t.Errorf("display change affected MCPRoute match (-want +got):\n%s", diff)
 	}
 
@@ -197,8 +203,8 @@ func TestPublishedConfigurationDoesNotMutateCachedMatches(t *testing.T) {
 	http.Backends[0].Endpoints[0].Address = "changed.example.com"
 	ai.Listeners[0].Hosts[0].ModelRoutes[0].Headers[0].Value = "changed"
 	*ai.Listeners[0].Hosts[0].ModelRoutes[0].BackendName = "changed"
-	*ai.Listeners[0].Hosts[0].MCPRoutes[0].BackendName = "changed"
-	ai.Listeners[0].Hosts[0].MCPRoutes[0].BackendPath = "/changed"
+	ai.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendName = "changed"
+	ai.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendPath = "/changed"
 	ai.Backends[0].Schema.Prefix = "/changed"
 	ai.NetworkBackends[0].Endpoints[0].Address = "changed.example.com"
 

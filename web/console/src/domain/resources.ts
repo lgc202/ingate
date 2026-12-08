@@ -163,8 +163,10 @@ export function extractRouteModels(route: Pick<ModelRoute, 'rules'>): string[] {
   return [...models];
 }
 
-export interface MCPBackendRef {
+export interface MCPBackendReference {
   name: string;
+  toolPrefix: string;
+  tools?: string[];
 }
 
 export interface MCPRouteGrant {
@@ -180,12 +182,20 @@ export interface MCPRouteAuthentication {
 export interface MCPRoute extends Resource {
   parentRefs?: ParentRef[];
   path?: string;
-  backendRefs?: MCPBackendRef[];
+  backendRefs?: MCPBackendReference[];
   authentication?: MCPRouteAuthentication | null;
 }
 
 export function isMCPRouteAuthRequired(route: Pick<MCPRoute, 'authentication'>): boolean {
   return route.authentication?.mode === 'CLIENT_AUTH_MODE_REQUIRED';
+}
+
+export function mcpBackendRefsSpec(refs: MCPBackendReference[] = []): MCPBackendReference[] {
+  return refs.map(({ name, toolPrefix, tools }) => ({
+    name,
+    toolPrefix: toolPrefix ?? '',
+    ...(tools?.length ? { tools: [...tools] } : {}),
+  }));
 }
 
 export function mcpRouteAuthenticationSpec(
@@ -378,7 +388,7 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
         displayName,
         parentRefs: route.parentRefs ?? [],
         path: route.path,
-        backendRefs: (route.backendRefs ?? []).map(({ name }) => ({ name })),
+        backendRefs: mcpBackendRefsSpec(route.backendRefs),
         authentication: mcpRouteAuthenticationSpec(route),
       };
       break;
@@ -453,7 +463,7 @@ export function newSpec(kind: Kind): ResourceSpec {
         displayName,
         parentRefs: [{ name: '' }],
         path: '/mcp',
-        backendRefs: [{ name: '' }],
+        backendRefs: [{ name: '', toolPrefix: '' }],
         authentication: { mode: 'CLIENT_AUTH_MODE_NONE', grants: [] },
       } as Spec<MCPRoute>;
   }

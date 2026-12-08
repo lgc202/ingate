@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestListMCPRoutesPreservesPathsAndParents(t *testing.T) {
+func TestListMCPRoutesPreservesConfig(t *testing.T) {
 	store, mock := newResourceTestStore(t)
 	recordReadOnlyTransaction(t, store)
 	route := MCPRoute{
@@ -25,16 +25,19 @@ func TestListMCPRoutesPreservesPathsAndParents(t *testing.T) {
 			{Name: "edge", SectionName: "z"},
 			{Name: "edge", SectionName: "a"},
 		},
-		Path:           "/工具/%2F/",
-		MCPBackendName: "mcp",
-		Authentication: &MCPRouteAuthentication{Mode: "Required", Grants: []MCPRouteGrant{{ConsumerName: "caller", Tools: []string{"search"}}}},
+		Path: "/工具/%2F/",
+		BackendRefs: []MCPRouteBackendRef{
+			{Name: "mcp-search", ToolPrefix: "search", Tools: []string{"find"}},
+			{Name: "mcp-docs", ToolPrefix: "docs", Tools: []string{"get", "find"}},
+		},
+		Authentication: &MCPRouteAuthentication{Mode: "Required", Grants: []MCPRouteGrant{{ConsumerName: "caller", Tools: []string{"search__find"}}}},
 	}
-	columns := []string{"namespace", "id", "name", "display_name", "version", "created_at", "parents", "path", "mcp_backend_name", "authentication"}
+	columns := []string{"namespace", "id", "name", "display_name", "version", "created_at", "parents", "path", "backend_refs", "authentication"}
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT count\\(\\*\\) FROM `mcproutes` WHERE namespace = \\?").WithArgs("team-a").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	mock.ExpectQuery("FROM `mcproutes` WHERE namespace = \\? ORDER BY name LIMIT").WithArgs("team-a", 20).
 		WillReturnRows(sqlmock.NewRows(columns).AddRow("team-a", route.ID, route.Name, route.DisplayName, route.Version, route.CreatedAt,
-			projectionJSON(t, route.Parents), route.Path, route.MCPBackendName, projectionJSON(t, route.Authentication)))
+			projectionJSON(t, route.Parents), route.Path, `[{"name":"mcp-search","toolPrefix":"search","tools":["find"]},{"name":"mcp-docs","toolPrefix":"docs","tools":["get","find"]}]`, projectionJSON(t, route.Authentication)))
 	mock.ExpectCommit()
 
 	got, err := store.ListMCPRoutes(t.Context(), MCPRouteListParams{Namespace: "team-a", PageSize: 20, PageNum: 1})
@@ -44,14 +47,15 @@ func TestListMCPRoutesPreservesPathsAndParents(t *testing.T) {
 
 	want := MCPRoutePage{Items: []MCPRoute{route}, TotalCount: 1}
 	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("ListMCPRoutes(paths and parents) mismatch (-want +got):\n%s", diff)
+		t.Errorf("ListMCPRoutes(config) mismatch (-want +got):\n%s", diff)
 	}
 }
 
 func TestGetMCPRouteRejectsInvalidJSONWithoutPartialState(t *testing.T) {
 	store, mock := newResourceTestStore(t)
 	mock.ExpectQuery("FROM `mcproutes` WHERE namespace = \\? AND name =").WithArgs("team-a", "broken", 1).
-		WillReturnRows(sqlmock.NewRows([]string{"namespace", "name", "parents", "path"}).AddRow("team-a", "broken", `[{"name":`, "/mcp"))
+		WillReturnRows(sqlmock.NewRows([]string{"namespace", "name", "path", "backend_refs"}).AddRow("team-a", "broken", "/mcp", `[{"name":`))
+
 	got, err := store.GetMCPRoute(t.Context(), "team-a", "broken")
 	if err == nil {
 		t.Fatal("GetMCPRoute(broken) error = nil, want JSON decoding error")
@@ -79,21 +83,26 @@ func TestGetMCPRoutePreservesNotFoundCause(t *testing.T) {
 func TestUpsertMCPRouteReplacesConfigAndClearsDisplayName(t *testing.T) {
 	store, mock := newResourceTestStore(t)
 	route := MCPRoute{
-		Namespace:      "team-a",
-		Name:           "tools",
-		Version:        "9",
-		CreatedAt:      time.Date(2026, 10, 12, 1, 2, 3, 0, time.UTC),
-		Parents:        []MCPRouteParent{{Name: "other", SectionName: "http"}},
-		Path:           "/",
-		MCPBackendName: "new-mcp",
+		Namespace: "team-a",
+		Name:      "tools",
+		Version:   "9",
+		CreatedAt: time.Date(2026, 10, 12, 1, 2, 3, 0, time.UTC),
+		Parents:   []MCPRouteParent{{Name: "other", SectionName: "http"}},
+		Path:      "/",
+		BackendRefs: []MCPRouteBackendRef{
+			{Name: "new-mcp", ToolPrefix: "new", Tools: []string{"find"}},
+			{Name: "mcp-docs", ToolPrefix: "docs"},
+		},
 	}
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT `id` FROM `mcproutes` WHERE namespace = \\? AND name =").WithArgs("team-a", "tools", 1).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(41))
-	mock.ExpectExec(regexp.QuoteMeta("UPDATE `mcproutes` SET `display_name`=?,`version`=?,`created_at`=?,`updated_at`=?,`parents`=?,`path`=?,`mcp_backend_name`=?,`authentication`=? WHERE `id` = ?")).
-		WithArgs("", "9", route.CreatedAt, sqlmock.AnyArg(), projectionJSON(t, route.Parents), "/", "new-mcp", nil, 41).
+	mock.ExpectExec(regexp.QuoteMeta("UPDATE `mcproutes` SET `display_name`=?,`version`=?,`created_at`=?,`updated_at`=?,`parents`=?,`path`=?,`backend_refs`=?,`authentication`=? WHERE `id` = ?")).
+		WithArgs("", "9", route.CreatedAt, sqlmock.AnyArg(), projectionJSON(t, route.Parents), "/",
+			`[{"name":"new-mcp","toolPrefix":"new","tools":["find"]},{"name":"mcp-docs","toolPrefix":"docs"}]`, nil, 41).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
+
 	if err := store.UpsertMCPRoute(t.Context(), route); err != nil {
 		t.Errorf("UpsertMCPRoute(tools) error = %v, want nil", err)
 	}
@@ -132,7 +141,7 @@ func TestUpsertMCPRouteRollsBackWriteFailure(t *testing.T) {
 
 func TestListMCPRoutesCombinesLiteralNameGatewayAndBackendFilters(t *testing.T) {
 	store, mock := newResourceTestStore(t)
-	condition := "display_name LIKE ? ESCAPE '!' AND JSON_CONTAINS(parents, JSON_OBJECT('name', ?)) AND mcp_backend_name = ?"
+	condition := "display_name LIKE ? ESCAPE '!' AND JSON_CONTAINS(parents, JSON_OBJECT('name', ?)) AND JSON_CONTAINS(backend_refs, JSON_OBJECT('name', ?))"
 	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT count(*) FROM `mcproutes` WHERE namespace = ? AND "+condition)).
 		WithArgs("team-a", "%工具!%!_!!%", "other", "mcp-backend").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))

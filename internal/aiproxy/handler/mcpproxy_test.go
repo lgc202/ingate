@@ -53,16 +53,18 @@ func TestMCPProxyHandlerForwards(t *testing.T) {
 		})
 		service := startMCPService(t, transport, modelConfig(t))
 		router := newMCPRouter(t, service, 1024)
-		request := trustedMCPRequest(t, http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`)
+		request := trustedMCPRequest(t, http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"target-0__search","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`)
 		request.Header.Set("Mcp-Protocol-Version", "2026-07-28")
+		request.Header.Set("Mcp-Method", "tools/call")
+		request.Header.Set("Mcp-Name", "target-0__search")
 		request.Header.Set("Origin", "http://example.com")
 		request.Header.Set("Authorization", "private credential")
 		response := httptest.NewRecorder()
 
 		router.ServeHTTP(response, request)
 
-		if !called || response.Code != http.StatusOK || response.Body.String() != `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}` {
-			t.Errorf("Forward() = (called %t, status %d, body %s), want original upstream response", called, response.Code, response.Body)
+		if !called || response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"name":"search"`) {
+			t.Errorf("Forward() = (called %t, status %d, body %s), want response echoing upstream tool name", called, response.Code, response.Body)
 		}
 	})
 }
@@ -108,7 +110,9 @@ func TestMCPProxyHandlerRejectsOrigin(t *testing.T) {
 		} {
 			called = false
 			response := httptest.NewRecorder()
-			request := trustedMCPRequest(t, http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`)
+			request := trustedMCPRequest(t, http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"target-0__search","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`)
+			request.Header.Set("Mcp-Method", "tools/call")
+			request.Header.Set("Mcp-Name", "target-0__search")
 			if tt.origin != "" {
 				request.Header.Set("Origin", tt.origin)
 			}
@@ -340,7 +344,7 @@ func startMCPService(t *testing.T, transport http.RoundTripper, configs ...*aida
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if len(configs) == 0 {
-		return mcpproxy.New(aiconfig.NewLoader(nil, "test", logger), &http.Client{Transport: transport})
+		return mcpproxy.New(aiconfig.NewLoader(nil, "test", logger), &http.Client{Transport: transport}, logger)
 	}
 
 	source := configtest.New(t)
@@ -358,7 +362,7 @@ func startMCPService(t *testing.T, transport http.RoundTripper, configs ...*aida
 	})
 	synctest.Wait()
 
-	return mcpproxy.New(loader, &http.Client{Transport: transport})
+	return mcpproxy.New(loader, &http.Client{Transport: transport}, logger)
 }
 
 func trustedMCPRequest(t *testing.T, method, path, body string) *http.Request {

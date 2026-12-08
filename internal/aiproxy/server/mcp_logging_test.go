@@ -46,7 +46,7 @@ func TestMCPRequestLogging(t *testing.T) {
 		streamBody = "data: private-mcp-event\n\n"
 	)
 	privateError := errors.New("private-upstream-error")
-	callToolBody := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_weather","arguments":{"secret":"private-arg"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
+	callToolBody := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"target-0__get_weather","arguments":{"secret":"private-arg"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
 	for _, tt := range []struct {
 		name      string
 		method    string
@@ -64,31 +64,31 @@ func TestMCPRequestLogging(t *testing.T) {
 	}{
 		{
 			name: "tools/call JSON success", method: http.MethodPost, path: "/mcp", port: "8080",
-			mcpMethod: "tools/call", mcpName: "get_weather", body: callToolBody, logLevel: slog.LevelDebug,
+			mcpMethod: "tools/call", mcpName: "target-0__get_weather", body: callToolBody, logLevel: slog.LevelDebug,
 			transport: modelLogTransport{contentType: "application/json", body: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"private-result"}]}}`},
 			want: mcpLogRecord{
 				Level: "DEBUG", Code: 200, ListenerPort: 8080, Entry: entry, Route: route,
-				MCPMethod: "tools/call", MCPName: "get_weather",
+				MCPMethod: "tools/call", MCPName: "target-0__get_weather",
 			},
 			wantBack: backend,
 		},
 		{
 			name: "SSE stream interrupted", method: http.MethodPost, path: "/mcp", port: "8080",
-			mcpMethod: "tools/call", mcpName: "get_weather", body: callToolBody, logLevel: slog.LevelDebug,
+			mcpMethod: "tools/call", mcpName: "target-0__get_weather", body: callToolBody, logLevel: slog.LevelDebug,
 			transport: modelLogTransport{contentType: "text/event-stream", body: streamBody, streamError: privateError},
 			want: mcpLogRecord{
 				Level: "ERROR", Code: 200, ListenerPort: 8080, Entry: entry, Route: route,
-				MCPMethod: "tools/call", MCPName: "get_weather", Interrupted: true, Reason: "RESPONSE_INTERRUPTED", Latency: 0.05,
+				MCPMethod: "tools/call", MCPName: "target-0__get_weather", Interrupted: true, Reason: "RESPONSE_INTERRUPTED", Latency: 0.05,
 			},
 			wantBack: backend,
 		},
 		{
 			name: "forward failure", method: http.MethodPost, path: "/mcp", port: "8080",
-			mcpMethod: "tools/call", mcpName: "get_weather", body: callToolBody, logLevel: slog.LevelInfo,
+			mcpMethod: "tools/call", mcpName: "target-0__get_weather", body: callToolBody, logLevel: slog.LevelInfo,
 			transport: modelLogTransport{forwardError: privateError},
 			want: mcpLogRecord{
 				Level: "ERROR", Code: 502, ListenerPort: 8080, Entry: entry, Route: route,
-				MCPMethod: "tools/call", MCPName: "get_weather", Reason: "MCP_FORWARD_FAILED",
+				MCPMethod: "tools/call", MCPName: "target-0__get_weather", Reason: "MCP_FORWARD_FAILED",
 			},
 			wantBack: backend,
 		},
@@ -99,11 +99,10 @@ func TestMCPRequestLogging(t *testing.T) {
 				Level: "DEBUG", Code: 400, ListenerPort: 8080, Entry: entry, Route: route,
 				Reason: "MCP_HEADER_MISMATCH",
 			},
-			wantBack: backend,
 		},
 		{
 			name: "origin rejected", method: http.MethodPost, path: "/mcp", port: "8080",
-			origin: "https://evil.example", mcpMethod: "tools/call", mcpName: "get_weather", body: callToolBody, logLevel: slog.LevelDebug,
+			origin: "https://evil.example", mcpMethod: "tools/call", mcpName: "target-0__get_weather", body: callToolBody, logLevel: slog.LevelDebug,
 			want: mcpLogRecord{
 				Level: "DEBUG", Code: 403, ListenerPort: 8080, Entry: entry, Reason: "MCP_ORIGIN_FORBIDDEN",
 			},
@@ -116,12 +115,12 @@ func TestMCPRequestLogging(t *testing.T) {
 		},
 		{
 			name: "invalid entry", method: http.MethodPost, path: "/mcp", port: "invalid",
-			mcpMethod: "tools/call", mcpName: "get_weather", body: callToolBody, logLevel: slog.LevelDebug,
+			mcpMethod: "tools/call", mcpName: "target-0__get_weather", body: callToolBody, logLevel: slog.LevelDebug,
 			want: mcpLogRecord{Level: "DEBUG", Code: 400, Reason: "INVALID_MCP_ENTRY"},
 		},
 		{
 			name: "missing request identity", method: http.MethodPost, path: "/mcp", port: "8080",
-			mcpMethod: "tools/call", mcpName: "get_weather", body: callToolBody, missingID: true, logLevel: slog.LevelInfo,
+			mcpMethod: "tools/call", mcpName: "target-0__get_weather", body: callToolBody, missingID: true, logLevel: slog.LevelInfo,
 			transport: modelLogTransport{contentType: "application/json", body: `{"jsonrpc":"2.0","id":1,"result":{}}`},
 			want:      mcpLogRecord{Code: 200},
 		},

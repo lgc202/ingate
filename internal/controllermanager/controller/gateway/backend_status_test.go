@@ -3,6 +3,8 @@ package gateway
 import (
 	"context"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -12,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
@@ -182,4 +185,112 @@ func assertBackendCondition(
 	if other := meta.FindStatusCondition(conditions, "Other"); other == nil || other.Reason != "Preserved" {
 		t.Errorf("%T %s Other condition = %+v, want Preserved", backend, backend.GetName(), other)
 	}
+}
+
+func TestMCPRoutePublishesHealthyTargetsWithUnresolvedSiblings(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fixtures := authenticatedFixtures()
+		first := fixtures.mcpBackends.Items[0].DeepCopy()
+		second := first.DeepCopy()
+		second.Name = "jira-service"
+		second.Spec.Path = new("/jira")
+		second.Spec.BackendRef.Name = "jira-network"
+		second.Spec.SecurityPolicy.APIKey.SecretRef.Name = "jira-key"
+		network := fixtures.backends.Items[0].DeepCopy()
+		network.Name = "jira-network"
+		secret := fixtures.secrets.Items[0].DeepCopy()
+		secret.Name = "jira-key"
+		fixtures.backends.Items = append(fixtures.backends.Items, *network)
+		fixtures.secrets.Items = append(fixtures.secrets.Items, *secret)
+		fixtures.mcpBackends.Items = append(fixtures.mcpBackends.Items, *second)
+		route := &fixtures.mcpRoutes.Items[0]
+		route.Generation, route.UID = 4, "aggregate"
+		route.Spec.BackendRefs = []gatewayv1alpha1.MCPBackendReference{
+			{Name: first.Name, ToolPrefix: "github", Tools: []string{"search"}},
+			{Name: second.Name, ToolPrefix: "jira"},
+		}
+
+		source, producers := newCompilationTestSource(t, fixtures)
+		startCompilationTestSource(t, source)
+		synctest.Wait()
+		apiClient := aiResourceClient(t, fixtures)
+		reconciler := New(apiClient, aiPublisherStub{
+			publisherFunc: func(context.Context, dataplane.Config) error { return nil },
+			publishAI:     func(context.Context, aidataplane.Config) error { return nil },
+		})
+		reconciler.sources = source
+
+		check := func(reason string, endpoint bool) *aidataplanev1.Resource {
+			t.Helper()
+			if _, err := reconciler.Reconcile(t.Context(), sharedRequest()); err != nil {
+				t.Fatalf("Reconcile(%s): %v", reason, err)
+			}
+
+			resource := reconciler.aiResources.sources["mcp/team-a/tools"].resource
+			targets := resource.GetMcpRoute().GetTargets()
+			if len(targets) != 2 || targets[0].ToolPrefix != "github" || targets[1].ToolPrefix != "jira" ||
+				!slices.Equal(targets[0].AllowedTools, []string{"search"}) || targets[0].GetEndpoint() == nil {
+				t.Fatalf("MCP targets = %v, want ordered github/jira and healthy github endpoint", targets)
+			}
+
+			if (targets[1].GetEndpoint() != nil) != endpoint || (targets[1].GetUnavailable() != nil) == endpoint {
+				t.Errorf("jira endpoint presence = %t, want %t", targets[1].GetEndpoint() != nil, endpoint)
+			}
+
+			if endpoint && (targets[1].GetEndpoint().GetBackendPath() != "/jira" ||
+				targets[1].GetEndpoint().GetTargetName() == targets[0].GetEndpoint().GetTargetName()) {
+				t.Error("jira target did not preserve its own path and content-addressed network target")
+			}
+
+			var stored gatewayv1alpha1.MCPRoute
+			if err := apiClient.Get(t.Context(), client.ObjectKeyFromObject(route), &stored); err != nil {
+				t.Fatalf("get MCPRoute: %v", err)
+			}
+
+			if len(stored.Status.Parents) != 1 {
+				t.Fatalf("MCPRoute parent statuses = %v, want one", stored.Status.Parents)
+			}
+
+			condition := meta.FindStatusCondition(stored.Status.Parents[0].Conditions, "ResolvedRefs")
+			if condition == nil || condition.Reason != reason || condition.ObservedGeneration != route.Generation ||
+				(condition.Status == metav1.ConditionTrue) != (reason == "ResolvedRefs") {
+				t.Errorf("MCPRoute ResolvedRefs = %+v, want reason %s for generation %d", condition, reason, route.Generation)
+			} else if reason != "ResolvedRefs" && !strings.Contains(condition.Message, second.Name) {
+				t.Errorf("MCPRoute ResolvedRefs message = %q, want affected backend %q", condition.Message, second.Name)
+			}
+
+			return resource
+		}
+
+		initial := check("ResolvedRefs", true)
+		secretEvents := producers[reflect.TypeFor[*corev1.Secret]()]
+		secretEvents.Delete(secret)
+		synctest.Wait()
+		withoutSecret := check("SecretNotFound", true)
+		if withoutSecret != initial || reconciler.aiResources.sources["authentication/team-a/jira-key"].resource != nil {
+			t.Error("credential deletion changed the MCP route resource or kept the missing Authentication")
+		}
+
+		networkEvents := producers[reflect.TypeFor[*gatewayv1alpha1.Backend]()]
+		invalid := secret.DeepCopy()
+		invalid.Type = corev1.SecretTypeTLS
+		secretEvents.Add(invalid)
+		synctest.Wait()
+		check("InvalidSecret", true)
+
+		secretEvents.Modify(secret)
+		networkEvents.Delete(network)
+		synctest.Wait()
+		check("BackendNotFound", false)
+
+		mcpEvents := producers[reflect.TypeFor[*gatewayv1alpha1.MCPBackend]()]
+		networkEvents.Add(network)
+		mcpEvents.Delete(second)
+		synctest.Wait()
+		check("MCPBackendNotFound", false)
+
+		mcpEvents.Add(second)
+		synctest.Wait()
+		check("ResolvedRefs", true)
+	})
 }

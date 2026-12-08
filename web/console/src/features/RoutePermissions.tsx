@@ -138,7 +138,7 @@ export function RoutePermissions(
         ) : (
           <MCPRouteAccess
             namespace={props.route.namespace}
-            backendName={props.route.backendRefs?.[0]?.name ?? ''}
+            backendRefs={props.route.backendRefs ?? []}
             grants={props.route.authentication?.grants ?? []}
             onSave={(grants) => save({ mode: 'CLIENT_AUTH_MODE_REQUIRED', grants })}
           />

@@ -273,7 +273,7 @@ func TestRouteBackendNameSearchHTTP(t *testing.T) {
 			name:      "mcp-routes",
 			path:      "/api/admin/v1/namespaces/team-a/mcp-routes",
 			table:     "mcproutes",
-			condition: "mcp_backend_name = ?",
+			condition: "JSON_CONTAINS(backend_refs, JSON_OBJECT('name', ?))",
 			backend:   "mcpbackend-tools",
 		},
 	}

@@ -113,7 +113,7 @@ CREATE TABLE mcproutes (
     display_name LONGTEXT NOT NULL COMMENT 'MCP 路由名称',
     parents JSON NOT NULL COMMENT '网关引用配置',
     path VARCHAR(1024) NOT NULL COMMENT '入口 MCP 路径',
-    mcp_backend_name VARCHAR(253) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'MCP 服务标识',
+    backend_refs JSON NOT NULL COMMENT 'MCP 服务引用配置',
     authentication JSON NULL COMMENT '调用方鉴权模式和路由授权',
     version VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '对象版本，用于并发更新校验',
     created_at DATETIME(6) NOT NULL COMMENT 'MCP 路由创建时间',

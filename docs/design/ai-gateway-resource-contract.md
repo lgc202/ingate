@@ -8,7 +8,7 @@
 
 ## 摘要
 
-我们按已确认关系设计 Gateway、HTTPRoute、ModelRoute、AIBackend、MCPRoute、Backend。三种路由通过 `parentRefs` 绑定 Gateway；HTTPRoute 和 MCPRoute 直接引用 Backend，ModelRoute 引用 AIBackend，AIBackend 再引用 Backend。Backend 管理网络目标，AIBackend 管理模型服务契约，ModelRoute 管理模型入口与目标映射。
+三种路由通过 `parentRefs` 绑定 Gateway。HTTPRoute 直接引用 Backend，ModelRoute 经 AIBackend 引用 Backend，MCPRoute 经 MCPBackend 引用 Backend。Backend 管理网络目标，AIBackend 管理模型服务，MCPBackend 管理 MCP 服务。
 
 项目没有旧方案兼容压力，Route、Upstream 已替换为 HTTPRoute、Backend，不保留同义的兼容 API。普通 HTTP 路径匹配、端点权重、资源版本并发控制、异步管理查询继续保留。模型/MCP 的资源、管理、编译与代理已接通；共用网络层支持上游 TLS，配置通过资源级 Delta ADS 下发。
 
@@ -132,7 +132,7 @@ rules:
 
 官方 version 对 OpenAI 被忽略。首版不开放 `schema.version`，避免保存一个不生效的配置；实际增加 AzureOpenAI 等提供商时再采用它的原义，不用 `/v1` 充当提供商版本。也不加入 header/body mutation、providerOptions 或模型列表字段。
 
-schema 定义上游 API 格式，客户端操作由运行实现的标准路径决定。资源能被保存不表示请求已经能转发；模型创建与 MCP 单后端代理已接入数据面，具体操作范围见运行设计；真实服务的操作能力、认证与 TLS 部署仍须单独核对。
+schema 定义上游 API 格式，客户端操作由运行实现的标准路径决定。资源能被保存不表示请求已经能转发；模型创建与 MCP 工具聚合已接入数据面，具体操作范围见运行设计；真实服务的操作能力、认证与 TLS 部署仍须单独核对。
 
 已按 [0018](../decisions/0018-upstream-api-key.md) 确认 BackendSecurityPolicy，通过 targetRefs 附着 AIBackend，分别管理 API 契约和访问身份。它不是第四类路由，也不改变已确认引用关系。凭据权限、轮转和撤销本就具有独立生命周期，因此不再以「暂时减少资源」为理由把认证写死进 AIBackend。
 
@@ -169,24 +169,20 @@ AIBackend 可被多条 ModelRoute 使用，也可访问该服务提供的多个�
 
 模型操作确定后，只接受该操作支持的方法。非法请求体、缺失模型、未匹配且没有 catch-all 的模型，以及不支持的操作按该输入 API 的错误格式返回，不伪造一套所有提供商通用的响应 body。错误码、usage、工具调用和 SSE 事件需随协议实现一起定稿。
 
-### MCPRoute 直接引用 Backend，并在引用上定义服务访问参数
+### MCPRoute 引用 MCPBackend 并定义对外工具名
 
-| 字段 | 拟定行为 |
+| 字段 | 行为 |
 | --- | --- |
-| spec.displayName | 沿用已有资源的展示名称契约 |
-| spec.parentRefs | Gateway/Listener 绑定 |
-| spec.path | MCP 的精确入口路径，省略为 `/mcp`，沿用官方默认值 |
-| spec.backendRefs[].name | 第一切片只引用一个 Backend，采用单后端代理模式 |
-| spec.backendRefs[].path | MCP 上游端点路径，省略为 `/mcp`；沿用官方默认值，不从客户端拼接任意目标 URL |
-| spec.authentication | 可选，要求有效调用密钥并按调用方授权整条路由或指定工具。参见 [调用方与路由授权](consumer-virtual-api-key.md) |
+| spec.parentRefs | Gateway 和 Listener 绑定 |
+| spec.path | MCP 的精确入口路径，省略时使用 `/mcp` |
+| spec.backendRefs[].name | 引用同命名空间的 MCPBackend，支持 1 到 16 个 |
+| spec.backendRefs[].toolPrefix | 每个引用必填，长度 1 到 32，同路由内唯一。工具对外使用 `<toolPrefix>__<upstreamToolName>` |
+| spec.backendRefs[].tools | 可选上游工具白名单，使用工具原名。拼接前缀后的名称最多 128 个字符 |
+| spec.authentication | 可选调用方鉴权。工具级授权使用对外工具名，详见 [调用方与路由授权](consumer-virtual-api-key.md) |
 
-安全设计确认后采用官方引用内的 `securityPolicy` 位置；本次基础资源字段不开放该字段，也不放置未实现的空安全对象。路由和后端路径采用可选字段：只对省略值默认 `/mcp`，显式空字符串拒绝；路径必须是绝对路径、不含 query/fragment，最大 1024 字符沿用官方 MCP 字段限制。入口采用精确匹配，不对路径做未经确认的尾斜杠改写。
+上游端点路径和认证由 MCPBackend 定义。入口路径和上游路径均在省略时默认 `/mcp`，必须为不含查询参数或片段的绝对路径，长度上限为 1024 字符。
 
-MCPRoute 不经过 AIBackend，因为它不需要模型 API schema 转换。首个切片限定远程 Streamable HTTP，不启动 stdio 命令；协议版本是 SDK/客户端/后端的运行兼容契约，暂不新增每路由 protocol.transport/versions 配置。单后端透明代理也要覆盖所选版本的正常请求、通知、流式响应、取消与协议错误，不能仅实现 tools/call 或丢弃自己暂时不解析的合法方法。
-
-这里的透明指保留所选版本的协议交互，不表示透传客户端身份。Origin 的允许范围、协议版本协商、对应版本要求的元数据一致性校验和必要 Header 的转发属于 MCP 切片的强制契约；在协议与客户端选择后逐项确定，不用一个普通 HTTP 反向代理测试替代。
-
-MCP 实现版本必须在开发前明确选择，并记录能力矩阵。本轮查阅的 [2026-07-28 Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)已取消协议级会话和 GET 流端点；但 Agent Router v1.2.0 的 POST 主入口仍只调用 legacy 分支，modern 代码尚未接通，不能把 SDK 含有类型或分支当成发布网关端到端支持。没有旧 Ingate API 兼容压力，不等于外部客户端版本可以忽略；当前代码已选择 2026-07-28 单后端 POST 子集，具体约束见[运行契约](ai-model-operations-and-deployment.md#首版-mcpstreamable-http2026-07-28)；客户端与后端互操作仍需验证。
+单后端与多后端共用工具命名空间。添加后端时保留已有前缀，客户端工具名与既有授权条目继续有效。运行时支持 MCP 2026-07-28 Streamable HTTP 的 `server/discover`、`ping`、`tools/list` 和 `tools/call`。详见 [MCP 路由聚合设计](mcp-route-aggregation.md) 与[运行契约](ai-model-operations-and-deployment.md#首版-mcpstreamable-http2026-07-28)。
 
 ### 首个资源切片的校验与状态边界
 
@@ -202,7 +198,7 @@ MCP 实现版本必须在开发前明确选择，并记录能力矩阵。本轮�
 | ModelRoute.rules[].matches | 可省略或为空；最多 128 项，列表保留顺序 | 沿用官方形状及上界；空值为 catch-all |
 | ModelRoute 的单个 match | 可为空；非空时只有一个 `x-ai-eg-model` Exact Header 条件，value 非空 | 首版只支持模型精确匹配，不因沿用 headers 而开放任意 Header 或正则 |
 | ModelRoute.rules[].backendRefs | 恰好一个 AIBackend 名称；override 省略或空值表示保留请求模型名 | 官方覆盖语义；单目标是已选范围，不把 Backend 端点权重搬到这里 |
-| MCPRoute.backendRefs | 恰好一个 Backend 名称；入口及上游 path 省略值为 `/mcp`，长度上界 1024 | 官方字段及默认值；单目标和显式空路径拒绝是项目子集 |
+| MCPRoute.backendRefs | 1 到 16 个不重复的 MCPBackend。每个引用必填同路由内唯一的工具前缀 | 路由通过前缀区分后端工具 |
 
 对已声明字段的未支持枚举或集合数量必须返回明确校验错误，不能接受后只取第一项或忽略。未声明的字段另按原生 API 与 Admin 协议的实际解码契约处理，并验证客户端的严格校验方式；不在本次资源追加中悄悄改变整个 API Server 的未知字段策略，也不把 OpenAPI 描述存在当成严格校验已经生效。
 
@@ -283,7 +279,7 @@ spec:
 
 当前调用方在已开放的标准模型接口发送 `model=coding`，匹配第一条规则并将上游模型覆盖为 `code-v2`；`model=summary` 使用同一 AIBackend 和 Backend，只覆盖为 `text-v3`。这份 ModelRoute 不绑定 Chat 或 Responses，也不声明客户端 schema；操作由标准路径决定。示例没有凭据；TLS 字段的本地实现见文末，真实握手、提供商认证和公网部署尚未验收。
 
-HTTPRoute 和 MCPRoute 的引用分别如下；被引用 Backend 需另行定义，它们不使用上面的模型账号：
+HTTPRoute 和 MCPRoute 分别引用网络 Backend 和 MCPBackend。两种后端均需另行定义。
 
 ```yaml
 # HTTPRoute.spec
@@ -299,14 +295,14 @@ rules:
 ```
 
 ```yaml
-# MCPRoute.spec；当前代理仅支持已选版本的单后端 POST 子集
+# MCPRoute.spec
 parentRefs:
   - name: public
     sectionName: api
 path: /mcp
 backendRefs:
-  - name: tools-network
-    path: /mcp
+  - name: github-tools
+    toolPrefix: github
 ```
 
 ## 裁决：网络入口与协议规则分两层处理
@@ -373,7 +369,7 @@ backendRefs:
 
 我们需要区分三类身份：Admin API 管理员、AI/MCP 客户端、模型/MCP 上游账号。管理员 Session 不在数据面复用；后端 TLS 身份也不等同于提供商 APIKey。
 
-模型认证采用附着 AIBackend 的 BackendSecurityPolicy，MCPRoute 后端引用上的 securityPolicy 保留为待独立确认的候选。无策略表示匿名访问配置，客户端身份透传仍需独立契约；有认证要求的服务须在运行时凭据注入完成后接入。
+上游模型与 MCP 服务分别在 AIBackend 和 MCPBackend 配置认证。路由按选中的后端注入上游凭据。
 
 当前已接入原生 Secret 与 BackendSecurityPolicy 的资源存储，以及标准存储加密、认证和委托鉴权配置链。引用解析、策略冲突、认证资源编译、受保护 ADS 与运行时注入在后续阶段实现，见 [上游凭据设计](ai-credentials-and-runtime-config.md)。
 
@@ -394,7 +390,7 @@ PUT 带 `version`，不允许改资源名；Repository 获取当前对象、核�
 | 备选方案 | 本稿选择与代价 |
 | --- | --- |
 | ModelRoute 直接指向网络 Backend | 已确认不采用；模型服务契约独立复用。多了引用校验和删除影响，Controller 在编译时解析，不增加数据面 API 查询跳数 |
-| 给 MCP 再增加一层 MCPBackend | 当前不采用；单后端服务参数放在 MCPRoute 的后端引用上。未来出现独立复用需求时再评审，不能为名称对称增加资源 |
+| 将 MCP 服务定义放在路由中 | 当前使用独立 MCPBackend，多个路由可以复用同一服务的上游路径与认证 |
 | 直接采用 Kubernetes Gateway API 全量类型与行为 | 当前采用自有 Group 和明确子集；Namespace 作用域已确认，不额外引入 GatewayClass/Service 管理；必须公开差异，不能宣称兼容认证 |
 | 所有策略都内联或都独立附着 | 不作统一规定；TLS 沿用 Envoy Gateway 内联子集，模型认证采用独立 BackendSecurityPolicy，MCP 认证的引用内 securityPolicy 待独立确认。按独立权限/生命周期选择，不建立泛型 Policy 系统 |
 | 仍让每条路由只含一个父入口、一个匹配 | 本稿用 parent/rule/match 结构，按 parent 的标准 Conditions 表达附着、接纳和引用结果，不发明逐规则 status 协议 |
@@ -423,8 +419,8 @@ PUT 带 `version`，不允许改资源名；Repository 获取当前对象、核�
 分别维护依赖；发布前检查异步集合收敛，按最新期望生成 Envoy 与 AI Proxy 的命名资源。
 失败不把部分输入当空配置；细节与复杂度边界见[增量设计](control-plane-incremental-design.md)。
 
-Gateway 和 HTTPRoute 当前由协调器写回已观测的接纳与引用结果；AIBackend、ModelRoute、MCPRoute
-虽有 status 结构及子资源，但尚未实现完整状态协调。保存成功、控制面发布、代理 ACK 和后端可用
+Gateway 和 HTTPRoute 由协调器写回已观测的接纳与引用结果。MCPRoute 的 `ResolvedRefs` 反映所有
+已声明的 MCPBackend、网络 Backend 与凭据是否解析成功，并报告首个异常后端。保存成功、控制面发布、代理 ACK 和后端可用
 不能合并为一个“已生效”状态。
 
 ## 验证与未实施范围
@@ -435,20 +431,23 @@ MySQL 事务、Namespace 自动清理、真实 Envoy 转发与 TLS、跨进程�
 不能用 sqlmock 或 protobuf 检查替代。
 
 入口 HTTPS 的证书引用和分发见 [0020](../decisions/0020-gateway-https.md)。跨 Namespace 授权
-和多目标协议路由仍是独立设计范围。当前 MCP 版本已固定，但外部客户端兼容性
+和模型多目标协议路由仍是独立设计范围。当前 MCP 版本已固定，但外部客户端兼容性
 尚未验收。不采用历史全局实例确认、每请求整份 revision 相等或双版本发布候选。
 不提供未测量的 QPS、容量或撤销时限承诺。
 
 ## MCP 首版运行边界（2026-10-16）
 
 MCPRoute 已接入资源编译、Delta ADS Loader、单次配置消费、受保护 UDS 与 Envoy 静态出口。
-资源保持单 Backend，path 与 backendPath 保留显式尾斜杠。受保护路由可为各调用方限定工具范围。
+入口和上游路径保留显式尾斜杠。MCPRoute 可引用多个 MCPBackend，各目标独立解析网络出口与凭据。
+单目标省略工具前缀时保留透传。聚合路由按前缀暴露工具，并按调用方授权过滤暴露名。
+详见 [MCP 路由聚合设计](mcp-route-aggregation.md)。
 采用 2026-07-28 Streamable HTTP，只转发 POST。命中 MCP 精确路径后，其他方法返回
 405/Allow: POST。已启用模型路由的 Listener/Host 内，MCP 与模型创建路径重叠会使编译失败并保留有效配置。
 模型列表的 GET 与 MCP 的 POST 可共用 `/v1/models`。同路径 MCP 候选沿原有排序，失效首选不回退。
 协议校验、Origin、通知/SSE、源码依据及实际验证边界见
 [模型与 MCP 部署设计](ai-model-operations-and-deployment.md#首版-mcpstreamable-http2026-07-28)。
-当前代理不管理 legacy 会话、stdio、聚合、工具执行或上游凭据。调用方密钥由路由入口验证，上游 TLS 的本地实现见下一节。
+调用方密钥由路由入口验证。AI Proxy 从独立的 Authentication 资源取得上游凭据，
+工具由各目标 MCP 服务执行。上游 TLS 的本地实现见下一节。
 
 ## 上游 TLS 首版
 

@@ -1,31 +1,34 @@
 import { useState } from 'react';
-
-const maxTools = 128;
-const toolNamePattern = /^[A-Za-z0-9_.-]{1,128}$/;
+import { isMCPToolName, maxMCPToolNameLength, maxMCPTools } from '../domain/mcpRoute';
 
 export function MCPToolPicker({
   names,
   selected,
   loading,
-  error,
+  errors = [],
   canLoad,
+  emptyMessage = '选择 MCP 服务后可加载工具目录。',
+  maxNameLength = maxMCPToolNameLength,
   onRefresh,
   onChange,
 }: {
   names: string[];
   selected: string[];
   loading: boolean;
-  error?: string;
+  errors?: string[];
   canLoad: boolean;
-  onRefresh: () => void;
+  emptyMessage?: string;
+  maxNameLength?: number;
+  onRefresh?: () => void;
   onChange: (names: string[]) => void;
 }) {
   const [search, setSearch] = useState('');
   const [showManual, setShowManual] = useState(false);
   const [manualName, setManualName] = useState('');
   const nameToAdd = manualName.trim();
-  const atLimit = selected.length >= maxTools;
-  const canAdd = toolNamePattern.test(nameToAdd) && !selected.includes(nameToAdd) && !atLimit;
+  const atLimit = selected.length >= maxMCPTools;
+  const validName = isMCPToolName(nameToAdd) && nameToAdd.length <= maxNameLength;
+  const canAdd = validName && !selected.includes(nameToAdd) && !atLimit;
   const query = search.trim().toLowerCase();
   const chosen = new Set(selected);
   const available = new Set(names);
@@ -62,18 +65,24 @@ export function MCPToolPicker({
             if (event.key === 'Enter') event.preventDefault();
           }}
         />
-        <button
-          type="button"
-          className="button small"
-          disabled={!canLoad || loading}
-          onClick={onRefresh}
-        >
-          {error ? '重试' : '刷新'}
-        </button>
+        {onRefresh && (
+          <button
+            type="button"
+            className="button small"
+            disabled={!canLoad || loading}
+            onClick={onRefresh}
+          >
+            {errors.length ? '重试' : '刷新'}
+          </button>
+        )}
       </div>
       {loading && <p role="status">正在加载工具目录…</p>}
-      {error && <p role="alert">{error}</p>}
-      {!canLoad && <p>选择目标服务并填写上游 MCP 路径后可加载目录。</p>}
+      {errors.map((error) => (
+        <p className="error" role="alert" key={error}>
+          {error}
+        </p>
+      ))}
+      {!canLoad && <p>{emptyMessage}</p>}
       {visible.length ? (
         <div className="model-checklist">
           {visible.map((name) => {
@@ -96,7 +105,7 @@ export function MCPToolPicker({
                   }
                 />
                 <span className="mono">{name}</span>
-                {canLoad && !loading && !error && !available.has(name) && (
+                {canLoad && !loading && !errors.length && !available.has(name) && (
                   <small className="muted">未在目录中</small>
                 )}
               </label>
@@ -104,7 +113,9 @@ export function MCPToolPicker({
           })}
         </div>
       ) : (
-        canLoad && !loading && !error && <p>{query ? '没有匹配的工具。' : '工具目录为空。'}</p>
+        canLoad &&
+        !loading &&
+        !errors.length && <p>{query ? '没有匹配的工具。' : '工具目录为空。'}</p>
       )}
       {showManual ? (
         <>
@@ -112,7 +123,7 @@ export function MCPToolPicker({
             <input
               aria-label="手填工具名"
               placeholder="填写工具的准确名称"
-              maxLength={128}
+              maxLength={maxNameLength}
               spellCheck={false}
               value={manualName}
               onChange={(event) => setManualName(event.target.value)}
@@ -127,8 +138,8 @@ export function MCPToolPicker({
               添加
             </button>
           </div>
-          {nameToAdd && !toolNamePattern.test(nameToAdd) && (
-            <p role="alert">工具名只能包含字母、数字、下划线、连字符和点。</p>
+          {nameToAdd && !validName && (
+            <p role="alert">请输入 1 到 {maxNameLength} 个字母、数字、下划线、连字符或点。</p>
           )}
           {selected.includes(nameToAdd) && <p>该工具已选。</p>}
         </>

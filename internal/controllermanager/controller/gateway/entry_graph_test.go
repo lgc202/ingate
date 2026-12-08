@@ -219,7 +219,7 @@ func TestEntryPublicationDoesNotExposeCachedStorage(t *testing.T) {
 		*ai.Listeners[0].Hosts[0].Hostname = "mutated"
 		ai.Listeners[0].Hosts[0].ModelRoutes[0].Headers[0].Value = "mutated"
 		*ai.Listeners[0].Hosts[0].ModelRoutes[0].BackendName = "mutated"
-		*ai.Listeners[0].Hosts[0].MCPRoutes[0].BackendName = "mutated"
+		ai.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendName = "mutated"
 		*ai.Backends[0].ModelNameOverride = "mutated"
 		ai.NetworkBackends[0].Endpoints[0].Address = "mutated"
 

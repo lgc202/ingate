@@ -1,3 +1,4 @@
+import { exposedMCPToolName } from '../domain/mcpRoute';
 import { listenerProtocol } from '../domain/resources';
 import { useEffect, useId, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
@@ -646,15 +647,39 @@ function MCPRouteDrawerBody({ namespace, route }: { namespace: string; route: MC
             <span>入口路径</span>
             <strong className="mono">{route.path ?? '/mcp'}</strong>
           </div>
-          {route.backendRefs?.map((ref) => (
-            <div className="kv-row" key={ref.name}>
-              <span>MCP 服务</span>
-              <strong>
-                <ResourceName namespace={namespace} kind="mcp-backends" name={ref.name} />
-              </strong>
-            </div>
-          ))}
         </div>
+        <ul className="mcp-backend-refs mcp-backend-details">
+          {route.backendRefs?.map((ref) => (
+            <li className="mcp-backend-ref kv-list" key={ref.name}>
+              <div className="kv-row">
+                <span>MCP 服务</span>
+                <strong>
+                  <ResourceName namespace={namespace} kind="mcp-backends" name={ref.name} />
+                </strong>
+              </div>
+              <div className="kv-row">
+                <span>工具前缀</span>
+                <strong>{ref.toolPrefix ? <code>{ref.toolPrefix}</code> : '待配置'}</strong>
+              </div>
+              <div className="kv-row">
+                <span>暴露工具</span>
+                <strong>
+                  {ref.toolPrefix ? (
+                    <code>
+                      {ref.tools?.length
+                        ? ref.tools
+                            .map((tool) => exposedMCPToolName(ref.toolPrefix, tool))
+                            .join('、')
+                        : exposedMCPToolName(ref.toolPrefix, '<工具名>')}
+                    </code>
+                  ) : (
+                    '待配置'
+                  )}
+                </strong>
+              </div>
+            </li>
+          ))}
+        </ul>
       </section>
     </>
   );

@@ -12,10 +12,11 @@ import (
 
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/aiconfig"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/configtest"
+	"github.com/lgc202/ingate/internal/aiproxy/pkg/mcpprotocol"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
-const testMCPBody = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
+const testMCPBody = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"target-0__get_weather","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
@@ -27,14 +28,14 @@ type countedBody struct {
 func TestForwardSendsPreparedRequest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		service, _ := runTestService(t, fixtureConfig(t))
-		body := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_weather","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`)
+		body := []byte(testMCPBody)
 		original := bytes.Clone(body)
 		headers := http.Header{
 			"Content-Type":           {"application/json"},
 			"Accept":                 {"application/json, text/event-stream"},
 			"Mcp-Protocol-Version":   {"2026-07-28"},
 			"Mcp-Method":             {"tools/call"},
-			"Mcp-Name":               {"get_weather"},
+			"Mcp-Name":               {"target-0__get_weather"},
 			"Mcp-Param-Region":       {"us-west1"},
 			"Origin":                 {"https://gateway.example.com"},
 			"Authorization":          {"private credential"},
@@ -54,14 +55,19 @@ func TestForwardSendsPreparedRequest(t *testing.T) {
 		}
 
 		if route.RouteName != "team-a/tools" || route.BackendName != "team-a/tools-network" ||
-			route.MCPMethod != "tools/call" || route.MCPName != "get_weather" {
-			t.Errorf("Forward(tools/call) route = %+v, want tools route/backend and tools/call get_weather", route)
+			route.MCPMethod != "tools/call" || route.MCPName != "target-0__get_weather" {
+			t.Errorf("Forward(tools/call) route = %+v, want tools route/backend and tools/call target-0__get_weather", route)
 		}
 
 		data := readResponse(t, response)
 
-		if string(data) != string(original) {
-			t.Errorf("Forward() body = %s, want unchanged %s", data, original)
+		message, err := mcpprotocol.ParseMessage(testUpstreamMCPHeaders(), data)
+		if err != nil || message.Name != "get_weather" || string(message.ID) != "1" {
+			t.Errorf("Forward() body = %s (%v), want upstream tool name and original ID", data, err)
+		}
+
+		if name := response.Header.Get("X-Test-Header-Mcp-Name"); name != "get_weather" {
+			t.Errorf("Forward() outbound Mcp-Name = %q, want get_weather", name)
 		}
 
 		if response.Header.Get("X-Test-Method") != http.MethodPost || response.Header.Get("X-Test-Path") != "/stream" {
@@ -144,9 +150,10 @@ func TestForwardDoesNotFallThroughUnavailableBackend(t *testing.T) {
 		compiled := cloneTestConfig(t, config)
 		fallback := compiled.Listeners[0].Hosts[0].MCPRoutes[0]
 		fallback.Name = "team-a/fallback"
-		fallback.BackendPath = "/fallback"
+		fallback.Targets = []aidataplane.MCPRouteTarget{fallback.Targets[0]}
+		fallback.Targets[0].BackendPath = "/fallback"
 		compiled.Listeners[0].Hosts[0].MCPRoutes = append(compiled.Listeners[0].Hosts[0].MCPRoutes, fallback)
-		compiled.Listeners[0].Hosts[0].MCPRoutes[0].BackendName = new("")
+		compiled.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0] = aidataplane.MCPRouteTarget{}
 		*config = *compiled
 		service, _ := runTestService(t, config)
 		service.client.Transport = rejectUnexpectedRequest(t)
@@ -156,7 +163,7 @@ func TestForwardDoesNotFallThroughUnavailableBackend(t *testing.T) {
 			Method: http.MethodPost, Path: "/mcp", Header: testMCPHeaders(), Body: []byte(testMCPBody),
 		})
 
-		if response != nil || route.RouteName != "team-a/tools" || !errors.Is(err, ErrUnavailable) || !errors.Is(err, aiconfig.ErrMCPBackendUnavailable) {
+		if response != nil || route.RouteName != "team-a/tools" || !errors.Is(err, ErrUnavailable) {
 			t.Errorf("Forward(unavailable backend) = (%v, %+v, %v), want backend error with matched route without fallback", response, route, err)
 		}
 	})
@@ -179,7 +186,7 @@ func TestForwardConfigurationChanges(t *testing.T) {
 		readResponse(t, previous)
 
 		compiled := cloneTestConfig(t, config)
-		compiled.Listeners[0].Hosts[0].MCPRoutes[0].BackendPath = "/v2/stream"
+		compiled.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendPath = "/v2/stream"
 		compiled.NetworkBackends[1].Endpoints[0].Address = "tools-v2.internal.example"
 		*config = *compiled
 		source.Publish(t, *config)
@@ -213,7 +220,7 @@ func TestForwardConfigurationChanges(t *testing.T) {
 
 func TestForwardBeforeConfigurationAndCancelled(t *testing.T) {
 	loader := aiconfig.NewLoader(nil, "test", slog.Default())
-	service := New(loader, &http.Client{Transport: rejectUnexpectedRequest(t)})
+	service := New(loader, &http.Client{Transport: rejectUnexpectedRequest(t)}, slog.New(slog.DiscardHandler))
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
@@ -293,7 +300,7 @@ func TestForwardKeepsCapturedTargetDuringConfigurationUpdate(t *testing.T) {
 		config := fixtureConfig(t)
 		service, source := runTestService(t, config)
 		compiled := cloneTestConfig(t, config)
-		compiled.Listeners[0].Hosts[0].MCPRoutes[0].BackendPath = "/updated"
+		compiled.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendPath = "/updated"
 		compiled.NetworkBackends[1].Endpoints[0].Address = "tools-v2.internal.example"
 		*config = *compiled
 		var previousTarget string
@@ -396,7 +403,7 @@ func runTestService(t *testing.T, config *aidataplane.Config) (*Service, *config
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), ContentLength: int64(len(body)), Header: headers}, nil
 	})}
 
-	return New(loader, client), source
+	return New(loader, client, logger), source
 }
 
 func rejectUnexpectedRequest(t *testing.T) http.RoundTripper {
@@ -436,5 +443,16 @@ func cloneTestConfig(t *testing.T, config *aidataplane.Config) *aidataplane.Conf
 }
 
 func testMCPHeaders() http.Header {
-	return http.Header{"Mcp-Protocol-Version": {"2026-07-28"}, "Mcp-Method": {"tools/list"}}
+	return http.Header{
+		"Mcp-Name":             {"target-0__get_weather"},
+		"Mcp-Protocol-Version": {"2026-07-28"},
+		"Mcp-Method":           {"tools/call"},
+	}
+}
+
+func testUpstreamMCPHeaders() http.Header {
+	headers := testMCPHeaders()
+	headers.Set("Mcp-Name", "get_weather")
+
+	return headers
 }

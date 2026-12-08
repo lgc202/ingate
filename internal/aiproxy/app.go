@@ -123,7 +123,7 @@ func NewHTTPServer(
 
 	service := modelproxy.New(loader, client)
 	modelProxyHandler := handler.NewModelProxy(service, maxRequestBodyBytes, logger)
-	mcpService := mcpproxy.New(loader, client)
+	mcpService := mcpproxy.New(loader, client, logger)
 	mcpProxyHandler := handler.NewMCPProxy(mcpService, maxRequestBodyBytes, logger)
 
 	httpServer := server.New(listener, server.Handlers{

@@ -2922,6 +2922,60 @@ dialog::backdrop {
   color: var(--muted);
 }
 
+.mcp-backend-refs {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mcp-backend-ref {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.mcp-backend-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.mcp-backend-select > .field {
+  margin-bottom: 0;
+}
+
+.mcp-backend-select > .text-button {
+  align-self: start;
+}
+
+.mcp-backend-hint {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.mcp-backend-hint + .mcp-tool-picker {
+  margin-top: 8px;
+}
+
+.mcp-backend-details {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mcp-backend-details .kv-row > strong,
+.mcp-backend-cell {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mcp-backend-cell > code {
+  display: block;
+}
+
 .mcp-tool-picker {
   display: grid;
   gap: 8px;
@@ -2932,6 +2986,10 @@ dialog::backdrop {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
+}
+
+.mcp-tool-picker > p {
+  overflow-wrap: anywhere;
 }
 
 .mcp-tool-picker .model-check-item {

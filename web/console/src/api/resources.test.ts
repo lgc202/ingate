@@ -193,11 +193,12 @@ test('MCP 路由整条路由授权提交省略 tools，指定工具授权保留 
     namespace: 'team-a',
     displayName: '工具',
     version: '7',
+    backendRefs: [{ name: 'docs', toolPrefix: 'docs' }],
     authentication: {
       mode: 'CLIENT_AUTH_MODE_REQUIRED',
       grants: [
         { consumerName: 'whole-route-caller', tools: [] },
-        { consumerName: 'scoped-caller', tools: ['search'] },
+        { consumerName: 'scoped-caller', tools: ['docs__search'] },
       ],
     },
   };
@@ -214,7 +215,7 @@ test('MCP 路由整条路由授权提交省略 tools，指定工具授权保留 
       mode: 'CLIENT_AUTH_MODE_REQUIRED',
       grants: [
         { consumerName: 'whole-route-caller' },
-        { consumerName: 'scoped-caller', tools: ['search'] },
+        { consumerName: 'scoped-caller', tools: ['docs__search'] },
       ],
     },
   ]);
@@ -226,9 +227,10 @@ test('MCP 路由仅在提交公开访问时清空授权名单', async (t) => {
     namespace: 'team-a',
     displayName: '工具',
     version: '7',
+    backendRefs: [{ name: 'docs', toolPrefix: 'docs' }],
     authentication: {
       mode: 'CLIENT_AUTH_MODE_REQUIRED',
-      grants: [{ consumerName: 'caller', tools: ['search'] }],
+      grants: [{ consumerName: 'caller', tools: ['docs__search'] }],
     },
   };
   const draft = resourceSpec('mcp-routes', route);
@@ -244,7 +246,63 @@ test('MCP 路由仅在提交公开访问时清空授权名单', async (t) => {
   await saveResource('team-a', 'mcp-routes', draft, route);
 
   assert.deepEqual(payloads, [route.authentication, { mode: 'CLIENT_AUTH_MODE_NONE', grants: [] }]);
-  assert.deepEqual(draft.authentication.grants, [{ consumerName: 'caller', tools: ['search'] }]);
+  assert.deepEqual(draft.authentication.grants, [
+    { consumerName: 'caller', tools: ['docs__search'] },
+  ]);
+});
+
+test('创建和编辑 MCP 路由保留有序后端配置，要求前缀且省略空白名单', async (t) => {
+  const route: MCPRoute = {
+    name: 'tools',
+    namespace: 'team-a',
+    displayName: '工具',
+    version: '7',
+    backendRefs: [
+      { name: 'github', toolPrefix: 'git', tools: ['search', 'repo.list'] },
+      { name: 'docs', toolPrefix: 'docs', tools: [] },
+    ],
+  };
+  const payloads: MCPRoute[] = [];
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    payloads.push(JSON.parse(options.body as string));
+    return Response.json({ route });
+  });
+
+  await saveResource('team-a', 'mcp-routes', {
+    displayName: '文档',
+    backendRefs: [{ name: 'docs', toolPrefix: 'docs', tools: [] }],
+  });
+  await saveResource('team-a', 'mcp-routes', resourceSpec('mcp-routes', route), route);
+  await assert.rejects(
+    saveResource('team-a', 'mcp-routes', {
+      displayName: '文档',
+      backendRefs: [{ name: 'docs', toolPrefix: '' }],
+    }),
+    /第 1 个 MCP 服务.*必须填写工具前缀/,
+  );
+  await assert.rejects(
+    saveResource('team-a', 'mcp-routes', {
+      displayName: '工具',
+      backendRefs: [
+        { name: 'github', toolPrefix: 'git' },
+        { name: 'docs', toolPrefix: '' },
+      ],
+    }),
+    /第 2 个 MCP 服务.*必须填写工具前缀/,
+  );
+
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.deepEqual(
+    payloads.map(({ backendRefs }) => backendRefs),
+    [
+      [{ name: 'docs', toolPrefix: 'docs' }],
+      [
+        { name: 'github', toolPrefix: 'git', tools: ['search', 'repo.list'] },
+        { name: 'docs', toolPrefix: 'docs' },
+      ],
+    ],
+  );
+  assert.equal(payloads[1].version, '7');
 });
 
 test('版本冲突只返回错误，不隐式覆盖或自动重试', async (t) => {

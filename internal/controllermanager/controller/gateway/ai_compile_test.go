@@ -138,7 +138,7 @@ func TestCompileAIDefaults(t *testing.T) {
 	}
 
 	mcp := got.Listeners[0].Hosts[0].MCPRoutes[0]
-	if mcp.Path != "/mcp" || mcp.BackendPath != "/mcp" {
+	if mcp.Path != "/mcp" || mcp.Targets[0].BackendPath != "/mcp" {
 		t.Errorf("encodeTestAI(default MCP paths) route = %+v, want /mcp paths", mcp)
 	}
 
@@ -148,7 +148,7 @@ func TestCompileAIDefaults(t *testing.T) {
 
 	got = compiledAIConfig(t, snapshot)
 
-	if got.Backends[0].Schema.Prefix != "v2/" || got.Listeners[0].Hosts[0].MCPRoutes[0].Path != "/entry/" || got.Listeners[0].Hosts[0].MCPRoutes[0].BackendPath != "/stream/" {
+	if got.Backends[0].Schema.Prefix != "v2/" || got.Listeners[0].Hosts[0].MCPRoutes[0].Path != "/entry/" || got.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendPath != "/stream/" {
 		t.Errorf("encodeTestAI(explicit paths) = %+v, want original prefixes and trailing slashes", got)
 	}
 }
@@ -254,8 +254,7 @@ func TestCompileAIUnavailableBackends(t *testing.T) {
 			}
 
 			if tt.mcpUnavailable {
-				want.Listeners[0].Hosts[0].MCPRoutes[0].BackendName = new("")
-				want.Listeners[0].Hosts[0].MCPRoutes[0].BackendPath = "/mcp"
+				want.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0] = aidataplane.MCPRouteTarget{}
 				want.NetworkBackends = slices.DeleteFunc(want.NetworkBackends, func(backend aidataplane.NetworkBackend) bool {
 					return backend.Name == "team-a/tools-network"
 				})
@@ -449,8 +448,8 @@ func TestCompileAISharedDataPlaneAndDeterminism(t *testing.T) {
 			t.Errorf("encodeTestAI(%s) host/binding = %+v/%+v, want same-namespace references", namespace, host, binding)
 		}
 
-		if *host.MCPRoutes[0].BackendName != namespace+"/tools-network" {
-			t.Errorf("encodeTestAI(%s) MCP backend = %q, want same-namespace reference", namespace, *host.MCPRoutes[0].BackendName)
+		if host.MCPRoutes[0].Targets[0].BackendName != namespace+"/tools-network" {
+			t.Errorf("encodeTestAI(%s) MCP backend = %q, want same-namespace reference", namespace, host.MCPRoutes[0].Targets[0].BackendName)
 		}
 	}
 
@@ -510,8 +509,8 @@ func TestCompileAIUnavailableHigherPriorityRoutes(t *testing.T) {
 	}
 
 	mcp := got.Listeners[0].Hosts[0].MCPRoutes
-	if len(mcp) != 2 || mcp[0].Name != "team-a/tools" || *mcp[0].BackendName != "" ||
-		mcp[1].Name != "team-a/later" || *mcp[1].BackendName == "" {
+	if len(mcp) != 2 || mcp[0].Name != "team-a/tools" || mcp[0].Targets[0].BackendName != "" ||
+		mcp[1].Name != "team-a/later" || mcp[1].Targets[0].BackendName == "" {
 		t.Errorf("encodeTestAI(unavailable first MCP route) routes = %+v, want both candidates in creation order", mcp)
 	}
 }
@@ -535,10 +534,9 @@ func TestCompileAIInvalidInputs(t *testing.T) {
 			},
 		},
 		{
-			name: "multiple MCP targets",
+			name: "too many MCP targets",
 			change: func(snapshot *resourceFixtures) {
-				route := &snapshot.mcpRoutes.Items[0]
-				route.Spec.BackendRefs = append(route.Spec.BackendRefs, gatewayv1alpha1.MCPBackendReference{Name: "other"})
+				snapshot.mcpRoutes.Items[0].Spec.BackendRefs = make([]gatewayv1alpha1.MCPBackendReference, 17)
 			},
 		},
 		{
@@ -684,7 +682,7 @@ func aiResourceSnapshot() resourceFixtures {
 			Spec: gatewayv1alpha1.MCPRouteSpec{
 				ParentRefs:  []gatewayv1alpha1.ParentReference{{Name: "public", SectionName: "api"}},
 				Path:        new("/mcp"),
-				BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "tools-service"}},
+				BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "tools-service", ToolPrefix: "tools-service"}},
 			},
 		}}},
 	}

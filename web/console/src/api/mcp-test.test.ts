@@ -113,3 +113,55 @@ test('撤销连接测试时中断尚未完成的服务发现', { timeout: 2000 }
   await assert.rejects(listing, { name: 'AbortError' });
   assert.equal(fetchSignal.aborted, true);
 });
+
+test('聚合路由列出带前缀的同名工具，并用暴露名称试调指定工具', async (t) => {
+  const names = ['github__search', 'docs__search'];
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_target: URL, options: RequestInit) => {
+    const request = JSON.parse(options.body as string);
+    requests.push(request.method);
+    let result;
+    switch (request.method) {
+      case 'server/discover':
+        result = {
+          resultType: 'complete',
+          supportedVersions: [mcpProtocolVersion],
+          capabilities: { tools: {} },
+          cacheScope: 'private',
+          ttlMs: 0,
+          _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'mcp-tools' } },
+        };
+        break;
+      case 'tools/list':
+        assert.equal(request.params.cursor, undefined);
+        result = {
+          resultType: 'complete',
+          cacheScope: 'private',
+          ttlMs: 0,
+          tools: names.map((name) => ({ name, inputSchema: { type: 'object' } })),
+        };
+        break;
+      case 'tools/call':
+        assert.equal(new Headers(options.headers).get('mcp-name'), names[1]);
+        assert.equal(request.params.name, names[1]);
+        result = { resultType: 'complete', content: [{ type: 'text', text: 'docs' }] };
+        break;
+      default:
+        assert.fail(`收到意外方法 ${request.method}`);
+    }
+    return Response.json({ jsonrpc: '2.0', id: request.id, result });
+  });
+
+  const client = await createMCPTestClient(new URL('https://mcp.example.test/mcp'));
+  t.after(() => client.close());
+  const { signal } = new AbortController();
+  const tools = await client.listTools(signal);
+  const trial = await client.callTool(tools[1].name, {}, signal);
+
+  assert.deepEqual(
+    tools.map(({ name }) => name),
+    names,
+  );
+  assert.deepEqual(trial.result?.content, [{ type: 'text', text: 'docs' }]);
+  assert.deepEqual(requests, ['server/discover', 'tools/list', 'tools/call']);
+});

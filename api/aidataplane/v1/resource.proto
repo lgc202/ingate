@@ -168,10 +168,10 @@ message ModelRouteGrant {
   }];
 }
 
-// MCPRoute 对应单个 MCPRoute 对象，不包含聚合、会话或工具状态。
+// MCPRoute 对应单个 MCPRoute 对象，包含有序目标与调用方工具授权。
 message MCPRoute {
-  reserved 7;
-  reserved "allowed_consumers";
+  reserved 4, 5, 7;
+  reserved "target", "unavailable", "allowed_consumers";
 
   option (buf.validate.message).cel = {
     id: "mcp_route.grants_require_auth"
@@ -186,15 +186,12 @@ message MCPRoute {
     max_len: 1024
     prefix: "/"
   }];
-  oneof outcome {
-    option (buf.validate.oneof).required = true;
-    MCPTarget target = 4;
-    google.protobuf.Empty unavailable = 5;
-  }
   // require_consumer_auth 要求使用同命名空间的有效 ConsumerKey。
   bool require_consumer_auth = 6;
   // grants 是受保护路由的授权，空名单拒绝所有调用方。
   repeated MCPRouteGrant grants = 8 [(buf.validate.field).repeated.max_items = 128];
+  // targets 按 MCPRoute.spec.backendRefs 声明顺序保留，每个目标独立标记可用性。
+  repeated MCPTarget targets = 9 [(buf.validate.field).repeated = {min_items: 1, max_items: 16}];
 }
 
 // MCPRouteGrant 保存一个调用方的工具范围。省略 tools 时授权整条路由。
@@ -209,15 +206,38 @@ message MCPRouteGrant {
   }];
 }
 
-// MCPTarget 携带固定上游路径及内容寻址出口；网络连接仍由 Envoy 管理。
+// MCPTarget 携带一个路由后端的工具范围与解析结果。
 message MCPTarget {
+  // tool_prefix 是同一路由内唯一的工具前缀。
+  string tool_prefix = 7 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+    pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+  }];
+  // allowed_tools 为路由级上游工具白名单，省略表示不限制。
+  repeated string allowed_tools = 8 [(buf.validate.field).repeated = {
+    max_items: 128
+    unique: true
+    items: {
+      string: {min_len: 1, max_len: 128, pattern: "^[A-Za-z0-9_.-]+$"}
+    }
+  }];
+  oneof resolution {
+    option (buf.validate.oneof).required = true;
+    MCPTargetEndpoint endpoint = 9;
+    google.protobuf.Empty unavailable = 10;
+  }
+}
+
+// MCPTargetEndpoint 携带固定上游路径及内容寻址出口；网络连接仍由 Envoy 管理。
+message MCPTargetEndpoint {
   option (buf.validate.message).cel = {
-    id: "mcptarget.authentication_header"
+    id: "mcptargetendpoint.authentication_header"
     message: "authentication_header must be set exactly when authentication_ref is set"
     expression: "(this.authentication_ref != '') == (this.authentication_header != '')"
   };
   option (buf.validate.message).cel = {
-    id: "mcptarget.authentication_prefix"
+    id: "mcptargetendpoint.authentication_prefix"
     message: "authentication_prefix requires authentication_ref"
     expression: "this.authentication_ref != '' || this.authentication_prefix == ''"
   };

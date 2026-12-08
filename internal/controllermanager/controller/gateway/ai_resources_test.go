@@ -86,9 +86,9 @@ func TestAIResourcesPreserveCompiledTargetsAndOrigin(t *testing.T) {
 						CreationTime: timestamppb.New(fixtures.mcpRoutes.Items[0].CreationTimestamp.Time),
 					},
 					Path: "/mcp",
-					Outcome: &aidataplanev1.MCPRoute_Target{Target: &aidataplanev1.MCPTarget{
+					Targets: []*aidataplanev1.MCPTarget{{ToolPrefix: "tools-service", Resolution: &aidataplanev1.MCPTarget_Endpoint{Endpoint: &aidataplanev1.MCPTargetEndpoint{
 						NetworkBackendName: "team-a/tools-network", BackendPath: "/stream", TargetName: mcpTarget,
-					}},
+					}}}},
 				}},
 			},
 		}
@@ -254,7 +254,7 @@ func TestAIResourcesKeepSameNamesInDifferentNamespacesSeparate(t *testing.T) {
 
 			mcp := got["mcp/"+namespace+"/tools"].GetMcpRoute()
 			if mcp.Origin.Namespace != namespace || len(mcp.EntryRefs) != 1 || mcp.EntryRefs[0].HostName != wantHost ||
-				mcp.GetTarget().NetworkBackendName != namespace+"/tools-network" {
+				mcp.GetTargets()[0].GetEndpoint().NetworkBackendName != namespace+"/tools-network" {
 				t.Errorf("aiResources()[%s/tools] = %v, want same-namespace origin, entry and target", namespace, mcp)
 			}
 		}
@@ -280,7 +280,7 @@ func TestAIResourcesRetainUnavailableRulesAndRemoveDeletedResources(t *testing.T
 		}
 
 		mcp := got["mcp/team-a/tools"].GetMcpRoute()
-		if mcp.GetUnavailable() == nil || mcp.GetTarget() != nil || mcp.Path != "/mcp" {
+		if mcp.GetTargets()[0].GetUnavailable() == nil || mcp.GetTargets()[0].GetEndpoint() != nil || mcp.Path != "/mcp" {
 			t.Errorf("aiResources(missing MCP backend) route = %v, want unavailable /mcp", mcp)
 		}
 

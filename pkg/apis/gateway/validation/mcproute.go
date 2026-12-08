@@ -12,7 +12,10 @@ import (
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
 
-var mcpToolNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+var (
+	mcpToolNamePattern   = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+	mcpToolPrefixPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+)
 
 // ValidateMCPRoute 校验资源身份、父引用、路径和授权，不解析跨资源引用。
 func ValidateMCPRoute(route *gateway.MCPRoute) field.ErrorList {
@@ -48,7 +51,7 @@ func ValidateMCPRouteStatusUpdate(next, previous *gateway.MCPRoute) field.ErrorL
 	return append(errs, validateRouteParentStatuses(next.Status.Parents, next.Generation)...)
 }
 
-// ValidMCPToolName 报告工具名是否可用于 MCP 路由授权。
+// ValidMCPToolName 报告工具名是否符合 MCP 路由白名单和授权的格式。
 func ValidMCPToolName(name string) bool {
 	return mcpToolNamePattern.MatchString(name)
 }
@@ -88,18 +91,67 @@ func validateMCPRouteSpec(spec *gateway.MCPRouteSpec, path *field.Path) field.Er
 	}
 
 	errs = append(errs, ValidateMCPPath(spec.Path, path.Child("path"))...)
-
-	refsPath := path.Child("backendRefs")
-	if len(spec.BackendRefs) != 1 {
-		errs = append(errs, field.Invalid(refsPath, len(spec.BackendRefs), "exactly one MCPBackend reference is supported"))
-	}
-
-	for i, ref := range spec.BackendRefs {
-		errs = append(errs, validateReferenceName(ref.Name, refsPath.Index(i).Child("name"))...)
-	}
+	errs = append(errs, validateMCPBackendRefs(spec.BackendRefs, path.Child("backendRefs"))...)
 
 	if spec.Authentication != nil {
 		errs = append(errs, validateMCPRouteAuthentication(spec.Authentication, path.Child("authentication"))...)
+	}
+
+	return errs
+}
+
+func validateMCPBackendRefs(refs []gateway.MCPBackendReference, path *field.Path) field.ErrorList {
+	const maxBackendRefs = 16
+	if len(refs) == 0 {
+		return field.ErrorList{field.Required(path, "at least one MCPBackend reference is required")}
+	}
+
+	if len(refs) > maxBackendRefs {
+		return field.ErrorList{field.TooMany(path, len(refs), maxBackendRefs)}
+	}
+
+	var errs field.ErrorList
+	names := make(map[string]bool, len(refs))
+	prefixes := make(map[string]bool, len(refs))
+	for i, ref := range refs {
+		refPath := path.Index(i)
+		namePath := refPath.Child("name")
+		errs = append(errs, validateReferenceName(ref.Name, namePath)...)
+		if names[ref.Name] {
+			errs = append(errs, field.Duplicate(namePath, ref.Name))
+		}
+
+		names[ref.Name] = true
+
+		prefixPath := refPath.Child("toolPrefix")
+		prefix := ref.ToolPrefix
+		switch {
+		case prefix == "":
+			errs = append(errs, field.Required(prefixPath, "a tool prefix is required"))
+		case len(prefix) > 32 || !mcpToolPrefixPattern.MatchString(prefix):
+			errs = append(errs, field.Invalid(prefixPath, prefix, "use 1 to 32 lowercase letters, digits or hyphens, starting and ending with a letter or digit"))
+		case prefixes[prefix]:
+			errs = append(errs, field.Duplicate(prefixPath, prefix))
+		default:
+			prefixes[prefix] = true
+		}
+
+		errs = append(errs, validateMCPBackendTools(ref.Tools, prefix, refPath.Child("tools"))...)
+	}
+
+	return errs
+}
+
+func validateMCPBackendTools(tools []string, prefix string, path *field.Path) field.ErrorList {
+	errs := validateMCPToolNames(tools, path)
+	if len(errs) > 0 {
+		return errs
+	}
+
+	for i, tool := range tools {
+		if len(prefix)+len("__")+len(tool) > 128 {
+			errs = append(errs, field.Invalid(path.Index(i), tool, "exposed tool name including the prefix and separator must be at most 128 characters"))
+		}
 	}
 
 	return errs

@@ -25,7 +25,7 @@ func TestJSONContractsRejectUnknownConstraints(t *testing.T) {
 		},
 		{
 			path:         "mcp-routes",
-			body:         `{"parentRefs":[{"name":"edge"}],"backendRefs":[{"name":"network"}],"path":"/mcp"}`,
+			body:         `{"parentRefs":[{"name":"edge"}],"backendRefs":[{"name":"network","toolPrefix":"network"}],"path":"/mcp"}`,
 			unknownField: `,"headers":[{"name":"Authorization","value":"private-token"}]`,
 		},
 	} {

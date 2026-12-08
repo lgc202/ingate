@@ -55,8 +55,10 @@ func buildAIResourcesReference(config aidataplane.Config, ingressSocket, egressS
 					)
 				}
 
-				if *route.BackendName != "" {
-					usedNetworks[*route.BackendName] = true
+				for _, target := range route.Targets {
+					if target.BackendName != "" {
+						usedNetworks[target.BackendName] = true
+					}
 				}
 			}
 		}

@@ -274,8 +274,9 @@ export function ResourceCells({
       <td className="mono">{mcp.path ?? '/mcp'}</td>
       <td>
         {mcp.backendRefs?.map((ref) => (
-          <div key={ref.name}>
+          <div className="mcp-backend-cell" key={ref.name}>
             <ResourceName namespace={resource.namespace} kind="mcp-backends" name={ref.name} />
+            <code className="muted">{ref.toolPrefix ? `${ref.toolPrefix}__` : '待配置'}</code>
           </div>
         ))}
       </td>

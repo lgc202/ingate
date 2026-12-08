@@ -93,9 +93,10 @@ test('MCP 路由授权按调用方、命名空间和鉴权模式匹配', () => {
     namespace: 'dev',
     version: '1',
     displayName: '文档搜索',
+    backendRefs: [{ name: 'docs', toolPrefix: 'docs' }],
     authentication: {
       mode: 'CLIENT_AUTH_MODE_REQUIRED',
-      grants: [{ consumerName: 'client-a', tools: ['search_docs'] }],
+      grants: [{ consumerName: 'client-a', tools: ['docs__search_docs'] }],
     },
   };
 

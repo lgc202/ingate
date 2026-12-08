@@ -1814,18 +1814,46 @@ func schema_pkg_apis_gateway_v1alpha1_MCPBackendReference(ref common.ReferenceCa
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "MCPBackendReference 引用同一 Namespace 内的 MCPBackend。",
+				Description: "MCPBackendReference 引用同一命名空间内的 MCPBackend，并声明该路由暴露的工具。",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"name": {
 						SchemaProps: spec.SchemaProps{
-							Default: "",
-							Type:    []string{"string"},
-							Format:  "",
+							Description: "Name 是 MCPBackend 在所属命名空间内的稳定名称。",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"toolPrefix": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ToolPrefix 将工具暴露为 <toolPrefix>__<upstreamToolName>。 每个引用都必须配置前缀，在同一路由内唯一。",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"tools": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Tools 是路由级工具白名单，填写上游原始工具名。省略或为空时暴露该后端的全部工具。",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
 						},
 					},
 				},
-				Required: []string{"name"},
+				Required: []string{"name", "toolPrefix"},
 			},
 		},
 	}
@@ -1913,7 +1941,7 @@ func schema_pkg_apis_gateway_v1alpha1_MCPRoute(ref common.ReferenceCallback) com
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "MCPRoute 将 Gateway 的 MCP 入口映射到单个 MCPBackend，并声明调用方访问权限。",
+				Description: "MCPRoute 声明 Gateway 的 MCP 入口、一个或多个 MCPBackend 及调用方访问权限。",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"kind": {
@@ -2019,7 +2047,7 @@ func schema_pkg_apis_gateway_v1alpha1_MCPRouteGrant(ref common.ReferenceCallback
 							},
 						},
 						SchemaProps: spec.SchemaProps{
-							Description: "Tools 是允许调用的工具名；省略时授权整条路由。",
+							Description: "Tools 是允许调用的对外暴露工具名。省略时授权整条路由。",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
@@ -2090,7 +2118,7 @@ func schema_pkg_apis_gateway_v1alpha1_MCPRouteSpec(ref common.ReferenceCallback)
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "MCPRouteSpec 定义 MCP 入口的父引用、路径和单个 MCPBackend 引用。",
+				Description: "MCPRouteSpec 定义 MCP 入口的父引用、路径、后端及访问权限。",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"displayName": {
@@ -2131,7 +2159,8 @@ func schema_pkg_apis_gateway_v1alpha1_MCPRouteSpec(ref common.ReferenceCallback)
 							},
 						},
 						SchemaProps: spec.SchemaProps{
-							Type: []string{"array"},
+							Description: "BackendRefs 按声明顺序引用 1 到 16 个 MCPBackend。",
+							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{

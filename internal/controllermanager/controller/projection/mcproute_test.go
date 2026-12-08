@@ -27,8 +27,11 @@ func TestMCPRouteToMySQLPreservesConfig(t *testing.T) {
 				{Name: "edge", SectionName: "z"},
 				{Name: "edge", SectionName: "a"},
 			},
-			Path:        ptr.To("/工具/%2F/"),
-			BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "mcp-docs"}},
+			Path: ptr.To("/工具/%2F/"),
+			BackendRefs: []gatewayv1alpha1.MCPBackendReference{
+				{Name: "mcp-search", ToolPrefix: "search", Tools: []string{"find"}},
+				{Name: "mcp-docs", ToolPrefix: "docs", Tools: []string{"get", "find"}},
+			},
 			Authentication: &gatewayv1alpha1.MCPRouteAuthentication{
 				Mode:   gatewayv1alpha1.ClientAuthModeRequired,
 				Grants: []gatewayv1alpha1.MCPRouteGrant{{ConsumerName: "caller"}},
@@ -36,7 +39,9 @@ func TestMCPRouteToMySQLPreservesConfig(t *testing.T) {
 		},
 	}
 	unchanged := route.DeepCopy()
+
 	got := mcpRouteToMySQL(route)
+
 	want := mysql.MCPRoute{
 		Namespace:   "team-a",
 		Name:        "tools",
@@ -47,18 +52,22 @@ func TestMCPRouteToMySQLPreservesConfig(t *testing.T) {
 			{Name: "edge", SectionName: "z"},
 			{Name: "edge", SectionName: "a"},
 		},
-		Path:           "/工具/%2F/",
-		MCPBackendName: "mcp-docs",
+		Path: "/工具/%2F/",
+		BackendRefs: []mysql.MCPRouteBackendRef{
+			{Name: "mcp-search", ToolPrefix: "search", Tools: []string{"find"}},
+			{Name: "mcp-docs", ToolPrefix: "docs", Tools: []string{"get", "find"}},
+		},
 		Authentication: &mysql.MCPRouteAuthentication{
 			Mode:   "Required",
 			Grants: []mysql.MCPRouteGrant{{ConsumerName: "caller"}},
 		},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("mcpRouteToMySQL(config) mismatch (-want +got):\n%s", diff)
+		t.Fatalf("mcpRouteToMySQL(config) mismatch (-want +got):\n%s", diff)
 	}
 
+	got.BackendRefs[0].Tools[0] = "other-tool"
 	if diff := cmp.Diff(unchanged, route); diff != "" {
-		t.Errorf("mcpRouteToMySQL changed API object (-want +got):\n%s", diff)
+		t.Errorf("mcpRouteToMySQL or mutating the projection changed the API object (-want +got):\n%s", diff)
 	}
 }

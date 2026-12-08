@@ -208,20 +208,26 @@ func validateMCPRoutes(routes []MCPRoute, networkNames map[string]bool) error {
 			return fmt.Errorf("mcpRoutes[%d].path: %w", i, err)
 		}
 
-		if !strings.HasPrefix(route.BackendPath, "/") || utf8.RuneCountInString(route.BackendPath) > 1024 {
-			return fmt.Errorf("mcpRoutes[%d].backendPath must be an absolute path of at most 1024 characters", i)
+		if len(route.Targets) == 0 || len(route.Targets) > 16 {
+			return fmt.Errorf("mcpRoutes[%d].targets must contain 1 to 16 entries", i)
 		}
 
-		if err := validatePath(route.BackendPath); err != nil {
-			return fmt.Errorf("mcpRoutes[%d].backendPath: %w", i, err)
-		}
+		for j, target := range route.Targets {
+			if target == (MCPRouteTarget{}) {
+				continue
+			}
 
-		if route.BackendName == nil {
-			return fmt.Errorf("mcpRoutes[%d].backendName must be a string", i)
-		}
+			if !networkNames[target.BackendName] {
+				return fmt.Errorf("mcpRoutes[%d].targets[%d] references a missing network backend", i, j)
+			}
 
-		if *route.BackendName != "" && !networkNames[*route.BackendName] {
-			return fmt.Errorf("mcpRoutes[%d].backendName references a missing network backend", i)
+			if !strings.HasPrefix(target.BackendPath, "/") || utf8.RuneCountInString(target.BackendPath) > 1024 {
+				return fmt.Errorf("mcpRoutes[%d].targets[%d].backendPath must be an absolute path of at most 1024 characters", i, j)
+			}
+
+			if err := validatePath(target.BackendPath); err != nil {
+				return fmt.Errorf("mcpRoutes[%d].targets[%d].backendPath: %w", i, j, err)
+			}
 		}
 
 		names[route.Name] = true

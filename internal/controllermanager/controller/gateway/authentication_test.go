@@ -37,7 +37,7 @@ func TestAuthenticationTranslationRotatesOneResource(t *testing.T) {
 		}
 
 		for _, name := range []string{"mcp/team-a/tools", "mcp/team-a/second-tools"} {
-			mcp := before.sources[name].resource.GetMcpRoute().GetTarget()
+			mcp := before.sources[name].resource.GetMcpRoute().GetTargets()[0].GetEndpoint()
 			if mcp.GetAuthenticationRef() != authentication || mcp.GetAuthenticationHeader() != "X-API-Key" ||
 				mcp.GetAuthenticationPrefix() != "Token " || mcp.GetNetworkBackendName() != "team-a/tools-network" ||
 				mcp.GetBackendPath() != "/stream" {
@@ -95,7 +95,7 @@ func TestInvalidAuthenticationPolicyFailsClosed(t *testing.T) {
 			t.Error("invalid AIBackend policy did not preserve the model rule as unavailable")
 		}
 
-		if compiled.sources["mcp/team-a/tools"].resource.GetMcpRoute().GetUnavailable() == nil {
+		if compiled.sources["mcp/team-a/tools"].resource.GetMcpRoute().GetTargets()[0].GetUnavailable() == nil {
 			t.Error("invalid MCPBackend policy did not preserve the MCP route as unavailable")
 		}
 	})
@@ -160,7 +160,7 @@ func TestMCPBackendDependenciesBlockOnlyAIWhileConverging(t *testing.T) {
 		}
 
 		recovered := compileTestAITranslation(t, aiResourceTranslation{}, s.readPublication())
-		mcp := recovered.sources["mcp/team-a/tools"].resource.GetMcpRoute().GetTarget()
+		mcp := recovered.sources["mcp/team-a/tools"].resource.GetMcpRoute().GetTargets()[0].GetEndpoint()
 		if mcp.GetBackendPath() != "/new-stream" || mcp.GetAuthenticationRef() != "authentication/team-a/replacement" {
 			t.Error("converged MCP target does not pair the new path and credential reference")
 		}
@@ -204,7 +204,7 @@ func TestAuthenticationHeaderAndPrefixChangesUpdateTargets(t *testing.T) {
 			t.Errorf("model authentication prefix after update = %q, want Token", got)
 		}
 
-		if got := after.sources["mcp/team-a/tools"].resource.GetMcpRoute().GetTarget().GetAuthenticationHeader(); got != "X-New-Key" {
+		if got := after.sources["mcp/team-a/tools"].resource.GetMcpRoute().GetTargets()[0].GetEndpoint().GetAuthenticationHeader(); got != "X-New-Key" {
 			t.Errorf("MCP authentication header after update = %q, want X-New-Key", got)
 		}
 

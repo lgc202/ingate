@@ -136,7 +136,9 @@ func mcpRouteBackendRefsFromProto(refs []*adminv1.MCPBackendReference) []gateway
 	result := make([]gatewayv1alpha1.MCPBackendReference, len(refs))
 	for i, ref := range refs {
 		result[i] = gatewayv1alpha1.MCPBackendReference{
-			Name: ref.GetName(),
+			Name:       ref.GetName(),
+			ToolPrefix: ref.GetToolPrefix(),
+			Tools:      slices.Clone(ref.GetTools()),
 		}
 	}
 
@@ -206,7 +208,9 @@ func mcpRouteToProto(route repository.MCPRouteInfo) *adminv1.MCPRoute {
 
 	for _, ref := range route.BackendRefs {
 		result.BackendRefs = append(result.BackendRefs, &adminv1.MCPBackendReference{
-			Name: ref.Name,
+			Name:       ref.Name,
+			ToolPrefix: ref.ToolPrefix,
+			Tools:      slices.Clone(ref.Tools),
 		})
 	}
 

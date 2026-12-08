@@ -230,7 +230,7 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 	}
 
 	mcp, err := previous.ResolveMCP(8080, hostName, "/mcp", nil, time.Now())
-	if err != nil || mcp.BackendPath != "/stream" || mcp.TargetName == "" {
+	if err != nil || mcp.Targets[0].BackendPath != "/stream" || mcp.Targets[0].TargetName == "" {
 		t.Fatalf("ResolveMCP(compiled native ADS) = (%+v, %v), want configured MCP path and target", mcp, err)
 	}
 
@@ -250,7 +250,7 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 	}}
 	authentication := &gatewayv1alpha1.MCPRouteAuthentication{
 		Mode:   gatewayv1alpha1.ClientAuthModeRequired,
-		Grants: []gatewayv1alpha1.MCPRouteGrant{{ConsumerName: consumerName, Tools: []string{"search"}}},
+		Grants: []gatewayv1alpha1.MCPRouteGrant{{ConsumerName: consumerName, Tools: []string{"tools-service__search"}}},
 	}
 
 	fixtures.modelRoutes.Items[0].Spec.Rules[0].BackendRefs[0].ModelNameOverride = "code-v3"
@@ -270,7 +270,7 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 
 		modelUpdated := modelErr == nil && current.ModelNameOverride == "code-v3" && current.TargetName != model.TargetName
 		grantApplied := errors.Is(noKeyErr, aiconfig.ErrConsumerUnauthorized) && keyErr == nil &&
-			withKey.TargetName == mcp.TargetName && withKey.RestrictsTools() && withKey.AllowsTool("search") && !withKey.AllowsTool("write")
+			withKey.Targets[0].TargetName == mcp.Targets[0].TargetName && withKey.RestrictsTools() && withKey.AllowsConsumerTool("tools-service__search") && !withKey.AllowsConsumerTool("tools-service__write")
 
 		return modelUpdated && grantApplied, nil
 	}); err != nil {
@@ -281,11 +281,39 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 		t.Errorf("ResolveModel(captured before update) = (%+v, %v), want unchanged %+v", retained, err, model)
 	}
 
-	if retained, err := previous.ResolveMCP(8080, hostName, "/mcp", nil, time.Now()); err != nil || retained != mcp {
+	if retained, err := previous.ResolveMCP(8080, hostName, "/mcp", nil, time.Now()); err != nil || retained.Targets[0].TargetName != mcp.Targets[0].TargetName {
 		t.Errorf("ResolveMCP(captured before update) = (%+v, %v), want unchanged %+v", retained, err, mcp)
 	}
 
-	authentication.Grants[0].Tools = []string{"read"}
+	docs := fixtures.mcpBackends.Items[0].DeepCopy()
+	docs.Name = "docs-service"
+	docs.Spec.Path = new("/docs")
+	fixtures.mcpBackends.Items = append(fixtures.mcpBackends.Items, *docs)
+	routeSpec := &fixtures.mcpRoutes.Items[0].Spec
+	routeSpec.BackendRefs = append(routeSpec.BackendRefs, gatewayv1alpha1.MCPBackendReference{Name: docs.Name, ToolPrefix: "docs"})
+	setTestResources(t, reconciler, fixtures)
+	if _, err := reconciler.Reconcile(ctx, sharedRequest()); err != nil {
+		t.Fatalf("Reconcile(add second MCP backend) error = %v", err)
+	}
+
+	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
+		view, _ := loader.Capture()
+		expanded, err := view.ResolveMCP(8080, hostName, "/mcp", authorization, time.Now())
+		if err != nil || len(expanded.Targets) != 2 {
+			return false, nil
+		}
+
+		original, originalFound := expanded.TargetForPrefix("tools-service")
+		added, docsFound := expanded.TargetForPrefix("docs")
+
+		return originalFound && docsFound && original.TargetName == mcp.Targets[0].TargetName &&
+			added.BackendPath == "/docs" && expanded.AllowsConsumerTool("tools-service__search") &&
+			!expanded.AllowsConsumerTool("docs__search"), nil
+	}); err != nil {
+		t.Fatalf("adding a second MCP backend changed existing tool routing or authorization: %v", err)
+	}
+
+	authentication.Grants[0].Tools = []string{"tools-service__read"}
 	setTestResources(t, reconciler, fixtures)
 	if _, err := reconciler.Reconcile(ctx, sharedRequest()); err != nil {
 		t.Fatalf("Reconcile(change MCP tool scope) error = %v", err)
@@ -295,7 +323,7 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 		view, _ := loader.Capture()
 		resolved, err := view.ResolveMCP(8080, hostName, "/mcp", authorization, time.Now())
 
-		return err == nil && resolved.AllowsTool("read") && !resolved.AllowsTool("search"), nil
+		return err == nil && resolved.AllowsConsumerTool("tools-service__read") && !resolved.AllowsConsumerTool("tools-service__search"), nil
 	}); err != nil {
 		t.Fatalf("ResolveMCP(after native ADS scope change) did not apply the new tool list: %v", err)
 	}
