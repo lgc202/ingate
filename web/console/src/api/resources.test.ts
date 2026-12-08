@@ -3,14 +3,15 @@ import assert from 'node:assert/strict';
 import {
   listResources,
   listMCPRoutes,
+  listUpstreamServices,
   getResource,
   saveResource,
   deleteResource,
   discoverAIBackendModels,
-  discoverMCPTools,
+  discoverMCPBackendTools,
 } from './resources.ts';
 import { APIError } from './client.ts';
-import { resourceSpec, type MCPRoute } from '../domain/resources.ts';
+import { resourceSpec, type MCPRoute, type UpstreamSecurityPolicy } from '../domain/resources.ts';
 
 const gateway = {
   name: 'edge',
@@ -68,46 +69,103 @@ test('非路由资源不附加 gatewayName 或 backendName 筛选参数', async 
   assert.equal(page.total, 0);
 });
 
-test('模型服务列表和详情按需携带 includeSummary，且保存不回写只读摘要字段', async (t) => {
-  const urls: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (url: string) => {
-    urls.push(url);
-    if (url.includes('/ai-backends/ai-1')) {
-      return Response.json({
-        backend: {
+const securityPolicy: UpstreamSecurityPolicy = {
+  type: 'APIKey',
+  apiKey: { secretRef: { name: 'c-1' }, header: 'X-API-Key', prefix: '' },
+};
+
+for (const kind of ['ai-backends', 'mcp-backends'] as const) {
+  test(kind + ' 列表、详情和保存遵循上游服务契约', async (t) => {
+    const configuration = {
+      displayName: '上游服务',
+      backendRef: { name: 'net-1' },
+      ...(kind === 'ai-backends'
+        ? { schema: { name: 'OpenAI' as const, prefix: '/v1' } }
+        : { path: '/mcp/%2F/' }),
+      securityPolicy,
+    };
+    const backend = {
+      ...configuration,
+      namespace: 'team-a',
+      name: 'upstream-1',
+      version: '3',
+      backend: {
+        namespace: 'team-a',
+        name: 'net-1',
+        displayName: 'Net',
+        version: '2',
+      },
+      credentialSummary: { credentialName: 'c-1', status: 'RESOLVED' as const },
+    };
+    const collection = '/api/admin/v1/namespaces/team-a/' + kind;
+    const path = collection + '/upstream-1';
+    const fetch = t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+      if (options.method === 'PUT') {
+        assert.equal(url, path);
+        assert.deepEqual(JSON.parse(options.body as string), {
+          ...configuration,
           namespace: 'team-a',
-          name: 'ai-1',
-          displayName: 'DeepSeek',
+          name: 'upstream-1',
           version: '3',
-          backendRef: { name: 'net-1' },
-          schema: { name: 'OpenAI', prefix: '/' },
-          backend: {
-            namespace: 'team-a',
-            name: 'net-1',
-            displayName: 'Net',
-            version: '2',
-            endpoints: [{ address: 'api.deepseek.com', port: 443, weight: 1 }],
-          },
-          credentialSummary: {
-            policyName: 'p-1',
-            credentialName: 'c-1',
-            credentialDisplayName: 'Key',
-            status: 'RESOLVED',
-          },
-        },
-      });
-    }
-    return Response.json({ backends: [], totalCount: '0' });
+        });
+        return Response.json({ backend });
+      }
+      if (options.method === 'POST') {
+        assert.equal(url, collection);
+        assert.deepEqual(JSON.parse(options.body as string), {
+          ...configuration,
+          namespace: 'team-a',
+        });
+        return Response.json({ backend });
+      }
+      if (url === path + '?includeSummary=true') return Response.json({ backend });
+
+      assert.equal(url, collection + '?pageNum=1&pageSize=20&includeSummary=true');
+      return Response.json({ backends: [backend], totalCount: '1' });
+    });
+
+    const list = await listResources('team-a', kind, {
+      pageNum: 1,
+      pageSize: 20,
+      includeSummary: true,
+    });
+    assert.deepEqual(list, { items: [backend], total: 1 });
+    const detail = await getResource('team-a', kind, 'upstream-1', undefined, true);
+    assert.deepEqual(detail, backend);
+    const spec = resourceSpec(kind, detail);
+    await saveResource('team-a', kind, spec, detail);
+    await saveResource('team-a', kind, spec);
+    assert.equal(fetch.mock.callCount(), 4);
+  });
+}
+
+test('查询关联凭据时跨页读取 MCP 服务的可写配置', async (t) => {
+  const pages: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const parsed = new URL(url, 'https://ingate.example');
+    assert.equal(parsed.pathname, '/api/admin/v1/namespaces/team-a/mcp-backends');
+    assert.equal(parsed.searchParams.has('includeSummary'), false);
+    const pageNum = parsed.searchParams.get('pageNum')!;
+    pages.push(pageNum);
+    return Response.json({
+      backends: [{ name: 'mcp-' + pageNum, securityPolicy }],
+      totalCount: '201',
+    });
   });
 
-  await listResources('team-a', 'ai-backends', { pageNum: 1, pageSize: 20, includeSummary: true });
-  const detail = await getResource('team-a', 'ai-backends', 'ai-1', undefined, true);
-
-  assert.match(urls[0], /\/ai-backends\?.*includeSummary=true/);
-  assert.equal(urls[1], '/api/admin/v1/namespaces/team-a/ai-backends/ai-1?includeSummary=true');
-  const spec = resourceSpec('ai-backends', detail) as Record<string, unknown>;
-  assert.equal('backend' in spec, false);
-  assert.equal('credentialSummary' in spec, false);
+  const backends = await listUpstreamServices(
+    'team-a',
+    'mcp-backends',
+    new AbortController().signal,
+  );
+  assert.deepEqual(pages, ['1', '2']);
+  assert.deepEqual(
+    backends.map((backend) => [backend.name, backend.securityPolicy]),
+    [
+      ['mcp-1', securityPolicy],
+      ['mcp-2', securityPolicy],
+    ],
+  );
 });
 
 test('更新使用字符串版本，创建不自己生成 name', async (t) => {
@@ -289,14 +347,32 @@ test('listMCPRoutes 跨页读取命名空间内全部 MCP 路由', async (t) => 
   );
 });
 
-test('MCP 授权目录使用所选服务和原始上游路径', async (t) => {
+test('MCP 工具发现提交空请求体，由服务配置决定上游连接', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
-    assert.equal(url, '/api/admin/v1/namespaces/team-a/backends/docs:discoverMCPTools');
+    assert.equal(url, '/api/admin/v1/namespaces/team-a/mcp-backends/docs:discoverTools');
     assert.equal(options.method, 'POST');
-    assert.equal(options.body, JSON.stringify({ path: '/mcp/%2F/' }));
+    assert.equal(options.body, '{}');
     assert.equal(new Headers(options.headers).get('Authorization'), null);
+    assert.ok(options.signal);
     return Response.json({ toolNames: ['search', 'read'] });
   });
 
-  assert.deepEqual(await discoverMCPTools('team-a', 'docs', '/mcp/%2F/'), ['search', 'read']);
+  assert.deepEqual(await discoverMCPBackendTools('team-a', 'docs', new AbortController().signal), [
+    'search',
+    'read',
+  ]);
+});
+
+test('MCP 工具发现区分空目录与无效响应', async (t) => {
+  let first = true;
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (first) {
+      first = false;
+      return Response.json({});
+    }
+    return Response.json({ toolNames: ['valid', 123] });
+  });
+
+  assert.deepEqual(await discoverMCPBackendTools('team-a', 'docs'), []);
+  await assert.rejects(discoverMCPBackendTools('team-a', 'docs'), /无效的工具列表/);
 });

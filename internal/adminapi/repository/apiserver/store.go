@@ -67,6 +67,11 @@ func (s *Store) AIBackends(namespace string) gatewayclient.AIBackendInterface {
 	return s.client.GatewayV1alpha1().AIBackends(namespace)
 }
 
+// MCPBackends 返回指定命名空间的 MCPBackend 资源客户端。
+func (s *Store) MCPBackends(namespace string) gatewayclient.MCPBackendInterface {
+	return s.client.GatewayV1alpha1().MCPBackends(namespace)
+}
+
 // ModelRoutes 返回指定命名空间的 ModelRoute 资源客户端。
 func (s *Store) ModelRoutes(namespace string) gatewayclient.ModelRouteInterface {
 	return s.client.GatewayV1alpha1().ModelRoutes(namespace)
@@ -75,11 +80,6 @@ func (s *Store) ModelRoutes(namespace string) gatewayclient.ModelRouteInterface 
 // MCPRoutes 返回指定命名空间的 MCPRoute 资源客户端。
 func (s *Store) MCPRoutes(namespace string) gatewayclient.MCPRouteInterface {
 	return s.client.GatewayV1alpha1().MCPRoutes(namespace)
-}
-
-// BackendSecurityPolicies 返回指定 Namespace 的上游认证策略客户端。
-func (s *Store) BackendSecurityPolicies(namespace string) gatewayclient.BackendSecurityPolicyInterface {
-	return s.client.GatewayV1alpha1().BackendSecurityPolicies(namespace)
 }
 
 // Consumers 返回指定 Namespace 的调用方客户端。

@@ -23,7 +23,7 @@ func TestInstall(t *testing.T) {
 			"AIBackend", "AIBackendList",
 			"ModelRoute", "ModelRouteList",
 			"MCPRoute", "MCPRouteList",
-			"BackendSecurityPolicy", "BackendSecurityPolicyList",
+			"MCPBackend", "MCPBackendList",
 		} {
 			gvk := version.WithKind(kind)
 			if _, err := scheme.New(gvk); err != nil {
@@ -31,7 +31,7 @@ func TestInstall(t *testing.T) {
 			}
 		}
 
-		for _, kind := range []string{"Route", "Upstream"} {
+		for _, kind := range []string{"Route", "Upstream", "BackendSecurityPolicy", "BackendSecurityPolicyList"} {
 			if gvk := version.WithKind(kind); scheme.Recognizes(gvk) {
 				t.Errorf("Scheme still registers removed resource %s", gvk)
 			}

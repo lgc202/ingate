@@ -228,11 +228,13 @@ func TestAIResourcesKeepSameNamesInDifferentNamespacesSeparate(t *testing.T) {
 		other.aiBackends.Items[0].Namespace = "team-b"
 		other.modelRoutes.Items[0].Namespace = "team-b"
 		other.mcpRoutes.Items[0].Namespace = "team-b"
+		other.mcpBackends.Items[0].Namespace = "team-b"
 		fixtures.gateways.Items = append(fixtures.gateways.Items, other.gateways.Items...)
 		fixtures.backends.Items = append(fixtures.backends.Items, other.backends.Items...)
 		fixtures.aiBackends.Items = append(fixtures.aiBackends.Items, other.aiBackends.Items...)
 		fixtures.modelRoutes.Items = append(fixtures.modelRoutes.Items, other.modelRoutes.Items...)
 		fixtures.mcpRoutes.Items = append(fixtures.mcpRoutes.Items, other.mcpRoutes.Items...)
+		fixtures.mcpBackends.Items = append(fixtures.mcpBackends.Items, other.mcpBackends.Items...)
 		s, _ := newCompilationTestSource(t, fixtures)
 		startCompilationTestSource(t, s)
 		synctest.Wait()

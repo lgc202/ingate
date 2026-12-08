@@ -21,7 +21,7 @@ type MCPRoute struct {
 	store  *mysql.Store
 }
 
-// MCPRouteListParams 保存路由分页、展示名称包含匹配、Gateway 和后端精确筛选条件。
+// MCPRouteListParams 保存路由分页、展示名称包含匹配、Gateway 和 MCP 服务精确筛选条件。
 type MCPRouteListParams struct {
 	Namespace   string
 	PageSize    int32
@@ -160,12 +160,9 @@ func mcpRouteFromMySQL(route mysql.MCPRoute) MCPRouteInfo {
 		Name:        route.Name,
 		DisplayName: route.DisplayName,
 		Path:        ptr.To(route.Path),
-		BackendRefs: []gatewayv1alpha1.MCPBackendReference{{
-			Name: route.BackendName,
-			Path: ptr.To(route.BackendPath),
-		}},
-		CreateTime: route.CreatedAt,
-		Version:    route.Version,
+		BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: route.MCPBackendName}},
+		CreateTime:  route.CreatedAt,
+		Version:     route.Version,
 	}
 
 	for _, ref := range route.Parents {

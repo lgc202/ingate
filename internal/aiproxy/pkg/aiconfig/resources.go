@@ -132,8 +132,8 @@ func (s *resourceState) apply(response *discoveryv3.DeltaDiscoveryResponse) (*re
 			modelAuthorizationsChanged = true
 		}
 
-		oldReference := previous.message.GetModelRule().GetTarget().GetAuthenticationRef()
-		newReference := resource.message.GetModelRule().GetTarget().GetAuthenticationRef()
+		oldReference := resourceAuthenticationRef(previous.message)
+		newReference := resourceAuthenticationRef(resource.message)
 		if oldReference != newReference {
 			next.changeAuthentication(oldReference, name, false, changedReferences)
 			next.changeAuthentication(newReference, name, true, changedReferences)
@@ -328,7 +328,7 @@ func (s *resourceState) buildEntry(key hostKey) (*entryConfig, error) {
 			}
 
 			mcp[identity] = true
-			view.addMCPRoute(payload.McpRoute)
+			view.addMCPRoute(payload.McpRoute, s.resources)
 		}
 	}
 
@@ -360,6 +360,8 @@ func (v *entryConfig) addModelRule(rule *aidataplanev1.ModelRule, resources map[
 				if authentication == nil {
 					candidate.unavailable = true
 				} else {
+					candidate.backend.authHeader = target.AuthenticationHeader
+					candidate.backend.authPrefix = target.AuthenticationPrefix
 					candidate.backend.apiKey = authentication.ApiKey
 				}
 			}
@@ -369,7 +371,7 @@ func (v *entryConfig) addModelRule(rule *aidataplanev1.ModelRule, resources map[
 	}
 }
 
-func (v *entryConfig) addMCPRoute(route *aidataplanev1.MCPRoute) {
+func (v *entryConfig) addMCPRoute(route *aidataplanev1.MCPRoute, resources map[string]versionedResource) {
 	candidate := mcpCandidate{
 		unavailable:         route.GetUnavailable() != nil,
 		origin:              route.Origin,
@@ -381,6 +383,16 @@ func (v *entryConfig) addMCPRoute(route *aidataplanev1.MCPRoute) {
 		candidate.backend.NetworkBackendName = target.NetworkBackendName
 		candidate.backend.BackendPath = target.BackendPath
 		candidate.backend.TargetName = target.TargetName
+		if target.AuthenticationRef != "" {
+			authentication := resources[target.AuthenticationRef].message.GetAuthentication()
+			if authentication == nil {
+				candidate.unavailable = true
+			} else {
+				candidate.backend.authHeader = target.AuthenticationHeader
+				candidate.backend.authPrefix = target.AuthenticationPrefix
+				candidate.backend.apiKey = authentication.ApiKey
+			}
+		}
 	}
 
 	previous, exists := v.mcp[route.Path]
@@ -467,6 +479,17 @@ func (s *resourceState) buildModelAuthorizations() (*modelAuthorizationTable, er
 	}
 
 	return &modelAuthorizationTable{byRoute: byRoute}, nil
+}
+
+func resourceAuthenticationRef(resource *aidataplanev1.Resource) string {
+	switch payload := resource.GetPayload().(type) {
+	case *aidataplanev1.Resource_ModelRule:
+		return payload.ModelRule.GetTarget().GetAuthenticationRef()
+	case *aidataplanev1.Resource_McpRoute:
+		return payload.McpRoute.GetTarget().GetAuthenticationRef()
+	default:
+		return ""
+	}
 }
 
 func resourceEntries(resource *aidataplanev1.Resource) []hostKey {

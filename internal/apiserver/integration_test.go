@@ -30,16 +30,27 @@ func TestResourceHTTPContract(t *testing.T) {
 		spec, updatedSpec    map[string]any
 	}{
 		{
-			name: "provider-auth", kind: "BackendSecurityPolicy", resource: "backendsecuritypolicies",
+			name: "tool-service", kind: "MCPBackend", resource: "mcpbackends",
 			spec: map[string]any{
-				"targetRefs": []any{map[string]any{"group": gatewayv1alpha1.GroupName, "kind": "AIBackend", "name": "missing-model"}},
-				"type":       "APIKey",
-				"apiKey":     map[string]any{"secretRef": map[string]any{"name": "missing-key"}},
+				"displayName": "重复展示名称",
+				"backendRef":  map[string]any{"name": "missing-network"},
+				"securityPolicy": map[string]any{
+					"type":   "APIKey",
+					"apiKey": map[string]any{"secretRef": map[string]any{"name": "missing-key"}},
+				},
 			},
 			updatedSpec: map[string]any{
-				"targetRefs": []any{map[string]any{"group": gatewayv1alpha1.GroupName, "kind": "AIBackend", "name": "another-model"}},
-				"type":       "APIKey",
-				"apiKey":     map[string]any{"secretRef": map[string]any{"name": "another-key"}},
+				"displayName": "更新展示名称",
+				"backendRef":  map[string]any{"name": "another-network"},
+				"path":        "/server/mcp/",
+				"securityPolicy": map[string]any{
+					"type": "APIKey",
+					"apiKey": map[string]any{
+						"secretRef": map[string]any{"name": "another-key"},
+						"header":    "X-API-Key",
+						"prefix":    "",
+					},
+				},
 			},
 		},
 		{
@@ -48,7 +59,7 @@ func TestResourceHTTPContract(t *testing.T) {
 				"displayName": "重复展示名称",
 				"parentRefs":  []any{map[string]any{"name": "missing-gateway"}},
 				"path":        "/tools/mcp",
-				"backendRefs": []any{map[string]any{"name": "missing-backend", "path": "/server/mcp"}},
+				"backendRefs": []any{map[string]any{"name": "missing-mcp-backend"}},
 				"authentication": map[string]any{
 					"mode":   "Required",
 					"grants": []any{map[string]any{"consumerName": "caller", "tools": []any{"search"}}},
@@ -58,7 +69,7 @@ func TestResourceHTTPContract(t *testing.T) {
 				"displayName": "更新展示名称",
 				"parentRefs":  []any{map[string]any{"name": "missing-gateway"}},
 				"path":        "/tools/mcp/",
-				"backendRefs": []any{map[string]any{"name": "another-missing-backend", "path": "/server/mcp/"}},
+				"backendRefs": []any{map[string]any{"name": "another-missing-mcp-backend"}},
 			},
 		},
 		{
@@ -146,6 +157,42 @@ func TestResourceHTTPContract(t *testing.T) {
 	}
 }
 
+func TestMCPBackendDefaultingAndValidation(t *testing.T) {
+	client := startGatewayAPI(t)
+	resources := client.Resource(gatewayv1alpha1.SchemeGroupVersion.WithResource("mcpbackends")).Namespace("team-a")
+	backend := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": gatewayv1alpha1.SchemeGroupVersion.String(),
+		"kind":       "MCPBackend",
+		"metadata":   map[string]any{"name": "tool-service"},
+		"spec":       map[string]any{"backendRef": map[string]any{"name": "missing-network"}},
+	}}
+	created, err := resources.Create(t.Context(), backend, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatalf("Create(MCPBackend with unresolved reference) error = %v, want nil", err)
+	}
+
+	assertSpec(t, created, map[string]any{
+		"backendRef": map[string]any{"name": "missing-network"},
+		"path":       "/mcp",
+	})
+
+	invalid := created.DeepCopy()
+	invalid.Object["spec"].(map[string]any)["path"] = ""
+	if _, err := resources.Update(t.Context(), invalid, metav1.UpdateOptions{}); !apierrors.IsInvalid(err) {
+		t.Errorf("Update(MCPBackend empty path) error = %v, want Invalid", err)
+	}
+
+	invalid = created.DeepCopy()
+	invalid.Object["status"] = map[string]any{"conditions": []any{map[string]any{
+		"type": "ResolvedRefs", "status": "True", "reason": "ResolvedRefs", "message": "ready",
+		"observedGeneration": created.GetGeneration() + 1,
+		"lastTransitionTime": metav1.Now().Format(time.RFC3339),
+	}}}
+	if _, err := resources.UpdateStatus(t.Context(), invalid, metav1.UpdateOptions{}); !apierrors.IsInvalid(err) {
+		t.Errorf("UpdateStatus(MCPBackend future observation) error = %v, want Invalid", err)
+	}
+}
+
 func TestMCPRouteDefaultingAndValidation(t *testing.T) {
 	client := startGatewayAPI(t)
 	resources := client.Resource(gatewayv1alpha1.SchemeGroupVersion.WithResource("mcproutes")).Namespace("team-a")
@@ -155,7 +202,7 @@ func TestMCPRouteDefaultingAndValidation(t *testing.T) {
 		"metadata":   map[string]any{"name": "tools"},
 		"spec": map[string]any{
 			"parentRefs":  []any{map[string]any{"name": "missing-gateway"}},
-			"backendRefs": []any{map[string]any{"name": "missing-backend"}},
+			"backendRefs": []any{map[string]any{"name": "missing-mcp-backend"}},
 		},
 	}}
 	created, err := resources.Create(t.Context(), route, metav1.CreateOptions{})
@@ -172,51 +219,28 @@ func TestMCPRouteDefaultingAndValidation(t *testing.T) {
 		t.Errorf("Create(MCPRoute).path = %v, want /mcp", got.Spec.Path)
 	}
 
-	if len(got.Spec.BackendRefs) != 1 {
-		t.Fatalf("Create(MCPRoute).backendRefs = %+v, want one Backend", got.Spec.BackendRefs)
+	if diff := cmp.Diff([]gatewayv1alpha1.MCPBackendReference{{Name: "missing-mcp-backend"}}, got.Spec.BackendRefs); diff != "" {
+		t.Errorf("Create(MCPRoute).backendRefs mismatch (-want +got):\n%s", diff)
 	}
 
-	if got.Spec.BackendRefs[0].Path == nil || *got.Spec.BackendRefs[0].Path != "/mcp" {
-		t.Errorf("Create(MCPRoute).backendRefs[0].path = %v, want /mcp", got.Spec.BackendRefs[0].Path)
+	invalid := route.DeepCopy()
+	invalid.SetName("empty-entry-path")
+	invalid.Object["spec"].(map[string]any)["path"] = ""
+	if _, err := resources.Create(t.Context(), invalid, metav1.CreateOptions{}); !apierrors.IsInvalid(err) {
+		t.Errorf("Create(MCPRoute empty entry path) error = %v, want Invalid", err)
 	}
 
-	for _, tt := range []struct {
-		name string
-		spec map[string]any
-	}{
-		{
-			name: "empty-entry-path",
-			spec: map[string]any{
-				"parentRefs":  []any{map[string]any{"name": "missing-gateway"}},
-				"path":        "",
-				"backendRefs": []any{map[string]any{"name": "missing-backend"}},
-			},
-		},
-		{
-			name: "empty-upstream-path",
-			spec: map[string]any{
-				"parentRefs":  []any{map[string]any{"name": "missing-gateway"}},
-				"backendRefs": []any{map[string]any{"name": "missing-backend", "path": ""}},
-			},
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			invalid := route.DeepCopy()
-			invalid.SetName(tt.name)
-			invalid.Object["spec"] = tt.spec
-			if _, err := resources.Create(t.Context(), invalid, metav1.CreateOptions{}); !apierrors.IsInvalid(err) {
-				t.Errorf("Create(MCPRoute %s) error = %v, want Invalid", tt.name, err)
+	for _, key := range []string{"path", "securityPolicy"} {
+		t.Run(key, func(t *testing.T) {
+			unknown := route.DeepCopy()
+			unknown.SetName("unknown-backend-field")
+			unknown.Object["spec"].(map[string]any)["backendRefs"] = []any{map[string]any{
+				"name": "missing-mcp-backend", key: "unexpected",
+			}}
+			if _, err := resources.Create(t.Context(), unknown, metav1.CreateOptions{FieldValidation: metav1.FieldValidationStrict}); !apierrors.IsBadRequest(err) {
+				t.Errorf("strict Create(MCPRoute backendRef.%s) error = %v, want BadRequest", key, err)
 			}
 		})
-	}
-
-	unknown := route.DeepCopy()
-	unknown.SetName("unsupported-security-policy")
-	unknown.Object["spec"].(map[string]any)["backendRefs"] = []any{map[string]any{
-		"name": "missing-backend", "securityPolicy": map[string]any{},
-	}}
-	if _, err := resources.Create(t.Context(), unknown, metav1.CreateOptions{FieldValidation: metav1.FieldValidationStrict}); !apierrors.IsBadRequest(err) {
-		t.Errorf("strict Create(MCPRoute securityPolicy) error = %v, want BadRequest", err)
 	}
 }
 
@@ -275,6 +299,14 @@ func TestAIBackendDefaultingAndValidation(t *testing.T) {
 		"spec": map[string]any{
 			"backendRef": map[string]any{"name": "missing-network"},
 			"schema":     map[string]any{"name": "OpenAI"},
+			"securityPolicy": map[string]any{
+				"type": "APIKey",
+				"apiKey": map[string]any{
+					"secretRef": map[string]any{"name": "missing-key"},
+					"header":    "X-API-Key",
+					"prefix":    "",
+				},
+			},
 		},
 	}}
 	created, err := resources.Create(t.Context(), backend, metav1.CreateOptions{})
@@ -285,6 +317,16 @@ func TestAIBackendDefaultingAndValidation(t *testing.T) {
 	prefix, found, err := unstructured.NestedString(created.Object, "spec", "schema", "prefix")
 	if err != nil || !found || prefix != "/v1" {
 		t.Errorf("Create(AIBackend).schema.prefix = %q, found %t, error %v, want /v1", prefix, found, err)
+	}
+
+	wantPolicy := backend.Object["spec"].(map[string]any)["securityPolicy"].(map[string]any)
+	policy, found, err := unstructured.NestedMap(created.Object, "spec", "securityPolicy")
+	if err != nil || !found {
+		t.Fatalf("Create(AIBackend).securityPolicy = %v, found %t, error %v", policy, found, err)
+	}
+
+	if diff := cmp.Diff(wantPolicy, policy); diff != "" {
+		t.Errorf("Create(AIBackend).securityPolicy mismatch (-want +got):\n%s", diff)
 	}
 
 	invalid := backend.DeepCopy()
@@ -304,6 +346,36 @@ func TestAIBackendDefaultingAndValidation(t *testing.T) {
 	invalid.Object["spec"].(map[string]any)["schema"] = map[string]any{"name": "OpenAI", "version": "v1"}
 	if _, err := resources.Create(t.Context(), invalid, metav1.CreateOptions{FieldValidation: metav1.FieldValidationStrict}); !apierrors.IsBadRequest(err) {
 		t.Errorf("strict Create(AIBackend version) error = %v, want BadRequest", err)
+	}
+
+	for _, tt := range []struct {
+		name           string
+		mutate         func(map[string]any)
+		wantBadRequest bool
+	}{
+		{name: "reserved-header", mutate: func(key map[string]any) { key["header"] = "Cookie" }},
+		{name: "invalid-prefix-control", mutate: func(key map[string]any) { key["prefix"] = "Token\n" }},
+		{name: "inline-key", mutate: func(key map[string]any) { key["inline"] = "example" }, wantBadRequest: true},
+		{
+			name: "cross-namespace-secret", wantBadRequest: true,
+			mutate: func(key map[string]any) { key["secretRef"].(map[string]any)["namespace"] = "team-b" },
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			invalid := backend.DeepCopy()
+			invalid.SetName(tt.name)
+			key := invalid.Object["spec"].(map[string]any)["securityPolicy"].(map[string]any)["apiKey"].(map[string]any)
+			tt.mutate(key)
+
+			_, err := resources.Create(t.Context(), invalid, metav1.CreateOptions{FieldValidation: metav1.FieldValidationStrict})
+			if tt.wantBadRequest && !apierrors.IsBadRequest(err) {
+				t.Errorf("strict Create(AIBackend %s) error = %v, want BadRequest", tt.name, err)
+			}
+
+			if !tt.wantBadRequest && !apierrors.IsInvalid(err) {
+				t.Errorf("Create(AIBackend %s) error = %v, want Invalid", tt.name, err)
+			}
+		})
 	}
 }
 

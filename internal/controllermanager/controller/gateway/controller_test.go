@@ -275,7 +275,7 @@ func readTestResources(t *testing.T, apiClient client.Reader) resourceFixtures {
 	for _, list := range []client.ObjectList{
 		&fixtures.gateways, &fixtures.httpRoutes, &fixtures.backends,
 		&fixtures.aiBackends, &fixtures.modelRoutes, &fixtures.mcpRoutes,
-		&fixtures.policies, &fixtures.secrets,
+		&fixtures.mcpBackends, &fixtures.secrets,
 	} {
 		if err := apiClient.List(t.Context(), list); err != nil {
 			t.Fatalf("List(%T) for test collections error = %v, want nil", list, err)
@@ -293,7 +293,7 @@ func newFakeClient(t *testing.T, objects ...client.Object) client.WithWatch {
 	return fake.NewClientBuilder().
 		WithScheme(newTestScheme(t)).
 		WithObjects(objects...).
-		WithStatusSubresource(&gatewayv1alpha1.Gateway{}, &gatewayv1alpha1.HTTPRoute{}, &gatewayv1alpha1.BackendSecurityPolicy{}).
+		WithStatusSubresource(&gatewayv1alpha1.Gateway{}, &gatewayv1alpha1.HTTPRoute{}, &gatewayv1alpha1.AIBackend{}, &gatewayv1alpha1.MCPBackend{}).
 		Build()
 }
 

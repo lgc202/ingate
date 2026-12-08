@@ -10,12 +10,14 @@ import (
 
 // resources 保存单入口计算需要的只读派生结果，不作为全量重编译的回退路径。
 type resources struct {
-	gateways    gatewayv1alpha1.GatewayList
-	httpRoutes  []*httpRoute
-	backends    []*networkBackend
-	aiBackends  []*modelBackendBinding
-	modelRoutes []*modelRoute
-	mcpRoutes   []*mcpRoute
+	gateways          gatewayv1alpha1.GatewayList
+	httpRoutes        []*httpRoute
+	backends          []*networkBackend
+	aiBackends        []*modelBackendBinding
+	mcpBackends       []*mcpBackendBinding
+	aiBackendVersions map[string]backendForwarding
+	modelRoutes       []*modelRoute
+	mcpRoutes         []*mcpRoute
 }
 
 // resolution 是本轮配置及父引用状态，不修改输入，也不代表数据面已 ACK。

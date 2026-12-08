@@ -3,8 +3,6 @@ package server_test
 import (
 	"context"
 	"errors"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -20,11 +18,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/testing/protocmp"
-	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	gormmysql "gorm.io/driver/mysql"
-	"gorm.io/gorm"
-	gormlogger "gorm.io/gorm/logger"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -34,14 +28,9 @@ import (
 	clienttesting "k8s.io/client-go/testing"
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
-	"github.com/lgc202/ingate/internal/adminapi/conf"
 	"github.com/lgc202/ingate/internal/adminapi/handler"
 	"github.com/lgc202/ingate/internal/adminapi/repository"
-	mysqlstore "github.com/lgc202/ingate/internal/adminapi/repository/mysql"
-	"github.com/lgc202/ingate/internal/adminapi/server"
-	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
-	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
 )
 
 func TestCreateAIBackendReturnsSavedState(t *testing.T) {
@@ -67,12 +56,17 @@ func TestCreateAIBackendReturnsSavedState(t *testing.T) {
 			t.Errorf("Client.Close() error = %v, want nil", err)
 		}
 	})
+	policy := &adminv1.UpstreamSecurityPolicy{
+		Type:   "APIKey",
+		ApiKey: &adminv1.UpstreamAPIKeyAuth{SecretRef: &adminv1.LocalSecretReference{Name: "cred-1"}},
+	}
 	clientAPI := adminv1.NewAIBackendServiceHTTPClient(httpClient)
 	reply, err := clientAPI.CreateAIBackend(t.Context(), &adminv1.CreateAIBackendRequest{
-		Namespace:   "team-a",
-		DisplayName: "模型服务",
-		BackendRef:  &adminv1.BackendReference{Name: "network"},
-		Schema:      &adminv1.APISchema{Name: "OpenAI"},
+		Namespace:      "team-a",
+		DisplayName:    "模型服务",
+		BackendRef:     &adminv1.BackendReference{Name: "network"},
+		Schema:         &adminv1.APISchema{Name: "OpenAI"},
+		SecurityPolicy: policy,
 	})
 	if err != nil {
 		t.Fatalf("CreateAIBackend(saved state HTTP round trip) error = %v, want nil", err)
@@ -84,13 +78,14 @@ func TestCreateAIBackendReturnsSavedState(t *testing.T) {
 	}
 
 	want := &adminv1.AIBackend{
-		Namespace:   "team-a",
-		Name:        name,
-		DisplayName: "模型服务",
-		BackendRef:  &adminv1.BackendReference{Name: "network"},
-		Schema:      &adminv1.APISchema{Name: "OpenAI", Prefix: "/v1"},
-		CreateTime:  timestamppb.New(createdAt),
-		Version:     "9",
+		Namespace:      "team-a",
+		Name:           name,
+		DisplayName:    "模型服务",
+		BackendRef:     &adminv1.BackendReference{Name: "network"},
+		Schema:         &adminv1.APISchema{Name: "OpenAI", Prefix: "/v1"},
+		CreateTime:     timestamppb.New(createdAt),
+		Version:        "9",
+		SecurityPolicy: policy,
 	}
 	if diff := cmp.Diff(want, reply.GetBackend(), protocmp.Transform()); diff != "" {
 		t.Errorf("CreateAIBackend(saved state) mismatch (-want +got):\n%s", diff)
@@ -108,9 +103,10 @@ func TestAIBackendUpdateAndDeleteHTTP(t *testing.T) {
 			Finalizers:      []string{"gateway.ingate.io/cleanup"},
 		},
 		Spec: gatewayv1alpha1.AIBackendSpec{
-			DisplayName: "旧名称",
-			BackendRef:  gatewayv1alpha1.BackendReference{Name: "network"},
-			Schema:      gatewayv1alpha1.APISchema{Name: gatewayv1alpha1.APISchemaOpenAI, Prefix: "/v1"},
+			DisplayName:    "旧名称",
+			BackendRef:     gatewayv1alpha1.BackendReference{Name: "network"},
+			Schema:         gatewayv1alpha1.APISchema{Name: gatewayv1alpha1.APISchemaOpenAI, Prefix: "/v1"},
+			SecurityPolicy: testSecurityPolicy("old-key"),
 		},
 		Status: gatewayv1alpha1.AIBackendStatus{Conditions: []metav1.Condition{{Type: "Accepted", Status: metav1.ConditionTrue}}},
 	}
@@ -127,7 +123,7 @@ func TestAIBackendUpdateAndDeleteHTTP(t *testing.T) {
 		t.Errorf("UpdateAIBackend(stale) changed state (-want +got):\n%s", diff)
 	}
 
-	body := `{"version":"7","backendRef":{"name":"other-network"},"schema":{"name":"OpenAI","prefix":"/compat/v1"}}`
+	body := `{"version":"7","backendRef":{"name":"other-network"},"schema":{"name":"OpenAI","prefix":"/compat/v1"},"securityPolicy":{"type":"APIKey","apiKey":{"secretRef":{"name":"cred-1"},"header":"X-API-Key","prefix":"Token "}}}`
 	response = requestResource(httpServer, http.MethodPut, "/api/admin/v1/namespaces/team-a/ai-backends/models", body)
 	requireHTTPStatus(t, response, http.StatusOK)
 	var reply adminv1.UpdateAIBackendReply
@@ -139,8 +135,9 @@ func TestAIBackendUpdateAndDeleteHTTP(t *testing.T) {
 
 	want := seed.DeepCopy()
 	want.Spec = gatewayv1alpha1.AIBackendSpec{
-		BackendRef: gatewayv1alpha1.BackendReference{Name: "other-network"},
-		Schema:     gatewayv1alpha1.APISchema{Name: gatewayv1alpha1.APISchemaOpenAI, Prefix: "/compat/v1"},
+		BackendRef:     gatewayv1alpha1.BackendReference{Name: "other-network"},
+		Schema:         gatewayv1alpha1.APISchema{Name: gatewayv1alpha1.APISchemaOpenAI, Prefix: "/compat/v1"},
+		SecurityPolicy: customDiscoveryPolicy("X-API-Key", "Token "),
 	}
 	if diff := cmp.Diff(want, stored); diff != "" {
 		t.Errorf("UpdateAIBackend(full spec, metadata/status preserved) mismatch (-want +got):\n%s", diff)
@@ -148,6 +145,20 @@ func TestAIBackendUpdateAndDeleteHTTP(t *testing.T) {
 
 	if got := reply.GetBackend(); got.GetDisplayName() != "" || got.GetBackendRef().GetName() != "other-network" || got.GetSchema().GetPrefix() != "/compat/v1" {
 		t.Errorf("UpdateAIBackend().backend = %v, want cleared display name and changed reference/prefix", got)
+	}
+
+	if auth := reply.GetBackend().GetSecurityPolicy().GetApiKey(); auth.GetSecretRef().GetName() != "cred-1" ||
+		auth.GetHeader() != "X-API-Key" || auth.GetPrefix() != "Token " {
+		t.Errorf("updated security policy = %v, want cred-1 in X-API-Key", auth)
+	}
+
+	response = requestResource(httpServer, http.MethodPut, "/api/admin/v1/namespaces/team-a/ai-backends/models",
+		`{"version":"7","backendRef":{"name":"other-network"},"schema":{"name":"OpenAI","prefix":"/compat/v1"}}`)
+	requireHTTPStatus(t, response, http.StatusOK)
+	var cleared adminv1.UpdateAIBackendReply
+	decodeReply(t, response, &cleared)
+	if cleared.GetBackend().GetSecurityPolicy() != nil {
+		t.Errorf("PUT without a policy did not clear authentication: %v", cleared.GetBackend())
 	}
 
 	response = requestResource(httpServer, http.MethodDelete, "/api/admin/v1/namespaces/team-a/ai-backends/models", "")
@@ -258,107 +269,34 @@ func TestAIBackendQueryHTTP(t *testing.T) {
 }
 
 func TestAIBackendIncludeSummaryHTTP(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatalf("sqlmock.New() error = %v, want nil", err)
-	}
-
-	t.Cleanup(func() {
-		mock.ExpectClose()
-		if err := db.Close(); err != nil {
-			t.Errorf("SQL pool Close() error = %v, want nil", err)
-		}
-
-		if err := mock.ExpectationsWereMet(); err != nil {
-			t.Errorf("SQL expectations error = %v, want nil", err)
-		}
-	})
-
-	gormDB, err := gorm.Open(gormmysql.New(gormmysql.Config{
-		Conn:                      db,
-		SkipInitializeWithVersion: true,
-	}), &gorm.Config{Logger: gormlogger.Default.LogMode(gormlogger.Silent)})
-	if err != nil {
-		t.Fatalf("gorm.Open() error = %v, want nil", err)
-	}
+	store, mock := newQueryTestStore(t)
+	credentials := repository.NewCredential(nil, summaryCredentialMetadata())
+	allow := func(next kratosmiddleware.Handler) kratosmiddleware.Handler { return next }
+	httpServer, _, client := newTestServersWithUpstreamCredentials(allow, store, handler.NewNamespace(nil), handler.NewCredential(nil), nil, credentials)
 
 	createdAt := time.Date(2026, 10, 12, 1, 2, 3, 0, time.UTC)
-	policy := &gatewayv1alpha1.BackendSecurityPolicy{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace:       "team-a",
-			Name:            "policy-1",
-			Generation:      2,
-			ResourceVersion: "5",
+	service := &gatewayv1alpha1.AIBackend{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "models-a", Generation: 2, ResourceVersion: "5"},
+		Spec: gatewayv1alpha1.AIBackendSpec{
+			SecurityPolicy: testSecurityPolicy("cred-1"),
 		},
-		Spec: gatewayv1alpha1.BackendSecurityPolicySpec{
-			TargetRefs: []gatewayv1alpha1.LocalPolicyTargetReference{{
-				Group: gatewayv1alpha1.GroupName,
-				Kind:  "AIBackend",
-				Name:  "models-a",
-			}},
-			Type:   gatewayv1alpha1.BackendSecurityPolicyTypeAPIKey,
-			APIKey: &gatewayv1alpha1.BackendSecurityPolicyAPIKey{SecretRef: gatewayv1alpha1.LocalSecretReference{Name: "cred-1"}},
-		},
-		Status: gatewayv1alpha1.BackendSecurityPolicyStatus{
-			Conditions: []metav1.Condition{
-				{Type: "Accepted", Status: metav1.ConditionTrue, ObservedGeneration: 2},
-				{Type: "ResolvedRefs", Status: metav1.ConditionTrue, ObservedGeneration: 2},
-			},
+		Status: gatewayv1alpha1.AIBackendStatus{
+			Conditions: []metav1.Condition{{Type: "ResolvedRefs", Status: metav1.ConditionTrue, ObservedGeneration: 2}},
 		},
 	}
-
-	apiClient := clientfake.NewSimpleClientset(policy)
-	meta := metadatafake.NewSimpleMetadataClient(runtime.NewScheme())
-	meta.PrependReactor("list", "secrets", func(clienttesting.Action) (bool, runtime.Object, error) {
-		return true, &metav1.List{
-			Items: []runtime.RawExtension{{
-				Object: &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{
-					Namespace:       "team-a",
-					Name:            "cred-1",
-					ResourceVersion: "3",
-					Labels:          map[string]string{repository.CredentialTypeLabel: repository.CredentialTypeAPIKey},
-					Annotations:     map[string]string{repository.CredentialDisplayNameAnnotation: "DeepSeek Key"},
-				}},
-			}},
-		}, nil
-	})
-
-	store := mysqlstore.New(gormDB)
-	aiBackends := repository.NewAIBackend(apiClient.GatewayV1alpha1(), store)
-	backends := repository.NewBackend(apiClient.GatewayV1alpha1(), store)
-	policies := repository.NewBackendSecurityPolicy(apiClient.GatewayV1alpha1())
-	credentials := repository.NewCredential(nil, meta)
-	aiHandler := handler.NewAIBackend(aibackendservice.New(aiBackends, backends, policies, credentials))
-
-	config := &conf.Server{
-		Http: &conf.Server_HTTP{Addr: "127.0.0.1:0", Timeout: durationpb.New(5 * time.Second)},
-		Grpc: &conf.Server_GRPC{Addr: "127.0.0.1:0", Timeout: durationpb.New(5 * time.Second)},
+	if _, err := client.GatewayV1alpha1().AIBackends("team-a").Create(t.Context(), service, metav1.CreateOptions{}); err != nil {
+		t.Fatalf("seed AIBackend: %v", err)
 	}
-	allow := func(next kratosmiddleware.Handler) kratosmiddleware.Handler { return next }
-	chain := server.NewMiddlewareChain(slog.New(slog.NewTextHandler(io.Discard, nil)), allow)
-	httpServer, _ := server.New(config, server.Handlers{
-		Gateway:               handler.NewGateway(nil),
-		HTTPRoute:             handler.NewHTTPRoute(nil),
-		Backend:               handler.NewBackend(nil),
-		AIBackend:             aiHandler,
-		ModelRoute:            handler.NewModelRoute(nil),
-		MCPRoute:              handler.NewMCPRoute(nil),
-		Account:               handler.NewAccount(nil),
-		Namespace:             handler.NewNamespace(nil),
-		Credential:            handler.NewCredential(nil),
-		ConsumerKey:           handler.NewConsumerKey(nil),
-		BackendSecurityPolicy: handler.NewBackendSecurityPolicy(nil),
-	}, chain)
 
-	aiColumns := []string{"namespace", "name", "display_name", "backend_name", "schema_name", "schema_prefix", "version", "created_at"}
+	aiColumns := []string{"namespace", "name", "display_name", "backend_name", "schema_name", "schema_prefix", "security_policy", "version", "created_at"}
 	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT count(*) FROM `aibackends` WHERE namespace = ?")).
 		WithArgs("team-a").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
 	mock.ExpectQuery("FROM `aibackends` WHERE namespace = \\? ORDER BY name LIMIT").
 		WithArgs("team-a", 50).
 		WillReturnRows(sqlmock.NewRows(aiColumns).
-			AddRow("team-a", "models-a", "DeepSeek", "net-a", "OpenAI", "/", "9", createdAt).
-			AddRow("team-a", "models-b", "无凭据服务", "missing-net", "OpenAI", "/v1", "10", createdAt))
+			AddRow("team-a", "models-a", "DeepSeek", "net-a", "OpenAI", "/", `{"type":"APIKey","apiKey":{"secretName":"cred-1"}}`, "9", createdAt).
+			AddRow("team-a", "models-b", "无凭据服务", "missing-net", "OpenAI", "/v1", nil, "10", createdAt))
 	mock.ExpectCommit()
 
 	mock.ExpectBegin()
@@ -390,8 +328,7 @@ func TestAIBackendIncludeSummaryHTTP(t *testing.T) {
 	}
 
 	summary := first.GetCredentialSummary()
-	if summary.GetPolicyName() != "policy-1" ||
-		summary.GetCredentialName() != "cred-1" ||
+	if summary.GetCredentialName() != "cred-1" ||
 		summary.GetCredentialDisplayName() != "DeepSeek Key" ||
 		summary.GetStatus() != "RESOLVED" {
 		t.Errorf("ListAIBackends(models-a).credentialSummary = %v, want RESOLVED DeepSeek Key", summary)
@@ -400,6 +337,35 @@ func TestAIBackendIncludeSummaryHTTP(t *testing.T) {
 	second := listReply.GetBackends()[1]
 	if second.GetBackend() != nil || second.GetCredentialSummary() != nil {
 		t.Errorf("ListAIBackends(models-b) = (backend=%v, summary=%v), want both nil", second.GetBackend(), second.GetCredentialSummary())
+	}
+}
+
+func summaryCredentialMetadata() *metadatafake.FakeMetadataClient {
+	meta := metadatafake.NewSimpleMetadataClient(runtime.NewScheme())
+	meta.PrependReactor("get", "secrets", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		get := action.(clienttesting.GetAction)
+		if get.GetNamespace() != "team-a" || get.GetName() != "cred-1" {
+			return false, nil, nil
+		}
+
+		return true, &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{
+			Namespace:       "team-a",
+			Name:            "cred-1",
+			ResourceVersion: "3",
+			Labels:          map[string]string{repository.CredentialTypeLabel: repository.CredentialTypeAPIKey},
+			Annotations:     map[string]string{repository.CredentialDisplayNameAnnotation: "DeepSeek Key"},
+		}}, nil
+	})
+
+	return meta
+}
+
+func testSecurityPolicy(secretName string) *gatewayv1alpha1.UpstreamSecurityPolicy {
+	return &gatewayv1alpha1.UpstreamSecurityPolicy{
+		Type: gatewayv1alpha1.UpstreamSecurityPolicyTypeAPIKey,
+		APIKey: &gatewayv1alpha1.UpstreamAPIKeyAuth{
+			SecretRef: gatewayv1alpha1.LocalSecretReference{Name: secretName},
+		},
 	}
 }
 

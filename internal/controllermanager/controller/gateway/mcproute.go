@@ -27,7 +27,7 @@ func (c *aiCompilation) compileMCPRoutes(routes []*mcpRoute) error {
 		}
 
 		if len(route.refs) != 1 {
-			return fmt.Errorf("MCPRoute %q requires exactly one Backend reference", path.Join(route.Namespace, route.Name))
+			return fmt.Errorf("MCPRoute %q requires exactly one MCPBackend reference", path.Join(route.Namespace, route.Name))
 		}
 
 		entryPath := route.match.Path
@@ -37,10 +37,15 @@ func (c *aiCompilation) compileMCPRoutes(routes []*mcpRoute) error {
 			}
 		}
 
-		ref := route.refs[0]
-		backendName := c.bindNetworkBackend(client.ObjectKey{Namespace: route.Namespace, Name: ref.Name})
 		compiled := route.match
-		compiled.BackendName = new(backendName)
+		compiled.BackendName = new("")
+		// 配置校验仍要求不可用匹配携带合法的占位路径。
+		compiled.BackendPath = "/mcp"
+		key := client.ObjectKey{Namespace: route.Namespace, Name: route.refs[0].Name}
+		if binding := c.mcpBackends[key]; binding != nil && binding.forwarding() != (backendForwarding{}) {
+			*compiled.BackendName = c.bindNetworkBackend(binding.backend.networkKey)
+			compiled.BackendPath = binding.backend.path
+		}
 
 		for _, listener := range listeners {
 			c.mcpRoutes[listener] = append(c.mcpRoutes[listener], compiled)

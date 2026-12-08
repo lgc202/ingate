@@ -31,6 +31,8 @@ const (
 
 type catalogTransport struct {
 	*http.Transport
+	authHeader string
+	authValue  string
 }
 
 // DiscoverTools 从已选后端端点读取工具名称。endpoint 来自权威 Backend，path 由用例按 MCP 路径契约校验。
@@ -38,7 +40,7 @@ func DiscoverTools(
 	ctx context.Context,
 	endpoint gatewayv1alpha1.Endpoint,
 	tlsSettings *gatewayv1alpha1.BackendTLSSettings,
-	path string,
+	path, authHeader, authValue string,
 ) ([]string, error) {
 	target, err := url.Parse(path)
 	if err != nil {
@@ -47,7 +49,7 @@ func DiscoverTools(
 
 	target.Host = net.JoinHostPort(endpoint.Address, strconv.Itoa(int(endpoint.Port)))
 	target.Scheme = "http"
-	transport := &catalogTransport{Transport: &http.Transport{}}
+	transport := &catalogTransport{Transport: &http.Transport{}, authHeader: authHeader, authValue: authValue}
 	if tlsSettings != nil {
 		target.Scheme = "https"
 		transport.TLSClientConfig = &tls.Config{
@@ -96,6 +98,11 @@ func (t *catalogTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if req.Method != http.MethodPost || req.Header.Get("Mcp-Protocol-Version") != protocolVersion ||
 		(method != "server/discover" && method != "tools/list") {
 		return nil, errors.New("unsupported MCP catalog request")
+	}
+
+	if t.authHeader != "" {
+		req = req.Clone(req.Context())
+		req.Header.Set(t.authHeader, t.authValue)
 	}
 
 	response, err := t.Transport.RoundTrip(req)

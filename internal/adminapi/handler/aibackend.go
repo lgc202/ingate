@@ -36,10 +36,11 @@ func (h *AIBackendHandler) CreateAIBackend(
 	req *adminv1.CreateAIBackendRequest,
 ) (*adminv1.CreateAIBackendReply, error) {
 	created, err := h.service.Create(ctx, aibackendservice.CreateParams{
-		Namespace:   req.GetNamespace(),
-		DisplayName: req.GetDisplayName(),
-		BackendRef:  gatewayv1alpha1.BackendReference{Name: req.GetBackendRef().GetName()},
-		Schema:      aiBackendSchemaFromProto(req.GetSchema()),
+		Namespace:      req.GetNamespace(),
+		DisplayName:    req.GetDisplayName(),
+		BackendRef:     gatewayv1alpha1.BackendReference{Name: req.GetBackendRef().GetName()},
+		Schema:         aiBackendSchemaFromProto(req.GetSchema()),
+		SecurityPolicy: upstreamSecurityPolicyFromProto(req.GetSecurityPolicy()),
 	})
 	if err != nil {
 		return nil, toAIBackendError(err)
@@ -91,12 +92,13 @@ func (h *AIBackendHandler) UpdateAIBackend(
 	req *adminv1.UpdateAIBackendRequest,
 ) (*adminv1.UpdateAIBackendReply, error) {
 	updated, err := h.service.Update(ctx, aibackendservice.UpdateParams{
-		Namespace:   req.GetNamespace(),
-		DisplayName: req.GetDisplayName(),
-		Name:        req.GetName(),
-		Version:     req.GetVersion(),
-		BackendRef:  gatewayv1alpha1.BackendReference{Name: req.GetBackendRef().GetName()},
-		Schema:      aiBackendSchemaFromProto(req.GetSchema()),
+		Namespace:      req.GetNamespace(),
+		DisplayName:    req.GetDisplayName(),
+		Name:           req.GetName(),
+		Version:        req.GetVersion(),
+		BackendRef:     gatewayv1alpha1.BackendReference{Name: req.GetBackendRef().GetName()},
+		Schema:         aiBackendSchemaFromProto(req.GetSchema()),
+		SecurityPolicy: upstreamSecurityPolicyFromProto(req.GetSecurityPolicy()),
 	})
 	if err != nil {
 		return nil, toAIBackendError(err)
@@ -147,25 +149,18 @@ func aiBackendSchemaFromProto(schema *adminv1.APISchema) gatewayv1alpha1.APISche
 
 func aiBackendToProto(backend repository.AIBackendInfo) *adminv1.AIBackend {
 	result := &adminv1.AIBackend{
-		Namespace:   backend.Namespace,
-		Name:        backend.Name,
-		DisplayName: backend.DisplayName,
-		BackendRef:  &adminv1.BackendReference{Name: backend.BackendRef.Name},
-		Schema:      &adminv1.APISchema{Name: string(backend.Schema.Name), Prefix: backend.Schema.Prefix},
-		CreateTime:  timestamppb.New(backend.CreateTime),
-		Version:     backend.Version,
+		Namespace:         backend.Namespace,
+		Name:              backend.Name,
+		DisplayName:       backend.DisplayName,
+		BackendRef:        &adminv1.BackendReference{Name: backend.BackendRef.Name},
+		Schema:            &adminv1.APISchema{Name: string(backend.Schema.Name), Prefix: backend.Schema.Prefix},
+		CreateTime:        timestamppb.New(backend.CreateTime),
+		Version:           backend.Version,
+		SecurityPolicy:    upstreamSecurityPolicyToProto(backend.SecurityPolicy),
+		CredentialSummary: upstreamCredentialSummaryToProto(backend.CredentialSummary),
 	}
 	if backend.Backend != nil {
 		result.Backend = backendToProto(*backend.Backend)
-	}
-
-	if backend.CredentialSummary != nil {
-		result.CredentialSummary = &adminv1.AIBackendCredentialSummary{
-			PolicyName:            backend.CredentialSummary.PolicyName,
-			CredentialName:        backend.CredentialSummary.CredentialName,
-			CredentialDisplayName: backend.CredentialSummary.CredentialDisplayName,
-			Status:                backend.CredentialSummary.Status,
-		}
 	}
 
 	return result

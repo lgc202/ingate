@@ -10,6 +10,7 @@ import {
   type Gateway,
   type Backend,
   type AIBackend,
+  type MCPBackend,
 } from '../domain/resources';
 import { ResourceSelect } from './ResourceSelect';
 
@@ -198,5 +199,6 @@ function describeResource(kind: Kind, resource: AnyResource): string {
   }
   if (kind === 'ai-backends')
     return 'OpenAI · ' + ((resource as AIBackend).schema?.prefix || '/v1');
+  if (kind === 'mcp-backends') return (resource as MCPBackend).path || '/mcp';
   return resource.name.slice(-8);
 }

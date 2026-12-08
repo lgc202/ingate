@@ -9,6 +9,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/go-cmp/cmp"
 	"gorm.io/gorm"
+	"k8s.io/utils/ptr"
 )
 
 func TestGetAIBackend(t *testing.T) {
@@ -21,12 +22,16 @@ func TestGetAIBackend(t *testing.T) {
 		BackendName:  "network",
 		SchemaName:   "OpenAI",
 		SchemaPrefix: "/v1",
-		Version:      "9",
-		CreatedAt:    time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC),
+		SecurityPolicy: &UpstreamSecurityPolicy{
+			Type:   "APIKey",
+			APIKey: &UpstreamAPIKeyAuth{SecretName: "upstream-key", Header: "X-API-Key", Prefix: ptr.To("")},
+		},
+		Version:   "9",
+		CreatedAt: time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC),
 	}
 	mock.ExpectQuery("FROM `aibackends` WHERE namespace = \\? AND name =").WithArgs("team-a", "models", 1).
-		WillReturnRows(sqlmock.NewRows([]string{"namespace", "id", "name", "display_name", "backend_name", "schema_name", "schema_prefix", "version", "created_at"}).
-			AddRow("team-a", want.ID, want.Name, want.DisplayName, want.BackendName, want.SchemaName, want.SchemaPrefix, want.Version, want.CreatedAt))
+		WillReturnRows(sqlmock.NewRows([]string{"namespace", "id", "name", "display_name", "backend_name", "schema_name", "schema_prefix", "security_policy", "version", "created_at"}).
+			AddRow("team-a", want.ID, want.Name, want.DisplayName, want.BackendName, want.SchemaName, want.SchemaPrefix, `{"type":"APIKey","apiKey":{"secretName":"upstream-key","header":"X-API-Key","prefix":""}}`, want.Version, want.CreatedAt))
 
 	got, err := store.GetAIBackend(t.Context(), "team-a", "models")
 	if err != nil {
@@ -65,8 +70,8 @@ func TestUpsertAIBackendReplacesEmptyValues(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT `id` FROM `aibackends` WHERE namespace = \\? AND name =").WithArgs("team-a", "models", 1).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(41))
-	mock.ExpectExec(regexp.QuoteMeta("UPDATE `aibackends` SET `display_name`=?,`backend_name`=?,`schema_name`=?,`schema_prefix`=?,`version`=?,`created_at`=?,`updated_at`=? WHERE `id` = ?")).
-		WithArgs("", "other-network", "OpenAI", "", "9", backend.CreatedAt, sqlmock.AnyArg(), 41).
+	mock.ExpectExec(regexp.QuoteMeta("UPDATE `aibackends` SET `display_name`=?,`backend_name`=?,`schema_name`=?,`schema_prefix`=?,`security_policy`=?,`version`=?,`created_at`=?,`updated_at`=? WHERE `id` = ?")).
+		WithArgs("", "other-network", "OpenAI", "", nil, "9", backend.CreatedAt, sqlmock.AnyArg(), 41).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	if err := store.UpsertAIBackend(t.Context(), backend); err != nil {

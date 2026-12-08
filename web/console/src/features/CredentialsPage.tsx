@@ -5,21 +5,16 @@ import { errorMessage } from '../api/client';
 import {
   deleteSecurityResource,
   getSecurityResource,
-  listSecurityResources,
   updateConsumerKey,
   type CreatedConsumerKey,
 } from '../api/security';
 import { useSecurityPage } from '../api/useSecurityPage';
 import { Breadcrumb, Confirm, StatePanel, Tabs } from '../components/ui';
 import { RowActions } from '../components/RowActions';
-import { ResourceName } from '../components/ResourceName';
-import { CredentialName } from '../components/CredentialPicker';
 import {
   consumerKeyState,
   consumerKeyTitle,
   credentialTitle,
-  policyState,
-  type BackendSecurityPolicy,
   type Consumer,
   type ConsumerKey,
   type Credential,
@@ -27,11 +22,11 @@ import {
   type SecurityResource,
 } from '../domain/security';
 import { timestamp, title } from '../domain/resources';
+import { listUpstreamServices } from '../api/resources';
 import { ConsumerEditor } from './ConsumerEditor';
 import { ConsumerKeyEditor, ConsumerKeySecretModal } from './ConsumerKeyEditor';
 import { CredentialEditor } from './CredentialEditor';
-import { PolicyEditor } from './PolicyEditor';
-import { SecurityDetail } from './SecurityDetail';
+import { SecurityDetail, type UpstreamServiceRef } from './SecurityDetail';
 
 export function CredentialsPage({ namespace }: { namespace: string }) {
   const [params, setParams] = useSearchParams();
@@ -39,13 +34,11 @@ export function CredentialsPage({ namespace }: { namespace: string }) {
   const consumerName = params.get('consumerName') ?? '';
   const certificateView = view === 'certificates';
   const kind: SecurityKind =
-    view === 'policies'
-      ? 'backend-security-policies'
-      : view === 'consumer-keys' && consumerName
-        ? 'consumer-keys'
-        : view === 'consumers' || view === 'consumer-keys'
-          ? 'consumers'
-          : 'credentials';
+    view === 'consumer-keys' && consumerName
+      ? 'consumer-keys'
+      : view === 'consumers' || view === 'consumer-keys'
+        ? 'consumers'
+        : 'credentials';
 
   return (
     <SecurityCollection
@@ -68,7 +61,6 @@ const labels: Record<SecurityKind, string> = {
   credentials: '服务凭据',
   consumers: '调用方',
   'consumer-keys': '调用密钥',
-  'backend-security-policies': '认证策略',
 };
 
 function SecurityCollection({
@@ -102,7 +94,8 @@ function SecurityCollection({
   const [createdSecret, setCreatedSecret] = useState<CreatedConsumerKey>();
   const [consumer, setConsumer] = useState<Consumer>();
   const [consumerError, setConsumerError] = useState('');
-  const [policies, setPolicies] = useState<BackendSecurityPolicy[]>([]);
+  const [services, setServices] = useState<Map<string, UpstreamServiceRef[]>>();
+  const [servicesError, setServicesError] = useState(false);
   const openingRequest = useRef<AbortController | undefined>(undefined);
   const result = useSecurityPage(
     namespace,
@@ -111,7 +104,7 @@ function SecurityCollection({
     tokens[pageIndex],
     revision,
     consumerName,
-    certificateView ? 'CREDENTIAL_TYPE_TLS_CERTIFICATE' : undefined,
+    certificateView ? 'CREDENTIAL_TYPE_TLS_CERTIFICATE' : 'CREDENTIAL_TYPE_API_KEY',
   );
   const label = certificateView ? 'TLS 证书' : labels[kind];
   const canCreate = kind !== 'consumer-keys' || consumer !== undefined;
@@ -143,21 +136,35 @@ function SecurityCollection({
     return () => clearTimeout(timer);
   }, [notice, noticeTone]);
 
-  // 凭据列表自动反查被哪些模型服务引用，避免用户去单独查策略表。
   useEffect(() => {
-    if (kind !== 'credentials' || certificateView) {
-      setPolicies([]);
-      return;
-    }
+    if (kind !== 'credentials' || certificateView) return;
+
     const controller = new AbortController();
-    listSecurityResources(namespace, 'backend-security-policies', 200, '', controller.signal).then(
-      (res) => {
-        if (!controller.signal.aborted) setPolicies(res.items);
+    setServices(undefined);
+    setServicesError(false);
+    const kinds = ['ai-backends', 'mcp-backends'] as const;
+    void Promise.all(
+      kinds.map((serviceKind) => listUpstreamServices(namespace, serviceKind, controller.signal)),
+    ).then(
+      (groups) => {
+        if (controller.signal.aborted) return;
+        const byCredential = new Map<string, UpstreamServiceRef[]>();
+        groups.forEach((group, index) => {
+          for (const service of group) {
+            const credentialName = service.securityPolicy?.apiKey.secretRef.name;
+            if (!credentialName) continue;
+            const refs = byCredential.get(credentialName) ?? [];
+            refs.push({ kind: kinds[index], name: service.name, label: title(service) });
+            byCredential.set(credentialName, refs);
+          }
+        });
+        setServices(byCredential);
       },
       () => {
-        if (!controller.signal.aborted) setPolicies([]);
+        if (!controller.signal.aborted) setServicesError(true);
       },
     );
+
     return () => controller.abort();
   }, [namespace, kind, revision, certificateView]);
 
@@ -170,11 +177,7 @@ function SecurityCollection({
   const saved = (resource: SecurityResource) => {
     setEditor(undefined);
     setNoticeTone('success');
-    setNotice(
-      kind === 'backend-security-policies'
-        ? '认证策略已保存'
-        : `已保存${label}「${title(resource as Consumer)}」`,
-    );
+    setNotice(`已保存${label}「${title(resource)}」`);
     refresh();
   };
 
@@ -244,26 +247,9 @@ function SecurityCollection({
     }
   };
 
-  const relatedModels = (credentialName: string) => {
-    const names = new Set<string>();
-    for (const policy of policies) {
-      if (policy.spec.apiKey.secretRef.name !== credentialName) continue;
-      for (const target of policy.spec.targetRefs) names.add(target.name);
-    }
-    return [...names];
-  };
-
   return (
     <div className="list-page">
       <div className="head-stack">
-        {kind === 'backend-security-policies' && (
-          <Breadcrumb
-            items={[
-              { label: '凭据', onClick: () => onKindChange('credentials') },
-              { label: '认证策略（底层排障）' },
-            ]}
-          />
-        )}
         {kind === 'consumer-keys' && (
           <Breadcrumb
             items={[
@@ -273,22 +259,8 @@ function SecurityCollection({
           />
         )}
         <header className="page-heading">
-          <h1>
-            {kind === 'consumer-keys' || kind === 'backend-security-policies'
-              ? label
-              : '凭据与密钥'}
-          </h1>
+          <h1>{kind === 'consumer-keys' ? label : '凭据与密钥'}</h1>
           <div className="page-actions">
-            {kind === 'backend-security-policies' && (
-              <button
-                type="button"
-                className="button"
-                disabled={opening || deleting}
-                onClick={() => onKindChange('credentials')}
-              >
-                返回凭据
-              </button>
-            )}
             <button
               type="button"
               className="icon-button"
@@ -386,7 +358,7 @@ function SecurityCollection({
                     {kind === 'credentials' ? (
                       <>
                         <th>凭据名称</th>
-                        {!certificateView && <th>关联模型服务</th>}
+                        {!certificateView && <th>关联服务</th>}
                         <th>创建时间</th>
                       </>
                     ) : kind === 'consumer-keys' ? (
@@ -396,16 +368,9 @@ function SecurityCollection({
                         <th>过期时间</th>
                         <th>创建时间</th>
                       </>
-                    ) : kind === 'consumers' ? (
-                      <>
-                        <th>调用方名称</th>
-                        <th>创建时间</th>
-                      </>
                     ) : (
                       <>
-                        <th>模型服务</th>
-                        <th>服务凭据</th>
-                        <th>引用状态</th>
+                        <th>调用方名称</th>
                         <th>创建时间</th>
                       </>
                     )}
@@ -414,7 +379,7 @@ function SecurityCollection({
                 </thead>
                 <tbody>
                   {result.page.items.map((resource) => {
-                    const models = kind === 'credentials' ? relatedModels(resource.name) : [];
+                    const refs = services?.get(resource.name) ?? [];
                     return (
                       <tr key={resource.name} title={resource.name}>
                         {kind === 'credentials' ? (
@@ -432,20 +397,18 @@ function SecurityCollection({
                             </td>
                             {!certificateView && (
                               <td>
-                                {models.length > 0 ? (
+                                {refs.length > 0 ? (
                                   <div className="cell-models">
-                                    {models.map((modelName) => (
-                                      <div key={modelName}>
-                                        <ResourceName
-                                          namespace={namespace}
-                                          kind="ai-backends"
-                                          name={modelName}
-                                        />
+                                    {refs.map(({ kind: serviceKind, name, label }) => (
+                                      <div key={serviceKind + ':' + name}>
+                                        <span title={name}>{label}</span>
                                       </div>
                                     ))}
                                   </div>
                                 ) : (
-                                  <span className="muted">暂未绑定</span>
+                                  <span className="muted">
+                                    {servicesError ? '加载失败' : services ? '暂未绑定' : '加载中…'}
+                                  </span>
                                 )}
                               </td>
                             )}
@@ -459,7 +422,7 @@ function SecurityCollection({
                             }
                             onDetail={() => void open(resource, false)}
                           />
-                        ) : kind === 'consumers' ? (
+                        ) : (
                           <td>
                             <button
                               type="button"
@@ -470,12 +433,6 @@ function SecurityCollection({
                               {title(resource as Consumer)}
                             </button>
                           </td>
-                        ) : (
-                          <PolicyCells
-                            key={revision}
-                            namespace={namespace}
-                            policy={resource as BackendSecurityPolicy}
-                          />
                         )}
                         <td className="timestamp">{timestamp(resource.createTime)}</td>
                         <td>
@@ -601,7 +558,7 @@ function SecurityCollection({
               onClose={() => setEditor(undefined)}
               onSaved={saved}
             />
-          ) : kind === 'consumer-keys' ? (
+          ) : (
             consumer && (
               <ConsumerKeyEditor
                 consumer={consumer}
@@ -617,13 +574,6 @@ function SecurityCollection({
                 onUpdated={saved}
               />
             )
-          ) : (
-            <PolicyEditor
-              namespace={namespace}
-              observed={editor.resource as BackendSecurityPolicy | undefined}
-              onClose={() => setEditor(undefined)}
-              onSaved={saved}
-            />
           ))}
 
         {createdSecret && (
@@ -638,7 +588,8 @@ function SecurityCollection({
             namespace={namespace}
             kind={kind}
             resource={detail}
-            relatedModels={kind === 'credentials' ? relatedModels(detail.name) : []}
+            relatedServices={services ? (services.get(detail.name) ?? []) : undefined}
+            servicesError={servicesError}
             consumer={consumer}
             onOpenKeys={onOpenKeys}
             onClose={() => setDetail(undefined)}
@@ -662,9 +613,7 @@ function SecurityCollection({
                 ? '确认删除' + label + '「' + credentialTitle(candidate as Credential) + '」？'
                 : kind === 'consumer-keys'
                   ? '确认删除调用密钥「' + consumerKeyTitle(candidate as ConsumerKey) + '」？'
-                  : kind === 'consumers'
-                    ? '确认删除调用方「' + title(candidate as Consumer) + '」？'
-                    : '确认删除该认证策略？'}
+                  : '确认删除调用方「' + title(candidate) + '」？'}
             </p>
             <p className="mono muted">
               {namespace} · {candidate.name}
@@ -673,14 +622,10 @@ function SecurityCollection({
               {kind === 'credentials'
                 ? certificateView
                   ? '引用此证书的 HTTPS 入口将停止接收新连接。'
-                  : relatedModels(candidate.name).length > 0
-                    ? `当前仍有 ${relatedModels(candidate.name).length} 个模型服务在使用此凭据，删除后相关模型请求将被拒绝。`
-                    : '删除后不可恢复。'
+                  : '删除此凭据后，引用它的模型服务和 MCP 服务将无法访问上游。'
                 : kind === 'consumer-keys'
                   ? '删除后该密钥将失效。'
-                  : kind === 'consumers'
-                    ? '删除后，该调用方的所有密钥将失效。'
-                    : '删除将取消该策略的认证配置。'}
+                  : '删除后，该调用方的所有密钥将失效。'}
             </p>
           </Confirm>
         )}
@@ -721,27 +666,6 @@ function ConsumerKeyCells({
       </td>
       <td className="timestamp">
         {consumerKey.expiresAt ? timestamp(consumerKey.expiresAt) : '永不过期'}
-      </td>
-    </>
-  );
-}
-
-function PolicyCells({ namespace, policy }: { namespace: string; policy: BackendSecurityPolicy }) {
-  const state = policyState(policy);
-  return (
-    <>
-      <td>
-        {policy.spec.targetRefs.map((target) => (
-          <div key={target.name}>
-            <ResourceName namespace={namespace} kind="ai-backends" name={target.name} />
-          </div>
-        ))}
-      </td>
-      <td>
-        <CredentialName namespace={namespace} name={policy.spec.apiKey.secretRef.name} />
-      </td>
-      <td>
-        <span className={'badge ' + state.tone}>{state.label}</span>
       </td>
     </>
   );

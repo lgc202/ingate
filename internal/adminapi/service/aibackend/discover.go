@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/lgc202/ingate/internal/adminapi/repository"
+	"github.com/lgc202/ingate/internal/adminapi/service/upstream"
+	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
 const (
@@ -45,16 +47,16 @@ func (s *Service) DiscoverModels(
 	ctx context.Context,
 	namespace, name string,
 ) ([]DiscoveredModel, error) {
-	aiBackend, err := s.aiBackends.Get(ctx, namespace, name)
+	aiBackend, err := s.aiBackends.GetFromAPI(ctx, namespace, name)
 	if err != nil {
 		return nil, translateRepositoryError(err)
 	}
 
-	if aiBackend.BackendRef.Name == "" {
+	if !aiBackend.DeletionTimestamp.IsZero() || aiBackend.Spec.BackendRef.Name == "" {
 		return nil, fmt.Errorf("%w: missing network backend reference", ErrDiscoveryUnavailable)
 	}
 
-	backend, err := s.backends.Get(ctx, namespace, aiBackend.BackendRef.Name)
+	backend, err := s.backends.GetFromAPI(ctx, namespace, aiBackend.Spec.BackendRef.Name)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			return nil, fmt.Errorf("%w: network backend not found", ErrDiscoveryUnavailable)
@@ -63,11 +65,15 @@ func (s *Service) DiscoverModels(
 		return nil, translateRepositoryError(err)
 	}
 
-	if len(backend.Endpoints) == 0 {
+	if !backend.DeletionTimestamp.IsZero() || len(backend.Spec.Endpoints) == 0 {
 		return nil, fmt.Errorf("%w: network backend has no endpoints", ErrDiscoveryUnavailable)
 	}
 
-	apiKey, err := s.resolveUpstreamAPIKey(ctx, namespace, aiBackend.Name)
+	auth, err := upstream.ResolveAuthentication(ctx, s.credentials, namespace, aiBackend.Spec.SecurityPolicy)
+	if errors.Is(err, upstream.ErrCredentialUnavailable) {
+		return nil, fmt.Errorf("%w: %w", ErrDiscoveryAuthFailed, err)
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +81,7 @@ func (s *Service) DiscoverModels(
 	probeCtx, cancel := context.WithTimeout(ctx, discoveryTimeout)
 	defer cancel()
 
-	request, tlsServerName, err := buildDiscoveryRequest(probeCtx, aiBackend, backend, apiKey)
+	request, tlsServerName, err := buildDiscoveryRequest(probeCtx, aiBackend.Spec.Schema, backend.Spec, auth)
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +89,10 @@ func (s *Service) DiscoverModels(
 	client := s.newProbeClient(tlsServerName)
 	resp, err := client.Do(request)
 	if err != nil {
+		if probeCtx.Err() != nil {
+			return nil, probeCtx.Err()
+		}
+
 		return nil, fmt.Errorf("%w: upstream request error", ErrDiscoveryFailed)
 	}
 
@@ -96,30 +106,19 @@ func (s *Service) DiscoverModels(
 		return nil, fmt.Errorf("%w: upstream returned status %d", ErrDiscoveryFailed, resp.StatusCode)
 	}
 
-	return parseDiscoveredModels(resp.Body)
-}
-
-func (s *Service) resolveUpstreamAPIKey(ctx context.Context, namespace, aiBackendName string) (string, error) {
-	matched, err := s.listPoliciesByTarget(ctx, namespace, map[string]struct{}{aiBackendName: {}})
+	models, err := parseDiscoveredModels(resp.Body)
 	if err != nil {
-		return "", translateRepositoryError(err)
-	}
-
-	policy, ok := matched[aiBackendName]
-	if !ok || policy.Spec.APIKey == nil || policy.Spec.APIKey.SecretRef.Name == "" {
-		return "", nil
-	}
-
-	apiKey, err := s.credentials.ReadAPIKey(ctx, namespace, policy.Spec.APIKey.SecretRef.Name)
-	if err != nil {
-		if errors.Is(err, repository.ErrNotFound) || errors.Is(err, repository.ErrInvalid) {
-			return "", fmt.Errorf("%w: referenced credential is unavailable", ErrDiscoveryAuthFailed)
+		if probeCtx.Err() != nil {
+			return nil, probeCtx.Err()
 		}
 
-		return "", translateRepositoryError(err)
+		return nil, err
 	}
 
-	return apiKey, nil
+	// 上游可控制模型标识和归属字段，过滤回显凭据的条目。
+	return slices.DeleteFunc(models, func(model DiscoveredModel) bool {
+		return auth.EchoesCredential(model.ID) || auth.EchoesCredential(model.OwnedBy)
+	}), nil
 }
 
 func (s *Service) newProbeClient(tlsServerName string) *http.Client {
@@ -153,9 +152,9 @@ func (s *Service) newProbeClient(tlsServerName string) *http.Client {
 
 func buildDiscoveryRequest(
 	ctx context.Context,
-	aiBackend repository.AIBackendInfo,
-	backend repository.BackendInfo,
-	apiKey string,
+	schema gatewayv1alpha1.APISchema,
+	backend gatewayv1alpha1.BackendSpec,
+	auth upstream.Authentication,
 ) (*http.Request, string, error) {
 	endpoint := backend.Endpoints[0]
 	scheme := "http"
@@ -165,7 +164,7 @@ func buildDiscoveryRequest(
 		tlsServerName = backend.TLS.SNI
 	}
 
-	prefix := strings.TrimSpace(aiBackend.Schema.Prefix)
+	prefix := strings.TrimSpace(schema.Prefix)
 	if prefix == "" {
 		prefix = defaultSchemaPrefix
 	}
@@ -191,8 +190,8 @@ func buildDiscoveryRequest(
 	}
 
 	request.Header.Set("Accept", "application/json")
-	if apiKey != "" {
-		request.Header.Set("Authorization", "Bearer "+apiKey)
+	if auth.Header != "" {
+		request.Header.Set(auth.Header, auth.Value)
 	}
 
 	return request, tlsServerName, nil

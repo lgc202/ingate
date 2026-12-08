@@ -57,20 +57,30 @@ func SetDefaultsModelRoute(route *ModelRoute) {
 	}
 }
 
-// SetDefaultsMCPRoute 仅为省略的入口和上游路径设置 /mcp，不覆盖显式空值或路径。
+// SetDefaultsMCPBackend 为省略的上游路径设置 /mcp，保留显式值。
+func SetDefaultsMCPBackend(backend *MCPBackend) {
+	if backend.Spec.Path == nil {
+		backend.Spec.Path = ptr.To("/mcp")
+	}
+}
+
+// SetDefaultsMCPRoute 为省略的入口路径设置 /mcp，保留显式值。
 func SetDefaultsMCPRoute(route *MCPRoute) {
 	if route.Spec.Path == nil {
 		route.Spec.Path = ptr.To("/mcp")
 	}
-
-	for i := range route.Spec.BackendRefs {
-		if route.Spec.BackendRefs[i].Path == nil {
-			route.Spec.BackendRefs[i].Path = ptr.To("/mcp")
-		}
-	}
 }
 
 func addDefaultingFuncs(scheme *runtime.Scheme) error {
+	scheme.AddTypeDefaultingFunc(&MCPBackend{}, func(obj any) {
+		SetDefaultsMCPBackend(obj.(*MCPBackend))
+	})
+	scheme.AddTypeDefaultingFunc(&MCPBackendList{}, func(obj any) {
+		list := obj.(*MCPBackendList)
+		for i := range list.Items {
+			SetDefaultsMCPBackend(&list.Items[i])
+		}
+	})
 	scheme.AddTypeDefaultingFunc(&MCPRoute{}, func(obj any) {
 		SetDefaultsMCPRoute(obj.(*MCPRoute))
 	})

@@ -13,12 +13,14 @@ import {
   type Gateway,
   type Backend,
   type AIBackend,
+  type MCPBackend,
   type HTTPRoute,
   type ModelRoute,
   type MCPRoute,
   type Spec,
   type ResourceSpec,
 } from '../domain/resources';
+import { MCPServiceEditor } from './MCPServiceEditor';
 import { ModelServiceEditor } from './ModelServiceEditor';
 import { GatewayFields } from './forms/GatewayFields';
 import { BackendFields } from './forms/ServiceFields';
@@ -34,7 +36,6 @@ interface ResourceEditorProps {
   initial?: ResourceSpec;
   active?: boolean;
   returnLabel?: string;
-  configureAuthentication?: boolean;
   onClose: () => void;
   onSaved: (resource: AnyResource) => void;
 }
@@ -47,13 +48,15 @@ export function ResourceEditor(props: ResourceEditorProps) {
         observed={props.observed as AIBackend | undefined}
         active={props.active}
         returnLabel={props.returnLabel}
-        configureAuthentication={props.configureAuthentication}
         onClose={props.onClose}
         onSaved={props.onSaved}
       />
     );
   }
 
+  if (props.kind === 'mcp-backends') {
+    return <MCPServiceEditor {...props} observed={props.observed as MCPBackend | undefined} />;
+  }
   return <ResourceForm {...props} />;
 }
 

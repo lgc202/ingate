@@ -4,6 +4,9 @@ import {
   collectionRoute,
   detailRoute,
   editRoute,
+  formatUpstreamAuthHeader,
+  isResourceKind,
+  isServiceKind,
   labels,
   resourceSpec,
   newSpec,
@@ -12,6 +15,7 @@ import {
   type MCPRoute,
   type ModelRoute,
   type Backend,
+  type UpstreamSecurityPolicy,
 } from './resources.ts';
 
 const identity = {
@@ -107,6 +111,7 @@ test('默认配置不分配资源稳定名称，展示名为空时可辨认', ()
     'gateways',
     'backends',
     'ai-backends',
+    'mcp-backends',
     'http-routes',
     'model-routes',
     'mcp-routes',
@@ -122,6 +127,9 @@ test('资源两层路径保留命名空间与类型且标签对齐 API 与 AI �
   assert.equal(labels['mcp-routes'], 'MCP 路由');
   assert.equal(labels.backends, '后端服务');
   assert.equal(labels['ai-backends'], '模型服务');
+  assert.equal(labels['mcp-backends'], 'MCP 服务');
+  assert.equal(isServiceKind('mcp-backends'), true);
+  assert.equal(isResourceKind('mcp-backends'), true);
 
   assert.equal(collectionRoute('dev', 'gateways'), '/gateways?namespace=dev');
   assert.equal(collectionRoute('dev', 'model-routes'), '/routes?namespace=dev&kind=model-routes');
@@ -141,4 +149,61 @@ test('资源两层路径保留命名空间与类型且标签对齐 API 与 AI �
     editRoute('dev', 'http-routes', 'r-2'),
     '/routes/http-routes/r-2/edit?namespace=dev',
   );
+});
+
+const apiKey = { secretRef: { name: 'upstream-key' } };
+const securityPolicy: UpstreamSecurityPolicy = {
+  type: 'APIKey',
+  apiKey: { ...apiKey, header: 'Authorization', prefix: '' },
+};
+
+test('模型和 MCP 服务只提交可写配置，保留显式空前缀和 MCP 尾斜杠', () => {
+  const service = {
+    ...identity,
+    backendRef: { name: 'network' },
+    backend: { ...identity, name: 'network' },
+    credentialSummary: { credentialName: 'upstream-key', status: 'RESOLVED' as const },
+    securityPolicy,
+  };
+  const common = {
+    displayName: service.displayName,
+    backendRef: service.backendRef,
+    securityPolicy,
+  };
+  const schema = { name: 'OpenAI' as const, prefix: '/openai' };
+  const ai = resourceSpec('ai-backends', { ...service, schema });
+  const mcp = resourceSpec('mcp-backends', { ...service, path: '/mcp/%2F/' });
+
+  assert.deepEqual(ai, { ...common, schema });
+  assert.deepEqual(mcp, { ...common, path: '/mcp/%2F/' });
+  mcp.securityPolicy!.apiKey.secretRef.name = 'changed';
+  assert.equal(service.securityPolicy.apiKey.secretRef.name, 'upstream-key');
+  assert.equal(resourceSpec('mcp-backends', service).path, '/mcp');
+  assert.deepEqual(newSpec('mcp-backends'), {
+    displayName: '',
+    backendRef: { name: '' },
+    path: '/mcp',
+  });
+});
+
+test('MCP 路由只保存 MCP 服务名和独立的入口路径', () => {
+  const backendRefs = [{ name: 'docs', path: '/old' }];
+  const spec = resourceSpec('mcp-routes', { ...identity, path: '/entry', backendRefs });
+
+  assert.deepEqual(spec.backendRefs, [{ name: 'docs' }]);
+  assert.equal(spec.path, '/entry');
+});
+
+test('请求头预览使用占位符，区分省略前缀和显式空前缀', () => {
+  const preview = (header?: string, prefix?: string) =>
+    formatUpstreamAuthHeader({ type: 'APIKey', apiKey: { ...apiKey, header, prefix } });
+
+  assert.equal(formatUpstreamAuthHeader(), '');
+  assert.equal(formatUpstreamAuthHeader(null), '');
+  assert.equal(preview(), 'Authorization: Bearer <key>');
+  assert.equal(preview('authorization'), 'Authorization: Bearer <key>');
+  assert.equal(preview('Authorization', ''), 'Authorization: <key>');
+  assert.equal(preview('X-API-Key'), 'X-API-Key: <key>');
+  assert.equal(preview('X-API-Key', 'Token '), 'X-API-Key: Token <key>');
+  assert.equal(preview('X-API-Key', 'Token-'), 'X-API-Key: Token-<key>');
 });

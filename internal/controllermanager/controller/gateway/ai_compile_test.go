@@ -26,6 +26,7 @@ func TestCompileAIGolden(t *testing.T) {
 		aiBackends:  *snapshot.aiBackends.DeepCopy(),
 		modelRoutes: *snapshot.modelRoutes.DeepCopy(),
 		mcpRoutes:   *snapshot.mcpRoutes.DeepCopy(),
+		mcpBackends: *snapshot.mcpBackends.DeepCopy(),
 	}
 	golden, err := os.ReadFile("../../../pkg/aidataplane/testdata/v1.json")
 	if err != nil {
@@ -127,7 +128,7 @@ func TestCompileAIDefaults(t *testing.T) {
 	snapshot := aiResourceSnapshot()
 	snapshot.aiBackends.Items[0].Spec.Schema.Prefix = ""
 	snapshot.mcpRoutes.Items[0].Spec.Path = nil
-	snapshot.mcpRoutes.Items[0].Spec.BackendRefs[0].Path = nil
+	snapshot.mcpBackends.Items[0].Spec.Path = nil
 	snapshot.modelRoutes.Items[0].Spec.Rules[0].BackendRefs[0].ModelNameOverride = ""
 
 	got := compiledAIConfig(t, snapshot)
@@ -143,7 +144,7 @@ func TestCompileAIDefaults(t *testing.T) {
 
 	snapshot.aiBackends.Items[0].Spec.Schema.Prefix = "v2/"
 	snapshot.mcpRoutes.Items[0].Spec.Path = new("/entry/")
-	snapshot.mcpRoutes.Items[0].Spec.BackendRefs[0].Path = new("/stream/")
+	snapshot.mcpBackends.Items[0].Spec.Path = new("/stream/")
 
 	got = compiledAIConfig(t, snapshot)
 
@@ -179,6 +180,27 @@ func TestCompileAIUnavailableBackends(t *testing.T) {
 				snapshot.aiBackends.Items[0].Namespace = "team-b"
 			},
 			modelUnavailable: true,
+		},
+		{
+			name: "missing MCPBackend",
+			change: func(snapshot *resourceFixtures) {
+				snapshot.mcpBackends.Items = nil
+			},
+			mcpUnavailable: true,
+		},
+		{
+			name: "deleting MCPBackend",
+			change: func(snapshot *resourceFixtures) {
+				snapshot.mcpBackends.Items[0].DeletionTimestamp = new(metav1.Unix(3, 0))
+			},
+			mcpUnavailable: true,
+		},
+		{
+			name: "other namespace MCPBackend",
+			change: func(snapshot *resourceFixtures) {
+				snapshot.mcpBackends.Items[0].Namespace = "team-b"
+			},
+			mcpUnavailable: true,
 		},
 		{
 			name: "missing network",
@@ -233,6 +255,7 @@ func TestCompileAIUnavailableBackends(t *testing.T) {
 
 			if tt.mcpUnavailable {
 				want.Listeners[0].Hosts[0].MCPRoutes[0].BackendName = new("")
+				want.Listeners[0].Hosts[0].MCPRoutes[0].BackendPath = "/mcp"
 				want.NetworkBackends = slices.DeleteFunc(want.NetworkBackends, func(backend aidataplane.NetworkBackend) bool {
 					return backend.Name == "team-a/tools-network"
 				})
@@ -387,6 +410,7 @@ func TestCompileAISharedDataPlaneAndDeterminism(t *testing.T) {
 	other.aiBackends.Items[0].Namespace = "team-b"
 	other.aiBackends.Items[0].Spec.Schema.Prefix = "v2/"
 	other.mcpRoutes.Items[0].Namespace = "team-b"
+	other.mcpBackends.Items[0].Namespace = "team-b"
 	for i := range other.backends.Items {
 		other.backends.Items[i].Namespace = "team-b"
 		other.backends.Items[i].Spec.Endpoints[0].Address = "b-" + other.backends.Items[i].Spec.Endpoints[0].Address
@@ -396,6 +420,7 @@ func TestCompileAISharedDataPlaneAndDeterminism(t *testing.T) {
 	snapshot.modelRoutes.Items = append(snapshot.modelRoutes.Items, other.modelRoutes.Items...)
 	snapshot.aiBackends.Items = append(snapshot.aiBackends.Items, other.aiBackends.Items...)
 	snapshot.mcpRoutes.Items = append(snapshot.mcpRoutes.Items, other.mcpRoutes.Items...)
+	snapshot.mcpBackends.Items = append(snapshot.mcpBackends.Items, other.mcpBackends.Items...)
 	snapshot.backends.Items = append(snapshot.backends.Items, other.backends.Items...)
 	snapshot.backends.Items[0].Spec.Endpoints = []gatewayv1alpha1.Endpoint{
 		{Address: "z.example.com", Port: 8081, Weight: 2},
@@ -549,7 +574,7 @@ func TestCompileAIInvalidInputs(t *testing.T) {
 		{
 			name: "empty upstream path",
 			change: func(snapshot *resourceFixtures) {
-				snapshot.mcpRoutes.Items[0].Spec.BackendRefs[0].Path = new("")
+				snapshot.mcpBackends.Items[0].Spec.Path = new("")
 			},
 		},
 		{
@@ -647,12 +672,19 @@ func aiResourceSnapshot() resourceFixtures {
 				}},
 			},
 		}}},
+		mcpBackends: gatewayv1alpha1.MCPBackendList{Items: []gatewayv1alpha1.MCPBackend{{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "tools-service"},
+			Spec: gatewayv1alpha1.MCPBackendSpec{
+				BackendRef: gatewayv1alpha1.BackendReference{Name: "tools-network"},
+				Path:       new("/stream"),
+			},
+		}}},
 		mcpRoutes: gatewayv1alpha1.MCPRouteList{Items: []gatewayv1alpha1.MCPRoute{{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "tools"},
 			Spec: gatewayv1alpha1.MCPRouteSpec{
 				ParentRefs:  []gatewayv1alpha1.ParentReference{{Name: "public", SectionName: "api"}},
 				Path:        new("/mcp"),
-				BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "tools-network", Path: new("/stream")}},
+				BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "tools-service"}},
 			},
 		}}},
 	}

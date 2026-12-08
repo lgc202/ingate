@@ -3,6 +3,7 @@ import { ResourceName } from '../components/ResourceName';
 import {
   isMCPRouteAuthRequired,
   isModelRouteAuthRequired,
+  isUpstreamServiceKind,
   timestamp,
   title,
   type AnyResource,
@@ -12,6 +13,7 @@ import {
   type AIBackend,
   type HTTPRoute,
   type ModelRoute,
+  type MCPBackend,
   type MCPRoute,
 } from '../domain/resources';
 import { credentialSummaryState } from '../domain/security';
@@ -22,16 +24,14 @@ export function ResourceCells({
   resource,
   onDetail,
   onViewGatewayRoutes,
-  onViewAIBackendRoutes,
-  onViewBackendRoutes,
+  onViewServiceRoutes,
   disabled = false,
 }: {
   kind: Kind;
   resource: AnyResource;
   onDetail: () => void;
   onViewGatewayRoutes?: (gateway: Gateway) => void;
-  onViewAIBackendRoutes?: (model: AIBackend) => void;
-  onViewBackendRoutes?: (backend: Backend, targetKind: 'http-routes' | 'mcp-routes') => void;
+  onViewServiceRoutes: (name: string) => void;
   disabled?: boolean;
 }) {
   const name = (
@@ -93,41 +93,31 @@ export function ResourceCells({
         </td>
         <td>{backend.tls ? 'HTTPS · 系统 CA' : 'HTTP'}</td>
         <td>
-          {onViewBackendRoutes ? (
-            <div className="cell-links">
-              <button
-                type="button"
-                className="text-button"
-                disabled={disabled}
-                onClick={() => onViewBackendRoutes(backend, 'http-routes')}
-              >
-                API 路由
-              </button>
-              <button
-                type="button"
-                className="text-button"
-                disabled={disabled}
-                onClick={() => onViewBackendRoutes(backend, 'mcp-routes')}
-              >
-                MCP 路由
-              </button>
-            </div>
-          ) : (
-            '—'
-          )}
+          <button
+            type="button"
+            className="text-button"
+            disabled={disabled}
+            onClick={() => onViewServiceRoutes(backend.name)}
+          >
+            API 路由
+          </button>
         </td>
         {created}
       </>
     );
   }
 
-  if (kind === 'ai-backends') {
-    const ai = resource as AIBackend;
-    const prefix = ai.schema?.prefix || '/v1';
-    const url = ai.backend ? formatBaseURL(ai.backend, prefix) : '';
-    const extra = (ai.backend?.endpoints?.length ?? 0) - 1;
-    const summary = ai.credentialSummary;
-    const state = summary ? credentialSummaryState(summary.status) : undefined;
+  if (isUpstreamServiceKind(kind)) {
+    const service = resource as AIBackend | MCPBackend;
+    const path =
+      kind === 'ai-backends'
+        ? (service as AIBackend).schema?.prefix || '/v1'
+        : (service as MCPBackend).path || '/mcp';
+    const url = formatBaseURL(service.backend, path);
+    const extra = (service.backend?.endpoints?.length ?? 0) - 1;
+    const summary = service.credentialSummary;
+    const credentialName = summary?.credentialName || service.securityPolicy?.apiKey.secretRef.name;
+    const state = credentialSummaryState(summary?.status);
 
     return (
       <>
@@ -138,35 +128,31 @@ export function ResourceCells({
               {url}
               {extra > 0 && <span className="muted"> (+{extra} 节点)</span>}
             </span>
-          ) : ai.backendRef?.name ? (
-            <span className="mono muted">{ai.backendRef.name}</span>
+          ) : service.backendRef?.name ? (
+            <span className="mono muted">{service.backendRef.name}</span>
           ) : (
             <span className="muted">未配置</span>
           )}
         </td>
         <td>
-          {summary ? (
+          {credentialName ? (
             <div className="cell-auth">
-              <span>{summary.credentialDisplayName || summary.credentialName || '未命名凭据'}</span>
-              {state && <span className={'status-dot ' + state.tone}>{state.shortLabel}</span>}
+              <span>{summary?.credentialDisplayName || credentialName}</span>
+              <span className={'status-dot ' + state.tone}>{state.shortLabel}</span>
             </div>
           ) : (
             <span className="status-dot muted">未配置</span>
           )}
         </td>
         <td>
-          {onViewAIBackendRoutes ? (
-            <button
-              type="button"
-              className="text-button"
-              disabled={disabled}
-              onClick={() => onViewAIBackendRoutes(ai)}
-            >
-              查看路由
-            </button>
-          ) : (
-            '—'
-          )}
+          <button
+            type="button"
+            className="text-button"
+            disabled={disabled}
+            onClick={() => onViewServiceRoutes(service.name)}
+          >
+            查看路由
+          </button>
         </td>
         {created}
       </>
@@ -289,8 +275,7 @@ export function ResourceCells({
       <td>
         {mcp.backendRefs?.map((ref) => (
           <div key={ref.name}>
-            <ResourceName namespace={resource.namespace} kind="backends" name={ref.name} />
-            <span className="mono muted"> · {ref.path ?? '/mcp'}</span>
+            <ResourceName namespace={resource.namespace} kind="mcp-backends" name={ref.name} />
           </div>
         ))}
       </td>

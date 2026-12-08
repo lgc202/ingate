@@ -38,25 +38,47 @@ export interface Backend extends Resource {
 export interface BackendRef {
   name: string;
 }
-export type CredentialSummaryStatus =
-  | 'RESOLVED'
-  | 'CONFLICTED'
-  | 'REJECTED'
-  | 'INVALID_REF'
-  | 'PENDING';
+export interface UpstreamAPIKeyAuth {
+  secretRef: { name: string };
+  header?: string;
+  prefix?: string;
+}
 
-export interface AIBackendCredentialSummary {
-  policyName: string;
+export interface UpstreamSecurityPolicy {
+  type: 'APIKey';
+  apiKey: UpstreamAPIKeyAuth;
+}
+
+export interface UpstreamCredentialSummary {
   credentialName: string;
   credentialDisplayName?: string;
-  status?: CredentialSummaryStatus;
+  status?: 'RESOLVED' | 'INVALID_REF' | 'PENDING';
 }
 
 export interface AIBackend extends Resource {
   backendRef?: BackendRef;
   schema?: { name: 'OpenAI'; prefix?: string };
+  securityPolicy?: UpstreamSecurityPolicy | null;
   backend?: Backend | null;
-  credentialSummary?: AIBackendCredentialSummary | null;
+  credentialSummary?: UpstreamCredentialSummary | null;
+}
+
+export interface MCPBackend extends Resource {
+  backendRef?: BackendRef;
+  path?: string;
+  securityPolicy?: UpstreamSecurityPolicy | null;
+  backend?: Backend | null;
+  credentialSummary?: UpstreamCredentialSummary | null;
+}
+
+export function formatUpstreamAuthHeader(policy?: UpstreamSecurityPolicy | null): string {
+  if (!policy) return '';
+
+  const auth = policy.apiKey;
+  const authorization = !auth.header || auth.header.toLowerCase() === 'authorization';
+  const header = authorization ? 'Authorization' : auth.header;
+  const prefix = auth.prefix ?? (authorization ? 'Bearer ' : '');
+  return `${header}: ${prefix}<key>`;
 }
 
 export interface ParentRef {
@@ -143,7 +165,6 @@ export function extractRouteModels(route: Pick<ModelRoute, 'rules'>): string[] {
 
 export interface MCPBackendRef {
   name: string;
-  path?: string;
 }
 
 export interface MCPRouteGrant {
@@ -185,6 +206,7 @@ export interface Resources {
   gateways: Gateway;
   backends: Backend;
   'ai-backends': AIBackend;
+  'mcp-backends': MCPBackend;
   'http-routes': HTTPRoute;
   'model-routes': ModelRoute;
   'mcp-routes': MCPRoute;
@@ -192,9 +214,10 @@ export interface Resources {
 export type Kind = keyof Resources;
 export type AnyResource = Resources[Kind];
 export type RouteKind = 'http-routes' | 'model-routes' | 'mcp-routes';
-export type ServiceKind = 'backends' | 'ai-backends';
+export type ServiceKind = 'backends' | 'ai-backends' | 'mcp-backends';
+export type UpstreamServiceKind = 'ai-backends' | 'mcp-backends';
 export type Spec<T extends Resource> = T extends Resource
-  ? Omit<T, keyof Resource> & { displayName: string }
+  ? Omit<T, keyof Resource | 'backend' | 'credentialSummary'> & { displayName: string }
   : never;
 export type ResourceSpec = Spec<AnyResource>;
 
@@ -202,6 +225,7 @@ export const labels: Record<Kind, string> = {
   gateways: '网关',
   backends: '后端服务',
   'ai-backends': '模型服务',
+  'mcp-backends': 'MCP 服务',
   'http-routes': 'API 路由',
   'model-routes': '模型路由',
   'mcp-routes': 'MCP 路由',
@@ -211,6 +235,7 @@ export const shortTabLabels: Record<Kind, string> = {
   gateways: '网关',
   backends: '后端服务',
   'ai-backends': '模型服务',
+  'mcp-backends': 'MCP 服务',
   'http-routes': 'API',
   'model-routes': '模型',
   'mcp-routes': 'MCP',
@@ -221,7 +246,11 @@ export function isRouteKind(kind: string): kind is RouteKind {
 }
 
 export function isServiceKind(kind: string): kind is ServiceKind {
-  return kind === 'backends' || kind === 'ai-backends';
+  return kind === 'backends' || isUpstreamServiceKind(kind);
+}
+
+export function isUpstreamServiceKind(kind: string): kind is UpstreamServiceKind {
+  return kind === 'ai-backends' || kind === 'mcp-backends';
 }
 
 export function isResourceKind(kind: string): kind is Kind {
@@ -302,6 +331,17 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
         displayName,
         backendRef: backend.backendRef,
         schema: backend.schema,
+        securityPolicy: backend.securityPolicy ?? undefined,
+      };
+      break;
+    }
+    case 'mcp-backends': {
+      const backend = resource as MCPBackend;
+      result = {
+        displayName,
+        backendRef: backend.backendRef,
+        path: backend.path ?? '/mcp',
+        securityPolicy: backend.securityPolicy ?? undefined,
       };
       break;
     }
@@ -338,7 +378,7 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
         displayName,
         parentRefs: route.parentRefs ?? [],
         path: route.path,
-        backendRefs: route.backendRefs ?? [],
+        backendRefs: (route.backendRefs ?? []).map(({ name }) => ({ name })),
         authentication: mcpRouteAuthenticationSpec(route),
       };
       break;
@@ -375,6 +415,12 @@ export function newSpec(kind: Kind): ResourceSpec {
         backendRef: { name: '' },
         schema: { name: 'OpenAI', prefix: '/v1' },
       } as Spec<AIBackend>;
+    case 'mcp-backends':
+      return {
+        displayName,
+        backendRef: { name: '' },
+        path: '/mcp',
+      } as Spec<MCPBackend>;
     case 'http-routes':
       return {
         displayName,
@@ -407,7 +453,7 @@ export function newSpec(kind: Kind): ResourceSpec {
         displayName,
         parentRefs: [{ name: '' }],
         path: '/mcp',
-        backendRefs: [{ name: '', path: '/mcp' }],
+        backendRefs: [{ name: '' }],
         authentication: { mode: 'CLIENT_AUTH_MODE_NONE', grants: [] },
       } as Spec<MCPRoute>;
   }

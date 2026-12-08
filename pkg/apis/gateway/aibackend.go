@@ -4,7 +4,7 @@ import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object
 
-// AIBackend 为 Backend 声明模型服务的上游 API 格式，不保存模型映射或凭据。
+// AIBackend 为 Backend 声明模型服务的上游 API 格式与认证方式。
 type AIBackend struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
@@ -31,6 +31,8 @@ type AIBackendSpec struct {
 	BackendRef BackendReference `json:"backendRef"`
 	// Schema 声明上游 API 格式；保存该配置不表示数据面已经实现转发。
 	Schema APISchema `json:"schema"`
+	// SecurityPolicy 配置访问上游时使用的认证方式，省略时不注入凭据。
+	SecurityPolicy *UpstreamSecurityPolicy `json:"securityPolicy,omitempty"`
 }
 
 // APISchema 定义上游 API 格式及路径前缀，首版仅支持 OpenAI。

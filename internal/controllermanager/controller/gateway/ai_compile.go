@@ -16,6 +16,7 @@ import (
 type aiCompilation struct {
 	gateways         []*gatewayv1alpha1.Gateway
 	aiBackends       map[client.ObjectKey]*modelBackendBinding
+	mcpBackends      map[client.ObjectKey]*mcpBackendBinding
 	backends         map[client.ObjectKey]*networkBackend
 	modelRoutes      map[listenerRef][]aidataplane.ModelRoute
 	mcpRoutes        map[listenerRef][]aidataplane.MCPRoute
@@ -30,6 +31,7 @@ func resolveAI(snapshot resources) (*aiCompilation, error) {
 	c := aiCompilation{
 		gateways:         accepted.gateways,
 		aiBackends:       make(map[client.ObjectKey]*modelBackendBinding),
+		mcpBackends:      make(map[client.ObjectKey]*mcpBackendBinding),
 		backends:         make(map[client.ObjectKey]*networkBackend),
 		modelRoutes:      make(map[listenerRef][]aidataplane.ModelRoute),
 		mcpRoutes:        make(map[listenerRef][]aidataplane.MCPRoute),
@@ -39,6 +41,12 @@ func resolveAI(snapshot resources) (*aiCompilation, error) {
 	for _, binding := range snapshot.aiBackends {
 		if !binding.backend.deleting {
 			c.aiBackends[binding.backend.key] = binding
+		}
+	}
+
+	for _, binding := range snapshot.mcpBackends {
+		if !binding.backend.deleting {
+			c.mcpBackends[binding.backend.key] = binding
 		}
 	}
 

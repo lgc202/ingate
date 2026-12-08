@@ -677,8 +677,12 @@ type ModelTarget struct {
 	TargetName         string `protobuf:"bytes,5,opt,name=target_name,json=targetName,proto3" json:"target_name,omitempty"`
 	// 空字符串表示匿名；非空时必须解析到可用 Authentication，否则拒绝请求。
 	AuthenticationRef string `protobuf:"bytes,6,opt,name=authentication_ref,json=authenticationRef,proto3" json:"authentication_ref,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// authentication_header 是控制面已默认化的请求头名。
+	AuthenticationHeader string `protobuf:"bytes,7,opt,name=authentication_header,json=authenticationHeader,proto3" json:"authentication_header,omitempty"`
+	// authentication_prefix 是控制面已默认化的前缀，空值表示直接注入密钥。
+	AuthenticationPrefix string `protobuf:"bytes,8,opt,name=authentication_prefix,json=authenticationPrefix,proto3" json:"authentication_prefix,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ModelTarget) Reset() {
@@ -753,7 +757,21 @@ func (x *ModelTarget) GetAuthenticationRef() string {
 	return ""
 }
 
-// Authentication 独立保存一个 Secret 的 Bearer 凭据，只经启用 mTLS 的 ADS 发布给 AI Proxy。
+func (x *ModelTarget) GetAuthenticationHeader() string {
+	if x != nil {
+		return x.AuthenticationHeader
+	}
+	return ""
+}
+
+func (x *ModelTarget) GetAuthenticationPrefix() string {
+	if x != nil {
+		return x.AuthenticationPrefix
+	}
+	return ""
+}
+
+// Authentication 独立保存一个 Secret 的 API Key 凭据，只经启用 mTLS 的 ADS 发布给 AI Proxy。
 // api_key 为敏感内容，不能写入日志、公开转储或普通管理查询。
 type Authentication struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1176,8 +1194,14 @@ type MCPTarget struct {
 	NetworkBackendName string                 `protobuf:"bytes,1,opt,name=network_backend_name,json=networkBackendName,proto3" json:"network_backend_name,omitempty"`
 	BackendPath        string                 `protobuf:"bytes,2,opt,name=backend_path,json=backendPath,proto3" json:"backend_path,omitempty"`
 	TargetName         string                 `protobuf:"bytes,3,opt,name=target_name,json=targetName,proto3" json:"target_name,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// 空字符串表示匿名；非空时必须解析到可用 Authentication，否则拒绝请求。
+	AuthenticationRef string `protobuf:"bytes,4,opt,name=authentication_ref,json=authenticationRef,proto3" json:"authentication_ref,omitempty"`
+	// authentication_header 是控制面已默认化的请求头名。
+	AuthenticationHeader string `protobuf:"bytes,5,opt,name=authentication_header,json=authenticationHeader,proto3" json:"authentication_header,omitempty"`
+	// authentication_prefix 是控制面已默认化的前缀，空值表示直接注入密钥。
+	AuthenticationPrefix string `protobuf:"bytes,6,opt,name=authentication_prefix,json=authenticationPrefix,proto3" json:"authentication_prefix,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *MCPTarget) Reset() {
@@ -1231,6 +1255,27 @@ func (x *MCPTarget) GetTargetName() string {
 	return ""
 }
 
+func (x *MCPTarget) GetAuthenticationRef() string {
+	if x != nil {
+		return x.AuthenticationRef
+	}
+	return ""
+}
+
+func (x *MCPTarget) GetAuthenticationHeader() string {
+	if x != nil {
+		return x.AuthenticationHeader
+	}
+	return ""
+}
+
+func (x *MCPTarget) GetAuthenticationPrefix() string {
+	if x != nil {
+		return x.AuthenticationPrefix
+	}
+	return ""
+}
+
 var File_aidataplane_v1_resource_proto protoreflect.FileDescriptor
 
 const file_aidataplane_v1_resource_proto_rawDesc = "" +
@@ -1277,15 +1322,19 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\x0e2\x1d.aidataplane.v1.APISchemaNameB\n" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x04name\x12\"\n" +
 	"\x06prefix\x18\x02 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01:\x01/R\x06prefix\"\xb8\x02\n" +
+	"\xbaH\ar\x05\x10\x01:\x01/R\x06prefix\"\x8f\a\n" +
 	"\vModelTarget\x12*\n" +
 	"\fbinding_name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\vbindingName\x129\n" +
 	"\x06schema\x18\x02 \x01(\v2\x19.aidataplane.v1.APISchemaB\x06\xbaH\x03\xc8\x01\x01R\x06schema\x12.\n" +
 	"\x13model_name_override\x18\x03 \x01(\tR\x11modelNameOverride\x129\n" +
 	"\x14network_backend_name\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x12networkBackendName\x12(\n" +
 	"\vtarget_name\x18\x05 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\n" +
-	"targetName\x12-\n" +
-	"\x12authentication_ref\x18\x06 \x01(\tR\x11authenticationRef\"J\n" +
+	"targetName\x12\xac\x01\n" +
+	"\x12authentication_ref\x18\x06 \x01(\tB}\xbaHzrx2v^(authentication/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)?$R\x11authenticationRef\x12=\n" +
+	"\x15authentication_header\x18\a \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\x14authenticationHeader\x12<\n" +
+	"\x15authentication_prefix\x18\b \x01(\tB\a\xbaH\x04r\x02\x18@R\x14authenticationPrefix:\xd7\x02\xbaH\xd3\x02\x1a\xb4\x01\n" +
+	"!modeltarget.authentication_header\x12Hauthentication_header must be set exactly when authentication_ref is set\x1aE(this.authentication_ref != '') == (this.authentication_header != '')\x1a\x99\x01\n" +
+	"!modeltarget.authentication_prefix\x121authentication_prefix requires authentication_ref\x1aAthis.authentication_ref != '' || this.authentication_prefix == ''\"J\n" +
 	"\x0eAuthentication\x128\n" +
 	"\aapi_key\x18\x01 \x01(\tB\x1f\xbaH\x1cr\x1a\x10\x012\x16^[A-Za-z0-9._~+/-]+=*$R\x06apiKey\"\x85\x02\n" +
 	"\vConsumerKey\x12%\n" +
@@ -1317,13 +1366,18 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"\aoutcome\x12\x05\xbaH\x02\b\x01J\x04\b\a\x10\bR\x11allowed_consumers\"|\n" +
 	"\rMCPRouteGrant\x12,\n" +
 	"\rconsumer_name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\fconsumerName\x12=\n" +
-	"\x05tools\x18\x02 \x03(\tB'\xbaH$\x92\x01!\x10\x80\x01\x18\x01\"\x1ar\x18\x10\x01\x18\x80\x012\x11^[A-Za-z0-9_.-]+$R\x05tools\"\xa2\x01\n" +
+	"\x05tools\x18\x02 \x03(\tB'\xbaH$\x92\x01!\x10\x80\x01\x18\x01\"\x1ar\x18\x10\x01\x18\x80\x012\x11^[A-Za-z0-9_.-]+$R\x05tools\"\xa4\x06\n" +
 	"\tMCPTarget\x129\n" +
 	"\x14network_backend_name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x12networkBackendName\x120\n" +
 	"\fbackend_path\x18\x02 \x01(\tB\r\xbaH\n" +
 	"r\b\x10\x01\x18\x80\b:\x01/R\vbackendPath\x12(\n" +
 	"\vtarget_name\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\n" +
-	"targetName*L\n" +
+	"targetName\x12\xac\x01\n" +
+	"\x12authentication_ref\x18\x04 \x01(\tB}\xbaHzrx2v^(authentication/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)?$R\x11authenticationRef\x12=\n" +
+	"\x15authentication_header\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\x14authenticationHeader\x12<\n" +
+	"\x15authentication_prefix\x18\x06 \x01(\tB\a\xbaH\x04r\x02\x18@R\x14authenticationPrefix:\xd3\x02\xbaH\xcf\x02\x1a\xb2\x01\n" +
+	"\x1fmcptarget.authentication_header\x12Hauthentication_header must be set exactly when authentication_ref is set\x1aE(this.authentication_ref != '') == (this.authentication_header != '')\x1a\x97\x01\n" +
+	"\x1fmcptarget.authentication_prefix\x121authentication_prefix requires authentication_ref\x1aAthis.authentication_ref != '' || this.authentication_prefix == ''*L\n" +
 	"\rAPISchemaName\x12\x1f\n" +
 	"\x1bAPI_SCHEMA_NAME_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16API_SCHEMA_NAME_OPENAI\x10\x01B;Z9github.com/lgc202/ingate/api/aidataplane/v1;aidataplanev1b\x06proto3"

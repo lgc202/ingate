@@ -81,6 +81,10 @@ func (c *Config) New(store *mysqlstore.Store) (ctrl.Manager, error) {
 		return nil, fmt.Errorf("setup ModelRoute projection controller: %w", err)
 	}
 
+	if err := projection.NewMCPBackend(manager.GetClient(), store).SetupWithManager(manager); err != nil {
+		return nil, fmt.Errorf("setup MCPBackend projection controller: %w", err)
+	}
+
 	if err := projection.NewMCPRoute(manager.GetClient(), store).SetupWithManager(manager); err != nil {
 		return nil, fmt.Errorf("setup MCPRoute projection controller: %w", err)
 	}

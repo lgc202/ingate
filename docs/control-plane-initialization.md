@@ -12,14 +12,15 @@ Controller 通过 Ingate API Server 的 List/Watch 读取领域资源，为 Envo
 
 Manager 使用指向 Ingate API 的 kubeconfig，不能误用宿主 Kubernetes 的当前上下文。
 AI Proxy 只连接 Manager 的 ADS 地址，不再需要 kubeconfig 或读取 ConfigMap 的权限。
-Manager 需要 List/Watch BackendSecurityPolicy、Secret、Consumer、ConsumerKey 和原有六类网关资源，
-以及更新 BackendSecurityPolicy/status 的权限。当前启动入口使用全 Namespace 缓存，
-部署身份须具备对应的集群范围读取权限；权限不足时初始同步无法完成。
+Manager 需要列出和监听 Gateway、HTTPRoute、Backend、AIBackend、ModelRoute、MCPBackend、MCPRoute、
+Secret、Consumer 和 ConsumerKey，并需要更新 AIBackend 与 MCPBackend 的 status 子资源。
+当前启动入口使用全 Namespace 缓存，部署身份须具备对应的集群范围读取权限。
 Admin API 使用同一 Ingate API Server 的原生 Secret 客户端写入凭据，详情、列表及更新响应
 使用元数据协商。部署身份需要业务 Namespace 内 Secret 的 create、get、list、patch、delete 权限。
 元数据协商沿用 Secret 的原生资源授权，没有独立的权限类型。
-策略管理直接访问 gateway.ingate.io 的 backendsecuritypolicies，Admin API 部署身份还需要
-业务 Namespace 内该资源的 create、get、list、update、delete 权限。调用方与密钥管理需要同样的 consumers 和 consumerkeys 权限。
+Admin API 部署身份需要业务 Namespace 内 AIBackend 和 MCPBackend 的 create、get、update、delete 权限。
+模型和工具发现还需要读取关联 Backend 与 Secret 的权限。调用方与密钥管理需要 consumers 和 consumerkeys 的
+create、get、list、update、delete 权限。
 Envoy 和 AI Proxy 可以是同一共享数据面组的多个副本；当前固定组名为 `ingate-shared-data-plane`。
 每个实例的 Node ID 由部署侧分配，不能用 Node ID 代替身份认证。
 
@@ -118,22 +119,19 @@ TLS 和证书用途检查由 Go/gRPC 或 Envoy 提供，最低 TLS 版本为 1.2
 证书及授权配置在启动时加载，更新需要重启相应组件。路由配置仍使用 Delta ADS 动态同步。
 Node ID 只用于实例标识，Node cluster 仍使用固定共享组名。授权同时检查后续订阅与 ACK/NACK，
 流内切换类型或数据面组越权时返回 PermissionDenied。
-密钥已通过独立 Authentication 资源编译并注入上游请求，控制台已接入凭据与认证策略管理。
-未启用 mTLS 时发布器过滤凭据，依赖凭据的模型请求返回不可用。真实厂商调用仍待验收。
+AIBackend 和 MCPBackend 使用内联 securityPolicy 引用凭据。Manager 将密钥编译为独立 Authentication 资源，
+AI Proxy 在模型和 MCP 请求中按配置注入凭据。未启用 mTLS 时发布器过滤凭据，依赖凭据的请求返回不可用。
 
 ## 同步与就绪
 
-Manager 等待六类网关资源、BackendSecurityPolicy 和 Secret 源集合同步后发布第一份有效配置；
-没有 AI 路由时发布合法空集合。策略引用状态在 krt 集合完成初始同步后独立协调，
-其中 Accepted 与 ResolvedRefs 表示引用裁决。密钥更新通过独立认证资源的 Delta 生效。
+Manager 等待所需资源的源集合同步后发布第一份有效配置。没有 AI 路由时发布合法空集合。
+AIBackend 与 MCPBackend 的 ResolvedRefs Condition 记录当前 generation 的网络后端与凭据解析结果。
+密钥更新通过独立认证资源的 Delta 生效。
 AI Proxy 在完整批次校验、构建入口索引后交换运行视图并 ACK；首次成功之前，请求返回配置不可用。
 完整撤销路由后仍有有效空视图，请求返回未匹配；断线或坏更新保留最近有效值，不解释为资源删除。
 进程重启不继承内存版本，会重新完整同步；普通重连通过已接受版本补发变化和删除。
 
 HTTP 关闭时先停止接收并排空在途请求，再取消 ADS Loader，最后关闭连接。
 已捕获视图不会在处理中改变。Manager ready 仅说明本地监听和缓存状态，不表示代理已 ACK 或真实后端可用。
-本地已验证浏览器、Admin API、API Server/etcd、MySQL 和 Controller 的跨进程管理链路，
-覆盖凭据增删改、显式轮转、版本冲突、策略引用与冲突状态，以及 Secret Watch 后的状态恢复。
-本地 Envoy/AI Proxy 的 mTLS 接线和真实 Secret 增量下发已验证，
-模拟模型服务确认请求注入、轮转、删除后拒绝及重新绑定后的恢复。
-提供商调用和生产委托授权部署仍待联合验收。
+早期独立策略方案的跨进程与 mTLS 验证记录见 [ADR 0018](decisions/0018-upstream-api-key.md)。
+当前上游服务与内联认证契约见[统一上游服务抽象与上游认证设计](design/upstream-service-and-authentication.md)。

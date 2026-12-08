@@ -49,8 +49,7 @@ type aiResourceSource struct {
 	ruleIndex          int
 	modelTarget        *aidataplanev1.ModelTarget
 	mcp                *mcpRoute
-	mcpBackend         string
-	mcpTarget          string
+	mcpTarget          *aidataplanev1.MCPTarget
 	refs               []aiEntryReference
 	resource           *aidataplanev1.Resource
 }
@@ -152,7 +151,9 @@ func (s aiResourceSource) same(previous aiResourceSource) bool {
 			compareMeta(s.model.ObjectMeta, previous.model.ObjectMeta) != 0 ||
 			s.model.requireConsumerAuth != previous.model.requireConsumerAuth ||
 			s.modelTarget.GetTargetName() != previous.modelTarget.GetTargetName() ||
-			s.modelTarget.GetAuthenticationRef() != previous.modelTarget.GetAuthenticationRef() {
+			s.modelTarget.GetAuthenticationRef() != previous.modelTarget.GetAuthenticationRef() ||
+			s.modelTarget.GetAuthenticationHeader() != previous.modelTarget.GetAuthenticationHeader() ||
+			s.modelTarget.GetAuthenticationPrefix() != previous.modelTarget.GetAuthenticationPrefix() {
 			return false
 		}
 
@@ -161,13 +162,18 @@ func (s aiResourceSource) same(previous aiResourceSource) bool {
 	}
 
 	if previous.mcp == nil || compareMeta(s.mcp.ObjectMeta, previous.mcp.ObjectMeta) != 0 ||
-		s.mcp.match.Path != previous.mcp.match.Path || s.mcpBackend != previous.mcpBackend || s.mcpTarget != previous.mcpTarget ||
+		s.mcp.match.Path != previous.mcp.match.Path ||
 		s.mcp.requireConsumerAuth != previous.mcp.requireConsumerAuth ||
 		!slices.EqualFunc(s.mcp.grants, previous.mcp.grants, sameMCPRouteGrant) {
 		return false
 	}
 
-	return s.mcpBackend == "" || s.mcp.match.BackendPath == previous.mcp.match.BackendPath
+	return s.mcpTarget.GetNetworkBackendName() == previous.mcpTarget.GetNetworkBackendName() &&
+		s.mcpTarget.GetTargetName() == previous.mcpTarget.GetTargetName() &&
+		s.mcpTarget.GetBackendPath() == previous.mcpTarget.GetBackendPath() &&
+		s.mcpTarget.GetAuthenticationRef() == previous.mcpTarget.GetAuthenticationRef() &&
+		s.mcpTarget.GetAuthenticationHeader() == previous.mcpTarget.GetAuthenticationHeader() &&
+		s.mcpTarget.GetAuthenticationPrefix() == previous.mcpTarget.GetAuthenticationPrefix()
 }
 
 func (s aiResourceSource) compile(name string) *aidataplanev1.Resource {
@@ -266,12 +272,8 @@ func (s aiResourceSource) compile(name string) *aidataplanev1.Resource {
 		})
 	}
 
-	if s.mcpBackend != "" {
-		compiled.Outcome = &aidataplanev1.MCPRoute_Target{Target: &aidataplanev1.MCPTarget{
-			NetworkBackendName: s.mcpBackend,
-			BackendPath:        s.mcp.match.BackendPath,
-			TargetName:         s.mcpTarget,
-		}}
+	if s.mcpTarget != nil {
+		compiled.Outcome = &aidataplanev1.MCPRoute_Target{Target: s.mcpTarget}
 	}
 
 	return &aidataplanev1.Resource{Name: name, Payload: &aidataplanev1.Resource_McpRoute{McpRoute: compiled}}

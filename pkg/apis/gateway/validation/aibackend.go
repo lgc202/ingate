@@ -57,7 +57,9 @@ func validateAIBackendSpec(spec *gateway.AIBackendSpec, path *field.Path) field.
 		))
 	}
 
-	return append(errs, validateAPISchemaPrefix(spec.Schema.Prefix, schemaPath.Child("prefix"))...)
+	errs = append(errs, validateAPISchemaPrefix(spec.Schema.Prefix, schemaPath.Child("prefix"))...)
+
+	return append(errs, ValidateUpstreamSecurityPolicy(spec.SecurityPolicy, path.Child("securityPolicy"))...)
 }
 
 func validateAPISchemaPrefix(prefix string, path *field.Path) field.ErrorList {

@@ -124,10 +124,6 @@ func compileMCPRoute(route *gatewayv1alpha1.MCPRoute) *mcpRoute {
 			Path: ptr.Deref(spec.Path, "/mcp"),
 		},
 	}
-	if len(spec.BackendRefs) == 1 {
-		compiled.match.BackendPath = ptr.Deref(spec.BackendRefs[0].Path, "/mcp")
-	}
-
 	if auth := spec.Authentication; auth != nil && auth.Mode == gatewayv1alpha1.ClientAuthModeRequired {
 		compiled.requireConsumerAuth = true
 		for i := range auth.Grants {

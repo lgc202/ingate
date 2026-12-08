@@ -18,50 +18,51 @@ import (
 // compilationSource 统一拥有领域资源、Secret 和跨资源派生集合，创建全部依赖后等待初始同步。
 // 所有集合受同一个 Manager Context 管理，不另建 Informer 或后台发布循环。
 type compilationSource struct {
-	queue            workqueue.TypedDelayingInterface[reconcile.Request]
-	gateways         *resourceSource[*gatewayv1alpha1.Gateway, gatewayv1alpha1.Gateway]
-	httpRoutes       *resourceSource[*gatewayv1alpha1.HTTPRoute, httpRoute]
-	backends         *resourceSource[*gatewayv1alpha1.Backend, networkBackend]
-	aiBackends       *resourceSource[*gatewayv1alpha1.AIBackend, modelBackend]
-	modelRoutes      *resourceSource[*gatewayv1alpha1.ModelRoute, modelRoute]
-	mcpRoutes        *resourceSource[*gatewayv1alpha1.MCPRoute, mcpRoute]
-	securityPolicies *resourceSource[*gatewayv1alpha1.BackendSecurityPolicy, gatewayv1alpha1.BackendSecurityPolicy]
-	secrets          *resourceSource[*corev1.Secret, credentialSecret]
-	consumers        *resourceSource[*gatewayv1alpha1.Consumer, gatewayv1alpha1.Consumer]
-	consumerKeys     *resourceSource[*gatewayv1alpha1.ConsumerKey, compiledConsumerKey]
-	policiesByTarget krt.Index[client.ObjectKey, *gatewayv1alpha1.BackendSecurityPolicy]
-	policyStatuses   krt.Collection[*securityPolicyStatus]
-	policySync       krt.HandlerRegistration
-	authentications  krt.Collection[*modelAuthentication]
-	authSync         krt.HandlerRegistration
-	bindings         krt.Collection[*modelBackendBinding]
-	boundSync        krt.HandlerRegistration
-	selection        krt.Singleton[gatewaySelection]
-	entries          krt.Collection[*listenerEntry]
-	entriesByGateway krt.Index[client.ObjectKey, *listenerEntry]
-	httpAttachments  krt.Collection[*routeAttachment]
-	modelAttachments krt.Collection[*routeAttachment]
-	mcpAttachments   krt.Collection[*routeAttachment]
-	routeIndexes     entryRouteIndexes
-	tables           krt.Collection[*entryTable]
-	httpStatuses     krt.Collection[*httpRouteStatus]
-	entrySync        []krt.HandlerRegistration
+	queue              workqueue.TypedDelayingInterface[reconcile.Request]
+	gateways           *resourceSource[*gatewayv1alpha1.Gateway, gatewayv1alpha1.Gateway]
+	httpRoutes         *resourceSource[*gatewayv1alpha1.HTTPRoute, httpRoute]
+	backends           *resourceSource[*gatewayv1alpha1.Backend, networkBackend]
+	aiBackends         *resourceSource[*gatewayv1alpha1.AIBackend, modelBackend]
+	modelRoutes        *resourceSource[*gatewayv1alpha1.ModelRoute, modelRoute]
+	mcpRoutes          *resourceSource[*gatewayv1alpha1.MCPRoute, mcpRoute]
+	mcpBackends        *resourceSource[*gatewayv1alpha1.MCPBackend, mcpBackend]
+	secrets            *resourceSource[*corev1.Secret, credentialSecret]
+	consumers          *resourceSource[*gatewayv1alpha1.Consumer, gatewayv1alpha1.Consumer]
+	consumerKeys       *resourceSource[*gatewayv1alpha1.ConsumerKey, compiledConsumerKey]
+	authentications    krt.Collection[*backendAuthentication]
+	mcpAuthentications krt.Collection[*backendAuthentication]
+	mcpAuthSync        krt.HandlerRegistration
+	mcpBindings        krt.Collection[*mcpBackendBinding]
+	mcpBoundSync       krt.HandlerRegistration
+	authSync           krt.HandlerRegistration
+	bindings           krt.Collection[*modelBackendBinding]
+	boundSync          krt.HandlerRegistration
+	selection          krt.Singleton[gatewaySelection]
+	entries            krt.Collection[*listenerEntry]
+	entriesByGateway   krt.Index[client.ObjectKey, *listenerEntry]
+	httpAttachments    krt.Collection[*routeAttachment]
+	modelAttachments   krt.Collection[*routeAttachment]
+	mcpAttachments     krt.Collection[*routeAttachment]
+	routeIndexes       entryRouteIndexes
+	tables             krt.Collection[*entryTable]
+	httpStatuses       krt.Collection[*httpRouteStatus]
+	entrySync          []krt.HandlerRegistration
 }
 
 var _ source.SyncingSource = (*compilationSource)(nil)
 
 func newCompilationSource(resourceCache cache.Cache) *compilationSource {
 	return &compilationSource{
-		gateways:         newResourceSource(resourceCache, &gatewayv1alpha1.Gateway{}, projectGateway),
-		httpRoutes:       newResourceSource(resourceCache, &gatewayv1alpha1.HTTPRoute{}, compileHTTPRoute),
-		backends:         newResourceSource(resourceCache, &gatewayv1alpha1.Backend{}, compileNetworkBackend),
-		aiBackends:       newResourceSource(resourceCache, &gatewayv1alpha1.AIBackend{}, compileModelBackend),
-		modelRoutes:      newResourceSource(resourceCache, &gatewayv1alpha1.ModelRoute{}, compileModelRoute),
-		mcpRoutes:        newResourceSource(resourceCache, &gatewayv1alpha1.MCPRoute{}, compileMCPRoute),
-		securityPolicies: newResourceSource(resourceCache, &gatewayv1alpha1.BackendSecurityPolicy{}, projectSecurityPolicy),
-		secrets:          newResourceSource(resourceCache, &corev1.Secret{}, compileCredentialSecret),
-		consumers:        newResourceSource(resourceCache, &gatewayv1alpha1.Consumer{}, projectConsumer),
-		consumerKeys:     newResourceSource(resourceCache, &gatewayv1alpha1.ConsumerKey{}, compileConsumerKey),
+		gateways:     newResourceSource(resourceCache, &gatewayv1alpha1.Gateway{}, projectGateway),
+		httpRoutes:   newResourceSource(resourceCache, &gatewayv1alpha1.HTTPRoute{}, compileHTTPRoute),
+		backends:     newResourceSource(resourceCache, &gatewayv1alpha1.Backend{}, compileNetworkBackend),
+		aiBackends:   newResourceSource(resourceCache, &gatewayv1alpha1.AIBackend{}, compileModelBackend),
+		modelRoutes:  newResourceSource(resourceCache, &gatewayv1alpha1.ModelRoute{}, compileModelRoute),
+		mcpRoutes:    newResourceSource(resourceCache, &gatewayv1alpha1.MCPRoute{}, compileMCPRoute),
+		mcpBackends:  newResourceSource(resourceCache, &gatewayv1alpha1.MCPBackend{}, compileMCPBackend),
+		secrets:      newResourceSource(resourceCache, &corev1.Secret{}, compileCredentialSecret),
+		consumers:    newResourceSource(resourceCache, &gatewayv1alpha1.Consumer{}, projectConsumer),
+		consumerKeys: newResourceSource(resourceCache, &gatewayv1alpha1.ConsumerKey{}, compileConsumerKey),
 	}
 }
 
@@ -77,7 +78,7 @@ func (s *compilationSource) Start(
 	}
 
 	s.registerBindings(ctx, queue)
-	s.registerSecurityPolicies(ctx, queue)
+	s.registerAuthentications(ctx, queue)
 	s.registerEntryGraph(ctx, queue)
 
 	return nil
@@ -94,12 +95,12 @@ func (s *compilationSource) WaitForSync(ctx context.Context) error {
 		return fmt.Errorf("wait for model backend bindings: %w", ctx.Err())
 	}
 
-	if !s.policySync.WaitUntilSynced(ctx.Done()) {
-		return fmt.Errorf("wait for backend security policy resolution: %w", ctx.Err())
+	if !s.mcpBoundSync.WaitUntilSynced(ctx.Done()) {
+		return fmt.Errorf("wait for MCP backend bindings: %w", ctx.Err())
 	}
 
-	if !s.authSync.WaitUntilSynced(ctx.Done()) {
-		return fmt.Errorf("wait for model authentication bindings: %w", ctx.Err())
+	if err := s.waitForAuthentications(ctx); err != nil {
+		return err
 	}
 
 	return s.waitForEntries(ctx)
@@ -108,7 +109,7 @@ func (s *compilationSource) WaitForSync(ctx context.Context) error {
 func (s *compilationSource) sources() []source.SyncingSource {
 	return []source.SyncingSource{
 		s.gateways, s.httpRoutes, s.backends, s.aiBackends, s.modelRoutes, s.mcpRoutes,
-		s.securityPolicies, s.secrets, s.consumers, s.consumerKeys,
+		s.mcpBackends, s.secrets, s.consumers, s.consumerKeys,
 	}
 }
 
@@ -120,9 +121,11 @@ func (s *compilationSource) registerBindings(
 		return bindModelBackend(ctx, backend, s.backends.projected)
 	}
 	s.bindings = krt.NewPointerCollection(s.aiBackends.projected, bind, krt.WithStop(ctx.Done()), krt.WithName("gateway/model-backend-bindings"))
-	s.boundSync = s.bindings.RegisterBatch(func(changes []krt.Event[*modelBackendBinding]) {
-		for range changes {
-			queue.Add(sharedRequest())
-		}
-	}, true)
+	s.boundSync = watchCompilation(s.bindings, queue)
+
+	bindMCP := func(ctx krt.HandlerContext, backend *mcpBackend) *mcpBackendBinding {
+		return bindMCPBackend(ctx, backend, s.backends.projected)
+	}
+	s.mcpBindings = krt.NewPointerCollection(s.mcpBackends.projected, bindMCP, krt.WithStop(ctx.Done()), krt.WithName("gateway/mcp-backend-bindings"))
+	s.mcpBoundSync = watchCompilation(s.mcpBindings, queue)
 }

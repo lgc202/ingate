@@ -16,6 +16,7 @@ import (
 )
 
 func TestDiscoverToolsPreservesContextCauseAndHidesUpstreamBody(t *testing.T) {
+	const diagnostic = "secret-upstream-diagnostic"
 	var calls atomic.Int32
 	unblock := make(chan struct{})
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -27,8 +28,12 @@ func TestDiscoverToolsPreservesContextCauseAndHidesUpstreamBody(t *testing.T) {
 			case <-unblock:
 			}
 		default:
+			if r.Header.Get("X-API-Key") != "Token "+diagnostic {
+				t.Error("catalog request is missing the configured authentication header")
+			}
+
 			w.WriteHeader(http.StatusInternalServerError)
-			_, _ = w.Write([]byte("secret-upstream-diagnostic"))
+			_, _ = w.Write([]byte(diagnostic))
 		}
 	}))
 	t.Cleanup(peer.Close)
@@ -42,7 +47,7 @@ func TestDiscoverToolsPreservesContextCauseAndHidesUpstreamBody(t *testing.T) {
 		cancel()
 
 		before := calls.Load()
-		_, err := mcp.DiscoverTools(ctx, endpoint, nil, "/mcp")
+		_, err := mcp.DiscoverTools(ctx, endpoint, nil, "/mcp", "", "")
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("DiscoverTools(canceled) error = %v, want context.Canceled", err)
 		}
@@ -56,19 +61,19 @@ func TestDiscoverToolsPreservesContextCauseAndHidesUpstreamBody(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		defer cancel()
 
-		_, err := mcp.DiscoverTools(ctx, endpoint, nil, "/slow")
+		_, err := mcp.DiscoverTools(ctx, endpoint, nil, "/slow", "", "")
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("DiscoverTools(timeout) error = %v, want context.DeadlineExceeded", err)
 		}
 	})
 
 	t.Run("upstream error hides response body", func(t *testing.T) {
-		_, err := mcp.DiscoverTools(t.Context(), endpoint, nil, "/fail")
+		_, err := mcp.DiscoverTools(t.Context(), endpoint, nil, "/fail", "X-API-Key", "Token "+diagnostic)
 		if err == nil {
 			t.Fatal("DiscoverTools(upstream error) error = nil, want non-nil")
 		}
 
-		if strings.Contains(err.Error(), "secret-upstream-diagnostic") {
+		if strings.Contains(err.Error(), diagnostic) {
 			t.Errorf("DiscoverTools(upstream error) = %q, must not expose upstream response body", err.Error())
 		}
 	})

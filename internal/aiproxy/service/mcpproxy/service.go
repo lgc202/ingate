@@ -182,6 +182,7 @@ func newMCPRequest(ctx context.Context, params RequestParams, backend aiconfig.M
 	request.GetBody = nil
 	request.Header = forwardableMCPHeaders(params.Header)
 	request.Header.Set(aidataplane.TargetHeader, backend.TargetName)
+	backend.ApplyAuthentication(request.Header)
 
 	return request, nil
 }

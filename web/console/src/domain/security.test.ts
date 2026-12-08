@@ -4,79 +4,27 @@ import { resourceSpec, type MCPRoute, type ModelRoute } from './resources.ts';
 import {
   consumerHasRouteGrant,
   consumerKeyState,
-  policyState,
-  type BackendSecurityPolicy,
+  credentialSummaryState,
   type ConsumerKey,
 } from './security.ts';
 
-const policy: BackendSecurityPolicy = {
-  namespace: 'team-a',
-  name: 'policy',
-  version: '17',
-  generation: '9007199254740993',
-  spec: {
-    type: 'APIKey',
-    targetRefs: [{ group: 'gateway.ingate.io', kind: 'AIBackend', name: 'model' }],
-    apiKey: { secretRef: { name: 'credential' } },
-  },
-};
-
-test('两个当前代数的 Condition 都成功时显示引用已解析', () => {
-  const observed = {
-    ...policy,
-    conditions: ['Accepted', 'ResolvedRefs'].map((type) => ({
-      type,
-      status: 'True' as const,
-      observedGeneration: policy.generation,
-      reason: 'Resolved',
-      message: '',
-    })),
-  };
-  assert.deepEqual(policyState(observed), { label: '引用已解析', tone: 'success' });
-});
-
-test('旧代数或缺失的观测状态显示待协调，int64 字符串保留精度', () => {
-  const old = {
-    ...policy,
-    conditions: ['Accepted', 'ResolvedRefs'].map((type) => ({
-      type,
-      status: 'True' as const,
-      observedGeneration: '9007199254740992',
-      reason: 'Resolved',
-      message: '',
-    })),
-  };
-  assert.equal(policyState(old).label, '待协调');
-  assert.equal(policyState(policy).label, '待协调');
-});
-
-test('当前策略冲突及引用缺失分别显示错误', () => {
-  const conflicted = {
-    ...policy,
-    conditions: [
-      {
-        type: 'Accepted',
-        status: 'False' as const,
-        observedGeneration: policy.generation,
-        reason: 'Conflicted',
-        message: '',
-      },
-    ],
-  };
-  const missing = {
-    ...policy,
-    conditions: [
-      {
-        type: 'ResolvedRefs',
-        status: 'False' as const,
-        observedGeneration: policy.generation,
-        reason: 'SecretNotFound',
-        message: '',
-      },
-    ],
-  };
-  assert.deepEqual(policyState(conflicted), { label: '策略冲突', tone: 'error' });
-  assert.deepEqual(policyState(missing), { label: '引用异常', tone: 'error' });
+test('上游凭据摘要区分已解析、引用异常和待协调', () => {
+  assert.deepEqual(credentialSummaryState('RESOLVED'), {
+    label: '引用已解析',
+    shortLabel: '正常',
+    tone: 'success',
+  });
+  assert.deepEqual(credentialSummaryState('INVALID_REF'), {
+    label: '引用异常',
+    shortLabel: '异常',
+    tone: 'error',
+  });
+  assert.deepEqual(credentialSummaryState('PENDING'), {
+    label: '待协调',
+    shortLabel: '待协调',
+    tone: 'warning',
+  });
+  assert.deepEqual(credentialSummaryState(), credentialSummaryState('PENDING'));
 });
 
 test('调用密钥按停用与过期时间区分状态', () => {

@@ -1,7 +1,5 @@
 import { request } from './client.ts';
 import {
-  type BackendSecurityPolicy,
-  type BackendSecurityPolicySpec,
   type Consumer,
   type ConsumerKey,
   type Credential,
@@ -31,7 +29,6 @@ const replyKeys: Record<SecurityKind, { item: string; list: string }> = {
   credentials: { item: 'credential', list: 'credentials' },
   consumers: { item: 'consumer', list: 'consumers' },
   'consumer-keys': { item: 'consumerKey', list: 'consumerKeys' },
-  'backend-security-policies': { item: 'policy', list: 'policies' },
 };
 
 function collectionPath(namespace: string, kind: SecurityKind): string {
@@ -143,23 +140,6 @@ export async function saveCredential(
   );
 
   return unwrap('credentials', reply);
-}
-
-export async function saveBackendSecurityPolicy(
-  namespace: string,
-  spec: BackendSecurityPolicySpec,
-  observed?: BackendSecurityPolicy,
-): Promise<BackendSecurityPolicy> {
-  const path = collectionPath(namespace, 'backend-security-policies');
-  const reply = await request<Record<string, unknown>>(
-    path + (observed ? '/' + encodeURIComponent(observed.name) : ''),
-    {
-      method: observed ? 'PUT' : 'POST',
-      body: JSON.stringify({ spec, ...(observed ? { version: observed.version } : {}) }),
-    },
-  );
-
-  return unwrap('backend-security-policies', reply);
 }
 
 export async function createConsumerKey(

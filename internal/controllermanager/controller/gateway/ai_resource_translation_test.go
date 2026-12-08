@@ -163,8 +163,8 @@ func TestAIResourceTranslationChangesRemainScoped(t *testing.T) {
 		{
 			name: "MCP backend path",
 			change: func(fixtures *resourceFixtures) client.Object {
-				fixtures.mcpRoutes.Items[0].Spec.BackendRefs[0].Path = new("/new-stream")
-				return fixtures.mcpRoutes.Items[0].DeepCopy()
+				fixtures.mcpBackends.Items[0].Spec.Path = new("/new-stream")
+				return fixtures.mcpBackends.Items[0].DeepCopy()
 			},
 			affected: "mcp/team-a/tools",
 		},

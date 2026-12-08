@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -24,6 +25,9 @@ const (
 	// CredentialDisplayNameAnnotation 保存可修改、可重复的展示名称。
 	CredentialDisplayNameAnnotation = "gateway.ingate.io/display-name"
 )
+
+// bearerAPIKey 匹配 RFC 6750 的 Bearer token 字符与尾部填充。
+var bearerAPIKey = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 
 // Credential 使用原生 Secret 写入和元数据查询，向上层只交付管理所需字段。
 type Credential struct {
@@ -98,16 +102,16 @@ func (r *Credential) ReadAPIKey(ctx context.Context, namespace, name string) (st
 		return "", translateCredentialError(err)
 	}
 
-	if secret.Labels[CredentialTypeLabel] != CredentialTypeAPIKey {
+	if !secret.DeletionTimestamp.IsZero() || secret.Labels[CredentialTypeLabel] != CredentialTypeAPIKey {
 		return "", ErrNotFound
 	}
 
-	apiKey := string(secret.Data["apiKey"])
-	if apiKey == "" {
+	apiKey := secret.Data["apiKey"]
+	if secret.Type != corev1.SecretTypeOpaque || !bearerAPIKey.Match(apiKey) {
 		return "", ErrInvalid
 	}
 
-	return apiKey, nil
+	return string(apiKey), nil
 }
 
 // List 使用原生标签筛选、Limit 和 Continue，不读取 Secret.data。

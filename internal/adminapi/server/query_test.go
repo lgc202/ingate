@@ -273,8 +273,8 @@ func TestRouteBackendNameSearchHTTP(t *testing.T) {
 			name:      "mcp-routes",
 			path:      "/api/admin/v1/namespaces/team-a/mcp-routes",
 			table:     "mcproutes",
-			condition: "backend_name = ?",
-			backend:   "backend-mcp",
+			condition: "mcp_backend_name = ?",
+			backend:   "mcpbackend-tools",
 		},
 	}
 
@@ -298,6 +298,16 @@ func TestRouteBackendNameSearchHTTP(t *testing.T) {
 }
 
 func newQueryTestServer(t *testing.T) (*kratoshttp.Server, *clientfake.Clientset, sqlmock.Sqlmock) {
+	t.Helper()
+
+	store, mock := newQueryTestStore(t)
+	allow := func(next kratosmiddleware.Handler) kratosmiddleware.Handler { return next }
+	httpServer, _, apiClient := newTestServersWithStore(allow, store)
+
+	return httpServer, apiClient, mock
+}
+
+func newQueryTestStore(t *testing.T) (*mysql.Store, sqlmock.Sqlmock) {
 	t.Helper()
 
 	db, mock, err := sqlmock.New()
@@ -324,10 +334,5 @@ func newQueryTestServer(t *testing.T) (*kratoshttp.Server, *clientfake.Clientset
 		t.Fatalf("gorm.Open() error = %v, want nil", err)
 	}
 
-	store := mysql.New(gormDB)
-
-	allow := func(next kratosmiddleware.Handler) kratosmiddleware.Handler { return next }
-	httpServer, _, apiClient := newTestServersWithStore(allow, store)
-
-	return httpServer, apiClient, mock
+	return mysql.New(gormDB), mock
 }

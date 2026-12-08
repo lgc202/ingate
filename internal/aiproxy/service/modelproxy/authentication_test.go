@@ -21,6 +21,8 @@ func TestModelOperationsApplyConfiguredAuthentication(t *testing.T) {
 		for _, resource := range resources {
 			if target := resource.GetModelRule().GetTarget(); target != nil {
 				target.AuthenticationRef = "authentication/team-a/key"
+				target.AuthenticationHeader = "Authorization"
+				target.AuthenticationPrefix = "Bearer "
 			}
 		}
 

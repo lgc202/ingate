@@ -6,8 +6,6 @@ type AIBackendExpansion interface{}
 
 type BackendExpansion interface{}
 
-type BackendSecurityPolicyExpansion interface{}
-
 type ConsumerExpansion interface{}
 
 type ConsumerKeyExpansion interface{}
@@ -15,6 +13,8 @@ type ConsumerKeyExpansion interface{}
 type GatewayExpansion interface{}
 
 type HTTPRouteExpansion interface{}
+
+type MCPBackendExpansion interface{}
 
 type MCPRouteExpansion interface{}
 

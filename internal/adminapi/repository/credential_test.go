@@ -228,6 +228,7 @@ func TestCredentialReadAPIKeyRequiresManagedLabel(t *testing.T) {
 				Name:      "managed",
 				Labels:    map[string]string{CredentialTypeLabel: CredentialTypeAPIKey},
 			},
+			Type: corev1.SecretTypeOpaque,
 			Data: map[string][]byte{"apiKey": []byte("sk-valid")},
 		},
 		&corev1.Secret{

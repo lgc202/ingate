@@ -105,10 +105,16 @@ func TestGatewayCRUDHTTP(t *testing.T) {
 
 func TestRemovedResourcePathsAreNotRegistered(t *testing.T) {
 	httpServer, client := crudTestServer(t, nil)
-	for _, path := range []string{"/api/admin/v1/routes", "/api/admin/v1/upstreams"} {
+	for _, path := range []string{
+		"/api/admin/v1/routes", "/api/admin/v1/upstreams",
+		"/api/admin/v1/namespaces/team-a/backend-security-policies",
+	} {
 		response := requestResource(httpServer, http.MethodGet, path, "")
 		requireHTTPStatus(t, response, http.StatusNotFound)
 	}
+
+	response := requestResource(httpServer, http.MethodPost, "/api/admin/v1/namespaces/team-a/backends/tools:discoverMCPTools", "{}")
+	requireHTTPStatus(t, response, http.StatusNotFound)
 
 	if actions := client.Actions(); len(actions) != 0 {
 		t.Errorf("removed paths caused API actions: %v", actions)

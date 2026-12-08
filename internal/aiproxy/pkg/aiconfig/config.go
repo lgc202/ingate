@@ -52,8 +52,10 @@ type ModelBackend struct {
 	NetworkBackendName string
 	// TargetName 同时绑定协议参数和网络快照，只能交给专用 Envoy 出口。
 	TargetName string
-	// apiKey 借用不可变资源的字符串，随请求捕获的视图固定；查询与日志不能输出它。
-	apiKey string
+	// 上游认证随请求捕获的视图固定，凭据不能进入查询或日志。
+	authHeader string
+	authPrefix string
+	apiKey     string
 }
 
 // Model 是当前入口可列出的模型。ID 是对外模型名，CreatedAt 是路由创建时间的 Unix 秒数。
@@ -74,7 +76,10 @@ type MCPBackend struct {
 	// TargetName 绑定网络快照，只能交给专用 Envoy 出口。
 	TargetName string
 	// grant 随请求捕获的视图固定，公开路由保持为空。
-	grant *aidataplanev1.MCPRouteGrant
+	grant      *aidataplanev1.MCPRouteGrant
+	authHeader string
+	authPrefix string
+	apiKey     string
 }
 
 type hostKey struct {
@@ -314,8 +319,15 @@ func (c *Config) lookupActiveConsumerKey(namespace string, digest [32]byte, now 
 // ApplyAuthentication 向新建的出站 Header 注入当前视图持有的上游凭据。
 // 匿名后端不增加认证 Header；调用方只传入自行构造的出站 Header。
 func (b ModelBackend) ApplyAuthentication(header http.Header) {
-	if b.apiKey != "" {
-		header.Set("Authorization", "Bearer "+b.apiKey)
+	if b.authHeader != "" && b.apiKey != "" {
+		header.Set(b.authHeader, b.authPrefix+b.apiKey)
+	}
+}
+
+// ApplyAuthentication 将上游凭据写入出站 Header，覆盖客户端提供的同名头。
+func (b MCPBackend) ApplyAuthentication(header http.Header) {
+	if b.authHeader != "" && b.apiKey != "" {
+		header.Set(b.authHeader, b.authPrefix+b.apiKey)
 	}
 }
 

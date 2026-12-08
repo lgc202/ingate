@@ -14,11 +14,11 @@ type GatewayV1alpha1Interface interface {
 	RESTClient() rest.Interface
 	AIBackendsGetter
 	BackendsGetter
-	BackendSecurityPoliciesGetter
 	ConsumersGetter
 	ConsumerKeysGetter
 	GatewaysGetter
 	HTTPRoutesGetter
+	MCPBackendsGetter
 	MCPRoutesGetter
 	ModelRoutesGetter
 }
@@ -36,10 +36,6 @@ func (c *GatewayV1alpha1Client) Backends(namespace string) BackendInterface {
 	return newBackends(c, namespace)
 }
 
-func (c *GatewayV1alpha1Client) BackendSecurityPolicies(namespace string) BackendSecurityPolicyInterface {
-	return newBackendSecurityPolicies(c, namespace)
-}
-
 func (c *GatewayV1alpha1Client) Consumers(namespace string) ConsumerInterface {
 	return newConsumers(c, namespace)
 }
@@ -54,6 +50,10 @@ func (c *GatewayV1alpha1Client) Gateways(namespace string) GatewayInterface {
 
 func (c *GatewayV1alpha1Client) HTTPRoutes(namespace string) HTTPRouteInterface {
 	return newHTTPRoutes(c, namespace)
+}
+
+func (c *GatewayV1alpha1Client) MCPBackends(namespace string) MCPBackendInterface {
+	return newMCPBackends(c, namespace)
 }
 
 func (c *GatewayV1alpha1Client) MCPRoutes(namespace string) MCPRouteInterface {

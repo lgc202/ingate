@@ -21,7 +21,7 @@ func TestMCPRouteUpdatePreservesAPIConflictCause(t *testing.T) {
 		Spec: gatewayv1alpha1.MCPRouteSpec{
 			ParentRefs:  []gatewayv1alpha1.ParentReference{{Name: "edge"}},
 			Path:        ptr.To("/tools/mcp"),
-			BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "backend", Path: ptr.To("/mcp")}},
+			BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "backend"}},
 		},
 	}
 	client := clientfake.NewSimpleClientset(seed)
@@ -58,7 +58,7 @@ func TestMCPRouteInfoDoesNotAliasAPIObject(t *testing.T) {
 		Spec: gatewayv1alpha1.MCPRouteSpec{
 			ParentRefs:  []gatewayv1alpha1.ParentReference{{Name: "edge"}},
 			Path:        ptr.To("/tools/mcp"),
-			BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "backend", Path: ptr.To("/mcp")}},
+			BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "backend"}},
 		},
 	}
 	want := route.DeepCopy()
@@ -66,7 +66,7 @@ func TestMCPRouteInfoDoesNotAliasAPIObject(t *testing.T) {
 	info.ParentRefs[0].Name = "other-edge"
 	*info.Path = "/other"
 	info.BackendRefs[0].Name = "other-backend"
-	*info.BackendRefs[0].Path = "/other-upstream"
+
 	if diff := cmp.Diff(want, route); diff != "" {
 		t.Errorf("mutating MCPRouteInfo changed API object (-want +got):\n%s", diff)
 	}

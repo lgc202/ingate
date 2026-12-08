@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyBaseURLToBackend, formatBaseURL, needsAdvancedBackend, parseBaseURL } from './url.ts';
+import {
+  applyBaseURLToBackend,
+  formatBaseURL,
+  isMCPServicePath,
+  needsAdvancedBackend,
+  parseBaseURL,
+  parseMCPServiceURL,
+} from './url.ts';
 
 test('parseBaseURL 解析 HTTPS 根路径、带前缀路径及 HTTP 自定义端口', () => {
   const deepseek = parseBaseURL('https://api.deepseek.com/');
@@ -68,4 +75,32 @@ test('formatBaseURL 与 applyBaseURLToBackend 往返保持一致并识别高级�
     }),
     true,
   );
+});
+
+test('MCP 地址默认使用 /mcp，并保留显式根路径、转义和尾斜杠', () => {
+  const parsePath = (raw: string) => {
+    const parsed = parseMCPServiceURL(raw);
+    assert.equal(parsed.ok, true);
+    return parsed.prefix;
+  };
+
+  assert.equal(parsePath('https://example.com'), '/mcp');
+  assert.equal(parsePath('https://example.com/'), '/');
+  assert.equal(parsePath('https://example.com/mcp/%2F/'), '/mcp/%2F/');
+  assert.equal(parseMCPServiceURL('https://example.com/mcp?').ok, false);
+});
+
+test('MCP 上游路径校验接受绝对路径、保留转义并拒绝无效路径', () => {
+  for (const path of ['/', '/mcp/%2F/', '/文档/']) assert.equal(isMCPServicePath(path), true);
+  for (const path of [
+    '',
+    'mcp',
+    '//mcp.example.com',
+    '/mcp?',
+    '/mcp#',
+    '/mcp/%zz',
+    '/mcp/\u0000',
+    '/' + 'a'.repeat(1024),
+  ])
+    assert.equal(isMCPServicePath(path), false, path);
 });

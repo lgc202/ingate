@@ -33,38 +33,17 @@ export function MCPRouteFields({
         </Field>
       </Section>
       <Section title="转发目标">
-        <Field label="目标服务">
+        <Field label="MCP 服务">
           <ResourcePicker
             onCreate={onCreate}
             namespace={namespace}
-            kind="backends"
-            label="MCP 目标服务"
+            kind="mcp-backends"
+            label="MCP 服务"
             value={value.backendRefs?.[0]?.name ?? ''}
             onChange={(name) =>
               onChange({
                 ...value,
-                backendRefs: [{ ...value.backendRefs?.[0], name }],
-              })
-            }
-          />
-        </Field>
-        <Field
-          label="上游 MCP 路径"
-          help="发送到 MCP 服务的路径，可以与客户端入口路径不同。尾斜杠保留原样。"
-        >
-          <input
-            aria-label="上游 MCP 路径"
-            required
-            value={value.backendRefs?.[0]?.path ?? '/mcp'}
-            onChange={(event) =>
-              onChange({
-                ...value,
-                backendRefs: [
-                  {
-                    name: value.backendRefs?.[0]?.name ?? '',
-                    path: event.target.value,
-                  },
-                ],
+                backendRefs: [{ name }],
               })
             }
           />

@@ -68,12 +68,28 @@ CREATE TABLE aibackends (
     backend_name VARCHAR(253) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '网络后端标识',
     schema_name VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '上游 API 格式',
     schema_prefix LONGTEXT NOT NULL COMMENT '上游 API 路径前缀',
+    security_policy JSON NULL COMMENT '上游模型服务认证策略',
     version VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '对象版本，用于并发更新校验',
     created_at DATETIME(6) NOT NULL COMMENT '模型服务创建时间',
     updated_at DATETIME(6) NOT NULL COMMENT '记录更新时间',
     PRIMARY KEY (id),
     UNIQUE KEY uk_aibackends_namespace_name (namespace, name)
 ) ENGINE = InnoDB DEFAULT CHARACTER SET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = '模型服务';
+
+CREATE TABLE mcpbackends (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键 ID',
+    namespace VARCHAR(63) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '所属命名空间',
+    name VARCHAR(253) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '命名空间内的MCP 服务标识',
+    display_name LONGTEXT NOT NULL COMMENT 'MCP 服务名称',
+    backend_name VARCHAR(253) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '网络后端标识',
+    path VARCHAR(1024) NOT NULL COMMENT '上游 MCP 路径',
+    security_policy JSON NULL COMMENT '上游MCP 服务认证策略',
+    version VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '对象版本，用于并发更新校验',
+    created_at DATETIME(6) NOT NULL COMMENT 'MCP 服务创建时间',
+    updated_at DATETIME(6) NOT NULL COMMENT '记录更新时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_mcpbackends_namespace_name (namespace, name)
+) ENGINE = InnoDB DEFAULT CHARACTER SET = utf8mb4 COLLATE = utf8mb4_bin COMMENT = 'MCP 服务';
 
 CREATE TABLE modelroutes (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键 ID',
@@ -97,8 +113,7 @@ CREATE TABLE mcproutes (
     display_name LONGTEXT NOT NULL COMMENT 'MCP 路由名称',
     parents JSON NOT NULL COMMENT '网关引用配置',
     path VARCHAR(1024) NOT NULL COMMENT '入口 MCP 路径',
-    backend_name VARCHAR(253) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '网络后端标识',
-    backend_path VARCHAR(1024) NOT NULL COMMENT '上游 MCP 路径',
+    mcp_backend_name VARCHAR(253) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'MCP 服务标识',
     authentication JSON NULL COMMENT '调用方鉴权模式和路由授权',
     version VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '对象版本，用于并发更新校验',
     created_at DATETIME(6) NOT NULL COMMENT 'MCP 路由创建时间',
@@ -110,6 +125,7 @@ CREATE TABLE mcproutes (
 -- +goose Down
 DROP TABLE mcproutes;
 DROP TABLE modelroutes;
+DROP TABLE mcpbackends;
 DROP TABLE aibackends;
 DROP TABLE backend_endpoints;
 DROP TABLE backends;

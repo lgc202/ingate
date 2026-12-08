@@ -1,6 +1,8 @@
 package aidataplanev1_test
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"buf.build/go/protovalidate"
@@ -82,6 +84,48 @@ func TestResourceStructuralConstraints(t *testing.T) {
 
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Validate(%v) error = %v, want error presence %t", tt.message, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestTargetAuthenticationContract(t *testing.T) {
+	const validRef = "authentication/team-a/provider.key"
+	for _, tt := range []struct {
+		name, ref, header, prefix string
+		wantErr                   bool
+	}{
+		{name: "anonymous"},
+		{name: "bearer", ref: validRef, header: "Authorization", prefix: "Bearer "},
+		{name: "raw key", ref: validRef, header: "X-API-Key"},
+		{name: "maximum lengths", ref: validRef, header: strings.Repeat("X", 128), prefix: strings.Repeat("A", 64)},
+		{name: "header missing", ref: validRef, wantErr: true},
+		{name: "header without ref", header: "X-API-Key", wantErr: true},
+		{name: "prefix without ref", prefix: "Bearer ", wantErr: true},
+		{name: "header too long", ref: validRef, header: strings.Repeat("X", 129), wantErr: true},
+		{name: "prefix too long", ref: validRef, header: "X-API-Key", prefix: strings.Repeat("A", 65), wantErr: true},
+		{name: "missing namespace", ref: "authentication/provider-key", header: "X-API-Key", wantErr: true},
+		{name: "wrong resource type", ref: "consumerkey/team-a/provider-key", header: "X-API-Key", wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			messages := []proto.Message{
+				&aidataplanev1.ModelTarget{
+					BindingName:        "provider",
+					Schema:             &aidataplanev1.APISchema{Name: aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI, Prefix: "/v1"},
+					NetworkBackendName: "network", TargetName: "target",
+					AuthenticationRef: tt.ref, AuthenticationHeader: tt.header, AuthenticationPrefix: tt.prefix,
+				},
+				&aidataplanev1.MCPTarget{
+					NetworkBackendName: "network", BackendPath: "/mcp", TargetName: "target",
+					AuthenticationRef: tt.ref, AuthenticationHeader: tt.header, AuthenticationPrefix: tt.prefix,
+				},
+			}
+			for _, message := range messages {
+				err := protovalidate.Validate(message)
+				_, invalid := errors.AsType[*protovalidate.ValidationError](err)
+				if (tt.wantErr && !invalid) || (!tt.wantErr && err != nil) {
+					t.Errorf("Validate(%T) error = %v, want validation error presence %t", message, err, tt.wantErr)
+				}
 			}
 		})
 	}

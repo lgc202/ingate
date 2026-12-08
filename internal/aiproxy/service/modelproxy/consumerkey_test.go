@@ -40,6 +40,8 @@ func TestModelOperationsEnforceConsumerKeyAndIsolateHeaders(t *testing.T) {
 				}
 				if target := rule.GetTarget(); target != nil {
 					target.AuthenticationRef = "authentication/team-a/key"
+					target.AuthenticationHeader = "Authorization"
+					target.AuthenticationPrefix = "Bearer "
 				}
 			}
 		}

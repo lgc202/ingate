@@ -91,13 +91,11 @@ func validateMCPRouteSpec(spec *gateway.MCPRouteSpec, path *field.Path) field.Er
 
 	refsPath := path.Child("backendRefs")
 	if len(spec.BackendRefs) != 1 {
-		errs = append(errs, field.Invalid(refsPath, len(spec.BackendRefs), "exactly one Backend reference is supported"))
+		errs = append(errs, field.Invalid(refsPath, len(spec.BackendRefs), "exactly one MCPBackend reference is supported"))
 	}
 
 	for i, ref := range spec.BackendRefs {
-		refPath := refsPath.Index(i)
-		errs = append(errs, validateReferenceName(ref.Name, refPath.Child("name"))...)
-		errs = append(errs, ValidateMCPPath(ref.Path, refPath.Child("path"))...)
+		errs = append(errs, validateReferenceName(ref.Name, refsPath.Index(i).Child("name"))...)
 	}
 
 	if spec.Authentication != nil {

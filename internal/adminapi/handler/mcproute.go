@@ -89,23 +89,6 @@ func (h *MCPRouteHandler) ListMCPRoutes(
 	return &adminv1.ListMCPRoutesReply{Routes: routes, TotalCount: page.TotalCount}, nil
 }
 
-// DiscoverMCPTools 读取所选 Backend 的工具目录。
-func (h *MCPRouteHandler) DiscoverMCPTools(
-	ctx context.Context,
-	req *adminv1.DiscoverMCPToolsRequest,
-) (*adminv1.DiscoverMCPToolsReply, error) {
-	names, err := h.service.DiscoverTools(ctx, mcprouteservice.DiscoverToolsParams{
-		Namespace:   req.GetNamespace(),
-		BackendName: req.GetBackendName(),
-		Path:        req.Path,
-	})
-	if err != nil {
-		return nil, toMCPRouteError(err)
-	}
-
-	return &adminv1.DiscoverMCPToolsReply{ToolNames: names}, nil
-}
-
 // UpdateMCPRoute 完整替换 MCPRoute 的可编辑配置。
 func (h *MCPRouteHandler) UpdateMCPRoute(
 	ctx context.Context,
@@ -154,7 +137,6 @@ func mcpRouteBackendRefsFromProto(refs []*adminv1.MCPBackendReference) []gateway
 	for i, ref := range refs {
 		result[i] = gatewayv1alpha1.MCPBackendReference{
 			Name: ref.GetName(),
-			Path: ref.Path,
 		}
 	}
 
@@ -225,7 +207,6 @@ func mcpRouteToProto(route repository.MCPRouteInfo) *adminv1.MCPRoute {
 	for _, ref := range route.BackendRefs {
 		result.BackendRefs = append(result.BackendRefs, &adminv1.MCPBackendReference{
 			Name: ref.Name,
-			Path: ref.Path,
 		})
 	}
 
@@ -242,10 +223,6 @@ func toMCPRouteError(err error) error {
 		return errno.ErrMCPRouteNotFound.WithCause(err)
 	case errors.Is(err, mcprouteservice.ErrConflict):
 		return errno.ErrMCPRouteConflict.WithCause(err)
-	case errors.Is(err, mcprouteservice.ErrBackendNotFound):
-		return errno.ErrBackendNotFound.WithCause(err)
-	case errors.Is(err, mcprouteservice.ErrDiscoveryFailed):
-		return errno.ErrMCPToolDiscoveryFailed.WithCause(err)
 	default:
 		return errno.Fallback(err)
 	}

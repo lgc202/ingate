@@ -28,7 +28,7 @@ func TestMCPRouteToMySQLPreservesConfig(t *testing.T) {
 				{Name: "edge", SectionName: "a"},
 			},
 			Path:        ptr.To("/工具/%2F/"),
-			BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "network", Path: ptr.To("/")}},
+			BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "mcp-docs"}},
 			Authentication: &gatewayv1alpha1.MCPRouteAuthentication{
 				Mode:   gatewayv1alpha1.ClientAuthModeRequired,
 				Grants: []gatewayv1alpha1.MCPRouteGrant{{ConsumerName: "caller"}},
@@ -47,9 +47,8 @@ func TestMCPRouteToMySQLPreservesConfig(t *testing.T) {
 			{Name: "edge", SectionName: "z"},
 			{Name: "edge", SectionName: "a"},
 		},
-		Path:        "/工具/%2F/",
-		BackendName: "network",
-		BackendPath: "/",
+		Path:           "/工具/%2F/",
+		MCPBackendName: "mcp-docs",
 		Authentication: &mysql.MCPRouteAuthentication{
 			Mode:   "Required",
 			Grants: []mysql.MCPRouteGrant{{ConsumerName: "caller"}},

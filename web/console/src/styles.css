@@ -2298,20 +2298,6 @@ td:last-child {
   margin-bottom: 0;
 }
 
-.workflow-steps {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 14px;
-  color: var(--muted);
-  font-size: 12.5px;
-}
-
-.workflow-steps strong {
-  color: var(--primary);
-  font-weight: 600;
-}
-
 .saved-resources {
   margin-bottom: 16px;
   padding: 12px 14px;
@@ -2665,28 +2651,6 @@ dialog::backdrop {
   font-weight: 500;
 }
 
-.condition-list {
-  margin-top: 12px;
-}
-
-.condition-row {
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface);
-}
-
-.condition-row > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.condition-row p {
-  margin: 6px 0;
-  font-size: 12.5px;
-}
-
 .confirm-dialog {
   position: fixed;
   inset: 0;
@@ -2882,11 +2846,6 @@ dialog::backdrop {
 .inline-key-fields {
   display: grid;
   gap: 8px;
-}
-
-.inline-policy-chip {
-  font-weight: 500;
-  margin-right: 4px;
 }
 
 .auto-gateway-bar {
@@ -3127,13 +3086,6 @@ dialog::backdrop {
 .advanced-panel-head strong {
   font-weight: 600;
   color: var(--text);
-}
-
-.cell-links {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
 }
 
 .curl-controls {

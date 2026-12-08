@@ -10,18 +10,19 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// AIBackend 保存模型服务的单行查询投影，不保存凭据或资源状态。
+// AIBackend 保存模型服务的单行查询投影，只保存认证配置与引用。
 type AIBackend struct {
-	ID           uint64    `gorm:"column:id;primaryKey;autoIncrement"`
-	Namespace    string    `gorm:"column:namespace"`
-	Name         string    `gorm:"column:name"`
-	DisplayName  string    `gorm:"column:display_name"`
-	BackendName  string    `gorm:"column:backend_name"`
-	SchemaName   string    `gorm:"column:schema_name"`
-	SchemaPrefix string    `gorm:"column:schema_prefix"`
-	Version      string    `gorm:"column:version"`
-	CreatedAt    time.Time `gorm:"column:created_at;autoCreateTime:false"`
-	UpdatedAt    time.Time `gorm:"column:updated_at;autoCreateTime;autoUpdateTime"`
+	ID             uint64                  `gorm:"column:id;primaryKey;autoIncrement"`
+	Namespace      string                  `gorm:"column:namespace"`
+	Name           string                  `gorm:"column:name"`
+	DisplayName    string                  `gorm:"column:display_name"`
+	BackendName    string                  `gorm:"column:backend_name"`
+	SchemaName     string                  `gorm:"column:schema_name"`
+	SchemaPrefix   string                  `gorm:"column:schema_prefix"`
+	SecurityPolicy *UpstreamSecurityPolicy `gorm:"column:security_policy;serializer:json"`
+	Version        string                  `gorm:"column:version"`
+	CreatedAt      time.Time               `gorm:"column:created_at;autoCreateTime:false"`
+	UpdatedAt      time.Time               `gorm:"column:updated_at;autoCreateTime;autoUpdateTime"`
 }
 
 // AIBackendPage 保存当前页和应用相同筛选条件的总数。
@@ -55,7 +56,7 @@ func (s *Store) UpsertAIBackend(ctx context.Context, backend AIBackend) error {
 		}
 
 		if err := tx.Model(&row).
-			Select("display_name", "backend_name", "schema_name", "schema_prefix", "version", "created_at").
+			Select("display_name", "backend_name", "schema_name", "schema_prefix", "security_policy", "version", "created_at").
 			Updates(&backend).Error; err != nil {
 			return fmt.Errorf("update AIBackend projection: %w", err)
 		}

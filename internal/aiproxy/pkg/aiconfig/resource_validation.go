@@ -4,17 +4,25 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
 	"strings"
 
 	"buf.build/go/protovalidate"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
+	"github.com/lgc202/ingate/pkg/apis/gateway"
+	gatewayvalidation "github.com/lgc202/ingate/pkg/apis/gateway/validation"
 )
 
 // validateResource 校验 protobuf 约束及 HTTP 路径语义；跨资源引用在整批合并后检查。
 func validateResource(resource *aidataplanev1.Resource) error {
 	if err := protovalidate.Validate(resource); err != nil {
+		if resource.GetAuthentication() != nil {
+			return errors.New("invalid authentication resource")
+		}
+
 		return err
 	}
 
@@ -35,6 +43,10 @@ func validateResource(resource *aidataplanev1.Resource) error {
 
 			if strings.ContainsAny(target.TargetName, " \t\r\n") {
 				return errors.New("model target name must be a single header token")
+			}
+
+			if err := validateTargetAuthentication(target.AuthenticationRef, target.AuthenticationHeader, target.AuthenticationPrefix); err != nil {
+				return err
 			}
 		}
 	case *aidataplanev1.Resource_McpRoute:
@@ -62,6 +74,10 @@ func validateResource(resource *aidataplanev1.Resource) error {
 
 			if strings.ContainsAny(target.TargetName, " \t\r\n") {
 				return errors.New("MCP target name must be a single header token")
+			}
+
+			if err := validateTargetAuthentication(target.AuthenticationRef, target.AuthenticationHeader, target.AuthenticationPrefix); err != nil {
+				return err
 			}
 		}
 	case *aidataplanev1.Resource_ConsumerKey:
@@ -95,6 +111,27 @@ func validateResource(resource *aidataplanev1.Resource) error {
 		}
 
 		seen[key] = true
+	}
+
+	return nil
+}
+
+// validateTargetAuthentication 复用 API Server 的请求头和前缀边界，错误不回显字段内容。
+func validateTargetAuthentication(ref, header, prefix string) error {
+	if ref == "" {
+		return nil
+	}
+
+	policy := gateway.UpstreamSecurityPolicy{
+		Type: gateway.UpstreamSecurityPolicyTypeAPIKey,
+		APIKey: &gateway.UpstreamAPIKeyAuth{
+			SecretRef: gateway.LocalSecretReference{Name: path.Base(ref)},
+			Header:    header,
+			Prefix:    &prefix,
+		},
+	}
+	if len(gatewayvalidation.ValidateUpstreamSecurityPolicy(&policy, field.NewPath("authentication"))) != 0 {
+		return errors.New("invalid upstream authentication header or prefix")
 	}
 
 	return nil

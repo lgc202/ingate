@@ -14,9 +14,6 @@ import (
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
 
-// ErrMCPDiscoveryFailed 表示读取 Backend 的 MCP 工具目录失败。
-var ErrMCPDiscoveryFailed = errors.New("MCP tool discovery failed")
-
 // BackendInfo 保存管理查询及创建、更新响应所需的后端信息，不表示完整的 Kubernetes 资源。
 type BackendInfo struct {
 	Namespace   string
@@ -75,23 +72,14 @@ func (r *Backend) Get(
 	return backendFromMySQL(backend), nil
 }
 
-// DiscoverMCPTools 使用 API Server 当前保存的 Backend 探测工具目录。
-func (r *Backend) DiscoverMCPTools(ctx context.Context, namespace, name, path string) ([]string, error) {
+// GetFromAPI 读取 API Server 当前保存的网络后端，用于实时探测。
+func (r *Backend) GetFromAPI(ctx context.Context, namespace, name string) (*gatewayv1alpha1.Backend, error) {
 	backend, err := r.client.Backends(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		return nil, translateResourceError(err)
 	}
 
-	names, err := mcp.DiscoverTools(ctx, backend.Spec.Endpoints[0], backend.Spec.TLS, path)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, err
-		}
-
-		return nil, fmt.Errorf("%w: %w", ErrMCPDiscoveryFailed, err)
-	}
-
-	return names, nil
+	return backend, nil
 }
 
 // List 从 MySQL 查询模型按页码读取 Backend。
@@ -205,4 +193,13 @@ func backendFromMySQL(backend mysql.Backend) BackendInfo {
 		CreateTime:  backend.CreatedAt,
 		Version:     backend.Version,
 	}
+}
+
+// DiscoverMCPTools 通过已选网络端点读取 MCP 工具目录。
+func DiscoverMCPTools(
+	ctx context.Context,
+	backend *gatewayv1alpha1.Backend,
+	path, authHeader, authValue string,
+) ([]string, error) {
+	return mcp.DiscoverTools(ctx, backend.Spec.Endpoints[0], backend.Spec.TLS, path, authHeader, authValue)
 }

@@ -77,6 +77,8 @@ func TestReconcileProjectsVersionAfterStatusOnlyUpdate(t *testing.T) {
 				object.Status.Conditions = []metav1.Condition{condition}
 			case *gatewayv1alpha1.AIBackend:
 				object.Status.Conditions = []metav1.Condition{condition}
+			case *gatewayv1alpha1.MCPBackend:
+				object.Status.Conditions = []metav1.Condition{condition}
 			case *gatewayv1alpha1.ModelRoute:
 				object.Status.Parents = []gatewayv1alpha1.RouteParentStatus{{
 					ParentRef:      gatewayv1alpha1.ParentReference{Name: "edge", SectionName: "http"},
@@ -387,15 +389,15 @@ func projectionTestCases() []projectionTestCase {
 			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewAIBackend(c, s) },
 			expectCreate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
 				expectProjectionLookup(mock, "aibackends", key, false)
-				mock.ExpectExec("INSERT INTO `aibackends` (`namespace`,`name`,`display_name`,`backend_name`,`schema_name`,`schema_prefix`,`version`,`created_at`,`updated_at`) VALUES (?,?,?,?,?,?,?,?,?)").
-					WithArgs(key.Namespace, key.Name, "模型服务", "network", "OpenAI", "/v1", version, createdAt, sqlmock.AnyArg()).
+				mock.ExpectExec("INSERT INTO `aibackends` (`namespace`,`name`,`display_name`,`backend_name`,`schema_name`,`schema_prefix`,`security_policy`,`version`,`created_at`,`updated_at`) VALUES (?,?,?,?,?,?,?,?,?,?)").
+					WithArgs(key.Namespace, key.Name, "模型服务", "network", "OpenAI", "/v1", nil, version, createdAt, sqlmock.AnyArg()).
 					WillReturnResult(sqlmock.NewResult(41, 1))
 				mock.ExpectCommit()
 			},
 			expectUpdate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
 				expectProjectionLookup(mock, "aibackends", key, true)
-				mock.ExpectExec("UPDATE `aibackends` SET `display_name`=?,`backend_name`=?,`schema_name`=?,`schema_prefix`=?,`version`=?,`created_at`=?,`updated_at`=? WHERE `id` = ?").
-					WithArgs("模型服务", "network", "OpenAI", "/v1", version, createdAt, sqlmock.AnyArg(), 41).
+				mock.ExpectExec("UPDATE `aibackends` SET `display_name`=?,`backend_name`=?,`schema_name`=?,`schema_prefix`=?,`security_policy`=?,`version`=?,`created_at`=?,`updated_at`=? WHERE `id` = ?").
+					WithArgs("模型服务", "network", "OpenAI", "/v1", nil, version, createdAt, sqlmock.AnyArg(), 41).
 					WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectCommit()
 			},
@@ -412,6 +414,47 @@ func projectionTestCases() []projectionTestCase {
 			},
 		},
 		{
+			name: "MCPBackend", table: "mcpbackends", initialSyncName: mcpBackendInitialSyncName,
+			object: &gatewayv1alpha1.MCPBackend{
+				ObjectMeta: metadata,
+				Spec: gatewayv1alpha1.MCPBackendSpec{
+					DisplayName: "MCP 服务",
+					BackendRef:  gatewayv1alpha1.BackendReference{Name: "network"},
+					Path:        ptr.To("/upstream/mcp/"),
+					SecurityPolicy: &gatewayv1alpha1.UpstreamSecurityPolicy{
+						Type:   gatewayv1alpha1.UpstreamSecurityPolicyTypeAPIKey,
+						APIKey: &gatewayv1alpha1.UpstreamAPIKeyAuth{SecretRef: gatewayv1alpha1.LocalSecretReference{Name: "mcp-key"}},
+					},
+				},
+			},
+			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewMCPBackend(c, s) },
+			expectCreate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
+				expectProjectionLookup(mock, "mcpbackends", key, false)
+				mock.ExpectExec("INSERT INTO `mcpbackends` (`namespace`,`name`,`display_name`,`backend_name`,`path`,`security_policy`,`version`,`created_at`,`updated_at`) VALUES (?,?,?,?,?,?,?,?,?)").
+					WithArgs(key.Namespace, key.Name, "MCP 服务", "network", "/upstream/mcp/", `{"type":"APIKey","apiKey":{"secretName":"mcp-key"}}`, version, createdAt, sqlmock.AnyArg()).
+					WillReturnResult(sqlmock.NewResult(41, 1))
+				mock.ExpectCommit()
+			},
+			expectUpdate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
+				expectProjectionLookup(mock, "mcpbackends", key, true)
+				mock.ExpectExec("UPDATE `mcpbackends` SET `display_name`=?,`backend_name`=?,`path`=?,`security_policy`=?,`version`=?,`created_at`=?,`updated_at`=? WHERE `id` = ?").
+					WithArgs("MCP 服务", "network", "/upstream/mcp/", `{"type":"APIKey","apiKey":{"secretName":"mcp-key"}}`, version, createdAt, sqlmock.AnyArg(), 41).
+					WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectCommit()
+			},
+			expectDelete: func(mock sqlmock.Sqlmock, key types.NamespacedName) {
+				mock.ExpectBegin()
+				mock.ExpectExec("DELETE FROM `mcpbackends` WHERE namespace = ? AND name = ?").WithArgs(key.Namespace, key.Name).
+					WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectCommit()
+			},
+			expectDeleteErr: func(mock sqlmock.Sqlmock, key types.NamespacedName, err error) {
+				mock.ExpectBegin()
+				mock.ExpectExec("DELETE FROM `mcpbackends` WHERE namespace = ? AND name = ?").WithArgs(key.Namespace, key.Name).WillReturnError(err)
+				mock.ExpectRollback()
+			},
+		},
+		{
 			name: "MCPRoute", table: "mcproutes", initialSyncName: mcpRouteInitialSyncName,
 			object: &gatewayv1alpha1.MCPRoute{
 				ObjectMeta: metadata,
@@ -419,7 +462,7 @@ func projectionTestCases() []projectionTestCase {
 					DisplayName: "工具路由",
 					ParentRefs:  []gatewayv1alpha1.ParentReference{{Name: "edge", SectionName: "http"}},
 					Path:        ptr.To("/tools/mcp/"),
-					BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "network", Path: ptr.To("/upstream/mcp/")}},
+					BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "mcp-docs"}},
 					Authentication: &gatewayv1alpha1.MCPRouteAuthentication{
 						Mode:   gatewayv1alpha1.ClientAuthModeRequired,
 						Grants: []gatewayv1alpha1.MCPRouteGrant{{ConsumerName: "caller"}},
@@ -429,15 +472,15 @@ func projectionTestCases() []projectionTestCase {
 			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewMCPRoute(c, s) },
 			expectCreate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
 				expectProjectionLookup(mock, "mcproutes", key, false)
-				mock.ExpectExec("INSERT INTO `mcproutes` (`namespace`,`name`,`display_name`,`version`,`created_at`,`updated_at`,`parents`,`path`,`backend_name`,`backend_path`,`authentication`) VALUES (?,?,?,?,?,?,?,?,?,?,?)").
-					WithArgs(key.Namespace, key.Name, "工具路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, "/tools/mcp/", "network", "/upstream/mcp/", `{"mode":"Required","grants":[{"consumerName":"caller"}]}`).
+				mock.ExpectExec("INSERT INTO `mcproutes` (`namespace`,`name`,`display_name`,`version`,`created_at`,`updated_at`,`parents`,`path`,`mcp_backend_name`,`authentication`) VALUES (?,?,?,?,?,?,?,?,?,?)").
+					WithArgs(key.Namespace, key.Name, "工具路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, "/tools/mcp/", "mcp-docs", `{"mode":"Required","grants":[{"consumerName":"caller"}]}`).
 					WillReturnResult(sqlmock.NewResult(41, 1))
 				mock.ExpectCommit()
 			},
 			expectUpdate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
 				expectProjectionLookup(mock, "mcproutes", key, true)
-				mock.ExpectExec("UPDATE `mcproutes` SET `display_name`=?,`version`=?,`created_at`=?,`updated_at`=?,`parents`=?,`path`=?,`backend_name`=?,`backend_path`=?,`authentication`=? WHERE `id` = ?").
-					WithArgs("工具路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, "/tools/mcp/", "network", "/upstream/mcp/", `{"mode":"Required","grants":[{"consumerName":"caller"}]}`, 41).
+				mock.ExpectExec("UPDATE `mcproutes` SET `display_name`=?,`version`=?,`created_at`=?,`updated_at`=?,`parents`=?,`path`=?,`mcp_backend_name`=?,`authentication`=? WHERE `id` = ?").
+					WithArgs("工具路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, "/tools/mcp/", "mcp-docs", `{"mode":"Required","grants":[{"consumerName":"caller"}]}`, 41).
 					WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectCommit()
 			},
@@ -611,7 +654,7 @@ func newProjectionTestClient(t *testing.T, objects ...client.Object) client.With
 	}
 
 	return fake.NewClientBuilder().WithScheme(scheme).
-		WithStatusSubresource(&gatewayv1alpha1.Gateway{}, &gatewayv1alpha1.HTTPRoute{}, &gatewayv1alpha1.Backend{}, &gatewayv1alpha1.AIBackend{}, &gatewayv1alpha1.ModelRoute{}, &gatewayv1alpha1.MCPRoute{}).
+		WithStatusSubresource(&gatewayv1alpha1.Gateway{}, &gatewayv1alpha1.HTTPRoute{}, &gatewayv1alpha1.Backend{}, &gatewayv1alpha1.AIBackend{}, &gatewayv1alpha1.MCPBackend{}, &gatewayv1alpha1.ModelRoute{}, &gatewayv1alpha1.MCPRoute{}).
 		WithObjects(objects...).Build()
 }
 

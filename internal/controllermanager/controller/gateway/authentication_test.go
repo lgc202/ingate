@@ -16,6 +16,10 @@ import (
 func TestAuthenticationTranslationRotatesOneResource(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		fixtures := authenticatedFixtures()
+		second := fixtures.mcpRoutes.Items[0].DeepCopy()
+		second.Name = "second-tools"
+		second.Spec.Path = new("/more-tools")
+		fixtures.mcpRoutes.Items = append(fixtures.mcpRoutes.Items, *second)
 		s, producers := newCompilationTestSource(t, fixtures)
 		startCompilationTestSource(t, s)
 		synctest.Wait()
@@ -26,9 +30,18 @@ func TestAuthenticationTranslationRotatesOneResource(t *testing.T) {
 			t.Fatal("initial credential resource is missing")
 		}
 
-		for _, source := range before.sources {
-			if rule := source.resource.GetModelRule(); rule != nil && rule.GetTarget().GetAuthenticationRef() != authentication {
-				t.Error("model rule does not reference the independent credential")
+		model := before.sources["model/team-a/coding/rule/0"].resource.GetModelRule().GetTarget()
+		if model.GetAuthenticationRef() != authentication || model.GetAuthenticationHeader() != "Authorization" ||
+			model.GetAuthenticationPrefix() != "Bearer " {
+			t.Error("model target does not carry the shared credential and default Bearer format")
+		}
+
+		for _, name := range []string{"mcp/team-a/tools", "mcp/team-a/second-tools"} {
+			mcp := before.sources[name].resource.GetMcpRoute().GetTarget()
+			if mcp.GetAuthenticationRef() != authentication || mcp.GetAuthenticationHeader() != "X-API-Key" ||
+				mcp.GetAuthenticationPrefix() != "Token " || mcp.GetNetworkBackendName() != "team-a/tools-network" ||
+				mcp.GetBackendPath() != "/stream" {
+				t.Errorf("MCP target %s does not resolve through the shared MCPBackend and credential", name)
 			}
 		}
 
@@ -68,39 +81,22 @@ func TestAuthenticationTranslationRotatesOneResource(t *testing.T) {
 	})
 }
 
-func TestAuthenticationConflictRejectsAndPolicyRemovalEnablesAnonymous(t *testing.T) {
+func TestInvalidAuthenticationPolicyFailsClosed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		fixtures := authenticatedFixtures()
-		s, producers := newCompilationTestSource(t, fixtures)
+		fixtures.aiBackends.Items[0].Spec.SecurityPolicy.Type = "OAuth2"
+		fixtures.mcpBackends.Items[0].Spec.SecurityPolicy.APIKey.Header = "Mcp-Method"
+		s, _ := newCompilationTestSource(t, fixtures)
 		startCompilationTestSource(t, s)
 		synctest.Wait()
-		before := compileTestAITranslation(t, aiResourceTranslation{}, s.readPublication())
-		conflict := fixtures.policies.Items[0].DeepCopy()
-		conflict.Name = "competing"
 
-		producers[reflect.TypeFor[*gatewayv1alpha1.BackendSecurityPolicy]()].Add(conflict)
-		synctest.Wait()
-
-		conflicted := compileTestAITranslation(t, before, s.readPublication())
-		for _, source := range conflicted.sources {
-			if rule := source.resource.GetModelRule(); rule != nil && rule.GetUnavailable() == nil {
-				t.Error("conflicting policies did not preserve the rule as unavailable")
-			}
+		compiled := compileTestAITranslation(t, aiResourceTranslation{}, s.readPublication())
+		if compiled.sources["model/team-a/coding/rule/0"].resource.GetModelRule().GetUnavailable() == nil {
+			t.Error("invalid AIBackend policy did not preserve the model rule as unavailable")
 		}
 
-		producers[reflect.TypeFor[*gatewayv1alpha1.BackendSecurityPolicy]()].Delete(conflict)
-		producers[reflect.TypeFor[*gatewayv1alpha1.BackendSecurityPolicy]()].Delete(fixtures.policies.Items[0].DeepCopy())
-		synctest.Wait()
-
-		anonymous := compileTestAITranslation(t, conflicted, s.readPublication())
-		for _, source := range anonymous.sources {
-			if source.resource.GetAuthentication() != nil {
-				t.Error("unused Secret was published after policy removal")
-			}
-
-			if rule := source.resource.GetModelRule(); rule != nil && (rule.GetTarget() == nil || rule.GetTarget().AuthenticationRef != "") {
-				t.Error("explicit policy removal did not restore an anonymous target")
-			}
+		if compiled.sources["mcp/team-a/tools"].resource.GetMcpRoute().GetUnavailable() == nil {
+			t.Error("invalid MCPBackend policy did not preserve the MCP route as unavailable")
 		}
 	})
 }
@@ -112,10 +108,10 @@ func TestAuthenticationPublicationWaitsForCurrentDependencies(t *testing.T) {
 		startCompilationTestSource(t, s)
 		synctest.Wait()
 		old := s.authentications.List()
-		policy := fixtures.policies.Items[0].DeepCopy()
-		policy.Spec.APIKey.SecretRef.Name = "new-key"
+		backend := fixtures.aiBackends.Items[0].DeepCopy()
+		backend.Spec.SecurityPolicy.APIKey.SecretRef.Name = "new-key"
 
-		producers[reflect.TypeFor[*gatewayv1alpha1.BackendSecurityPolicy]()].Modify(policy)
+		producers[reflect.TypeFor[*gatewayv1alpha1.AIBackend]()].Modify(backend)
 		synctest.Wait()
 		s.authentications = krt.NewStaticCollection(nil, old, krt.WithStop(t.Context().Done()))
 
@@ -126,6 +122,95 @@ func TestAuthenticationPublicationWaitsForCurrentDependencies(t *testing.T) {
 
 		if _, err := snapshot.httpConfig(); err != nil {
 			t.Errorf("authentication convergence blocked ordinary HTTP: %v", err)
+		}
+	})
+}
+
+func TestMCPBackendDependenciesBlockOnlyAIWhileConverging(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fixtures := authenticatedFixtures()
+		s, producers := newCompilationTestSource(t, fixtures)
+		startCompilationTestSource(t, s)
+		synctest.Wait()
+		before := s.readPublication()
+		oldAuth := s.mcpAuthentications
+		backend := fixtures.mcpBackends.Items[0].DeepCopy()
+		backend.Spec.Path = new("/new-stream")
+		backend.Spec.SecurityPolicy.APIKey.SecretRef.Name = "replacement"
+		oldResults := oldAuth.List()
+		producers[reflect.TypeFor[*gatewayv1alpha1.MCPBackend]()].Modify(backend)
+		synctest.Wait()
+		s.mcpAuthentications = krt.NewStaticCollection(nil, oldResults, krt.WithStop(t.Context().Done()))
+
+		staleAuth := s.readPublication()
+		if _, err := staleAuth.aiConfig(); !errors.Is(err, errCompilationPending) {
+			t.Errorf("aiConfig(stale MCP authentication) error = %v, want pending", err)
+		}
+
+		if _, err := staleAuth.httpConfig(); err != nil {
+			t.Errorf("httpConfig(stale MCP authentication) error = %v, want nil", err)
+		}
+
+		s.mcpAuthentications = oldAuth
+		current := s.readPublication()
+		current.tables = before.tables
+		current.authenticationErr = s.readBackendDependencies(&current)
+		if _, err := current.aiConfig(); !errors.Is(err, errCompilationPending) {
+			t.Errorf("aiConfig(stale MCP path) error = %v, want pending", err)
+		}
+
+		recovered := compileTestAITranslation(t, aiResourceTranslation{}, s.readPublication())
+		mcp := recovered.sources["mcp/team-a/tools"].resource.GetMcpRoute().GetTarget()
+		if mcp.GetBackendPath() != "/new-stream" || mcp.GetAuthenticationRef() != "authentication/team-a/replacement" {
+			t.Error("converged MCP target does not pair the new path and credential reference")
+		}
+	})
+}
+
+func TestAuthenticationAcceptsEquivalentSecretAfterCoalescedRotation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fixtures := authenticatedFixtures()
+		s, _ := newCompilationTestSource(t, fixtures)
+		startCompilationTestSource(t, s)
+		synctest.Wait()
+		recreated := compileCredentialSecret(fixtures.secrets.Items[0].DeepCopy())
+		s.secrets.projected = krt.NewStaticCollection(nil, []*credentialSecret{recreated}, krt.WithStop(t.Context().Done()))
+
+		snapshot := s.readPublication()
+		if _, err := snapshot.aiConfig(); err != nil {
+			t.Errorf("aiConfig(equivalent Secret observed after coalesced rotation) error = %v, want nil", err)
+		}
+	})
+}
+
+func TestAuthenticationHeaderAndPrefixChangesUpdateTargets(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fixtures := authenticatedFixtures()
+		s, producers := newCompilationTestSource(t, fixtures)
+		startCompilationTestSource(t, s)
+		synctest.Wait()
+		before := compileTestAITranslation(t, aiResourceTranslation{}, s.readPublication())
+		model := fixtures.aiBackends.Items[0].DeepCopy()
+		mcp := fixtures.mcpBackends.Items[0].DeepCopy()
+		model.Spec.SecurityPolicy.APIKey.Prefix = new("Token ")
+		mcp.Spec.SecurityPolicy.APIKey.Header = "X-New-Key"
+		producers[reflect.TypeFor[*gatewayv1alpha1.AIBackend]()].Modify(model)
+		producers[reflect.TypeFor[*gatewayv1alpha1.MCPBackend]()].Modify(mcp)
+		synctest.Wait()
+
+		after := compileTestAITranslation(t, before, s.readPublication())
+
+		if got := after.sources["model/team-a/coding/rule/0"].resource.GetModelRule().GetTarget().GetAuthenticationPrefix(); got != "Token " {
+			t.Errorf("model authentication prefix after update = %q, want Token", got)
+		}
+
+		if got := after.sources["mcp/team-a/tools"].resource.GetMcpRoute().GetTarget().GetAuthenticationHeader(); got != "X-New-Key" {
+			t.Errorf("MCP authentication header after update = %q, want X-New-Key", got)
+		}
+
+		const auth = "authentication/team-a/provider-key"
+		if before.sources[auth].resource != after.sources[auth].resource {
+			t.Error("format-only update rebuilt the credential resource")
 		}
 	})
 }
@@ -171,10 +256,22 @@ func TestStaleEntryCannotRestoreAnonymousDeletedBackend(t *testing.T) {
 
 func authenticatedFixtures() resourceFixtures {
 	fixtures := aiResourceSnapshot()
-	credentials := securityPolicyFixtures()
-	credentials.policies.Items[0].Spec.TargetRefs[0].Name = fixtures.aiBackends.Items[0].Name
-	fixtures.policies = credentials.policies
-	fixtures.secrets = credentials.secrets
+	policy := &gatewayv1alpha1.UpstreamSecurityPolicy{
+		Type: gatewayv1alpha1.UpstreamSecurityPolicyTypeAPIKey,
+		APIKey: &gatewayv1alpha1.UpstreamAPIKeyAuth{
+			SecretRef: gatewayv1alpha1.LocalSecretReference{Name: "provider-key"},
+		},
+	}
+	fixtures.aiBackends.Items[0].Spec.SecurityPolicy = policy
+	mcpPolicy := policy.DeepCopy()
+	mcpPolicy.APIKey.Header = "X-API-Key"
+	mcpPolicy.APIKey.Prefix = new("Token ")
+	fixtures.mcpBackends.Items[0].Spec.SecurityPolicy = mcpPolicy
+	fixtures.secrets.Items = []corev1.Secret{{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "provider-key"},
+		Type:       corev1.SecretTypeOpaque,
+		Data:       map[string][]byte{"apiKey": []byte("sk-example")},
+	}}
 
 	return fixtures
 }

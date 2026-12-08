@@ -83,9 +83,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result
 
 	httpErr := r.reconcileHTTP(ctx, snapshot)
 	aiErr := r.reconcileAI(ctx, snapshot)
-	policyErr := r.reconcileSecurityPolicies(ctx)
+	var statusErr error
+	if snapshot.authenticationErr == nil {
+		statusErr = r.reconcileBackendStatuses(ctx, snapshot)
+	}
 
-	return ctrl.Result{}, errors.Join(httpErr, aiErr, policyErr)
+	return ctrl.Result{}, errors.Join(httpErr, aiErr, statusErr)
 }
 
 func (r *Reconciler) reconcileHTTP(ctx context.Context, snapshot publication) error {

@@ -82,23 +82,20 @@ func TestCompileModelRoute(t *testing.T) {
 
 func TestCompileMCPRouteDefaults(t *testing.T) {
 	tests := []struct {
-		name        string
-		entry       *string
-		backend     *string
-		wantEntry   string
-		wantBackend string
+		name      string
+		entry     *string
+		wantEntry string
 	}{
-		{name: "absent", wantEntry: "/mcp", wantBackend: "/mcp"},
-		{name: "explicit", entry: new("/tools"), backend: new("/stream"), wantEntry: "/tools", wantBackend: "/stream"},
-		{name: "empty stays invalid", entry: new(""), backend: new("")},
+		{name: "absent", wantEntry: "/mcp"},
+		{name: "explicit", entry: new("/tools"), wantEntry: "/tools"},
+		{name: "empty stays invalid", entry: new("")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			route := aiResourceSnapshot().mcpRoutes.Items[0]
 			route.Spec.Path = tt.entry
-			route.Spec.BackendRefs[0].Path = tt.backend
 			before := route.DeepCopy()
-			want := aidataplane.MCPRoute{Name: "team-a/tools", Path: tt.wantEntry, BackendPath: tt.wantBackend}
+			want := aidataplane.MCPRoute{Name: "team-a/tools", Path: tt.wantEntry}
 
 			got := compileMCPRoute(&route)
 
@@ -108,9 +105,6 @@ func TestCompileMCPRouteDefaults(t *testing.T) {
 
 			got.parents[0].Name = "other"
 			got.refs[0].Name = "other"
-			if got.refs[0].Path != nil {
-				*got.refs[0].Path = "/other"
-			}
 
 			if diff := cmp.Diff(before, &route); diff != "" {
 				t.Errorf("MCP match result shares source fields (-want +got):\n%s", diff)
@@ -130,7 +124,7 @@ func TestCompileModelBackend(t *testing.T) {
 
 	got := compileModelBackend(&backend)
 
-	if diff := cmp.Diff(want, got, cmp.AllowUnexported(modelBackend{})); diff != "" {
+	if diff := cmp.Diff(want, got, cmp.AllowUnexported(modelBackend{}, backendSecurityPolicy{})); diff != "" {
 		t.Errorf("compileModelBackend(default prefix) mismatch (-want +got):\n%s", diff)
 	}
 
@@ -165,8 +159,9 @@ func TestAIObjectCompilationIgnoresDisplayChanges(t *testing.T) {
 		t.Errorf("display change affected MCPRoute match (-want +got):\n%s", diff)
 	}
 
-	if diff := cmp.Diff(beforeBackend, compileModelBackend(backend), cmp.AllowUnexported(modelBackend{})); diff != "" {
-		t.Errorf("display change affected AIBackend protocol (-want +got):\n%s", diff)
+	afterBackend := compileModelBackend(backend)
+	if afterBackend.generation != backend.Generation || afterBackend.schema != beforeBackend.schema {
+		t.Error("AIBackend display change should update the observed generation only")
 	}
 
 	model.Spec.Rules[0].Matches[0].Headers[0].Value = "other"
@@ -174,7 +169,7 @@ func TestAIObjectCompilationIgnoresDisplayChanges(t *testing.T) {
 	backend.Spec.Schema.Prefix = "/other"
 	if cmp.Equal(beforeModel, compileModelRoute(model), cmp.AllowUnexported(modelRoute{}, modelRule{})) ||
 		cmp.Equal(beforeMCP, compileMCPRoute(mcp), cmp.AllowUnexported(mcpRoute{})) ||
-		cmp.Equal(beforeBackend, compileModelBackend(backend), cmp.AllowUnexported(modelBackend{})) {
+		cmp.Equal(beforeBackend, compileModelBackend(backend), cmp.AllowUnexported(modelBackend{}, backendSecurityPolicy{})) {
 		t.Error("forwarding change was suppressed, want changed match and protocol results")
 	}
 }

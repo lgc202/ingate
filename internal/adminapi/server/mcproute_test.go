@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -35,25 +34,19 @@ import (
 
 func TestCreateMCPRouteReturnsSavedStateHTTP(t *testing.T) {
 	for _, tt := range []struct {
-		name         string
-		path         *string
-		backendPath  *string
-		wantPath     string
-		wantUpstream string
+		name     string
+		path     *string
+		wantPath string
 	}{
-		{name: "omitted paths", wantPath: "/mcp", wantUpstream: "/mcp"},
 		{
-			name:         "independent upstream default",
-			path:         ptr.To("/tools/mcp/"),
-			wantPath:     "/tools/mcp/",
-			wantUpstream: "/mcp",
+			name:     "explicit path",
+			path:     ptr.To("/tools/mcp/"),
+			wantPath: "/tools/mcp/",
 		},
 		{
-			name:         "explicit paths",
-			path:         ptr.To("/工具/%2F/"),
-			backendPath:  ptr.To("/"),
-			wantPath:     "/工具/%2F/",
-			wantUpstream: "/",
+			name:     "escaped path",
+			path:     ptr.To("/工具/%2F/"),
+			wantPath: "/工具/%2F/",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -63,10 +56,6 @@ func TestCreateMCPRouteReturnsSavedStateHTTP(t *testing.T) {
 				route := action.(clienttesting.CreateAction).GetObject().(*gatewayv1alpha1.MCPRoute).DeepCopy()
 				if diff := cmp.Diff(tt.path, route.Spec.Path); diff != "" {
 					t.Errorf("CreateMCPRoute changed entry path before API defaulting (-want +got):\n%s", diff)
-				}
-
-				if diff := cmp.Diff(tt.backendPath, route.Spec.BackendRefs[0].Path); diff != "" {
-					t.Errorf("CreateMCPRoute changed upstream path before API defaulting (-want +got):\n%s", diff)
 				}
 
 				gatewayv1alpha1.SetDefaultsMCPRoute(route)
@@ -95,7 +84,7 @@ func TestCreateMCPRouteReturnsSavedStateHTTP(t *testing.T) {
 					{Name: "edge", SectionName: "a"},
 				},
 				Path:        tt.path,
-				BackendRefs: []*adminv1.MCPBackendReference{{Name: "network", Path: tt.backendPath}},
+				BackendRefs: []*adminv1.MCPBackendReference{{Name: "network"}},
 				Authentication: &adminv1.MCPRouteAuthentication{
 					Mode:   adminv1.ClientAuthMode_CLIENT_AUTH_MODE_REQUIRED,
 					Grants: []*adminv1.MCPRouteGrant{{ConsumerName: "caller", Tools: []string{"search"}}},
@@ -117,7 +106,7 @@ func TestCreateMCPRouteReturnsSavedStateHTTP(t *testing.T) {
 				DisplayName:    request.DisplayName,
 				ParentRefs:     request.ParentRefs,
 				Path:           ptr.To(tt.wantPath),
-				BackendRefs:    []*adminv1.MCPBackendReference{{Name: "network", Path: ptr.To(tt.wantUpstream)}},
+				BackendRefs:    []*adminv1.MCPBackendReference{{Name: "network"}},
 				CreateTime:     timestamppb.New(createdAt),
 				Version:        "9",
 				Authentication: request.GetAuthentication(),
@@ -143,7 +132,7 @@ func TestMCPRouteUpdateAndDeleteHTTP(t *testing.T) {
 			DisplayName: "旧名称",
 			ParentRefs:  []gatewayv1alpha1.ParentReference{{Name: "edge", SectionName: "http"}},
 			Path:        ptr.To("/old-entry"),
-			BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "old-backend", Path: ptr.To("/old-upstream")}},
+			BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "old-backend"}},
 		},
 		Status: gatewayv1alpha1.MCPRouteStatus{Parents: []gatewayv1alpha1.RouteParentStatus{{ControllerName: "gateway.ingate.io/test"}}},
 	}
@@ -176,7 +165,7 @@ func TestMCPRouteUpdateAndDeleteHTTP(t *testing.T) {
 	want.Spec = gatewayv1alpha1.MCPRouteSpec{
 		ParentRefs:  []gatewayv1alpha1.ParentReference{{Name: "other"}},
 		Path:        ptr.To("/mcp"),
-		BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "other-backend", Path: ptr.To("/mcp")}},
+		BackendRefs: []gatewayv1alpha1.MCPBackendReference{{Name: "other-backend"}},
 	}
 	if diff := cmp.Diff(want, stored); diff != "" {
 		t.Errorf("UpdateMCPRoute(full PUT, metadata/status preserved) mismatch (-want +got):\n%s", diff)
@@ -189,7 +178,7 @@ func TestMCPRouteUpdateAndDeleteHTTP(t *testing.T) {
 		Name:        "tools",
 		ParentRefs:  []*adminv1.ParentReference{{Name: "other"}},
 		Path:        ptr.To("/mcp"),
-		BackendRefs: []*adminv1.MCPBackendReference{{Name: "other-backend", Path: ptr.To("/mcp")}},
+		BackendRefs: []*adminv1.MCPBackendReference{{Name: "other-backend"}},
 		CreateTime:  timestamppb.New(seed.CreationTimestamp.Time),
 		Version:     "7",
 	}
@@ -218,7 +207,7 @@ func TestMCPRouteRequestValidationHTTP(t *testing.T) {
 		{name: "missing backend name", body: `{"parentRefs":[{"name":"edge"}],"backendRefs":[{}]}`},
 		{name: "multiple backends", body: `{"parentRefs":[{"name":"edge"}],"backendRefs":[{"name":"first"},{"name":"second"}]}`},
 		{name: "empty entry path", body: `{"parentRefs":[{"name":"edge"}],"path":"","backendRefs":[{"name":"network"}]}`},
-		{name: "empty upstream path", body: `{"parentRefs":[{"name":"edge"}],"backendRefs":[{"name":"network","path":""}]}`},
+		{name: "removed upstream path", body: `{"parentRefs":[{"name":"edge"}],"backendRefs":[{"name":"network","path":""}]}`},
 		{name: "grants in public mode", body: `{"parentRefs":[{"name":"edge"}],"backendRefs":[{"name":"network"}],"authentication":{"mode":"CLIENT_AUTH_MODE_NONE","grants":[{"consumerName":"caller"}]}}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -265,9 +254,9 @@ func TestMCPRouteQueryHTTP(t *testing.T) {
 	httpServer, client, query := newQueryTestServer(t)
 	createdAt := time.Date(2026, 10, 12, 1, 2, 3, 0, time.UTC)
 	parentsJSON := `[{"name":"edge","sectionName":"z"},{"name":"edge","sectionName":"a"}]`
-	columns := []string{"namespace", "name", "display_name", "parents", "path", "backend_name", "backend_path", "version", "created_at"}
+	columns := []string{"namespace", "name", "display_name", "parents", "path", "mcp_backend_name", "version", "created_at"}
 	query.ExpectQuery("FROM `mcproutes` WHERE namespace = \\? AND name =").WithArgs("team-a", "tools", 1).
-		WillReturnRows(sqlmock.NewRows(columns).AddRow("team-a", "tools", "工具路由", parentsJSON, "/工具/%2F/", "network", "/", "9", createdAt))
+		WillReturnRows(sqlmock.NewRows(columns).AddRow("team-a", "tools", "工具路由", parentsJSON, "/工具/%2F/", "network", "9", createdAt))
 	response := requestResource(httpServer, http.MethodGet, "/api/admin/v1/namespaces/team-a/mcp-routes/tools", "")
 	requireHTTPStatus(t, response, http.StatusOK)
 	var getReply adminv1.GetMCPRouteReply
@@ -281,7 +270,7 @@ func TestMCPRouteQueryHTTP(t *testing.T) {
 			{Name: "edge", SectionName: "a"},
 		},
 		Path:        ptr.To("/工具/%2F/"),
-		BackendRefs: []*adminv1.MCPBackendReference{{Name: "network", Path: ptr.To("/")}},
+		BackendRefs: []*adminv1.MCPBackendReference{{Name: "network"}},
 		CreateTime:  timestamppb.New(createdAt),
 		Version:     "9",
 	}
@@ -294,7 +283,7 @@ func TestMCPRouteQueryHTTP(t *testing.T) {
 	query.ExpectQuery(regexp.QuoteMeta("SELECT count(*) FROM `mcproutes` WHERE namespace = ? AND "+condition)).
 		WithArgs("team-a", "edge").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	query.ExpectQuery(regexp.QuoteMeta("SELECT * FROM `mcproutes` WHERE namespace = ? AND "+condition+" ORDER BY name LIMIT ?")).
-		WithArgs("team-a", "edge", 50).WillReturnRows(sqlmock.NewRows(columns).AddRow("team-a", "tools", "工具路由", parentsJSON, "/工具/%2F/", "network", "/", "9", createdAt))
+		WithArgs("team-a", "edge", 50).WillReturnRows(sqlmock.NewRows(columns).AddRow("team-a", "tools", "工具路由", parentsJSON, "/工具/%2F/", "network", "9", createdAt))
 	query.ExpectCommit()
 	response = requestResource(httpServer, http.MethodGet, "/api/admin/v1/namespaces/team-a/mcp-routes?gatewayName=edge", "")
 	requireHTTPStatus(t, response, http.StatusOK)
@@ -379,29 +368,23 @@ func TestMCPRoutePathLengthGRPC(t *testing.T) {
 		{name: "ascii over limit", path: "/" + strings.Repeat("a", 1024), want: codes.InvalidArgument},
 		{name: "explicit empty", want: codes.InvalidArgument},
 	} {
-		for _, upstream := range []bool{false, true} {
-			t.Run(tt.name+"/upstream="+strconv.FormatBool(upstream), func(t *testing.T) {
-				connection, backend := newTestGRPCConnection(t)
-				request := &adminv1.CreateMCPRouteRequest{
-					Namespace:   "team-a",
-					ParentRefs:  []*adminv1.ParentReference{{Name: "edge"}},
-					BackendRefs: []*adminv1.MCPBackendReference{{Name: "network"}},
-				}
-				if upstream {
-					request.BackendRefs[0].Path = ptr.To(tt.path)
-				} else {
-					request.Path = ptr.To(tt.path)
-				}
+		t.Run(tt.name, func(t *testing.T) {
+			connection, backend := newTestGRPCConnection(t)
+			request := &adminv1.CreateMCPRouteRequest{
+				Namespace:   "team-a",
+				ParentRefs:  []*adminv1.ParentReference{{Name: "edge"}},
+				BackendRefs: []*adminv1.MCPBackendReference{{Name: "network"}},
+				Path:        ptr.To(tt.path),
+			}
 
-				_, err := adminv1.NewMCPRouteServiceClient(connection).CreateMCPRoute(t.Context(), request)
-				if status.Code(err) != tt.want {
-					t.Errorf("CreateMCPRoute(path length) error = %v, want %v", err, tt.want)
-				}
+			_, err := adminv1.NewMCPRouteServiceClient(connection).CreateMCPRoute(t.Context(), request)
+			if status.Code(err) != tt.want {
+				t.Errorf("CreateMCPRoute(path length) error = %v, want %v", err, tt.want)
+			}
 
-				if tt.want != codes.OK && len(backend.Actions()) != 0 {
-					t.Errorf("CreateMCPRoute(invalid path) API actions = %v, want none", backend.Actions())
-				}
-			})
-		}
+			if tt.want != codes.OK && len(backend.Actions()) != 0 {
+				t.Errorf("CreateMCPRoute(invalid path) API actions = %v, want none", backend.Actions())
+			}
+		})
 	}
 }

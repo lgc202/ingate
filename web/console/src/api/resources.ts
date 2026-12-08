@@ -1,11 +1,13 @@
 import { APIError, request } from './client.ts';
 import {
+  isUpstreamServiceKind,
   mcpRouteAuthenticationSpec,
   type Kind,
   type MCPRoute,
   type ModelRoute,
   type Resources,
   type Spec,
+  type UpstreamServiceKind,
 } from '../domain/resources.ts';
 
 export interface ListQuery {
@@ -29,6 +31,7 @@ const replyKeys: Record<Kind, { item: string; list: string }> = {
   gateways: { item: 'gateway', list: 'gateways' },
   backends: { item: 'backend', list: 'backends' },
   'ai-backends': { item: 'backend', list: 'backends' },
+  'mcp-backends': { item: 'backend', list: 'backends' },
   'http-routes': { item: 'route', list: 'routes' },
   'model-routes': { item: 'route', list: 'routes' },
   'mcp-routes': { item: 'route', list: 'routes' },
@@ -61,7 +64,7 @@ export async function listResources<K extends Kind>(
   if (query.displayName) params.set('displayName', query.displayName);
   if (query.gatewayName && kind.endsWith('-routes')) params.set('gatewayName', query.gatewayName);
   if (query.backendName && kind.endsWith('-routes')) params.set('backendName', query.backendName);
-  if (query.includeSummary && kind === 'ai-backends') params.set('includeSummary', 'true');
+  if (query.includeSummary && isUpstreamServiceKind(kind)) params.set('includeSummary', 'true');
   const reply = await request<Record<string, unknown>>(
     `${collectionPath(namespace, kind)}?${params}`,
     { signal },
@@ -91,6 +94,14 @@ async function listAllResources<K extends Kind>(
   return items;
 }
 
+export function listUpstreamServices<K extends UpstreamServiceKind>(
+  namespace: string,
+  kind: K,
+  signal: AbortSignal,
+): Promise<Resources[K][]> {
+  return listAllResources(namespace, kind, signal);
+}
+
 export function listModelRoutes(namespace: string, signal: AbortSignal): Promise<ModelRoute[]> {
   return listAllResources(namespace, 'model-routes', signal);
 }
@@ -106,7 +117,7 @@ export async function getResource<K extends Kind>(
   signal?: AbortSignal,
   includeSummary = false,
 ): Promise<Resources[K]> {
-  const suffix = includeSummary && kind === 'ai-backends' ? '?includeSummary=true' : '';
+  const suffix = includeSummary && isUpstreamServiceKind(kind) ? '?includeSummary=true' : '';
   const reply = await request<Record<string, unknown>>(
     `${collectionPath(namespace, kind)}/${encodeURIComponent(name)}${suffix}`,
     { signal },
@@ -128,7 +139,10 @@ export async function saveResource<K extends Kind>(
     namespace,
     ...(observed ? { name: observed.name, version: observed.version } : {}),
     ...(kind === 'mcp-routes'
-      ? { authentication: mcpRouteAuthenticationSpec(spec as Spec<MCPRoute>) }
+      ? {
+          authentication: mcpRouteAuthenticationSpec(spec as Spec<MCPRoute>),
+          backendRefs: (spec as Spec<MCPRoute>).backendRefs?.map(({ name }) => ({ name })),
+        }
       : {}),
   };
   const reply = await request<Record<string, unknown>>(path, {
@@ -167,19 +181,23 @@ export async function discoverAIBackendModels(
   return models.filter((item): item is DiscoveredModel => Boolean(item?.id));
 }
 
-export async function discoverMCPTools(
+export async function discoverMCPBackendTools(
   namespace: string,
-  backendName: string,
-  path: string,
+  mcpBackendName: string,
   signal?: AbortSignal,
 ): Promise<string[]> {
   try {
     const reply = await request<{ toolNames?: string[] }>(
-      `${collectionPath(namespace, 'backends')}/${encodeURIComponent(backendName)}:discoverMCPTools`,
-      { method: 'POST', body: JSON.stringify({ path }), signal },
+      `${collectionPath(namespace, 'mcp-backends')}/${encodeURIComponent(mcpBackendName)}:discoverTools`,
+      { method: 'POST', body: '{}', signal },
     );
 
-    return reply.toolNames ?? [];
+    const names = reply.toolNames ?? [];
+    if (!Array.isArray(names) || !names.every((name) => typeof name === 'string')) {
+      throw new Error('管理 API 返回了无效的工具列表。');
+    }
+
+    return names;
   } catch (cause) {
     if (cause instanceof APIError && cause.status === 0) {
       throw new Error('无法加载工具目录，请重试。', { cause });

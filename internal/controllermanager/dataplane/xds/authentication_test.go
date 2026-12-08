@@ -1,6 +1,7 @@
 package xds
 
 import (
+	"google.golang.org/protobuf/proto"
 	"testing"
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
@@ -18,13 +19,28 @@ func TestPlaintextPublicationPreservesReferencesAndOmitsCredentials(t *testing.T
 					Name:   aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI,
 					Prefix: "/v1",
 				},
-				NetworkBackendName: "team-a/backend",
-				TargetName:         "ai/target/test",
-				AuthenticationRef:  reference,
+				NetworkBackendName:   "team-a/backend",
+				TargetName:           "ai/target/test",
+				AuthenticationRef:    reference,
+				AuthenticationHeader: "Authorization",
+				AuthenticationPrefix: "Bearer ",
 			}}
 		}
 	}
 
+	model := resources[1].GetModelRule()
+	resources = append(resources, &aidataplanev1.Resource{
+		Name: "mcp/team-a/tools",
+		Payload: &aidataplanev1.Resource_McpRoute{McpRoute: &aidataplanev1.MCPRoute{
+			Origin:    &aidataplanev1.Origin{Namespace: "team-a", Name: "tools", CreationTime: model.Origin.CreationTime},
+			EntryRefs: model.EntryRefs,
+			Path:      "/mcp",
+			Outcome: &aidataplanev1.MCPRoute_Target{Target: &aidataplanev1.MCPTarget{
+				NetworkBackendName: "team-a/backend", BackendPath: "/stream", TargetName: "ai/mcp-target/test",
+				AuthenticationRef: reference, AuthenticationHeader: "X-API-Key", AuthenticationPrefix: "Token ",
+			}},
+		}},
+	})
 	resources = append(resources, &aidataplanev1.Resource{
 		Name: reference,
 		Payload: &aidataplanev1.Resource_Authentication{Authentication: &aidataplanev1.Authentication{
@@ -52,6 +68,11 @@ func TestPlaintextPublicationPreservesReferencesAndOmitsCredentials(t *testing.T
 
 	if modelRules == 0 {
 		t.Fatal("plaintext publication lost all model rules")
+	}
+
+	mcp := publisher.aiResources.resources["mcp/team-a/tools"].GetMcpRoute().GetTarget()
+	if want := resources[len(resources)-2].GetMcpRoute().GetTarget(); !proto.Equal(mcp, want) {
+		t.Error("plaintext publication changed or dropped the MCP credential reference")
 	}
 
 	if resources[len(resources)-1].GetAuthentication() == nil {

@@ -323,6 +323,13 @@ func startModelLogLoader(t *testing.T) *aiconfig.Loader {
 
 	source := configtest.New(t)
 	source.Publish(t, *config)
+
+	return startServerTestLoader(t, source)
+}
+
+func startServerTestLoader(t *testing.T, source *configtest.Source) *aiconfig.Loader {
+	t.Helper()
+
 	loader := aiconfig.NewLoader(source.Client, "test", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -342,7 +349,7 @@ func newModelLoggingServer(
 	t *testing.T,
 	loader *aiconfig.Loader,
 	logger *slog.Logger,
-	transport modelLogTransport,
+	transport http.RoundTripper,
 	report AccessLogReporter,
 ) http.Handler {
 	t.Helper()

@@ -105,6 +105,10 @@ func aiResourceClient(t *testing.T, snapshot resourceFixtures, additional ...cli
 		objects = append(objects, &snapshot.modelRoutes.Items[i])
 	}
 
+	for i := range snapshot.mcpBackends.Items {
+		objects = append(objects, &snapshot.mcpBackends.Items[i])
+	}
+
 	for i := range snapshot.mcpRoutes.Items {
 		objects = append(objects, &snapshot.mcpRoutes.Items[i])
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
 
-func TestMCPRouteDefaultingPreservesExplicitPaths(t *testing.T) {
+func TestMCPRouteDefaultingPreservesExplicitPath(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := AddToScheme(scheme); err != nil {
 		t.Fatalf("AddToScheme() error = %v, want nil", err)
@@ -33,58 +33,21 @@ func TestMCPRouteDefaultingPreservesExplicitPaths(t *testing.T) {
 				DisplayName: "工具入口",
 				ParentRefs:  []ParentReference{{Name: "edge", SectionName: "http"}},
 				Path:        tt.input,
-				BackendRefs: []MCPBackendReference{{Name: "tool-service", Path: tt.input}},
+				BackendRefs: []MCPBackendReference{{Name: "tool-service"}},
 			}}
 			want := route.DeepCopy()
 			want.Spec.Path = ptr.To(tt.want)
-			want.Spec.BackendRefs[0].Path = ptr.To(tt.want)
 			list := &MCPRouteList{Items: []MCPRoute{*route.DeepCopy()}}
+
 			scheme.Default(route)
+			scheme.Default(list)
+
 			if diff := cmp.Diff(want, route); diff != "" {
 				t.Errorf("Scheme.Default(MCPRoute %s) mismatch (-want +got):\n%s", tt.name, diff)
 			}
 
-			scheme.Default(list)
 			if diff := cmp.Diff(*want, list.Items[0]); diff != "" {
 				t.Errorf("Scheme.Default(MCPRouteList %s) mismatch (-want +got):\n%s", tt.name, diff)
-			}
-		})
-	}
-}
-
-func TestMCPRouteDefaultingTreatsPathsIndependently(t *testing.T) {
-	for _, tt := range []struct {
-		name         string
-		entryPath    *string
-		upstreamPath *string
-		wantEntry    string
-		wantUpstream string
-	}{
-		{
-			name:         "only upstream omitted",
-			entryPath:    ptr.To("/tools"),
-			wantEntry:    "/tools",
-			wantUpstream: "/mcp",
-		},
-		{
-			name:         "only entry omitted",
-			upstreamPath: ptr.To("/server/"),
-			wantEntry:    "/mcp",
-			wantUpstream: "/server/",
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			route := &MCPRoute{Spec: MCPRouteSpec{
-				Path:        tt.entryPath,
-				BackendRefs: []MCPBackendReference{{Name: "tool-service", Path: tt.upstreamPath}},
-			}}
-			SetDefaultsMCPRoute(route)
-			want := MCPRouteSpec{
-				Path:        ptr.To(tt.wantEntry),
-				BackendRefs: []MCPBackendReference{{Name: "tool-service", Path: ptr.To(tt.wantUpstream)}},
-			}
-			if diff := cmp.Diff(want, route.Spec); diff != "" {
-				t.Errorf("SetDefaultsMCPRoute(%s) mismatch (-want +got):\n%s", tt.name, diff)
 			}
 		})
 	}
@@ -106,7 +69,7 @@ func TestMCPRouteConversion(t *testing.T) {
 			DisplayName: "工具入口",
 			ParentRefs:  []ParentReference{{Name: "edge", SectionName: "http"}},
 			Path:        ptr.To("/tools/mcp/"),
-			BackendRefs: []MCPBackendReference{{Name: "tool-service", Path: ptr.To("/server/mcp")}},
+			BackendRefs: []MCPBackendReference{{Name: "tool-service"}},
 		},
 		Status: MCPRouteStatus{Parents: []RouteParentStatus{{
 			ParentRef:      ParentReference{Name: "edge", SectionName: "http"},
@@ -123,7 +86,7 @@ func TestMCPRouteConversion(t *testing.T) {
 		DisplayName: "工具入口",
 		ParentRefs:  []gateway.ParentReference{{Name: "edge", SectionName: "http"}},
 		Path:        ptr.To("/tools/mcp/"),
-		BackendRefs: []gateway.MCPBackendReference{{Name: "tool-service", Path: ptr.To("/server/mcp")}},
+		BackendRefs: []gateway.MCPBackendReference{{Name: "tool-service"}},
 	}
 	if diff := cmp.Diff(wantSpec, internal.Spec); diff != "" {
 		t.Errorf("Scheme.Convert(MCPRoute, internal).Spec mismatch (-want +got):\n%s", diff)

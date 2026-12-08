@@ -66,13 +66,13 @@ func TestValidateMCPRoute(t *testing.T) {
 			wantType:  field.ErrorTypeInvalid,
 		},
 		{
-			name:      "no Backend",
+			name:      "no MCPBackend",
 			mutate:    func(r *gateway.MCPRoute) { r.Spec.BackendRefs = nil },
 			wantField: "spec.backendRefs",
 			wantType:  field.ErrorTypeInvalid,
 		},
 		{
-			name: "multiple Backends",
+			name: "multiple MCPBackends",
 			mutate: func(r *gateway.MCPRoute) {
 				r.Spec.BackendRefs = append(r.Spec.BackendRefs, gateway.MCPBackendReference{Name: "another"})
 			},
@@ -80,13 +80,13 @@ func TestValidateMCPRoute(t *testing.T) {
 			wantType:  field.ErrorTypeInvalid,
 		},
 		{
-			name:      "empty Backend name",
+			name:      "empty MCPBackend name",
 			mutate:    func(r *gateway.MCPRoute) { r.Spec.BackendRefs[0].Name = "" },
 			wantField: "spec.backendRefs[0].name",
 			wantType:  field.ErrorTypeRequired,
 		},
 		{
-			name:      "invalid Backend name",
+			name:      "invalid MCPBackend name",
 			mutate:    func(r *gateway.MCPRoute) { r.Spec.BackendRefs[0].Name = "Invalid" },
 			wantField: "spec.backendRefs[0].name",
 			wantType:  field.ErrorTypeInvalid,
@@ -118,7 +118,9 @@ func TestValidateMCPRoute(t *testing.T) {
 			route := validMCPRoute()
 			tt.mutate(route)
 			before := route.DeepCopy()
+
 			errs := ValidateMCPRoute(route)
+
 			if diff := cmp.Diff(before, route); diff != "" {
 				t.Errorf("ValidateMCPRoute(%s) changed input (-want +got):\n%s", tt.name, diff)
 			}
@@ -134,7 +136,7 @@ func TestValidateMCPRoute(t *testing.T) {
 	}
 }
 
-func TestValidateMCPRoutePaths(t *testing.T) {
+func TestValidateMCPPaths(t *testing.T) {
 	for _, tt := range []struct {
 		name     string
 		value    *string
@@ -162,21 +164,21 @@ func TestValidateMCPRoutePaths(t *testing.T) {
 		{name: "control character", value: ptr.To("/mcp\n"), wantType: field.ErrorTypeInvalid},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			for _, target := range []string{"spec.path", "spec.backendRefs[0].path"} {
-				route := validMCPRoute()
-				if target == "spec.path" {
-					route.Spec.Path = tt.value
-				} else {
-					route.Spec.BackendRefs[0].Path = tt.value
-				}
+			route := validMCPRoute()
+			route.Spec.Path = tt.value
+			backend := validMCPBackend()
+			backend.Spec.Path = tt.value
 
-				errs := ValidateMCPRoute(route)
+			for resource, errs := range map[string]field.ErrorList{
+				"MCPRoute":   ValidateMCPRoute(route),
+				"MCPBackend": ValidateMCPBackend(backend),
+			} {
 				if tt.wantType == "" && len(errs) != 0 {
-					t.Errorf("ValidateMCPRoute(%s at %s) = %v, want no errors", tt.name, target, errs)
+					t.Errorf("Validate%s(%s) = %v, want no errors", resource, tt.name, errs)
 				}
 
-				if tt.wantType != "" && (len(errs) != 1 || errs[0].Field != target || errs[0].Type != tt.wantType) {
-					t.Errorf("ValidateMCPRoute(%s at %s) = %v, want one %s error", tt.name, target, errs, tt.wantType)
+				if tt.wantType != "" && (len(errs) != 1 || errs[0].Field != "spec.path" || errs[0].Type != tt.wantType) {
+					t.Errorf("Validate%s(%s) = %v, want one %s error at spec.path", resource, tt.name, errs, tt.wantType)
 				}
 			}
 		})

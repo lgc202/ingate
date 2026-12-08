@@ -15,10 +15,11 @@ import (
 // aiResourceCompilation 将同一份已收敛的入口结果转换为独立 AI Proxy 资源。
 // 目标名称复用 Envoy 出口的计算规则，不从路由名称反解析来源或规则位置。
 type aiResourceCompilation struct {
-	authentications map[string]*modelAuthentication
-	sources         map[string]aiResourceSource
-	modelTargets    map[string]aiModelTargetTranslation
-	mcpTargets      map[string]aiMCPTargetTranslation
+	authentications    map[string]*backendAuthentication
+	mcpAuthentications map[string]*backendAuthentication
+	sources            map[string]aiResourceSource
+	modelTargets       map[string]aiModelTargetTranslation
+	mcpTargets         map[string]aiMCPTargetTranslation
 }
 
 func newAIResourceCompilation(
@@ -27,10 +28,11 @@ func newAIResourceCompilation(
 	previous *aiResourceTranslation,
 ) (*aiResourceCompilation, error) {
 	c := &aiResourceCompilation{
-		authentications: snapshot.authentications,
-		sources:         make(map[string]aiResourceSource),
-		modelTargets:    make(map[string]aiModelTargetTranslation, len(config.Backends)),
-		mcpTargets:      make(map[string]aiMCPTargetTranslation, len(config.NetworkBackends)),
+		authentications:    snapshot.authentications,
+		mcpAuthentications: snapshot.mcpAuthentications,
+		sources:            make(map[string]aiResourceSource),
+		modelTargets:       make(map[string]aiModelTargetTranslation, len(config.Backends)),
+		mcpTargets:         make(map[string]aiMCPTargetTranslation, len(config.NetworkBackends)),
 	}
 	networks := make(map[string]aidataplane.NetworkBackend, len(config.NetworkBackends))
 	for _, network := range config.NetworkBackends {
@@ -136,14 +138,14 @@ func (c *aiResourceCompilation) addModelRule(
 	if source.modelTarget != nil {
 		ref := route.rules[index].refs[0]
 		authentication := c.authentications[path.Join(route.Namespace, ref.Name)]
-		if authentication == nil || authentication.unavailable {
+		if authentication == nil || authentication.policy.policyInvalid {
 			source.modelTarget = nil
-		} else if authentication.reference != "" {
+		} else if policy := authentication.policy; policy.hasSecurityPolicy {
 			source.modelTarget = proto.CloneOf(source.modelTarget)
-			source.modelTarget.AuthenticationRef = authentication.reference
-			if authentication.secret != nil && authentication.secret.valid {
-				c.sources[authentication.reference] = aiResourceSource{authentication: authentication.secret}
-			}
+			source.modelTarget.AuthenticationRef = policy.authRef
+			source.modelTarget.AuthenticationHeader = policy.authHeader
+			source.modelTarget.AuthenticationPrefix = policy.authPrefix
+			c.addAuthentication(authentication)
 		}
 	}
 
@@ -155,10 +157,32 @@ func (c *aiResourceCompilation) addMCPRoute(route *mcpRoute, match aidataplane.M
 	name := "mcp/" + route.ResourceName()
 	source := c.sources[name]
 	source.mcp = route
-	source.mcpBackend = *match.BackendName
-	source.mcpTarget = c.mcpTargets[source.mcpBackend].name
+	if network := *match.BackendName; network != "" {
+		ref := route.refs[0]
+		authentication := c.mcpAuthentications[path.Join(route.Namespace, ref.Name)]
+		if authentication != nil && !authentication.policy.policyInvalid {
+			policy := authentication.policy
+			source.mcpTarget = &aidataplanev1.MCPTarget{
+				NetworkBackendName:   network,
+				BackendPath:          match.BackendPath,
+				TargetName:           c.mcpTargets[network].name,
+				AuthenticationRef:    policy.authRef,
+				AuthenticationHeader: policy.authHeader,
+				AuthenticationPrefix: policy.authPrefix,
+			}
+			c.addAuthentication(authentication)
+		}
+	}
+
 	source.refs = append(source.refs, aiEntryReference{port: entry.listener.Port, name: entry.ResourceName()})
 	c.sources[name] = source
+}
+
+// addAuthentication 以 Secret 身份共用凭据；失效时仍由目标保留认证引用。
+func (c *aiResourceCompilation) addAuthentication(auth *backendAuthentication) {
+	if auth.secret != nil && auth.secret.valid {
+		c.sources[auth.policy.authRef] = aiResourceSource{authentication: auth.secret}
+	}
 }
 
 func aiResourceOrigin(meta metav1.ObjectMeta) *aidataplanev1.Origin {

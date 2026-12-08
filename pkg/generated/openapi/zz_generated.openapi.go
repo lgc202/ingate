@@ -28,11 +28,6 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1alpha1.Backend{}.OpenAPIModelName():                      schema_pkg_apis_gateway_v1alpha1_Backend(ref),
 		v1alpha1.BackendList{}.OpenAPIModelName():                  schema_pkg_apis_gateway_v1alpha1_BackendList(ref),
 		v1alpha1.BackendReference{}.OpenAPIModelName():             schema_pkg_apis_gateway_v1alpha1_BackendReference(ref),
-		v1alpha1.BackendSecurityPolicy{}.OpenAPIModelName():        schema_pkg_apis_gateway_v1alpha1_BackendSecurityPolicy(ref),
-		v1alpha1.BackendSecurityPolicyAPIKey{}.OpenAPIModelName():  schema_pkg_apis_gateway_v1alpha1_BackendSecurityPolicyAPIKey(ref),
-		v1alpha1.BackendSecurityPolicyList{}.OpenAPIModelName():    schema_pkg_apis_gateway_v1alpha1_BackendSecurityPolicyList(ref),
-		v1alpha1.BackendSecurityPolicySpec{}.OpenAPIModelName():    schema_pkg_apis_gateway_v1alpha1_BackendSecurityPolicySpec(ref),
-		v1alpha1.BackendSecurityPolicyStatus{}.OpenAPIModelName():  schema_pkg_apis_gateway_v1alpha1_BackendSecurityPolicyStatus(ref),
 		v1alpha1.BackendSpec{}.OpenAPIModelName():                  schema_pkg_apis_gateway_v1alpha1_BackendSpec(ref),
 		v1alpha1.BackendStatus{}.OpenAPIModelName():                schema_pkg_apis_gateway_v1alpha1_BackendStatus(ref),
 		v1alpha1.BackendTLSSettings{}.OpenAPIModelName():           schema_pkg_apis_gateway_v1alpha1_BackendTLSSettings(ref),
@@ -56,9 +51,12 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1alpha1.HTTPRouteStatus{}.OpenAPIModelName():              schema_pkg_apis_gateway_v1alpha1_HTTPRouteStatus(ref),
 		v1alpha1.Listener{}.OpenAPIModelName():                     schema_pkg_apis_gateway_v1alpha1_Listener(ref),
 		v1alpha1.ListenerTLSConfig{}.OpenAPIModelName():            schema_pkg_apis_gateway_v1alpha1_ListenerTLSConfig(ref),
-		v1alpha1.LocalPolicyTargetReference{}.OpenAPIModelName():   schema_pkg_apis_gateway_v1alpha1_LocalPolicyTargetReference(ref),
 		v1alpha1.LocalSecretReference{}.OpenAPIModelName():         schema_pkg_apis_gateway_v1alpha1_LocalSecretReference(ref),
+		v1alpha1.MCPBackend{}.OpenAPIModelName():                   schema_pkg_apis_gateway_v1alpha1_MCPBackend(ref),
+		v1alpha1.MCPBackendList{}.OpenAPIModelName():               schema_pkg_apis_gateway_v1alpha1_MCPBackendList(ref),
 		v1alpha1.MCPBackendReference{}.OpenAPIModelName():          schema_pkg_apis_gateway_v1alpha1_MCPBackendReference(ref),
+		v1alpha1.MCPBackendSpec{}.OpenAPIModelName():               schema_pkg_apis_gateway_v1alpha1_MCPBackendSpec(ref),
+		v1alpha1.MCPBackendStatus{}.OpenAPIModelName():             schema_pkg_apis_gateway_v1alpha1_MCPBackendStatus(ref),
 		v1alpha1.MCPRoute{}.OpenAPIModelName():                     schema_pkg_apis_gateway_v1alpha1_MCPRoute(ref),
 		v1alpha1.MCPRouteAuthentication{}.OpenAPIModelName():       schema_pkg_apis_gateway_v1alpha1_MCPRouteAuthentication(ref),
 		v1alpha1.MCPRouteGrant{}.OpenAPIModelName():                schema_pkg_apis_gateway_v1alpha1_MCPRouteGrant(ref),
@@ -77,6 +75,8 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1alpha1.PathMatch{}.OpenAPIModelName():                    schema_pkg_apis_gateway_v1alpha1_PathMatch(ref),
 		v1alpha1.RouteParentStatus{}.OpenAPIModelName():            schema_pkg_apis_gateway_v1alpha1_RouteParentStatus(ref),
 		v1alpha1.SecretObjectReference{}.OpenAPIModelName():        schema_pkg_apis_gateway_v1alpha1_SecretObjectReference(ref),
+		v1alpha1.UpstreamAPIKeyAuth{}.OpenAPIModelName():           schema_pkg_apis_gateway_v1alpha1_UpstreamAPIKeyAuth(ref),
+		v1alpha1.UpstreamSecurityPolicy{}.OpenAPIModelName():       schema_pkg_apis_gateway_v1alpha1_UpstreamSecurityPolicy(ref),
 		v1.AWSElasticBlockStoreVolumeSource{}.OpenAPIModelName():   schema_k8sio_api_core_v1_AWSElasticBlockStoreVolumeSource(ref),
 		v1.Affinity{}.OpenAPIModelName():                           schema_k8sio_api_core_v1_Affinity(ref),
 		v1.AppArmorProfile{}.OpenAPIModelName():                    schema_k8sio_api_core_v1_AppArmorProfile(ref),
@@ -386,7 +386,7 @@ func schema_pkg_apis_gateway_v1alpha1_AIBackend(ref common.ReferenceCallback) co
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "AIBackend 为 Backend 声明模型服务的上游 API 格式，不保存模型映射或凭据。",
+				Description: "AIBackend 为 Backend 声明模型服务的上游 API 格式与认证方式。",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"kind": {
@@ -534,12 +534,18 @@ func schema_pkg_apis_gateway_v1alpha1_AIBackendSpec(ref common.ReferenceCallback
 							Ref:         ref(v1alpha1.APISchema{}.OpenAPIModelName()),
 						},
 					},
+					"securityPolicy": {
+						SchemaProps: spec.SchemaProps{
+							Description: "SecurityPolicy 配置访问上游时使用的认证方式，省略时不注入凭据。",
+							Ref:         ref(v1alpha1.UpstreamSecurityPolicy{}.OpenAPIModelName()),
+						},
+					},
 				},
 				Required: []string{"backendRef", "schema"},
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.APISchema{}.OpenAPIModelName(), v1alpha1.BackendReference{}.OpenAPIModelName()},
+			v1alpha1.APISchema{}.OpenAPIModelName(), v1alpha1.BackendReference{}.OpenAPIModelName(), v1alpha1.UpstreamSecurityPolicy{}.OpenAPIModelName()},
 	}
 }
 
@@ -721,206 +727,6 @@ func schema_pkg_apis_gateway_v1alpha1_BackendReference(ref common.ReferenceCallb
 				Required: []string{"name"},
 			},
 		},
-	}
-}
-
-func schema_pkg_apis_gateway_v1alpha1_BackendSecurityPolicy(ref common.ReferenceCallback) common.OpenAPIDefinition {
-	return common.OpenAPIDefinition{
-		Schema: spec.Schema{
-			SchemaProps: spec.SchemaProps{
-				Description: "BackendSecurityPolicy 声明一组模型服务的上游认证方式和凭据引用。",
-				Type:        []string{"object"},
-				Properties: map[string]spec.Schema{
-					"kind": {
-						SchemaProps: spec.SchemaProps{
-							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
-							Type:        []string{"string"},
-							Format:      "",
-						},
-					},
-					"apiVersion": {
-						SchemaProps: spec.SchemaProps{
-							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
-							Type:        []string{"string"},
-							Format:      "",
-						},
-					},
-					"metadata": {
-						SchemaProps: spec.SchemaProps{
-							Default: map[string]interface{}{},
-							Ref:     ref(metav1.ObjectMeta{}.OpenAPIModelName()),
-						},
-					},
-					"spec": {
-						SchemaProps: spec.SchemaProps{
-							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.BackendSecurityPolicySpec{}.OpenAPIModelName()),
-						},
-					},
-					"status": {
-						SchemaProps: spec.SchemaProps{
-							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.BackendSecurityPolicyStatus{}.OpenAPIModelName()),
-						},
-					},
-				},
-				Required: []string{"spec"},
-			},
-		},
-		Dependencies: []string{
-			v1alpha1.BackendSecurityPolicySpec{}.OpenAPIModelName(), v1alpha1.BackendSecurityPolicyStatus{}.OpenAPIModelName(), metav1.ObjectMeta{}.OpenAPIModelName()},
-	}
-}
-
-func schema_pkg_apis_gateway_v1alpha1_BackendSecurityPolicyAPIKey(ref common.ReferenceCallback) common.OpenAPIDefinition {
-	return common.OpenAPIDefinition{
-		Schema: spec.Schema{
-			SchemaProps: spec.SchemaProps{
-				Description: "BackendSecurityPolicyAPIKey 定义 Bearer 密钥的来源。",
-				Type:        []string{"object"},
-				Properties: map[string]spec.Schema{
-					"secretRef": {
-						SchemaProps: spec.SchemaProps{
-							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.LocalSecretReference{}.OpenAPIModelName()),
-						},
-					},
-				},
-				Required: []string{"secretRef"},
-			},
-		},
-		Dependencies: []string{
-			v1alpha1.LocalSecretReference{}.OpenAPIModelName()},
-	}
-}
-
-func schema_pkg_apis_gateway_v1alpha1_BackendSecurityPolicyList(ref common.ReferenceCallback) common.OpenAPIDefinition {
-	return common.OpenAPIDefinition{
-		Schema: spec.Schema{
-			SchemaProps: spec.SchemaProps{
-				Description: "BackendSecurityPolicyList 表示上游认证策略集合。",
-				Type:        []string{"object"},
-				Properties: map[string]spec.Schema{
-					"kind": {
-						SchemaProps: spec.SchemaProps{
-							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
-							Type:        []string{"string"},
-							Format:      "",
-						},
-					},
-					"apiVersion": {
-						SchemaProps: spec.SchemaProps{
-							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
-							Type:        []string{"string"},
-							Format:      "",
-						},
-					},
-					"metadata": {
-						SchemaProps: spec.SchemaProps{
-							Default: map[string]interface{}{},
-							Ref:     ref(metav1.ListMeta{}.OpenAPIModelName()),
-						},
-					},
-					"items": {
-						SchemaProps: spec.SchemaProps{
-							Type: []string{"array"},
-							Items: &spec.SchemaOrArray{
-								Schema: &spec.Schema{
-									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.BackendSecurityPolicy{}.OpenAPIModelName()),
-									},
-								},
-							},
-						},
-					},
-				},
-				Required: []string{"items"},
-			},
-		},
-		Dependencies: []string{
-			v1alpha1.BackendSecurityPolicy{}.OpenAPIModelName(), metav1.ListMeta{}.OpenAPIModelName()},
-	}
-}
-
-func schema_pkg_apis_gateway_v1alpha1_BackendSecurityPolicySpec(ref common.ReferenceCallback) common.OpenAPIDefinition {
-	return common.OpenAPIDefinition{
-		Schema: spec.Schema{
-			SchemaProps: spec.SchemaProps{
-				Description: "BackendSecurityPolicySpec 定义认证目标和认证方式，实际密钥由 Secret 保存。",
-				Type:        []string{"object"},
-				Properties: map[string]spec.Schema{
-					"targetRefs": {
-						VendorExtensible: spec.VendorExtensible{
-							Extensions: spec.Extensions{
-								"x-kubernetes-list-type": "atomic",
-							},
-						},
-						SchemaProps: spec.SchemaProps{
-							Description: "TargetRefs 引用同 Namespace 的 AIBackend；多个策略附着同一对象由 Controller 报告冲突。",
-							Type:        []string{"array"},
-							Items: &spec.SchemaOrArray{
-								Schema: &spec.Schema{
-									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.LocalPolicyTargetReference{}.OpenAPIModelName()),
-									},
-								},
-							},
-						},
-					},
-					"type": {
-						SchemaProps: spec.SchemaProps{
-							Default: "",
-							Type:    []string{"string"},
-							Format:  "",
-						},
-					},
-					"apiKey": {
-						SchemaProps: spec.SchemaProps{
-							Description: "APIKey 在 Type 为 APIKey 时必填，固定读取 Secret 的 apiKey 字段。",
-							Ref:         ref(v1alpha1.BackendSecurityPolicyAPIKey{}.OpenAPIModelName()),
-						},
-					},
-				},
-				Required: []string{"targetRefs", "type"},
-			},
-		},
-		Dependencies: []string{
-			v1alpha1.BackendSecurityPolicyAPIKey{}.OpenAPIModelName(), v1alpha1.LocalPolicyTargetReference{}.OpenAPIModelName()},
-	}
-}
-
-func schema_pkg_apis_gateway_v1alpha1_BackendSecurityPolicyStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
-	return common.OpenAPIDefinition{
-		Schema: spec.Schema{
-			SchemaProps: spec.SchemaProps{
-				Description: "BackendSecurityPolicyStatus 保存 Controller 对策略及引用的观测结果。",
-				Type:        []string{"object"},
-				Properties: map[string]spec.Schema{
-					"conditions": {
-						VendorExtensible: spec.VendorExtensible{
-							Extensions: spec.Extensions{
-								"x-kubernetes-list-map-keys": []interface{}{
-									"type",
-								},
-								"x-kubernetes-list-type": "map",
-							},
-						},
-						SchemaProps: spec.SchemaProps{
-							Type: []string{"array"},
-							Items: &spec.SchemaOrArray{
-								Schema: &spec.Schema{
-									SchemaProps: spec.SchemaProps{
-										Ref: ref(metav1.Condition{}.OpenAPIModelName()),
-									},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
-		Dependencies: []string{
-			metav1.Condition{}.OpenAPIModelName()},
 	}
 }
 
@@ -1887,46 +1693,11 @@ func schema_pkg_apis_gateway_v1alpha1_ListenerTLSConfig(ref common.ReferenceCall
 	}
 }
 
-func schema_pkg_apis_gateway_v1alpha1_LocalPolicyTargetReference(ref common.ReferenceCallback) common.OpenAPIDefinition {
-	return common.OpenAPIDefinition{
-		Schema: spec.Schema{
-			SchemaProps: spec.SchemaProps{
-				Description: "LocalPolicyTargetReference 使用 Gateway API 的本地策略目标引用形状。",
-				Type:        []string{"object"},
-				Properties: map[string]spec.Schema{
-					"group": {
-						SchemaProps: spec.SchemaProps{
-							Default: "",
-							Type:    []string{"string"},
-							Format:  "",
-						},
-					},
-					"kind": {
-						SchemaProps: spec.SchemaProps{
-							Default: "",
-							Type:    []string{"string"},
-							Format:  "",
-						},
-					},
-					"name": {
-						SchemaProps: spec.SchemaProps{
-							Default: "",
-							Type:    []string{"string"},
-							Format:  "",
-						},
-					},
-				},
-				Required: []string{"group", "kind", "name"},
-			},
-		},
-	}
-}
-
 func schema_pkg_apis_gateway_v1alpha1_LocalSecretReference(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "LocalSecretReference 引用当前对象所在 Namespace 的 core/v1 Secret。",
+				Description: "LocalSecretReference 引用同一 Namespace 内的 Secret。",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"name": {
@@ -1940,6 +1711,102 @@ func schema_pkg_apis_gateway_v1alpha1_LocalSecretReference(ref common.ReferenceC
 				Required: []string{"name"},
 			},
 		},
+	}
+}
+
+func schema_pkg_apis_gateway_v1alpha1_MCPBackend(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MCPBackend 为 Backend 声明 MCP 服务的上游路径与认证方式。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(metav1.ObjectMeta{}.OpenAPIModelName()),
+						},
+					},
+					"spec": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(v1alpha1.MCPBackendSpec{}.OpenAPIModelName()),
+						},
+					},
+					"status": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(v1alpha1.MCPBackendStatus{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"spec"},
+			},
+		},
+		Dependencies: []string{
+			v1alpha1.MCPBackendSpec{}.OpenAPIModelName(), v1alpha1.MCPBackendStatus{}.OpenAPIModelName(), metav1.ObjectMeta{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_gateway_v1alpha1_MCPBackendList(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MCPBackendList 表示 MCPBackend 集合。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(metav1.ListMeta{}.OpenAPIModelName()),
+						},
+					},
+					"items": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(v1alpha1.MCPBackend{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"items"},
+			},
+		},
+		Dependencies: []string{
+			v1alpha1.MCPBackend{}.OpenAPIModelName(), metav1.ListMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -1947,7 +1814,7 @@ func schema_pkg_apis_gateway_v1alpha1_MCPBackendReference(ref common.ReferenceCa
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "MCPBackendReference 引用同一 Namespace 内的 Backend，并声明上游 MCP 路径。",
+				Description: "MCPBackendReference 引用同一 Namespace 内的 MCPBackend。",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"name": {
@@ -1957,13 +1824,6 @@ func schema_pkg_apis_gateway_v1alpha1_MCPBackendReference(ref common.ReferenceCa
 							Format:  "",
 						},
 					},
-					"path": {
-						SchemaProps: spec.SchemaProps{
-							Description: "Path 是上游绝对路径；省略时默认 /mcp，保留显式路径和尾斜杠。",
-							Type:        []string{"string"},
-							Format:      "",
-						},
-					},
 				},
 				Required: []string{"name"},
 			},
@@ -1971,11 +1831,89 @@ func schema_pkg_apis_gateway_v1alpha1_MCPBackendReference(ref common.ReferenceCa
 	}
 }
 
+func schema_pkg_apis_gateway_v1alpha1_MCPBackendSpec(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MCPBackendSpec 定义 MCP 服务的期望访问契约。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"displayName": {
+						SchemaProps: spec.SchemaProps{
+							Description: "DisplayName 是可修改且允许重复的展示名称，不作为资源引用依据。",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"backendRef": {
+						SchemaProps: spec.SchemaProps{
+							Description: "BackendRef 引用同一 Namespace 内的 Backend，网络目标由该资源维护。",
+							Default:     map[string]interface{}{},
+							Ref:         ref(v1alpha1.BackendReference{}.OpenAPIModelName()),
+						},
+					},
+					"path": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Path 是上游 MCP 绝对路径。省略时默认 /mcp，显式空值无效，保留尾斜杠。",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"securityPolicy": {
+						SchemaProps: spec.SchemaProps{
+							Description: "SecurityPolicy 配置访问上游时使用的认证方式，省略时不注入凭据。",
+							Ref:         ref(v1alpha1.UpstreamSecurityPolicy{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"backendRef"},
+			},
+		},
+		Dependencies: []string{
+			v1alpha1.BackendReference{}.OpenAPIModelName(), v1alpha1.UpstreamSecurityPolicy{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_gateway_v1alpha1_MCPBackendStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MCPBackendStatus 保存协调器的观测结果，不由资源写入操作填充。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"conditions": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-map-keys": []interface{}{
+									"type",
+								},
+								"x-kubernetes-list-type": "map",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(metav1.Condition{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			metav1.Condition{}.OpenAPIModelName()},
+	}
+}
+
 func schema_pkg_apis_gateway_v1alpha1_MCPRoute(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "MCPRoute 将 Gateway 的 MCP 入口映射到单个 Backend，并声明调用方访问权限。",
+				Description: "MCPRoute 将 Gateway 的 MCP 入口映射到单个 MCPBackend，并声明调用方访问权限。",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"kind": {
@@ -2152,7 +2090,7 @@ func schema_pkg_apis_gateway_v1alpha1_MCPRouteSpec(ref common.ReferenceCallback)
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "MCPRouteSpec 定义 MCP 入口的父引用、路径和单个后端。",
+				Description: "MCPRouteSpec 定义 MCP 入口的父引用、路径和单个 MCPBackend 引用。",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"displayName": {
@@ -2730,6 +2668,72 @@ func schema_pkg_apis_gateway_v1alpha1_SecretObjectReference(ref common.Reference
 				Required: []string{"name"},
 			},
 		},
+	}
+}
+
+func schema_pkg_apis_gateway_v1alpha1_UpstreamAPIKeyAuth(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "UpstreamAPIKeyAuth 定义 API Key 的来源及其请求头格式。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"secretRef": {
+						SchemaProps: spec.SchemaProps{
+							Description: "SecretRef 引用同一 Namespace 内保存 apiKey 的 Secret。",
+							Default:     map[string]interface{}{},
+							Ref:         ref(v1alpha1.LocalSecretReference{}.OpenAPIModelName()),
+						},
+					},
+					"header": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Header 是注入凭据的 HTTP 请求头名，省略时默认 Authorization。",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"prefix": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Prefix 省略时对 Authorization 使用 \"Bearer \"，对其余请求头使用空串。",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"secretRef"},
+			},
+		},
+		Dependencies: []string{
+			v1alpha1.LocalSecretReference{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_gateway_v1alpha1_UpstreamSecurityPolicy(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "UpstreamSecurityPolicy 声明上游认证方式与凭据引用。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"type": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"apiKey": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIKey 在 Type 为 APIKey 时必填。",
+							Ref:         ref(v1alpha1.UpstreamAPIKeyAuth{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"type"},
+			},
+		},
+		Dependencies: []string{
+			v1alpha1.UpstreamAPIKeyAuth{}.OpenAPIModelName()},
 	}
 }
 

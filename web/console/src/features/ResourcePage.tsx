@@ -6,13 +6,12 @@ import { useResourcePage } from '../api/useResource';
 import { waitForProjection, type SavedChange } from '../api/projection';
 import { errorMessage } from '../api/client';
 import {
+  isUpstreamServiceKind,
   labels,
   namespaceSearch,
   shortTabLabels,
   title,
-  type AIBackend,
   type AnyResource,
-  type Backend,
   type Gateway,
   type Kind,
   type MCPRoute,
@@ -30,7 +29,7 @@ type Page = 'gateways' | 'routes' | 'services';
 const pageKinds: Record<Page, Kind[]> = {
   gateways: ['gateways'],
   routes: ['model-routes', 'http-routes', 'mcp-routes'],
-  services: ['ai-backends', 'backends'],
+  services: ['ai-backends', 'mcp-backends', 'backends'],
 };
 
 const pageTitles: Record<Page, string> = {
@@ -43,9 +42,10 @@ const columnsByKind: Record<Kind, string[]> = {
   gateways: ['名称', '监听端口', '域名', '挂载路由', '创建时间'],
   backends: ['名称', '服务地址', '连接方式', '关联路由', '创建时间'],
   'ai-backends': ['名称', '服务地址', '服务凭据', '关联路由', '创建时间'],
+  'mcp-backends': ['名称', '服务地址', '服务凭据', '关联路由', '创建时间'],
   'http-routes': ['名称', '入口网关', '请求匹配', '后端服务', '创建时间'],
   'model-routes': ['名称', '入口网关', '模型映射', '模型服务', '访问权限', '创建时间'],
-  'mcp-routes': ['名称', '入口网关', '入口路径', '后端服务', '访问权限', '创建时间'],
+  'mcp-routes': ['名称', '入口网关', '入口路径', 'MCP 服务', '访问权限', '创建时间'],
 };
 
 export function ResourcePage({ namespace, page }: { namespace: string; page: Page }) {
@@ -123,7 +123,9 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
     return () => clearTimeout(timer);
   }, [notice, noticeTone]);
 
-  const listQuery: ListQuery = kind === 'ai-backends' ? { ...query, includeSummary: true } : query;
+  const listQuery: ListQuery = isUpstreamServiceKind(kind)
+    ? { ...query, includeSummary: true }
+    : query;
   const result = useResourcePage(namespace, kind, listQuery, revision);
 
   const changeKind = (next: Kind) => {
@@ -224,7 +226,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
           kind,
           name,
           controller.signal,
-          kind === 'ai-backends' && action !== 'edit',
+          isUpstreamServiceKind(kind),
         );
         if (controller.signal.aborted) return;
         if (action === 'edit') {
@@ -303,25 +305,20 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
     navigate('/routes' + namespaceSearch(namespace, { gatewayName: gateway.name }));
   };
 
-  const goAIBackendRoutes = (model: AIBackend) => {
+  const goServiceRoutes = (backendName: string) => {
     setDetail(undefined);
-    navigate('/routes' + namespaceSearch(namespace, { backendName: model.name }));
+    const routeKind =
+      kind === 'mcp-backends' ? 'mcp-routes' : kind === 'backends' ? 'http-routes' : undefined;
+    navigate('/routes' + namespaceSearch(namespace, { kind: routeKind, backendName }));
   };
-
-  const goBackendRoutes = (backend: Backend, targetKind: 'http-routes' | 'mcp-routes') => {
-    setDetail(undefined);
-    navigate(
-      '/routes' + namespaceSearch(namespace, { kind: targetKind, backendName: backend.name }),
-    );
-  };
-
   const columns = columnsByKind[kind];
   const label = pageTitles[page];
   const createButtonLabel = '新建' + labels[kind];
   const busy = syncing || opening || deleting;
   const hasFilters = Boolean(query.displayName || query.gatewayName || query.backendName);
-  const routeServiceKind = kind === 'model-routes' ? 'ai-backends' : 'backends';
-  const routeServiceLabel = kind === 'model-routes' ? '模型服务' : '后端服务';
+  const routeServiceKind =
+    kind === 'model-routes' ? 'ai-backends' : kind === 'mcp-routes' ? 'mcp-backends' : 'backends';
+  const routeServiceLabel = labels[routeServiceKind];
   const detailView = detail && (
     <ResourceDetailDrawer
       key={detail.resource.name}
@@ -341,8 +338,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
         void syncAfterChange({ saved: resource }, '已保存访问权限');
       }}
       onViewGatewayRoutes={kind === 'gateways' ? goGatewayRoutes : undefined}
-      onViewAIBackendRoutes={kind === 'ai-backends' ? goAIBackendRoutes : undefined}
-      onViewBackendRoutes={kind === 'backends' ? goBackendRoutes : undefined}
+      onViewServiceRoutes={goServiceRoutes}
     />
   );
 
@@ -499,10 +495,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
                         disabled={busy}
                         onDetail={() => void openResource(resource.name)}
                         onViewGatewayRoutes={kind === 'gateways' ? goGatewayRoutes : undefined}
-                        onViewAIBackendRoutes={
-                          kind === 'ai-backends' ? goAIBackendRoutes : undefined
-                        }
-                        onViewBackendRoutes={kind === 'backends' ? goBackendRoutes : undefined}
+                        onViewServiceRoutes={goServiceRoutes}
                       />
                       <td>
                         <RowActions

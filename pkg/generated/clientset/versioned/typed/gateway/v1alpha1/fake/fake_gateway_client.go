@@ -20,10 +20,6 @@ func (c *FakeGatewayV1alpha1) Backends(namespace string) v1alpha1.BackendInterfa
 	return newFakeBackends(c, namespace)
 }
 
-func (c *FakeGatewayV1alpha1) BackendSecurityPolicies(namespace string) v1alpha1.BackendSecurityPolicyInterface {
-	return newFakeBackendSecurityPolicies(c, namespace)
-}
-
 func (c *FakeGatewayV1alpha1) Consumers(namespace string) v1alpha1.ConsumerInterface {
 	return newFakeConsumers(c, namespace)
 }
@@ -38,6 +34,10 @@ func (c *FakeGatewayV1alpha1) Gateways(namespace string) v1alpha1.GatewayInterfa
 
 func (c *FakeGatewayV1alpha1) HTTPRoutes(namespace string) v1alpha1.HTTPRouteInterface {
 	return newFakeHTTPRoutes(c, namespace)
+}
+
+func (c *FakeGatewayV1alpha1) MCPBackends(namespace string) v1alpha1.MCPBackendInterface {
+	return newFakeMCPBackends(c, namespace)
 }
 
 func (c *FakeGatewayV1alpha1) MCPRoutes(namespace string) v1alpha1.MCPRouteInterface {

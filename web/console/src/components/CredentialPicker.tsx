@@ -47,7 +47,7 @@ export function CredentialPicker({
         if (!controller.signal.aborted) setSelected(credential);
       },
       (cause) => {
-        // 原生策略也可引用未纳入凭据管理的 Secret，保留其引用标识。
+        // 上游服务也可引用未纳入凭据管理的 Secret，保留其引用标识。
         if (cause instanceof APIError && cause.status === 404) return;
         if (!controller.signal.aborted) setSelectionError(errorMessage(cause));
       },
@@ -123,25 +123,4 @@ export function CredentialPicker({
       )}
     </ResourceSelect>
   );
-}
-
-export function CredentialName({ namespace, name }: { namespace: string; name: string }) {
-  const key = JSON.stringify([namespace, name]);
-  const [resolved, setResolved] = useState<{ key: string; label: string }>();
-
-  useEffect(() => {
-    const controller = new AbortController();
-    getSecurityResource(namespace, 'credentials', name, controller.signal).then(
-      (credential) => {
-        if (!controller.signal.aborted) setResolved({ key, label: credentialTitle(credential) });
-      },
-      () => {
-        /* 原生策略可引用外部维护的 Secret，详情保留实际引用名称。 */
-      },
-    );
-
-    return () => controller.abort();
-  }, [namespace, name, key]);
-
-  return <span title={name}>{resolved?.key === key ? resolved.label : name}</span>;
 }

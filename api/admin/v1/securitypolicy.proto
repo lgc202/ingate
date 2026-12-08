@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package admin.v1;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/lgc202/ingate/api/admin/v1;v1";
+
+// UpstreamSecurityPolicy 声明上游认证方式与凭据引用。
+message UpstreamSecurityPolicy {
+  // type 首版仅支持 APIKey。
+  string type = 1 [(buf.validate.field).string.const = "APIKey"];
+  // api_key 是 APIKey 认证所需的配置。
+  UpstreamAPIKeyAuth api_key = 2 [(buf.validate.field).required = true];
+}
+
+// UpstreamAPIKeyAuth 定义 API Key 的来源及其请求头格式。
+message UpstreamAPIKeyAuth {
+  LocalSecretReference secret_ref = 1 [(buf.validate.field).required = true];
+  // header 省略或为空时默认 Authorization。
+  string header = 2 [(buf.validate.field).string.pattern = "^[!#$%&'*+\\-.^_`|~0-9A-Za-z]{0,128}$"];
+  // prefix 省略时对 Authorization 使用 "Bearer "，其余请求头使用空串。显式空值表示直接注入密钥。
+  optional string prefix = 3 [(buf.validate.field).string.pattern = "^[ -~]{0,64}$"];
+}
+
+// LocalSecretReference 引用同一命名空间内的 core/v1 Secret。
+message LocalSecretReference {
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 253
+    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+  }];
+}
+
+// UpstreamCredentialSummary 是关联凭据和认证状态的只读摘要。
+message UpstreamCredentialSummary {
+  reserved 1;
+  reserved "policy_name";
+
+  // credential_name 是引用的上游凭据稳定名称。
+  string credential_name = 2;
+  // credential_display_name 是上游凭据的展示名称，凭据不存在时为空。
+  string credential_display_name = 3;
+  // status 是 RESOLVED、INVALID_REF 或 PENDING。
+  string status = 4;
+}

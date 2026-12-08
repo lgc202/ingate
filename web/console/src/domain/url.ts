@@ -34,7 +34,7 @@ export function parseBaseURL(raw: string): ParsedBaseURL {
   if (parsed.username || parsed.password) {
     return { ok: false, error: '地址中不要包含用户名或密码，请使用 API Key 凭据配置。' };
   }
-  if (parsed.search || parsed.hash) {
+  if (trimmed.includes('?') || trimmed.includes('#')) {
     return { ok: false, error: '服务地址不要包含查询参数（?）或锚点（#）。' };
   }
   if (!parsed.hostname) {
@@ -62,6 +62,27 @@ export function parseBaseURL(raw: string): ParsedBaseURL {
     sni: tls ? address : '',
     prefix: normalizedPath || '/',
   };
+}
+
+// MCP 的路径必须保留原始转义和尾斜杠。地址未填写路径时使用 /mcp。
+export function parseMCPServiceURL(raw: string): ParsedBaseURL {
+  const parsed = parseBaseURL(raw);
+  if (!parsed.ok) return parsed;
+
+  const match = /^https?:\/\/[^/\\]+(\/.*)?$/i.exec(raw.trim());
+  if (!match) return { ok: false, error: '请输入包含 http:// 或 https:// 的完整服务地址。' };
+
+  return { ...parsed, prefix: match[1] ?? '/mcp' };
+}
+
+export function isMCPServicePath(path: string): boolean {
+  return (
+    path.startsWith('/') &&
+    !/^\/\/[^/]/.test(path) &&
+    !/[?#\x00-\x1f\x7f]/.test(path) &&
+    !/%(?![0-9a-f]{2})/i.test(path) &&
+    [...path].length <= 1024
+  );
 }
 
 export function applyBaseURLToBackend(

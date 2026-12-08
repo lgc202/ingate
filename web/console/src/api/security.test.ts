@@ -6,7 +6,6 @@ import {
   deleteSecurityResource,
   getSecurityResource,
   listSecurityResources,
-  saveBackendSecurityPolicy,
   saveCredential,
   saveConsumer,
   updateConsumerKey,
@@ -18,29 +17,28 @@ const credential = {
   displayName: '模型密钥',
   version: '9007199254740993',
 };
-const spec = {
-  type: 'APIKey' as const,
-  targetRefs: ['model-a', 'model-b'].map((name) => ({
-    group: 'gateway.ingate.io' as const,
-    kind: 'AIBackend' as const,
-    name,
-  })),
-  apiKey: { secretRef: { name: 'key' } },
-};
-
-test('凭据与策略使用原生游标并限定 Namespace，不伪造总数', async (t) => {
+test('服务凭据按 API Key 类型和原生游标读取', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
     const parsed = new URL(url, 'https://ingate.example');
     assert.equal(parsed.pathname, '/api/admin/v1/namespaces/team-a/credentials');
     assert.equal(parsed.searchParams.get('pageSize'), '20');
     assert.equal(parsed.searchParams.get('pageToken'), 'snapshot+/=');
+    assert.equal(parsed.searchParams.get('type'), 'CREDENTIAL_TYPE_API_KEY');
     assert.equal(parsed.searchParams.has('pageNum'), false);
     assert.equal(options.credentials, 'same-origin');
     assert.equal(new Headers(options.headers).get('Authorization'), null);
     return Response.json({ credentials: [credential], nextPageToken: 'next' });
   });
 
-  const page = await listSecurityResources('team-a', 'credentials', 20, 'snapshot+/=');
+  const page = await listSecurityResources(
+    'team-a',
+    'credentials',
+    20,
+    'snapshot+/=',
+    undefined,
+    undefined,
+    'CREDENTIAL_TYPE_API_KEY',
+  );
   assert.deepEqual(page, { items: [credential], nextPageToken: 'next' });
   assert.equal('total' in page, false);
 });
@@ -78,25 +76,6 @@ test('创建凭据只提交写入参数，稳定名称由后台生成', async (t
   });
 
   assert.deepEqual(await saveCredential('team-a', '新凭据', 'ui-only-key'), credential);
-});
-
-test('策略更新提交完整多目标 Spec 和版本，保持只读状态边界', async (t) => {
-  const policy = {
-    namespace: 'team-a',
-    name: 'policy',
-    version: '9007199254740995',
-    generation: '2',
-    spec,
-    conditions: [],
-  };
-  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
-    assert.equal(url, '/api/admin/v1/namespaces/team-a/backend-security-policies/policy');
-    assert.equal(options.method, 'PUT');
-    assert.deepEqual(JSON.parse(options.body as string), { version: policy.version, spec });
-    return Response.json({ policy });
-  });
-
-  assert.deepEqual(await saveBackendSecurityPolicy('team-a', spec, policy), policy);
 });
 
 test('详情和删除使用资源稳定标识，版本冲突保留一次失败结果', async (t) => {

@@ -21,12 +21,12 @@ import (
 	accountservice "github.com/lgc202/ingate/internal/adminapi/service/account"
 	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
 	backendservice "github.com/lgc202/ingate/internal/adminapi/service/backend"
-	backendsecuritypolicyservice "github.com/lgc202/ingate/internal/adminapi/service/backendsecuritypolicy"
 	consumerservice "github.com/lgc202/ingate/internal/adminapi/service/consumer"
 	consumerkeyservice "github.com/lgc202/ingate/internal/adminapi/service/consumerkey"
 	credentialservice "github.com/lgc202/ingate/internal/adminapi/service/credential"
 	gatewayservice "github.com/lgc202/ingate/internal/adminapi/service/gateway"
 	httprouteservice "github.com/lgc202/ingate/internal/adminapi/service/httproute"
+	mcpbackendservice "github.com/lgc202/ingate/internal/adminapi/service/mcpbackend"
 	mcprouteservice "github.com/lgc202/ingate/internal/adminapi/service/mcproute"
 	modelrouteservice "github.com/lgc202/ingate/internal/adminapi/service/modelroute"
 	namespaceservice "github.com/lgc202/ingate/internal/adminapi/service/namespace"
@@ -156,52 +156,52 @@ func newApp(
 	backends := repository.NewBackend(apiServerStore, mysqlStore)
 	aiBackends := repository.NewAIBackend(apiServerStore, mysqlStore)
 	modelRoutes := repository.NewModelRoute(apiServerStore, mysqlStore)
+	mcpBackends := repository.NewMCPBackend(apiServerStore, mysqlStore)
 	mcpRoutes := repository.NewMCPRoute(apiServerStore, mysqlStore)
 	credentials := repository.NewCredential(apiServerStore, apiServerStore.Metadata())
 	consumers := repository.NewConsumer(apiServerStore)
 	consumerKeys := repository.NewConsumerKey(apiServerStore)
 	namespaces := repository.NewNamespace(apiServerStore)
-	policies := repository.NewBackendSecurityPolicy(apiServerStore)
 
 	gatewayService := gatewayservice.New(gateways)
 	httpRouteService := httprouteservice.New(httpRoutes)
 	backendService := backendservice.New(backends)
-	aiBackendService := aibackendservice.New(aiBackends, backends, policies, credentials)
+	aiBackendService := aibackendservice.New(aiBackends, backends, credentials)
 	modelRouteService := modelrouteservice.New(modelRoutes)
-	mcpRouteService := mcprouteservice.New(mcpRoutes, backends)
+	mcpBackendService := mcpbackendservice.New(mcpBackends, backends, credentials)
+	mcpRouteService := mcprouteservice.New(mcpRoutes)
 	credentialService := credentialservice.New(credentials)
 	consumerService := consumerservice.New(consumers)
 	consumerKeyService := consumerkeyservice.New(consumerKeys, consumers)
 	namespaceService := namespaceservice.New(namespaces)
-	policyService := backendsecuritypolicyservice.New(policies)
 
 	gatewayHandler := handler.NewGateway(gatewayService)
 	httpRouteHandler := handler.NewHTTPRoute(httpRouteService)
 	backendHandler := handler.NewBackend(backendService)
 	aiBackendHandler := handler.NewAIBackend(aiBackendService)
 	modelRouteHandler := handler.NewModelRoute(modelRouteService)
+	mcpBackendHandler := handler.NewMCPBackend(mcpBackendService)
 	mcpRouteHandler := handler.NewMCPRoute(mcpRouteService)
 	credentialHandler := handler.NewCredential(credentialService)
 	consumerHandler := handler.NewConsumer(consumerService)
 	consumerKeyHandler := handler.NewConsumerKey(consumerKeyService)
 	namespaceHandler := handler.NewNamespace(namespaceService)
-	policyHandler := handler.NewBackendSecurityPolicy(policyService)
 	accountHandler := handler.NewAccount(accountService)
 
 	handlers := server.Handlers{
-		AccessLog:             handler.NewAccessLog(accesslogservice.New(repository.NewAccessLog(accessLogStore))),
-		Gateway:               gatewayHandler,
-		HTTPRoute:             httpRouteHandler,
-		Backend:               backendHandler,
-		AIBackend:             aiBackendHandler,
-		ModelRoute:            modelRouteHandler,
-		MCPRoute:              mcpRouteHandler,
-		Namespace:             namespaceHandler,
-		Credential:            credentialHandler,
-		Consumer:              consumerHandler,
-		ConsumerKey:           consumerKeyHandler,
-		BackendSecurityPolicy: policyHandler,
-		Account:               accountHandler,
+		AccessLog:   handler.NewAccessLog(accesslogservice.New(repository.NewAccessLog(accessLogStore))),
+		Gateway:     gatewayHandler,
+		HTTPRoute:   httpRouteHandler,
+		Backend:     backendHandler,
+		AIBackend:   aiBackendHandler,
+		ModelRoute:  modelRouteHandler,
+		MCPBackend:  mcpBackendHandler,
+		MCPRoute:    mcpRouteHandler,
+		Namespace:   namespaceHandler,
+		Credential:  credentialHandler,
+		Consumer:    consumerHandler,
+		ConsumerKey: consumerKeyHandler,
+		Account:     accountHandler,
 	}
 	middlewareChain := server.NewMiddlewareChain(logger, middleware.RequireSession(accountService))
 	httpServer, grpcServer := server.New(config.GetServer(), handlers, middlewareChain)

@@ -98,6 +98,17 @@ message APISchema {
 
 // ModelTarget 绑定协议处理参数与受保护的 Envoy 出口，不向 AI Proxy 下发端点或 TLS。
 message ModelTarget {
+  option (buf.validate.message).cel = {
+    id: "modeltarget.authentication_header"
+    message: "authentication_header must be set exactly when authentication_ref is set"
+    expression: "(this.authentication_ref != '') == (this.authentication_header != '')"
+  };
+  option (buf.validate.message).cel = {
+    id: "modeltarget.authentication_prefix"
+    message: "authentication_prefix requires authentication_ref"
+    expression: "this.authentication_ref != '' || this.authentication_prefix == ''"
+  };
+
   string binding_name = 1 [(buf.validate.field).string.min_len = 1];
   APISchema schema = 2 [(buf.validate.field).required = true];
   // 空字符串表示保留请求中的模型名。
@@ -105,10 +116,14 @@ message ModelTarget {
   string network_backend_name = 4 [(buf.validate.field).string.min_len = 1];
   string target_name = 5 [(buf.validate.field).string.min_len = 1];
   // 空字符串表示匿名；非空时必须解析到可用 Authentication，否则拒绝请求。
-  string authentication_ref = 6;
+  string authentication_ref = 6 [(buf.validate.field).string.pattern = "^(authentication/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)?$"];
+  // authentication_header 是控制面已默认化的请求头名。
+  string authentication_header = 7 [(buf.validate.field).string.max_len = 128];
+  // authentication_prefix 是控制面已默认化的前缀，空值表示直接注入密钥。
+  string authentication_prefix = 8 [(buf.validate.field).string.max_len = 64];
 }
 
-// Authentication 独立保存一个 Secret 的 Bearer 凭据，只经启用 mTLS 的 ADS 发布给 AI Proxy。
+// Authentication 独立保存一个 Secret 的 API Key 凭据，只经启用 mTLS 的 ADS 发布给 AI Proxy。
 // api_key 为敏感内容，不能写入日志、公开转储或普通管理查询。
 message Authentication {
   string api_key = 1 [(buf.validate.field).string = {
@@ -196,6 +211,17 @@ message MCPRouteGrant {
 
 // MCPTarget 携带固定上游路径及内容寻址出口；网络连接仍由 Envoy 管理。
 message MCPTarget {
+  option (buf.validate.message).cel = {
+    id: "mcptarget.authentication_header"
+    message: "authentication_header must be set exactly when authentication_ref is set"
+    expression: "(this.authentication_ref != '') == (this.authentication_header != '')"
+  };
+  option (buf.validate.message).cel = {
+    id: "mcptarget.authentication_prefix"
+    message: "authentication_prefix requires authentication_ref"
+    expression: "this.authentication_ref != '' || this.authentication_prefix == ''"
+  };
+
   string network_backend_name = 1 [(buf.validate.field).string.min_len = 1];
   string backend_path = 2 [(buf.validate.field).string = {
     min_len: 1
@@ -203,4 +229,10 @@ message MCPTarget {
     prefix: "/"
   }];
   string target_name = 3 [(buf.validate.field).string.min_len = 1];
+  // 空字符串表示匿名；非空时必须解析到可用 Authentication，否则拒绝请求。
+  string authentication_ref = 4 [(buf.validate.field).string.pattern = "^(authentication/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)?$"];
+  // authentication_header 是控制面已默认化的请求头名。
+  string authentication_header = 5 [(buf.validate.field).string.max_len = 128];
+  // authentication_prefix 是控制面已默认化的前缀，空值表示直接注入密钥。
+  string authentication_prefix = 6 [(buf.validate.field).string.max_len = 64];
 }

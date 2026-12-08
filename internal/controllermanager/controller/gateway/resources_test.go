@@ -21,7 +21,7 @@ type resourceFixtures struct {
 	aiBackends   gatewayv1alpha1.AIBackendList
 	modelRoutes  gatewayv1alpha1.ModelRouteList
 	mcpRoutes    gatewayv1alpha1.MCPRouteList
-	policies     gatewayv1alpha1.BackendSecurityPolicyList
+	mcpBackends  gatewayv1alpha1.MCPBackendList
 	secrets      corev1.SecretList
 	consumers    gatewayv1alpha1.ConsumerList
 	consumerKeys gatewayv1alpha1.ConsumerKeyList
@@ -44,6 +44,17 @@ func (f resourceFixtures) compiled() resources {
 		}
 
 		compiled.aiBackends = append(compiled.aiBackends, binding)
+	}
+
+	for _, backend := range compileTestObjects(f.mcpBackends.Items, compileMCPBackend) {
+		binding := &mcpBackendBinding{backend: backend}
+		for _, network := range compiled.backends {
+			if backend.networkKey == network.key && !backend.deleting && !network.deleting {
+				binding.network = network
+			}
+		}
+
+		compiled.mcpBackends = append(compiled.mcpBackends, binding)
 	}
 
 	return compiled
@@ -76,9 +87,10 @@ func setTestResources(t *testing.T, reconciler *Reconciler, fixtures resourceFix
 		mcpRoutes: &resourceSource[*gatewayv1alpha1.MCPRoute, mcpRoute]{
 			projected: krt.NewStaticCollection(nil, compiled.mcpRoutes, stop),
 		},
-		bindings: krt.NewStaticCollection(nil, compiled.aiBackends, stop),
-		securityPolicies: &resourceSource[*gatewayv1alpha1.BackendSecurityPolicy, gatewayv1alpha1.BackendSecurityPolicy]{
-			projected: krt.NewStaticCollection(nil, compileTestObjects(fixtures.policies.Items, projectSecurityPolicy), stop),
+		bindings:    krt.NewStaticCollection(nil, compiled.aiBackends, stop),
+		mcpBindings: krt.NewStaticCollection(nil, compiled.mcpBackends, stop),
+		mcpBackends: &resourceSource[*gatewayv1alpha1.MCPBackend, mcpBackend]{
+			projected: krt.NewStaticCollection(nil, compileTestObjects(fixtures.mcpBackends.Items, compileMCPBackend), stop),
 		},
 		secrets: &resourceSource[*corev1.Secret, credentialSecret]{
 			projected: krt.NewStaticCollection(nil, compileTestObjects(fixtures.secrets.Items, compileCredentialSecret), stop),
@@ -90,13 +102,9 @@ func setTestResources(t *testing.T, reconciler *Reconciler, fixtures resourceFix
 			projected: krt.NewStaticCollection(nil, compileTestObjects(fixtures.consumerKeys.Items, compileConsumerKey), stop),
 		},
 	}
-	reconciler.sources.registerSecurityPolicies(t.Context(), newResourceSourceQueue(t))
-	if !reconciler.sources.policySync.WaitUntilSynced(t.Context().Done()) {
-		t.Fatal("test policy graph did not synchronize")
-	}
-
-	if !reconciler.sources.authSync.WaitUntilSynced(t.Context().Done()) {
-		t.Fatal("test authentication graph did not synchronize")
+	reconciler.sources.registerAuthentications(t.Context(), newResourceSourceQueue(t))
+	if err := reconciler.sources.waitForAuthentications(t.Context()); err != nil {
+		t.Fatalf("waitForAuthentications() error = %v, want nil", err)
 	}
 
 	reconciler.sources.registerEntryGraph(t.Context(), newResourceSourceQueue(t))

@@ -3,8 +3,8 @@ import { errorMessage } from '../api/client';
 import { listConsumers } from '../api/security';
 import { ResourceSelect } from '../components/ResourceSelect';
 import { Field } from '../components/ui';
-import { discoverMCPTools } from '../api/resources';
-import { title, type MCPBackendRef, type MCPRouteGrant } from '../domain/resources';
+import { discoverMCPBackendTools } from '../api/resources';
+import { title, type MCPRouteGrant } from '../domain/resources';
 import type { Consumer } from '../domain/security';
 import { MCPToolPicker } from './MCPToolPicker';
 
@@ -23,12 +23,12 @@ interface ToolCatalog {
 
 export function MCPRouteAccess({
   namespace,
-  backend,
+  backendName,
   grants,
   onSave,
 }: {
   namespace: string;
-  backend?: MCPBackendRef;
+  backendName: string;
   grants: MCPRouteGrant[];
   onSave: (grants: MCPRouteGrant[]) => Promise<boolean>;
 }) {
@@ -40,13 +40,9 @@ export function MCPRouteAccess({
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const hasRoom = grants.length < maxGrants;
   const loadConsumers = grants.length > 0 || draft !== undefined;
-  const backendName = backend?.name ?? '';
-  const backendPath = backend?.path ?? '/mcp';
-  const catalogKey = JSON.stringify([namespace, backendName, backendPath, catalogAttempt]);
+  const catalogKey = JSON.stringify([namespace, backendName, catalogAttempt]);
   const toolCatalog = catalog?.key === catalogKey ? catalog : undefined;
-  const canLoadCatalog = Boolean(
-    backendName && backendPath.startsWith('/') && !backendPath.startsWith('//'),
-  );
+  const canLoadCatalog = Boolean(backendName);
   const loadCatalog =
     !!draft?.consumerName && draft.scope === 'tools' && canLoadCatalog && !toolCatalog;
 
@@ -70,7 +66,7 @@ export function MCPRouteAccess({
     if (!loadCatalog) return;
 
     const controller = new AbortController();
-    void discoverMCPTools(namespace, backendName, backendPath, controller.signal).then(
+    void discoverMCPBackendTools(namespace, backendName, controller.signal).then(
       (names) => {
         if (!controller.signal.aborted) setCatalog({ key: catalogKey, names });
       },
@@ -82,7 +78,7 @@ export function MCPRouteAccess({
     );
 
     return () => controller.abort();
-  }, [loadCatalog, catalogKey, namespace, backendName, backendPath]);
+  }, [loadCatalog, catalogKey, namespace, backendName]);
 
   const consumersByName = new Map(consumers?.map((consumer) => [consumer.name, consumer]));
   const authorized = new Set(grants.map((grant) => grant.consumerName));

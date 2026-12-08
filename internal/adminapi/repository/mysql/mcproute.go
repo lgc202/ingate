@@ -21,8 +21,7 @@ type MCPRoute struct {
 	UpdatedAt      time.Time               `gorm:"column:updated_at;autoCreateTime;autoUpdateTime"`
 	Parents        []MCPRouteParent        `gorm:"column:parents;serializer:json"`
 	Path           string                  `gorm:"column:path"`
-	BackendName    string                  `gorm:"column:backend_name"`
-	BackendPath    string                  `gorm:"column:backend_path"`
+	MCPBackendName string                  `gorm:"column:mcp_backend_name"`
 	Authentication *MCPRouteAuthentication `gorm:"column:authentication;serializer:json"`
 }
 
@@ -85,7 +84,7 @@ func (s *Store) UpsertMCPRoute(ctx context.Context, route MCPRoute) error {
 		}
 
 		if err := tx.Model(&row).
-			Select("display_name", "version", "created_at", "parents", "path", "backend_name", "backend_path", "authentication").
+			Select("display_name", "version", "created_at", "parents", "path", "mcp_backend_name", "authentication").
 			Updates(&route).Error; err != nil {
 			return fmt.Errorf("update MCPRoute projection: %w", err)
 		}
@@ -144,7 +143,7 @@ func (s *Store) ListMCPRoutes(ctx context.Context, params MCPRouteListParams) (M
 		}
 
 		if params.BackendName != "" {
-			query = query.Where("backend_name = ?", params.BackendName)
+			query = query.Where("mcp_backend_name = ?", params.BackendName)
 		}
 
 		if err := query.Count(&result.TotalCount).Error; err != nil {

@@ -106,14 +106,15 @@ func (r *AIBackendReconciler) syncAll(ctx context.Context) error {
 
 func aiBackendToMySQL(backend *gatewayv1alpha1.AIBackend) mysql.AIBackend {
 	return mysql.AIBackend{
-		Namespace:    backend.Namespace,
-		Name:         backend.Name,
-		DisplayName:  backend.Spec.DisplayName,
-		BackendName:  backend.Spec.BackendRef.Name,
-		SchemaName:   string(backend.Spec.Schema.Name),
-		SchemaPrefix: backend.Spec.Schema.Prefix,
-		Version:      backend.ResourceVersion,
-		CreatedAt:    backend.CreationTimestamp.UTC(),
+		Namespace:      backend.Namespace,
+		Name:           backend.Name,
+		DisplayName:    backend.Spec.DisplayName,
+		BackendName:    backend.Spec.BackendRef.Name,
+		SchemaName:     string(backend.Spec.Schema.Name),
+		SchemaPrefix:   backend.Spec.Schema.Prefix,
+		SecurityPolicy: upstreamSecurityPolicyToMySQL(backend.Spec.SecurityPolicy),
+		Version:        backend.ResourceVersion,
+		CreatedAt:      backend.CreationTimestamp.UTC(),
 	}
 }
 

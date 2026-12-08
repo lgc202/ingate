@@ -4,7 +4,7 @@ import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object
 
-// MCPRoute 将 Gateway 的 MCP 入口映射到单个 Backend，并声明调用方访问权限。
+// MCPRoute 将 Gateway 的 MCP 入口映射到单个 MCPBackend，并声明调用方访问权限。
 type MCPRoute struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
@@ -23,7 +23,7 @@ type MCPRouteList struct {
 	Items []MCPRoute `json:"items"`
 }
 
-// MCPRouteSpec 定义 MCP 入口的父引用、路径和单个后端。
+// MCPRouteSpec 定义 MCP 入口的父引用、路径和单个 MCPBackend 引用。
 type MCPRouteSpec struct {
 	// DisplayName 是可修改且允许重复的展示名称，不作为资源引用依据。
 	DisplayName string `json:"displayName,omitempty"`
@@ -53,11 +53,9 @@ type MCPRouteGrant struct {
 	Tools []string `json:"tools,omitempty"`
 }
 
-// MCPBackendReference 引用同一 Namespace 内的 Backend，并声明上游 MCP 路径。
+// MCPBackendReference 引用同一 Namespace 内的 MCPBackend。
 type MCPBackendReference struct {
 	Name string `json:"name"`
-	// Path 是上游绝对路径；省略时默认 /mcp，保留显式路径和尾斜杠。
-	Path *string `json:"path,omitempty"`
 }
 
 // MCPRouteStatus 保存协调器的父级观测结果，不由资源写入操作填充。

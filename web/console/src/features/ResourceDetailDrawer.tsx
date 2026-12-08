@@ -1,11 +1,16 @@
 import { listenerProtocol } from '../domain/resources';
 import { useEffect, useId, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { discoverAIBackendModels, type DiscoveredModel } from '../api/resources';
+import {
+  discoverAIBackendModels,
+  discoverMCPBackendTools,
+  type DiscoveredModel,
+} from '../api/resources';
 import { errorMessage } from '../api/client';
 import { ResourceName } from '../components/ResourceName';
 import { Drawer, EditorSurface, Tabs } from '../components/ui';
 import {
+  formatUpstreamAuthHeader,
   labels,
   timestamp,
   title,
@@ -15,6 +20,7 @@ import {
   type Gateway,
   type HTTPRoute,
   type Kind,
+  type MCPBackend,
   type MCPRoute,
   type ModelRoute,
 } from '../domain/resources';
@@ -41,8 +47,7 @@ export function ResourceDetailDrawer({
   onEdit,
   onPermissionsSaved,
   onViewGatewayRoutes,
-  onViewAIBackendRoutes,
-  onViewBackendRoutes,
+  onViewServiceRoutes,
 }: {
   namespace: string;
   kind: Kind;
@@ -52,8 +57,7 @@ export function ResourceDetailDrawer({
   onEdit: () => void;
   onPermissionsSaved: (resource: ModelRoute | MCPRoute) => void;
   onViewGatewayRoutes?: (gateway: Gateway) => void;
-  onViewAIBackendRoutes?: (model: AIBackend) => void;
-  onViewBackendRoutes?: (backend: Backend, targetKind: 'http-routes' | 'mcp-routes') => void;
+  onViewServiceRoutes: (name: string) => void;
 }) {
   if (kind === 'model-routes' || kind === 'mcp-routes') {
     return (
@@ -102,10 +106,13 @@ export function ResourceDetailDrawer({
           <GatewayDrawerBody gateway={resource as Gateway} onViewRoutes={onViewGatewayRoutes} />
         )}
         {kind === 'backends' && (
-          <BackendDrawerBody backend={resource as Backend} onViewRoutes={onViewBackendRoutes} />
+          <BackendDrawerBody backend={resource as Backend} onViewRoutes={onViewServiceRoutes} />
         )}
         {kind === 'ai-backends' && (
-          <AIBackendDrawerBody model={resource as AIBackend} onViewRoutes={onViewAIBackendRoutes} />
+          <AIBackendDrawerBody model={resource as AIBackend} onViewRoutes={onViewServiceRoutes} />
+        )}
+        {kind === 'mcp-backends' && (
+          <MCPBackendDrawerBody mcp={resource as MCPBackend} onViewRoutes={onViewServiceRoutes} />
         )}
         {kind === 'http-routes' && (
           <HTTPRouteDrawerBody namespace={namespace} route={resource as HTTPRoute} />
@@ -257,30 +264,15 @@ function BackendDrawerBody({
   onViewRoutes,
 }: {
   backend: Backend;
-  onViewRoutes?: (backend: Backend, targetKind: 'http-routes' | 'mcp-routes') => void;
+  onViewRoutes: (name: string) => void;
 }) {
   return (
     <section className="drawer-section">
       <div className="drawer-section-head">
         <h3>服务连接</h3>
-        {onViewRoutes && (
-          <div className="cell-links">
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => onViewRoutes(backend, 'http-routes')}
-            >
-              API 路由 →
-            </button>
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => onViewRoutes(backend, 'mcp-routes')}
-            >
-              MCP 路由 →
-            </button>
-          </div>
-        )}
+        <button type="button" className="text-button" onClick={() => onViewRoutes(backend.name)}>
+          API 路由 →
+        </button>
       </div>
       <div className="kv-list">
         <div className="kv-row">
@@ -312,14 +304,8 @@ function AIBackendDrawerBody({
   onViewRoutes,
 }: {
   model: AIBackend;
-  onViewRoutes?: (model: AIBackend) => void;
+  onViewRoutes: (name: string) => void;
 }) {
-  const refName = model.backendRef?.name ?? '';
-  const backend = model.backend;
-  const prefix = model.schema?.prefix || '/v1';
-  const url = formatBaseURL(backend, prefix);
-  const summary = model.credentialSummary;
-  const state = summary ? credentialSummaryState(summary.status) : undefined;
   const [discovering, setDiscovering] = useState(false);
   const [discovered, setDiscovered] = useState<DiscoveredModel[]>();
   const [discoverError, setDiscoverError] = useState('');
@@ -348,11 +334,9 @@ function AIBackendDrawerBody({
       <section className="drawer-section">
         <div className="drawer-section-head">
           <h3>模型接入配置</h3>
-          {onViewRoutes && (
-            <button type="button" className="text-button" onClick={() => onViewRoutes(model)}>
-              查看关联路由 →
-            </button>
-          )}
+          <button type="button" className="text-button" onClick={() => onViewRoutes(model.name)}>
+            查看关联路由 →
+          </button>
         </div>
         <div className="kv-list">
           <div className="kv-row">
@@ -363,41 +347,8 @@ function AIBackendDrawerBody({
                 : model.schema.name}
             </strong>
           </div>
-          <div className="kv-row">
-            <span>服务地址</span>
-            <strong className="mono">{url || refName || '未配置'}</strong>
-          </div>
-          {backend?.tls?.sni && (
-            <div className="kv-row">
-              <span>TLS / SNI</span>
-              <strong className="mono">系统 CA · {backend.tls.sni}</strong>
-            </div>
-          )}
-          {(backend?.endpoints?.length ?? 0) > 1 && (
-            <div className="kv-row">
-              <span>服务节点</span>
-              <strong className="mono">
-                {backend!
-                  .endpoints!.map((ep) => `${ep.address}:${ep.port} (w=${ep.weight})`)
-                  .join(', ')}
-              </strong>
-            </div>
-          )}
-          <div className="kv-row">
-            <span>服务凭据</span>
-            <strong>
-              {summary ? (
-                <span className="inline-status">
-                  <span>
-                    {summary.credentialDisplayName || summary.credentialName || '未命名凭据'}
-                  </span>
-                  {state && <span className={'badge ' + state.tone}>{state.label}</span>}
-                </span>
-              ) : (
-                <span className="muted">未配置</span>
-              )}
-            </strong>
-          </div>
+          <UpstreamConnectionDetails service={model} path={model.schema?.prefix || '/v1'} />
+          <UpstreamCredentialDetails service={model} />
         </div>
       </section>
       <section className="drawer-section">
@@ -437,6 +388,155 @@ function AIBackendDrawerBody({
           <p className="muted">可从服务读取当前支持的模型。</p>
         )}
       </section>
+    </>
+  );
+}
+
+function MCPBackendDrawerBody({
+  mcp,
+  onViewRoutes,
+}: {
+  mcp: MCPBackend;
+  onViewRoutes: (name: string) => void;
+}) {
+  const path = mcp.path || '/mcp';
+  const [discovering, setDiscovering] = useState(false);
+  const [tools, setTools] = useState<string[]>();
+  const [discoverError, setDiscoverError] = useState('');
+
+  async function probeTools() {
+    if (discovering) return;
+    setDiscovering(true);
+    setDiscoverError('');
+    try {
+      setTools(await discoverMCPBackendTools(mcp.namespace, mcp.name));
+    } catch (cause) {
+      setDiscoverError(errorMessage(cause));
+    } finally {
+      setDiscovering(false);
+    }
+  }
+
+  return (
+    <>
+      <section className="drawer-section">
+        <div className="drawer-section-head">
+          <h3>MCP 接入配置</h3>
+          <button type="button" className="text-button" onClick={() => onViewRoutes(mcp.name)}>
+            查看关联路由 →
+          </button>
+        </div>
+        <div className="kv-list">
+          <UpstreamConnectionDetails service={mcp} path={path} />
+          <div className="kv-row">
+            <span>上游 MCP 路径</span>
+            <strong className="mono">{path}</strong>
+          </div>
+          <UpstreamCredentialDetails service={mcp} />
+        </div>
+      </section>
+      <section className="drawer-section">
+        <div className="drawer-section-head">
+          <h3>可用工具</h3>
+          <button
+            type="button"
+            className="button small"
+            disabled={discovering}
+            onClick={() => void probeTools()}
+          >
+            <RefreshCw className={discovering ? 'spinning' : ''} />
+            {discovering ? '获取中…' : tools ? '刷新列表' : '获取工具列表'}
+          </button>
+        </div>
+        {discoverError ? (
+          <div className="notice error" role="alert">
+            {discoverError}
+          </div>
+        ) : (
+          tools &&
+          (tools.length > 0 ? (
+            <div className="curl-model-chips">
+              {tools.map((tool) => (
+                <span className="ns-chip" key={tool}>
+                  {tool}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="muted">此服务暂无可用工具。</p>
+          ))
+        )}
+      </section>
+    </>
+  );
+}
+
+function UpstreamConnectionDetails({
+  service,
+  path,
+}: {
+  service: AIBackend | MCPBackend;
+  path: string;
+}) {
+  const { backend, backendRef } = service;
+  const endpoints = backend?.endpoints ?? [];
+  return (
+    <>
+      <div className="kv-row">
+        <span>服务地址</span>
+        <strong className="mono">
+          {formatBaseURL(backend, path) || backendRef?.name || '未配置'}
+        </strong>
+      </div>
+      {backend && (
+        <div className="kv-row">
+          <span>TLS / SNI</span>
+          <strong className="mono">
+            {backend.tls
+              ? ['HTTPS · 系统 CA', backend.tls.sni].filter(Boolean).join(' · ')
+              : 'HTTP'}
+          </strong>
+        </div>
+      )}
+      {endpoints.length > 0 && (
+        <div className="kv-row">
+          <span>服务节点</span>
+          <strong className="mono">
+            {endpoints.map((ep) => `${ep.address}:${ep.port} (权重 ${ep.weight})`).join('、')}
+          </strong>
+        </div>
+      )}
+    </>
+  );
+}
+
+function UpstreamCredentialDetails({ service }: { service: AIBackend | MCPBackend }) {
+  const { credentialSummary, securityPolicy } = service;
+  const name = credentialSummary?.credentialName || securityPolicy?.apiKey.secretRef.name;
+  const state = credentialSummaryState(credentialSummary?.status);
+  const header = formatUpstreamAuthHeader(securityPolicy);
+
+  return (
+    <>
+      <div className="kv-row">
+        <span>服务凭据</span>
+        <strong>
+          {name ? (
+            <span className="inline-status">
+              <span title={name}>{credentialSummary?.credentialDisplayName || name}</span>
+              <span className={'badge ' + state.tone}>{state.label}</span>
+            </span>
+          ) : (
+            <span className="muted">未配置</span>
+          )}
+        </strong>
+      </div>
+      {header && (
+        <div className="kv-row">
+          <span>凭据注入方式</span>
+          <strong className="mono">{header}</strong>
+        </div>
+      )}
     </>
   );
 }
@@ -548,10 +648,10 @@ function MCPRouteDrawerBody({ namespace, route }: { namespace: string; route: MC
           </div>
           {route.backendRefs?.map((ref) => (
             <div className="kv-row" key={ref.name}>
-              <span>
-                <ResourceName namespace={namespace} kind="backends" name={ref.name} />
-              </span>
-              <strong className="mono">{ref.path ?? '/mcp'}</strong>
+              <span>MCP 服务</span>
+              <strong>
+                <ResourceName namespace={namespace} kind="mcp-backends" name={ref.name} />
+              </strong>
             </div>
           ))}
         </div>

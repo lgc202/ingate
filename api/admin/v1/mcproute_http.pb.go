@@ -19,7 +19,6 @@ const _ = http.SupportPackageIsVersion3
 
 const OperationMCPRouteServiceCreateMCPRoute = "/admin.v1.MCPRouteService/CreateMCPRoute"
 const OperationMCPRouteServiceDeleteMCPRoute = "/admin.v1.MCPRouteService/DeleteMCPRoute"
-const OperationMCPRouteServiceDiscoverMCPTools = "/admin.v1.MCPRouteService/DiscoverMCPTools"
 const OperationMCPRouteServiceGetMCPRoute = "/admin.v1.MCPRouteService/GetMCPRoute"
 const OperationMCPRouteServiceListMCPRoutes = "/admin.v1.MCPRouteService/ListMCPRoutes"
 const OperationMCPRouteServiceUpdateMCPRoute = "/admin.v1.MCPRouteService/UpdateMCPRoute"
@@ -29,8 +28,6 @@ type MCPRouteServiceHTTPServer interface {
 	CreateMCPRoute(context.Context, *CreateMCPRouteRequest) (*CreateMCPRouteReply, error)
 	// DeleteMCPRoute DeleteMCPRoute 删除指定路由。
 	DeleteMCPRoute(context.Context, *DeleteMCPRouteRequest) (*DeleteMCPRouteReply, error)
-	// DiscoverMCPTools DiscoverMCPTools 读取目标服务的工具目录，供配置路由授权时选择。
-	DiscoverMCPTools(context.Context, *DiscoverMCPToolsRequest) (*DiscoverMCPToolsReply, error)
 	// GetMCPRoute GetMCPRoute 读取指定路由。
 	GetMCPRoute(context.Context, *GetMCPRouteRequest) (*GetMCPRouteReply, error)
 	// ListMCPRoutes ListMCPRoutes 分页列出路由。
@@ -44,7 +41,6 @@ func RegisterMCPRouteServiceHTTPServer(s *http.Server, srv MCPRouteServiceHTTPSe
 	r.Handle("POST", "/api/admin/v1/namespaces/{namespace}/mcp-routes", _MCPRouteService_CreateMCPRoute0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/admin/v1/namespaces/{namespace}/mcp-routes/{name}", _MCPRouteService_GetMCPRoute0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/admin/v1/namespaces/{namespace}/mcp-routes", _MCPRouteService_ListMCPRoutes0_HTTP_Handler(srv))
-	r.Handle("POST", "/api/admin/v1/namespaces/{namespace}/backends/{backend_name}:discoverMCPTools", _MCPRouteService_DiscoverMCPTools0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/admin/v1/namespaces/{namespace}/mcp-routes/{name}", _MCPRouteService_UpdateMCPRoute0_HTTP_Handler(srv))
 	r.Handle("DELETE", "/api/admin/v1/namespaces/{namespace}/mcp-routes/{name}", _MCPRouteService_DeleteMCPRoute0_HTTP_Handler(srv))
 }
@@ -115,28 +111,6 @@ func _MCPRouteService_ListMCPRoutes0_HTTP_Handler(srv MCPRouteServiceHTTPServer)
 	}
 }
 
-func _MCPRouteService_DiscoverMCPTools0_HTTP_Handler(srv MCPRouteServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in DiscoverMCPToolsRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		if err := ctx.BindVars(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationMCPRouteServiceDiscoverMCPTools)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.DiscoverMCPTools(ctx, req.(*DiscoverMCPToolsRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*DiscoverMCPToolsReply)
-		return ctx.Result(200, reply)
-	}
-}
-
 func _MCPRouteService_UpdateMCPRoute0_HTTP_Handler(srv MCPRouteServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in UpdateMCPRouteRequest
@@ -186,8 +160,6 @@ type MCPRouteServiceHTTPClient interface {
 	CreateMCPRoute(ctx context.Context, req *CreateMCPRouteRequest, opts ...http.CallOption) (rsp *CreateMCPRouteReply, err error)
 	// DeleteMCPRoute DeleteMCPRoute 删除指定路由。
 	DeleteMCPRoute(ctx context.Context, req *DeleteMCPRouteRequest, opts ...http.CallOption) (rsp *DeleteMCPRouteReply, err error)
-	// DiscoverMCPTools DiscoverMCPTools 读取目标服务的工具目录，供配置路由授权时选择。
-	DiscoverMCPTools(ctx context.Context, req *DiscoverMCPToolsRequest, opts ...http.CallOption) (rsp *DiscoverMCPToolsReply, err error)
 	// GetMCPRoute GetMCPRoute 读取指定路由。
 	GetMCPRoute(ctx context.Context, req *GetMCPRouteRequest, opts ...http.CallOption) (rsp *GetMCPRouteReply, err error)
 	// ListMCPRoutes ListMCPRoutes 分页列出路由。
@@ -233,24 +205,6 @@ func (c *MCPRouteServiceHTTPClientImpl) DeleteMCPRoute(ctx context.Context, in *
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DiscoverMCPTools DiscoverMCPTools 读取目标服务的工具目录，供配置路由授权时选择。
-func (c *MCPRouteServiceHTTPClientImpl) DiscoverMCPTools(ctx context.Context, in *DiscoverMCPToolsRequest, opts ...http.CallOption) (*DiscoverMCPToolsReply, error) {
-	var out DiscoverMCPToolsReply
-	pattern := "/api/admin/v1/namespaces/{namespace}/backends/{backend_name}:discoverMCPTools"
-	path := http.BuildPath(pattern, in)
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.ContentType("application/protojson"),
-		http.Operation(OperationMCPRouteServiceDiscoverMCPTools),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

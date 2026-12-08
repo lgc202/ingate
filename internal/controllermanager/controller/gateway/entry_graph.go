@@ -195,6 +195,7 @@ func (s *compilationSource) fetchEntryBackends(ctx krt.HandlerContext, snapshot 
 		}
 	}
 
+	snapshot.aiBackendVersions = make(map[string]backendForwarding)
 	protocols := make(map[client.ObjectKey]bool)
 	for _, route := range snapshot.modelRoutes {
 		for _, rule := range route.rules {
@@ -205,18 +206,36 @@ func (s *compilationSource) fetchEntryBackends(ctx krt.HandlerContext, snapshot 
 	}
 
 	for key := range protocols {
+		name := path.Join(key.Namespace, key.Name)
 		bindings := krt.PartialFetch(ctx, s.bindings,
 			func(binding *modelBackendBinding) *modelBackendBinding { return binding },
-			sameProtocolBinding, krt.FilterKey(path.Join(key.Namespace, key.Name)))
+			func(a, b *modelBackendBinding) bool { return a.forwarding() == b.forwarding() },
+			krt.FilterKey(name))
+		snapshot.aiBackendVersions["model/"+name] = backendForwarding{}
 		for _, binding := range bindings {
 			snapshot.aiBackends = append(snapshot.aiBackends, binding)
+			snapshot.aiBackendVersions["model/"+name] = binding.forwarding()
 			networks[binding.backend.networkKey] = true
 		}
 	}
 
+	mcpServices := make(map[string]bool)
 	for _, route := range snapshot.mcpRoutes {
 		for _, ref := range route.refs {
-			networks[client.ObjectKey{Namespace: route.Namespace, Name: ref.Name}] = true
+			mcpServices[path.Join(route.Namespace, ref.Name)] = true
+		}
+	}
+
+	for name := range mcpServices {
+		bindings := krt.PartialFetch(ctx, s.mcpBindings,
+			func(binding *mcpBackendBinding) *mcpBackendBinding { return binding },
+			func(a, b *mcpBackendBinding) bool { return a.forwarding() == b.forwarding() },
+			krt.FilterKey(name))
+		snapshot.aiBackendVersions["mcp/"+name] = backendForwarding{}
+		for _, binding := range bindings {
+			snapshot.mcpBackends = append(snapshot.mcpBackends, binding)
+			snapshot.aiBackendVersions["mcp/"+name] = binding.forwarding()
+			networks[binding.backend.networkKey] = true
 		}
 	}
 
@@ -228,10 +247,6 @@ func (s *compilationSource) fetchEntryBackends(ctx krt.HandlerContext, snapshot 
 	}
 
 	return snapshot
-}
-
-func sameProtocolBinding(a, b *modelBackendBinding) bool {
-	return *a.backend == *b.backend && (a.network == nil) == (b.network == nil)
 }
 
 func sameNetworkPresence(a, b *networkBackend) bool {

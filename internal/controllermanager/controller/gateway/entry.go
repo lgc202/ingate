@@ -42,14 +42,15 @@ type routeAttachment struct {
 // entryTable 缓存单入口的路由结果；网络内容由 Backend 集合唯一拥有。
 // aiErr 只阻止 AI 发布，不影响该入口的普通 HTTP 路由。
 type entryTable struct {
-	entry        *listenerEntry
-	http         dataplane.Host
-	ai           aidataplane.Host
-	protocols    []aidataplane.Backend
-	httpNetworks []string
-	aiNetworks   []string
-	versions     map[string]compiledVersion
-	aiErr        error
+	entry             *listenerEntry
+	http              dataplane.Host
+	ai                aidataplane.Host
+	protocols         []aidataplane.Backend
+	httpNetworks      []string
+	aiNetworks        []string
+	versions          map[string]compiledVersion
+	aiBackendVersions map[string]backendForwarding
+	aiErr             error
 }
 
 // compiledVersion 标识入口表实际使用的匹配结果，不是 API Server 的资源版本。
@@ -58,6 +59,13 @@ type compiledVersion struct {
 	http  *httpRoute
 	model *modelRoute
 	mcp   *mcpRoute
+}
+
+// backendForwarding 只保留影响入口编译的服务字段，凭据和网络端点有独立发布边界。
+type backendForwarding struct {
+	networkKey client.ObjectKey
+	schema     aidataplane.APISchema
+	path       string
 }
 
 func selectGatewayEntries(gateways []*gatewayv1alpha1.Gateway) *gatewaySelection {
@@ -197,9 +205,10 @@ func compileEntryTable(entry *listenerEntry, snapshot resources) *entryTable {
 	http := compileHTTPListeners(resolved)
 	// entry 已经通过集中裁决，其单入口视图必然产生一个 Listener 和 Host。
 	table := &entryTable{
-		entry:    entry,
-		http:     http[0].Hosts[0],
-		versions: make(map[string]compiledVersion),
+		entry:             entry,
+		http:              http[0].Hosts[0],
+		versions:          make(map[string]compiledVersion),
+		aiBackendVersions: snapshot.aiBackendVersions,
 	}
 	for _, backend := range resolved.backends {
 		table.httpNetworks = append(table.httpNetworks, backend.ResourceName())

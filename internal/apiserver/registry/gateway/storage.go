@@ -10,11 +10,11 @@ import (
 
 	aibackendstorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/aibackend"
 	backendstorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/backend"
-	backendsecuritypolicystorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/backendsecuritypolicy"
 	consumerstorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/consumer"
 	consumerkeystorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/consumerkey"
 	gatewaystorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/gateway"
 	routestorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/httproute"
+	mcpbackendstorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/mcpbackend"
 	mcproutestorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/mcproute"
 	modelroutestorage "github.com/lgc202/ingate/internal/apiserver/registry/gateway/modelroute"
 )
@@ -73,7 +73,7 @@ func NewStorage(
 		return nil, fmt.Errorf("create MCPRoute REST storage: %w", err)
 	}
 
-	policyREST, policyStatusREST, err := backendsecuritypolicystorage.NewREST(scheme, optionsGetter)
+	mcpBackendREST, mcpBackendStatusREST, err := mcpbackendstorage.NewREST(scheme, optionsGetter)
 	if err != nil {
 		mcpRouteREST.Destroy()
 		modelRouteREST.Destroy()
@@ -82,12 +82,12 @@ func NewStorage(
 		routeREST.Destroy()
 		gatewayREST.Destroy()
 
-		return nil, fmt.Errorf("create BackendSecurityPolicy REST storage: %w", err)
+		return nil, fmt.Errorf("create MCPBackend REST storage: %w", err)
 	}
 
 	consumerKeyREST, err := consumerkeystorage.NewREST(scheme, optionsGetter)
 	if err != nil {
-		policyREST.Destroy()
+		mcpBackendREST.Destroy()
 		mcpRouteREST.Destroy()
 		modelRouteREST.Destroy()
 		aiBackendREST.Destroy()
@@ -101,7 +101,7 @@ func NewStorage(
 	consumerREST, err := consumerstorage.NewREST(scheme, optionsGetter)
 	if err != nil {
 		consumerKeyREST.Destroy()
-		policyREST.Destroy()
+		mcpBackendREST.Destroy()
 		mcpRouteREST.Destroy()
 		modelRouteREST.Destroy()
 		aiBackendREST.Destroy()
@@ -113,21 +113,21 @@ func NewStorage(
 	}
 
 	return map[string]rest.Storage{
-		"gateways":                       gatewayREST,
-		"gateways/status":                statusREST,
-		"httproutes":                     routeREST,
-		"httproutes/status":              routeStatusREST,
-		"backends":                       backendREST,
-		"backends/status":                backendStatusREST,
-		"aibackends":                     aiBackendREST,
-		"aibackends/status":              aiBackendStatusREST,
-		"modelroutes":                    modelRouteREST,
-		"modelroutes/status":             modelRouteStatusREST,
-		"mcproutes":                      mcpRouteREST,
-		"mcproutes/status":               mcpRouteStatusREST,
-		"backendsecuritypolicies":        policyREST,
-		"backendsecuritypolicies/status": policyStatusREST,
-		"consumerkeys":                   consumerKeyREST,
-		"consumers":                      consumerREST,
+		"gateways":           gatewayREST,
+		"gateways/status":    statusREST,
+		"httproutes":         routeREST,
+		"httproutes/status":  routeStatusREST,
+		"backends":           backendREST,
+		"backends/status":    backendStatusREST,
+		"aibackends":         aiBackendREST,
+		"aibackends/status":  aiBackendStatusREST,
+		"modelroutes":        modelRouteREST,
+		"modelroutes/status": modelRouteStatusREST,
+		"mcproutes":          mcpRouteREST,
+		"mcproutes/status":   mcpRouteStatusREST,
+		"mcpbackends":        mcpBackendREST,
+		"mcpbackends/status": mcpBackendStatusREST,
+		"consumerkeys":       consumerKeyREST,
+		"consumers":          consumerREST,
 	}, nil
 }

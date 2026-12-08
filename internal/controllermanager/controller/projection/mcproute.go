@@ -106,18 +106,15 @@ func (r *MCPRouteReconciler) syncAll(ctx context.Context) error {
 }
 
 func mcpRouteToMySQL(route *gatewayv1alpha1.MCPRoute) mysql.MCPRoute {
-	// API Server 已保证单个后端并默认两端路径；投影只转换保存结果。
-	ref := route.Spec.BackendRefs[0]
-
+	// API Server 已保证单个后端并默认入口路径。
 	result := mysql.MCPRoute{
-		Namespace:   route.Namespace,
-		Name:        route.Name,
-		DisplayName: route.Spec.DisplayName,
-		Path:        *route.Spec.Path,
-		BackendName: ref.Name,
-		BackendPath: *ref.Path,
-		Version:     route.ResourceVersion,
-		CreatedAt:   route.CreationTimestamp.UTC(),
+		Namespace:      route.Namespace,
+		Name:           route.Name,
+		DisplayName:    route.Spec.DisplayName,
+		Path:           *route.Spec.Path,
+		MCPBackendName: route.Spec.BackendRefs[0].Name,
+		Version:        route.ResourceVersion,
+		CreatedAt:      route.CreationTimestamp.UTC(),
 	}
 	for _, parent := range route.Spec.ParentRefs {
 		result.Parents = append(result.Parents, mysql.MCPRouteParent{

@@ -19,6 +19,19 @@ func TestValidateAIBackend(t *testing.T) {
 	}{
 		{name: "valid with unresolved reference", mutate: func(*gateway.AIBackend) {}},
 		{
+			name:   "valid with unresolved Secret",
+			mutate: func(b *gateway.AIBackend) { b.Spec.SecurityPolicy = validUpstreamSecurityPolicy() },
+		},
+		{
+			name: "invalid security policy",
+			mutate: func(b *gateway.AIBackend) {
+				b.Spec.SecurityPolicy = validUpstreamSecurityPolicy()
+				b.Spec.SecurityPolicy.APIKey.SecretRef.Name = "team/key"
+			},
+			wantField: "spec.securityPolicy.apiKey.secretRef.name",
+			wantType:  field.ErrorTypeInvalid,
+		},
+		{
 			name:      "empty name",
 			mutate:    func(b *gateway.AIBackend) { b.Name = "" },
 			wantField: "metadata.name",
@@ -72,6 +85,7 @@ func TestValidateAIBackend(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			backend := validAIBackend()
 			tt.mutate(backend)
+
 			errs := ValidateAIBackend(backend)
 			if tt.wantField == "" {
 				if len(errs) != 0 {

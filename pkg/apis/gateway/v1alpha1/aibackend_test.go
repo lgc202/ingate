@@ -6,6 +6,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
 
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
@@ -61,6 +62,13 @@ func TestAIBackendConversion(t *testing.T) {
 			DisplayName: "模型服务",
 			BackendRef:  BackendReference{Name: "model-network"},
 			Schema:      APISchema{Name: APISchemaOpenAI, Prefix: "compatibility/v1"},
+			SecurityPolicy: &UpstreamSecurityPolicy{
+				Type: UpstreamSecurityPolicyTypeAPIKey,
+				APIKey: &UpstreamAPIKeyAuth{
+					SecretRef: LocalSecretReference{Name: "provider-key"},
+					Header:    "X-API-Key", Prefix: ptr.To(""),
+				},
+			},
 		},
 		Status: AIBackendStatus{Conditions: []metav1.Condition{{Type: "ResolvedRefs", ObservedGeneration: 3}}},
 	}
@@ -73,6 +81,13 @@ func TestAIBackendConversion(t *testing.T) {
 		DisplayName: "模型服务",
 		BackendRef:  gateway.BackendReference{Name: "model-network"},
 		Schema:      gateway.APISchema{Name: gateway.APISchemaOpenAI, Prefix: "compatibility/v1"},
+		SecurityPolicy: &gateway.UpstreamSecurityPolicy{
+			Type: gateway.UpstreamSecurityPolicyTypeAPIKey,
+			APIKey: &gateway.UpstreamAPIKeyAuth{
+				SecretRef: gateway.LocalSecretReference{Name: "provider-key"},
+				Header:    "X-API-Key", Prefix: ptr.To(""),
+			},
+		},
 	}
 	if diff := cmp.Diff(wantSpec, internal.Spec); diff != "" {
 		t.Errorf("Scheme.Convert(AIBackend, internal).Spec mismatch (-want +got):\n%s", diff)

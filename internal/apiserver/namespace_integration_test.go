@@ -43,7 +43,7 @@ func TestGatewayDiscoveryNamespaceScope(t *testing.T) {
 		"aibackends": true, "aibackends/status": true,
 		"modelroutes": true, "modelroutes/status": true,
 		"mcproutes": true, "mcproutes/status": true,
-		"backendsecuritypolicies": true, "backendsecuritypolicies/status": true,
+		"mcpbackends": true, "mcpbackends/status": true,
 		"consumerkeys": true, "consumers": true,
 	}
 	if diff := cmp.Diff(want, scopes); diff != "" {

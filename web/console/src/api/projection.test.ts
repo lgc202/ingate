@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { projectionMatches, waitForProjection } from './projection.ts';
 import { APIError } from './client.ts';
-import type { Gateway, Backend, HTTPRoute } from '../domain/resources.ts';
+import type { Gateway, Backend, HTTPRoute, UpstreamSecurityPolicy } from '../domain/resources.ts';
 
 const saved: Gateway = {
   name: 'edge',
@@ -115,4 +115,46 @@ test('比较配置而不是解析版本，忽略投影的端点排序但不能�
     false,
   );
   assert.equal(backend.endpoints![0].address, 'b.example', '不修改原始保存结果');
+});
+
+test('上游服务投影核对内联认证和 MCP 路径，忽略只读摘要', () => {
+  const policy: UpstreamSecurityPolicy = {
+    type: 'APIKey',
+    apiKey: { secretRef: { name: 'key' }, header: 'Authorization', prefix: '' },
+  };
+  const { listeners: _, ...identity } = saved;
+  const before = {
+    ...identity,
+    backendRef: { name: 'network' },
+    securityPolicy: policy,
+    path: '/mcp/',
+    schema: { name: 'OpenAI' as const, prefix: '/v1' },
+  };
+  const current = {
+    ...before,
+    version: 'status-only',
+    backend: { ...identity, name: 'network' },
+    credentialSummary: { credentialName: 'key', status: 'INVALID_REF' as const },
+  };
+
+  for (const kind of ['ai-backends', 'mcp-backends'] as const) {
+    assert.equal(projectionMatches(kind, current, before), true);
+    assert.equal(projectionMatches(kind, { ...current, securityPolicy: null }, before), false);
+    assert.equal(
+      projectionMatches(
+        kind,
+        {
+          ...current,
+          securityPolicy: { ...policy, apiKey: { ...policy.apiKey, prefix: undefined } },
+        },
+        before,
+      ),
+      false,
+    );
+  }
+  assert.equal(projectionMatches('mcp-backends', { ...current, path: '/mcp' }, before), false);
+  assert.equal(
+    projectionMatches('mcp-backends', { ...current, path: undefined }, { ...before, path: '/mcp' }),
+    true,
+  );
 });

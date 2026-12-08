@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"istio.io/istio/pkg/kube/krt"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
@@ -24,7 +25,10 @@ type publication struct {
 	tables               []*entryTable
 	statuses             []*httpRouteStatus
 	networks             map[string]*networkBackend
-	authentications      map[string]*modelAuthentication
+	authentications      map[string]*backendAuthentication
+	mcpAuthentications   map[string]*backendAuthentication
+	modelStatuses        []backendStatus
+	mcpStatuses          []backendStatus
 	authenticationErr    error
 	consumerKeys         []*compiledConsumerKey
 	certificates         map[string]*dataplane.ListenerTLSSettings
@@ -68,9 +72,67 @@ func (s *compilationSource) readPublication() publication {
 
 	p.err = s.checkEntryVersions(p)
 	p.certificates, p.nextCertificateCheck = s.readListenerCertificates(p.tables, time.Now())
-	p.authentications, p.authenticationErr = s.readAuthentications()
+	p.authenticationErr = s.readBackendDependencies(&p)
 
 	return p
+}
+
+// readBackendDependencies 校验认证与入口表各自使用的 AI 服务依赖，不影响普通 HTTP 发布。
+func (s *compilationSource) readBackendDependencies(p *publication) error {
+	p.authentications = make(map[string]*backendAuthentication)
+	p.mcpAuthentications = make(map[string]*backendAuthentication)
+	forwarding := make(map[string]backendForwarding)
+	secrets := make(map[string]*credentialSecret)
+	for _, backend := range s.aiBackends.projected.List() {
+		if backend.deleting {
+			continue
+		}
+
+		name := backend.ResourceName()
+		auth, err := s.currentAuthentication(s.authentications.GetKey(name), backend.securityPolicy, secrets)
+		if err != nil {
+			return err
+		}
+
+		network := p.activeNetwork(backend.networkKey)
+		p.authentications[name] = auth
+		binding := modelBackendBinding{backend: backend, network: network}
+		forwarding["model/"+name] = binding.forwarding()
+		p.modelStatuses = append(p.modelStatuses, backendStatus{
+			key: backend.key, uid: backend.uid, condition: resolvedBackendRefs(backend.generation, network, auth),
+		})
+	}
+
+	for _, backend := range s.mcpBackends.projected.List() {
+		if backend.deleting {
+			continue
+		}
+
+		name := backend.ResourceName()
+		auth, err := s.currentAuthentication(s.mcpAuthentications.GetKey(name), backend.securityPolicy, secrets)
+		if err != nil {
+			return err
+		}
+
+		network := p.activeNetwork(backend.networkKey)
+		p.mcpAuthentications[name] = auth
+		binding := mcpBackendBinding{backend: backend, network: network}
+		forwarding["mcp/"+name] = binding.forwarding()
+		p.mcpStatuses = append(p.mcpStatuses, backendStatus{
+			key: backend.key, uid: backend.uid, condition: resolvedBackendRefs(backend.generation, network, auth),
+		})
+	}
+
+	// 路由表与认证组合发布。配置变更时，不能把新凭据配给旧网络目标。
+	for _, table := range p.tables {
+		for name, compiled := range table.aiBackendVersions {
+			if compiled != forwarding[name] {
+				return errCompilationPending
+			}
+		}
+	}
+
+	return nil
 }
 
 // checkEntryVersions 防止异步的裁决、附着和聚合混成半新半旧的候选。
@@ -221,6 +283,15 @@ func (s *compilationSource) readListenerCertificates(
 	return certificates, nextCheck
 }
 
+func (p publication) activeNetwork(key client.ObjectKey) *networkBackend {
+	backend := p.networks[path.Join(key.Namespace, key.Name)]
+	if backend == nil || backend.deleting {
+		return nil
+	}
+
+	return backend
+}
+
 func (p publication) httpConfig() (dataplane.Config, error) {
 	if p.err != nil {
 		return dataplane.Config{}, p.err
@@ -269,6 +340,10 @@ func (p publication) httpConfig() (dataplane.Config, error) {
 func (p publication) aiConfig() (aidataplane.Config, error) {
 	if p.err != nil {
 		return aidataplane.Config{}, p.err
+	}
+
+	if p.authenticationErr != nil {
+		return aidataplane.Config{}, p.authenticationErr
 	}
 
 	config := aidataplane.Config{

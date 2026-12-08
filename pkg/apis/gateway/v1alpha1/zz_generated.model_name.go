@@ -51,31 +51,6 @@ func (in BackendReference) OpenAPIModelName() string {
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
-func (in BackendSecurityPolicy) OpenAPIModelName() string {
-	return "io.ingate.pkg.apis.gateway.v1alpha1.BackendSecurityPolicy"
-}
-
-// OpenAPIModelName returns the OpenAPI model name for this type.
-func (in BackendSecurityPolicyAPIKey) OpenAPIModelName() string {
-	return "io.ingate.pkg.apis.gateway.v1alpha1.BackendSecurityPolicyAPIKey"
-}
-
-// OpenAPIModelName returns the OpenAPI model name for this type.
-func (in BackendSecurityPolicyList) OpenAPIModelName() string {
-	return "io.ingate.pkg.apis.gateway.v1alpha1.BackendSecurityPolicyList"
-}
-
-// OpenAPIModelName returns the OpenAPI model name for this type.
-func (in BackendSecurityPolicySpec) OpenAPIModelName() string {
-	return "io.ingate.pkg.apis.gateway.v1alpha1.BackendSecurityPolicySpec"
-}
-
-// OpenAPIModelName returns the OpenAPI model name for this type.
-func (in BackendSecurityPolicyStatus) OpenAPIModelName() string {
-	return "io.ingate.pkg.apis.gateway.v1alpha1.BackendSecurityPolicyStatus"
-}
-
-// OpenAPIModelName returns the OpenAPI model name for this type.
 func (in BackendSpec) OpenAPIModelName() string {
 	return "io.ingate.pkg.apis.gateway.v1alpha1.BackendSpec"
 }
@@ -191,18 +166,33 @@ func (in ListenerTLSConfig) OpenAPIModelName() string {
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
-func (in LocalPolicyTargetReference) OpenAPIModelName() string {
-	return "io.ingate.pkg.apis.gateway.v1alpha1.LocalPolicyTargetReference"
-}
-
-// OpenAPIModelName returns the OpenAPI model name for this type.
 func (in LocalSecretReference) OpenAPIModelName() string {
 	return "io.ingate.pkg.apis.gateway.v1alpha1.LocalSecretReference"
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
+func (in MCPBackend) OpenAPIModelName() string {
+	return "io.ingate.pkg.apis.gateway.v1alpha1.MCPBackend"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in MCPBackendList) OpenAPIModelName() string {
+	return "io.ingate.pkg.apis.gateway.v1alpha1.MCPBackendList"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
 func (in MCPBackendReference) OpenAPIModelName() string {
 	return "io.ingate.pkg.apis.gateway.v1alpha1.MCPBackendReference"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in MCPBackendSpec) OpenAPIModelName() string {
+	return "io.ingate.pkg.apis.gateway.v1alpha1.MCPBackendSpec"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in MCPBackendStatus) OpenAPIModelName() string {
+	return "io.ingate.pkg.apis.gateway.v1alpha1.MCPBackendStatus"
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
@@ -293,4 +283,14 @@ func (in RouteParentStatus) OpenAPIModelName() string {
 // OpenAPIModelName returns the OpenAPI model name for this type.
 func (in SecretObjectReference) OpenAPIModelName() string {
 	return "io.ingate.pkg.apis.gateway.v1alpha1.SecretObjectReference"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in UpstreamAPIKeyAuth) OpenAPIModelName() string {
+	return "io.ingate.pkg.apis.gateway.v1alpha1.UpstreamAPIKeyAuth"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in UpstreamSecurityPolicy) OpenAPIModelName() string {
+	return "io.ingate.pkg.apis.gateway.v1alpha1.UpstreamSecurityPolicy"
 }

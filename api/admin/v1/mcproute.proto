@@ -30,14 +30,6 @@ service MCPRouteService {
     option (google.api.http) = {get: "/api/admin/v1/namespaces/{namespace}/mcp-routes"};
   }
 
-  // DiscoverMCPTools 读取目标服务的工具目录，供配置路由授权时选择。
-  rpc DiscoverMCPTools(DiscoverMCPToolsRequest) returns (DiscoverMCPToolsReply) {
-    option (google.api.http) = {
-      post: "/api/admin/v1/namespaces/{namespace}/backends/{backend_name}:discoverMCPTools"
-      body: "*"
-    };
-  }
-
   // UpdateMCPRoute 完整替换路由的可编辑配置。
   rpc UpdateMCPRoute(UpdateMCPRouteRequest) returns (UpdateMCPRouteReply) {
     option (google.api.http) = {
@@ -60,7 +52,7 @@ message CreateMCPRouteRequest {
   repeated ParentReference parent_refs = 2 [(buf.validate.field).repeated = {min_items: 1, max_items: 16}];
   // path 是入口绝对路径；省略时由 API Server 默认 /mcp，显式空值无效。
   optional string path = 3 [(buf.validate.field).string = {min_len: 1, max_len: 1024}];
-  // backend_refs 首版只接受一个网络 Backend。
+  // backend_refs 首版只接受一个 MCPBackend。
   repeated MCPBackendReference backend_refs = 4 [(buf.validate.field).repeated = {min_items: 1, max_items: 1}];
   // namespace 是本次操作的目标命名空间，必须显式指定。
   string namespace = 5 [(buf.validate.field).string = {
@@ -112,7 +104,7 @@ message ListMCPRoutesRequest {
     max_len: 63
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
   }];
-  // backend_name 精确筛选引用了指定稳定 Backend 名称的路由。
+  // backend_name 精确筛选引用了指定稳定 MCPBackend 名称的路由。
   string backend_name = 6;
 }
 
@@ -122,26 +114,6 @@ message ListMCPRoutesReply {
   repeated MCPRoute routes = 1;
   // total_count 是查询模型中的资源总数。
   int64 total_count = 2;
-}
-
-// DiscoverMCPToolsRequest 引用同命名空间的网络 Backend，并指定上游 MCP 路径。
-message DiscoverMCPToolsRequest {
-  string namespace = 1 [(buf.validate.field).string = {
-    min_len: 1
-    max_len: 63
-    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
-  }];
-  string backend_name = 2 [(buf.validate.field).string = {
-    min_len: 1
-    max_len: 253
-    pattern: "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
-  }];
-  optional string path = 3 [(buf.validate.field).string = {min_len: 1, max_len: 1024}];
-}
-
-// DiscoverMCPToolsReply 包含可用于授权的上游工具名。
-message DiscoverMCPToolsReply {
-  repeated string tool_names = 1;
 }
 
 // UpdateMCPRouteRequest 表示完整替换路由的可编辑配置。
@@ -154,7 +126,7 @@ message UpdateMCPRouteRequest {
   repeated ParentReference parent_refs = 3 [(buf.validate.field).repeated = {min_items: 1, max_items: 16}];
   // path 是入口绝对路径；完整 PUT 省略时重置为默认 /mcp。
   optional string path = 4 [(buf.validate.field).string = {min_len: 1, max_len: 1024}];
-  // backend_refs 首版只接受一个网络 Backend。
+  // backend_refs 首版只接受一个 MCPBackend。
   repeated MCPBackendReference backend_refs = 5 [(buf.validate.field).repeated = {min_items: 1, max_items: 1}];
   // display_name 是可修改且允许重复的展示名称，不改变资源引用。
   string display_name = 6;
@@ -197,7 +169,7 @@ message MCPRoute {
   repeated ParentReference parent_refs = 2 [(buf.validate.field).repeated = {min_items: 1, max_items: 16}];
   // path 是入口绝对路径。
   optional string path = 3;
-  // backend_refs 是单个网络 Backend 的引用及路径。
+  // backend_refs 引用同一命名空间内的一个 MCPBackend。
   repeated MCPBackendReference backend_refs = 4;
   // create_time 是资源的创建时间。
   google.protobuf.Timestamp create_time = 5;
@@ -239,10 +211,15 @@ message MCPRouteGrant {
   }];
 }
 
-// MCPBackendReference 引用同一命名空间的网络 Backend，并声明上游 MCP 路径。
+// MCPBackendReference 引用同一命名空间的 MCPBackend。
 message MCPBackendReference {
-  // name 是 Backend 的稳定名称，不要求引用已存在。
-  string name = 1 [(buf.validate.field).string.min_len = 1];
-  // path 省略时由 API Server 默认 /mcp，显式路径和尾斜杠原样保留。
-  optional string path = 2 [(buf.validate.field).string = {min_len: 1, max_len: 1024}];
+  reserved 2;
+  reserved "path";
+
+  // name 是 MCPBackend 的稳定名称，不要求引用已存在。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 253
+    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+  }];
 }

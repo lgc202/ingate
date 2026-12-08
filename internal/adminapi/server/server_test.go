@@ -23,11 +23,11 @@ import (
 	"github.com/lgc202/ingate/internal/adminapi/server"
 	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
 	backendservice "github.com/lgc202/ingate/internal/adminapi/service/backend"
-	backendsecuritypolicyservice "github.com/lgc202/ingate/internal/adminapi/service/backendsecuritypolicy"
 	consumerservice "github.com/lgc202/ingate/internal/adminapi/service/consumer"
 	consumerkeyservice "github.com/lgc202/ingate/internal/adminapi/service/consumerkey"
 	gatewayservice "github.com/lgc202/ingate/internal/adminapi/service/gateway"
 	routeservice "github.com/lgc202/ingate/internal/adminapi/service/httproute"
+	mcpbackendservice "github.com/lgc202/ingate/internal/adminapi/service/mcpbackend"
 	mcprouteservice "github.com/lgc202/ingate/internal/adminapi/service/mcproute"
 	modelrouteservice "github.com/lgc202/ingate/internal/adminapi/service/modelroute"
 	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
@@ -187,7 +187,7 @@ func TestAdminAPIAuthenticationSelection(t *testing.T) {
 	for _, path := range []string{
 		"/api/admin/v1/namespaces/team-a/http-routes",
 		"/api/admin/v1/namespaces/team-a/backends",
-		"/api/admin/v1/namespaces/team-a/backends/tools:discoverMCPTools",
+		"/api/admin/v1/namespaces/team-a/mcp-backends/tools:discoverTools",
 	} {
 		response = requestResource(httpServer, http.MethodPost, path, `{}`)
 		if response.Code != http.StatusUnauthorized {
@@ -256,25 +256,36 @@ func newTestServersWithHandlers(
 	credential *handler.CredentialHandler,
 	accessLog *handler.AccessLogHandler,
 ) (*kratoshttp.Server, *kratosgrpc.Server, *clientfake.Clientset) {
+	credentials := repository.NewCredential(corefake.NewSimpleClientset().CoreV1(), metadatafake.NewSimpleMetadataClient(runtime.NewScheme()))
+	return newTestServersWithUpstreamCredentials(authentication, store, namespace, credential, accessLog, credentials)
+}
+
+func newTestServersWithUpstreamCredentials(
+	authentication kratosmiddleware.Middleware,
+	store *mysqlstore.Store,
+	namespace *handler.NamespaceHandler,
+	credential *handler.CredentialHandler,
+	accessLog *handler.AccessLogHandler,
+	credentials *repository.Credential,
+) (*kratoshttp.Server, *kratosgrpc.Server, *clientfake.Clientset) {
 	client := clientfake.NewSimpleClientset()
 	gateways := repository.NewGateway(client.GatewayV1alpha1(), store)
 	routes := repository.NewHTTPRoute(client.GatewayV1alpha1(), store)
 	backends := repository.NewBackend(client.GatewayV1alpha1(), store)
 	aiBackends := repository.NewAIBackend(client.GatewayV1alpha1(), store)
 	modelRoutes := repository.NewModelRoute(client.GatewayV1alpha1(), store)
+	mcpBackends := repository.NewMCPBackend(client.GatewayV1alpha1(), store)
 	mcpRoutes := repository.NewMCPRoute(client.GatewayV1alpha1(), store)
-	policies := repository.NewBackendSecurityPolicy(client.GatewayV1alpha1())
-	credentials := repository.NewCredential(corefake.NewSimpleClientset().CoreV1(), metadatafake.NewSimpleMetadataClient(runtime.NewScheme()))
 	consumerKeys := repository.NewConsumerKey(client.GatewayV1alpha1())
 	consumers := repository.NewConsumer(client.GatewayV1alpha1())
 
 	gatewayHandler := handler.NewGateway(gatewayservice.New(gateways))
 	routeHandler := handler.NewHTTPRoute(routeservice.New(routes))
 	backendHandler := handler.NewBackend(backendservice.New(backends))
-	aiBackendHandler := handler.NewAIBackend(aibackendservice.New(aiBackends, backends, policies, credentials))
+	aiBackendHandler := handler.NewAIBackend(aibackendservice.New(aiBackends, backends, credentials))
 	modelRouteHandler := handler.NewModelRoute(modelrouteservice.New(modelRoutes))
-	mcpRouteHandler := handler.NewMCPRoute(mcprouteservice.New(mcpRoutes, backends))
-	policyHandler := handler.NewBackendSecurityPolicy(backendsecuritypolicyservice.New(policies))
+	mcpBackendHandler := handler.NewMCPBackend(mcpbackendservice.New(mcpBackends, backends, credentials))
+	mcpRouteHandler := handler.NewMCPRoute(mcprouteservice.New(mcpRoutes))
 	consumerHandler := handler.NewConsumer(consumerservice.New(consumers))
 	consumerKeyHandler := handler.NewConsumerKey(consumerkeyservice.New(consumerKeys, consumers))
 
@@ -290,19 +301,19 @@ func newTestServersWithHandlers(
 	}
 
 	handlers := server.Handlers{
-		AccessLog:             accessLog,
-		Gateway:               gatewayHandler,
-		HTTPRoute:             routeHandler,
-		Backend:               backendHandler,
-		AIBackend:             aiBackendHandler,
-		ModelRoute:            modelRouteHandler,
-		MCPRoute:              mcpRouteHandler,
-		Account:               handler.NewAccount(nil),
-		Namespace:             namespace,
-		Credential:            credential,
-		ConsumerKey:           consumerKeyHandler,
-		Consumer:              consumerHandler,
-		BackendSecurityPolicy: policyHandler,
+		AccessLog:   accessLog,
+		Gateway:     gatewayHandler,
+		HTTPRoute:   routeHandler,
+		Backend:     backendHandler,
+		AIBackend:   aiBackendHandler,
+		ModelRoute:  modelRouteHandler,
+		MCPBackend:  mcpBackendHandler,
+		MCPRoute:    mcpRouteHandler,
+		Account:     handler.NewAccount(nil),
+		Namespace:   namespace,
+		Credential:  credential,
+		ConsumerKey: consumerKeyHandler,
+		Consumer:    consumerHandler,
 	}
 	chain := server.NewMiddlewareChain(slog.New(slog.NewTextHandler(io.Discard, nil)), authentication)
 	httpServer, grpcServer := server.New(config, handlers, chain)
