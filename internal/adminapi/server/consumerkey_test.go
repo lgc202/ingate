@@ -75,6 +75,10 @@ func TestConsumerKeyHTTPAndGRPCLifecycle(t *testing.T) {
 		t.Fatalf("POST /consumer-keys status = %d, body = %s, want 200", createResp.Code, createResp.Body.String())
 	}
 
+	if got := createResp.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("CreateConsumerKey() Cache-Control = %q, want no-store", got)
+	}
+
 	var createdPayload struct {
 		ConsumerKey struct {
 			Namespace    string `json:"namespace"`
@@ -310,5 +314,30 @@ func TestConsumerKeyCannotBeIssuedToTerminatingConsumer(t *testing.T) {
 	})
 	if status.Code(err) != codes.NotFound {
 		t.Errorf("CreateConsumerKey(terminating owner) code = %v, want NotFound", status.Code(err))
+	}
+}
+
+func TestConsumerKeyGRPCRejectsInvalidTimestamp(t *testing.T) {
+	_, grpcServer, apiClient := newTestServers()
+	conn := connectTestGRPCServer(t, grpcServer)
+	client := adminv1.NewConsumerKeyServiceClient(conn)
+	expires := &timestamppb.Timestamp{Seconds: 1, Nanos: 1_000_000_000}
+
+	_, err := client.CreateConsumerKey(t.Context(), &adminv1.CreateConsumerKeyRequest{
+		Namespace: "team-a", DisplayName: "key", ConsumerName: "consumer", ExpiresAt: expires,
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("CreateConsumerKey(invalid expiration) error = %v, want InvalidArgument", err)
+	}
+
+	_, err = client.UpdateConsumerKey(t.Context(), &adminv1.UpdateConsumerKeyRequest{
+		Namespace: "team-a", Name: "key", Version: "1", DisplayName: "key", ExpiresAt: expires,
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("UpdateConsumerKey(invalid expiration) error = %v, want InvalidArgument", err)
+	}
+
+	if got := apiClient.Actions(); len(got) != 0 {
+		t.Errorf("invalid timestamp caused API actions: %v", got)
 	}
 }

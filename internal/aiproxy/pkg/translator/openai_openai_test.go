@@ -28,7 +28,7 @@ func TestTranslateOpenAIToOpenAIPreservesFields(t *testing.T) {
 	want := decodeRequest(t, body)
 	want["model"] = "code-v2"
 
-	encoded, err := translator.TranslateOpenAIToOpenAI(body, "code-v2")
+	encoded, err := translator.TranslateOpenAIToOpenAI(body, request, "code-v2")
 	if err != nil {
 		t.Fatalf("TranslateOpenAIToOpenAI(code-v2) error = %v", err)
 	}
@@ -43,7 +43,7 @@ func TestTranslateOpenAIToOpenAIPreservesFields(t *testing.T) {
 
 	want["model"] = "other\"\\模型"
 
-	other, err := translator.TranslateOpenAIToOpenAI(body, "other\"\\模型")
+	other, err := translator.TranslateOpenAIToOpenAI(body, request, "other\"\\模型")
 	if err != nil {
 		t.Fatalf("TranslateOpenAIToOpenAI(escaped model) error = %v", err)
 	}
@@ -53,10 +53,11 @@ func TestTranslateOpenAIToOpenAIPreservesFields(t *testing.T) {
 	}
 }
 
-func TestTranslateOpenAIToOpenAIOwnsResult(t *testing.T) {
+func TestTranslateOpenAIToOpenAIReusesBodyOnlyIfUnchanged(t *testing.T) {
 	body := []byte(" { \"model\" : \"coding\", \"messages\" : [] }\n")
 	original := bytes.Clone(body)
-	if _, err := endpointspec.ParseChatCompletions(body); err != nil {
+	request, err := endpointspec.ParseChatCompletions(body)
+	if err != nil {
 		t.Fatalf("ParseChatCompletions(valid body) error = %v", err)
 	}
 
@@ -66,7 +67,7 @@ func TestTranslateOpenAIToOpenAIOwnsResult(t *testing.T) {
 			want["model"] = override
 		}
 
-		encoded, err := translator.TranslateOpenAIToOpenAI(body, override)
+		encoded, err := translator.TranslateOpenAIToOpenAI(body, request, override)
 		if err != nil {
 			t.Fatalf("TranslateOpenAIToOpenAI(%q) error = %v", override, err)
 		}
@@ -75,8 +76,12 @@ func TestTranslateOpenAIToOpenAIOwnsResult(t *testing.T) {
 			t.Errorf("TranslateOpenAIToOpenAI(%q) mismatch (-want +got):\n%s", override, diff)
 		}
 
-		if (override == "" || override == "coding") && !bytes.Equal(encoded, original) {
-			t.Errorf("TranslateOpenAIToOpenAI(%q) = %q, want original bytes %q", override, encoded, original)
+		if override == "" || override == "coding" {
+			if !bytes.Equal(encoded, original) || &encoded[0] != &body[0] {
+				t.Errorf("TranslateOpenAIToOpenAI(%q) did not reuse the original body", override)
+			}
+
+			continue
 		}
 
 		if !bytes.Equal(body, original) {
@@ -94,7 +99,7 @@ func TestTranslateOpenAIToOpenAIOwnsResult(t *testing.T) {
 
 	want := decodeRequest(t, original)
 	want["model"] = "code-v2"
-	encoded, err := translator.TranslateOpenAIToOpenAI(body, "code-v2")
+	encoded, err := translator.TranslateOpenAIToOpenAI(body, request, "code-v2")
 	if err != nil {
 		t.Fatalf("TranslateOpenAIToOpenAI(code-v2) error = %v", err)
 	}
@@ -108,30 +113,17 @@ func TestTranslateOpenAIToOpenAIOwnsResult(t *testing.T) {
 	}
 }
 
-func TestTranslateOpenAIToOpenAIRejectsInvalidOverride(t *testing.T) {
-	body := []byte(`{"model":"coding"}`)
-	_, err := endpointspec.ParseChatCompletions(body)
-	if err != nil {
-		t.Fatalf("ParseChatCompletions(valid body) error = %v", err)
-	}
-
-	encoded, err := translator.TranslateOpenAIToOpenAI(body, "\xff")
-
-	if err == nil || encoded != nil {
-		t.Errorf("TranslateOpenAIToOpenAI(invalid UTF-8) = (%q, %v), want nil body and error", encoded, err)
-	}
-}
-
 func TestTranslateOpenAIToOpenAIPreservesResponsesFields(t *testing.T) {
 	body := []byte(`{"model":"coding","input":[{"role":"user","content":"hello"}],"background":false,"previous_response_id":"resp_1","tools":[{"type":"function","name":"lookup"}],"vendor":{"large":9007199254740993}}`)
-	if _, err := endpointspec.ParseResponses(body); err != nil {
+	request, err := endpointspec.ParseResponses(body)
+	if err != nil {
 		t.Fatalf("ParseResponses(provider extensions) error = %v", err)
 	}
 
 	want := decodeRequest(t, body)
 	want["model"] = "code-v2"
 
-	encoded, err := translator.TranslateOpenAIToOpenAI(body, "code-v2")
+	encoded, err := translator.TranslateOpenAIToOpenAI(body, request, "code-v2")
 	if err != nil {
 		t.Fatalf("TranslateOpenAIToOpenAI(Responses) error = %v", err)
 	}

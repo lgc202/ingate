@@ -15,19 +15,19 @@ GoCanon 的 User Account 示例已经实现注册、登录和 Redis Session；In
 - 首版先服务 CLI 和 API 客户端，通过 `Authorization: Bearer <session_token>` 传递登录态。
 - HTTP 和 gRPC 都是公开 Admin API；gRPC 不因传输协议不同而绕过认证。
 - 组件继续命名为 `ingate-admin-api`，HTTP 路径统一使用 `/api/admin/v1` 前缀；`/v1/gateways` 等旧路径不保留。gRPC 方法名仍由 `admin.v1` 协议包确定。
-- 首次启动时创建固定的 `admin/admin` 管理员，生产环境也使用这一初始口令。提供主动修改密码接口，不强制首次改密；重复启动不得重置已修改的密码。
+- 首次启动时创建 `admin` 管理员。可通过 `INGATE_INITIAL_ADMIN_PASSWORD` 指定初始密码，未设置时使用开发默认值 `admin`。已有账户的密码保持不变。
 
 ## 本决策建议的第一条实现链路
 
-数据库迁移由 `ingate-admin-api -migrate` 显式执行。服务正常启动时，如果数据库尚无初始管理员，则创建 ID 为 1 的 `admin` 账户，将 `admin` 的 bcrypt 哈希写入 MySQL；公开 API 不提供匿名 `Register`。已有账户不覆盖；并发启动由数据库唯一约束保证只有一个实例创建成功。
+数据库迁移由 `ingate-admin-api migrate` 显式执行。服务正常启动时，如果数据库尚无初始管理员，则创建 ID 为 1 的 `admin` 账户，将初始密码的 bcrypt 哈希写入 MySQL；公开 API 不提供匿名 `Register`。已有账户不覆盖；并发启动由数据库唯一约束保证只有一个实例创建成功。
 
 管理员账户及密码哈希保存在 MySQL。密码哈希由成熟密码库生成和校验，不自定义摘要算法。Redis 保存多实例 Admin API 共享的不透明 Session：登录成功后生成随机 Token，只向调用方返回一次；Redis 使用 Token 摘要定位 Session，并设置固定的绝对有效期。原始密码、哈希和 Token 不进入日志、Trace 或指标。
 
-首个公开协议包括 `Login`、`Logout`、`GetCurrentAccount` 和 `ChangePassword`。只有 `Login` 被显式列为匿名操作。`CreateGateway` 等现有及后续管理操作默认要求有效 Session。修改密码需要当前 Session 和当前密码；密码哈希与 `session_version` 在同一条 MySQL 更新语句中修改。后续认证同时校验 Redis 会话和账户版本，因此改密成功后全部旧 Session 都不能再通过认证。认证中间件区分「Session 不存在或过期」与「认证依赖无法裁决」，后者不得伪装成未登录。`Logout` 删除当前 Session；已通过认证并进入 Handler 的并发请求不因此回滚。
+首个公开协议包括 `Login`、`Logout`、`GetCurrentAccount` 和 `ChangePassword`。只有 `Login` 被显式列为匿名操作。`CreateGateway` 等现有及后续管理操作默认要求有效 Session。修改密码需要当前 Session 和当前密码；密码哈希与 `session_version` 在同一条 MySQL 更新语句中修改。认证从 Redis 读取账户版本，缓存缺失时在 MySQL 账户行锁内回填，缓存有效期是一分钟。改密在持有同一个行锁时先删除缓存再提交 MySQL 更新，Redis 删除失败则回滚改密。改密成功后旧 Session 无法通过认证。认证中间件区分「Session 不存在或过期」与「认证依赖无法裁决」，后者不得伪装成未登录。`Logout` 删除当前 Session；已通过认证并进入 Handler 的并发请求不因此回滚。
 
 公开协议位于 `api/admin/v1/account.proto`：`AccountService` 不提供匿名注册或管理员创建方法。账户、Session、Handler 与认证中间件已接入 HTTP 和 gRPC。
 
-固定初始口令且不强制改密，是有意接受的产品风险：只要未主动修改密码，任何能访问登录入口的人都可以尝试 `admin/admin`。完成登录限流、传输加密和部署入口限制前，不得对外开放服务；部署后应尽快从受控入口主动修改密码。
+部署时应由受控配置向 Admin API 进程注入初始密码。开发默认口令只用于本机；服务仍提供主动修改密码接口。
 
 第一版只有自动创建的管理员，不提供公开的新增账户、角色或授权管理接口。因此认证通过即可执行当前管理操作；增加第二类用户之前，必须先定义授权规则。会话认证与业务 Handler 分离，Handler 接收已认证的账户身份，Service 不从 Context Value 隐式读取身份。
 

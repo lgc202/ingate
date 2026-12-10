@@ -1,4 +1,4 @@
-import type { Backend, Endpoint, Spec } from './resources.ts';
+import type { Backend, Endpoint, Spec } from './resources';
 
 export type ParsedBaseURL =
   | {

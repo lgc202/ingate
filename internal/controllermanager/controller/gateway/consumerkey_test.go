@@ -8,8 +8,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
-	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -81,45 +79,26 @@ func TestAIResourceTranslationCompilesConsumerKeysAndRequireAuth(t *testing.T) {
 		t.Fatal("compileModelRoute(Required).requireConsumerAuth = false, want true")
 	}
 
-	var translation aiResourceTranslation
-	snapshot := publication{consumerKeys: []*compiledConsumerKey{key}}
-	config := aidataplane.Config{FormatVersion: aidataplane.FormatVersionV1}
-
-	first, err := translation.compile(snapshot, config)
+	input := aiResourceSource{consumerKey: key}
+	resource, err := input.Compile("consumer-key/team-a/key-1")
 	if err != nil {
 		t.Fatalf("compile(active key) error = %v, want nil", err)
 	}
 
-	if len(first.resources) != 1 {
-		t.Fatalf("compile(active key) resources = %d, want 1", len(first.resources))
-	}
-
-	got := first.resources[0].GetConsumerKey()
-	if first.resources[0].GetName() != "consumer-key/team-a/key-1" ||
+	got := resource.GetConsumerKey()
+	if resource.GetName() != "consumer-key/team-a/key-1" ||
 		got.GetNamespace() != "team-a" || got.GetConsumerName() != "client-a" ||
 		got.GetKeyHash() != strings.Repeat("a", 64) ||
 		!got.GetExpiresAt().AsTime().Equal(expiresAt.Time) {
-		t.Errorf("compiled ConsumerKey resource = %+v, want team-a key-1 hash and expiry", first.resources[0])
-	}
-
-	// Same key reuses cached protobuf pointer.
-	second, err := first.compile(snapshot, config)
-	if err != nil || second.resources[0] != first.resources[0] {
-		t.Errorf("unchanged ConsumerKey was not reused from translation cache")
-	}
-
-	// Removing key removes it from compiled resources.
-	empty, err := second.compile(publication{}, config)
-	if err != nil || len(empty.resources) != 0 {
-		t.Errorf("compile(removed key) = (%d, %v), want 0 resources", len(empty.resources), err)
+		t.Errorf("compiled ConsumerKey resource = %+v, want team-a key-1 hash and expiry", resource)
 	}
 
 	// Toggling requireConsumerAuth invalidates ModelRule cache.
 	routeNoAuth := *route
 	routeNoAuth.requireConsumerAuth = false
-	srcAuth := aiResourceSource{model: route, ruleIndex: 0, resource: &aidataplanev1.Resource{Name: "model/team-a/route-1/rule/0"}}
+	srcAuth := aiResourceSource{model: route, ruleIndex: 0}
 	srcNoAuth := aiResourceSource{model: &routeNoAuth, ruleIndex: 0}
-	if srcNoAuth.same(srcAuth) {
+	if srcNoAuth.Equal(srcAuth) {
 		t.Error("aiResourceSource.same() ignored requireConsumerAuth change")
 	}
 }
@@ -153,24 +132,24 @@ func TestPublicationWithdrawsKeysWithoutAnActiveConsumer(t *testing.T) {
 
 	reconciler := &Reconciler{}
 	setTestResources(t, reconciler, fixtures)
-	result := reconciler.sources.readPublication()
-	if len(result.consumerKeys) != 1 || result.consumerKeys[0].ResourceName() != "team-a/client-a-key" {
-		t.Fatalf("publication keys = %+v, want only the key of the active consumer", result.consumerKeys)
+	result := reconciler.sources.activeConsumerKeys()
+	if len(result) != 1 || result[0].ResourceName() != "team-a/client-a-key" {
+		t.Fatalf("publication keys = %+v, want only the key of the active consumer", result)
 	}
 
 	fixtures.consumers.Items = nil
 	setTestResources(t, reconciler, fixtures)
-	result = reconciler.sources.readPublication()
-	if len(result.consumerKeys) != 0 {
-		t.Fatalf("publication after consumer removal has %d keys, want zero", len(result.consumerKeys))
+	result = reconciler.sources.activeConsumerKeys()
+	if len(result) != 0 {
+		t.Fatalf("publication after consumer removal has %d keys, want zero", len(result))
 	}
 
 	active.UID = "replacement-uid"
 	fixtures.consumers.Items = []gatewayv1alpha1.Consumer{active}
 	setTestResources(t, reconciler, fixtures)
-	result = reconciler.sources.readPublication()
-	if len(result.consumerKeys) != 0 {
-		t.Fatalf("publication for replacement consumer has %d keys, want zero", len(result.consumerKeys))
+	result = reconciler.sources.activeConsumerKeys()
+	if len(result) != 0 {
+		t.Fatalf("publication for replacement consumer has %d keys, want zero", len(result))
 	}
 }
 

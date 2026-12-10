@@ -8,7 +8,7 @@ import (
 func TestModelTargetName(t *testing.T) {
 	config := loadFixture(t)
 	backend, network := config.Backends[0], config.NetworkBackends[0]
-	const want = "ai/target/96914ad662f712bc8376b8a6ec1aee8de3bb4f51dcd55f0670220c8fbe183d07"
+	const want = "ai/target/89e156575b7ce006e67a7a224b1bead8bbd66687565a338b1ccf82e70f566f18"
 
 	name, err := ModelTargetName(backend, network)
 
@@ -17,12 +17,13 @@ func TestModelTargetName(t *testing.T) {
 	}
 
 	for _, tt := range []struct {
-		name   string
-		change func(*Backend, *NetworkBackend)
+		name    string
+		changed bool
+		change  func(*Backend, *NetworkBackend)
 	}{
-		{name: "protocol binding", change: func(b *Backend, _ *NetworkBackend) { b.Name += "-other" }},
-		{name: "prefix", change: func(b *Backend, _ *NetworkBackend) { b.Schema.Prefix = "/v2" }},
-		{name: "model override", change: func(b *Backend, _ *NetworkBackend) { b.ModelNameOverride = new("other") }},
+		{name: "protocol binding", changed: true, change: func(b *Backend, _ *NetworkBackend) { b.Name += "-other" }},
+		{name: "prefix", changed: true, change: func(b *Backend, _ *NetworkBackend) { b.Schema.Prefix = "/v2" }},
+		{name: "model override", changed: true, change: func(b *Backend, _ *NetworkBackend) { b.ModelNameOverride = new("other") }},
 		{name: "address", change: func(_ *Backend, n *NetworkBackend) { n.Endpoints[0].Address = "other.example.com" }},
 		{name: "port", change: func(_ *Backend, n *NetworkBackend) { n.Endpoints[0].Port++ }},
 		{name: "weight", change: func(_ *Backend, n *NetworkBackend) { n.Endpoints[0].Weight++ }},
@@ -34,8 +35,8 @@ func TestModelTargetName(t *testing.T) {
 
 			changed, err := ModelTargetName(b, n)
 
-			if err != nil || changed == name {
-				t.Errorf("ModelTargetName(changed %s) = (%q, %v), want new name", tt.name, changed, err)
+			if err != nil || (changed != name) != tt.changed {
+				t.Errorf("ModelTargetName(changed %s) = (%q, %v), want changed=%t", tt.name, changed, err, tt.changed)
 			}
 		})
 	}
@@ -75,7 +76,7 @@ func TestModelTargetNameOrderAndReferences(t *testing.T) {
 func TestMCPTargetName(t *testing.T) {
 	config := loadFixture(t)
 	network := config.NetworkBackends[1]
-	const want = "ai/mcp-target/f302e6faf73db6eca1dab4385f17012e06b05d90e0ca416ddfcec9aa73fb4af3"
+	const want = "ai/mcp-target/1602ef60fd2d69854ee71c19cf32d3c14f977260556424ca033acd6fd7d3cf6f"
 
 	name, err := MCPTargetName(network)
 
@@ -84,10 +85,11 @@ func TestMCPTargetName(t *testing.T) {
 	}
 
 	for _, tt := range []struct {
-		name   string
-		change func(*NetworkBackend)
+		name    string
+		changed bool
+		change  func(*NetworkBackend)
 	}{
-		{name: "name", change: func(n *NetworkBackend) { n.Name += "-other" }},
+		{name: "name", changed: true, change: func(n *NetworkBackend) { n.Name += "-other" }},
 		{name: "address", change: func(n *NetworkBackend) { n.Endpoints[0].Address = "other.example.com" }},
 		{name: "port", change: func(n *NetworkBackend) { n.Endpoints[0].Port++ }},
 		{name: "weight", change: func(n *NetworkBackend) { n.Endpoints[0].Weight++ }},
@@ -99,8 +101,8 @@ func TestMCPTargetName(t *testing.T) {
 
 			changed, err := MCPTargetName(changedNetwork)
 
-			if err != nil || changed == name {
-				t.Errorf("MCPTargetName(changed %s) = (%q, %v), want new name", tt.name, changed, err)
+			if err != nil || (changed != name) != tt.changed {
+				t.Errorf("MCPTargetName(changed %s) = (%q, %v), want changed=%t", tt.name, changed, err, tt.changed)
 			}
 		})
 	}

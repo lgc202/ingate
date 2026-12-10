@@ -20,8 +20,7 @@ import {
   type Spec,
   type ResourceSpec,
 } from '../domain/resources';
-import { MCPServiceEditor } from './MCPServiceEditor';
-import { ModelServiceEditor } from './ModelServiceEditor';
+import { UpstreamServiceEditor } from './UpstreamServiceEditor';
 import { GatewayFields } from './forms/GatewayFields';
 import { BackendFields } from './forms/ServiceFields';
 import { HTTPRouteFields } from './forms/HTTPRouteFields';
@@ -43,7 +42,8 @@ interface ResourceEditorProps {
 export function ResourceEditor(props: ResourceEditorProps) {
   if (props.kind === 'ai-backends') {
     return (
-      <ModelServiceEditor
+      <UpstreamServiceEditor
+        kind="ai-backends"
         namespace={props.namespace}
         observed={props.observed as AIBackend | undefined}
         active={props.active}
@@ -55,7 +55,13 @@ export function ResourceEditor(props: ResourceEditorProps) {
   }
 
   if (props.kind === 'mcp-backends') {
-    return <MCPServiceEditor {...props} observed={props.observed as MCPBackend | undefined} />;
+    return (
+      <UpstreamServiceEditor
+        {...props}
+        kind="mcp-backends"
+        observed={props.observed as MCPBackend | undefined}
+      />
+    );
   }
   return <ResourceForm {...props} />;
 }

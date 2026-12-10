@@ -6,8 +6,9 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"slices"
 	"strings"
+
+	"github.com/lgc202/ingate/internal/aiproxy/pkg/proxyhttp"
 )
 
 // streamWriter 在每次正文写入后刷新，不解析或改写 SSE 事件。
@@ -30,14 +31,14 @@ func writeUpstreamResponse(
 		}
 	}()
 
-	headers := endToEndHeaders(upstream.Header)
+	headers := proxyhttp.EndToEndHeaders(upstream.Header)
 	for name, values := range headers {
 		for _, value := range values {
 			response.Header().Add(name, value)
 		}
 	}
 
-	trailers := endToEndHeaders(upstream.Trailer)
+	trailers := proxyhttp.EndToEndHeaders(upstream.Trailer)
 	for name := range trailers {
 		response.Header().Add("Trailer", name)
 	}
@@ -61,13 +62,13 @@ func writeUpstreamResponse(
 	}
 
 	// Trailer 在读取到 EOF 后才完整；未提前声明的字段使用原生 TrailerPrefix。
-	for name, values := range endToEndHeaders(upstream.Trailer) {
+	for name, values := range proxyhttp.EndToEndHeaders(upstream.Trailer) {
 		key := name
 		if _, announced := trailers[name]; !announced {
 			key = http.TrailerPrefix + name
 		}
 
-		response.Header()[key] = slices.Clone(values)
+		response.Header()[key] = values
 	}
 
 	return nil
@@ -82,21 +83,13 @@ func (w streamWriter) Write(data []byte) (int, error) {
 	return n, w.controller.Flush()
 }
 
-// endToEndHeaders 只复制端到端响应字段，不修改 Client 返回的 Header。
-func endToEndHeaders(source http.Header) http.Header {
-	headers := source.Clone()
-	for _, connection := range source.Values("Connection") {
-		for name := range strings.SplitSeq(connection, ",") {
-			headers.Del(strings.TrimSpace(name))
+// identityEncoding accepts an unencoded request body or an explicit identity encoding.
+func identityEncoding(headers http.Header) bool {
+	for _, encoding := range headers.Values("Content-Encoding") {
+		if value := strings.TrimSpace(encoding); value != "" && !strings.EqualFold(value, "identity") {
+			return false
 		}
 	}
 
-	for _, name := range []string{
-		"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate",
-		"Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade",
-	} {
-		headers.Del(name)
-	}
-
-	return headers
+	return true
 }

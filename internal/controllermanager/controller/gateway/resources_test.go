@@ -1,14 +1,17 @@
 package gateway
 
 import (
-	"context"
+	"path"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	"testing"
 	"time"
 
-	"istio.io/istio/pkg/kube/krt"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
+
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/wait"
 
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
@@ -64,59 +67,36 @@ func (f resourceFixtures) compiled() resources {
 // 对象转换、动态依赖和实际 Source 生命周期由独立测试覆盖。
 func setTestResources(t *testing.T, reconciler *Reconciler, fixtures resourceFixtures) {
 	t.Helper()
-	compiled := fixtures.compiled()
-	gateways := compileTestObjects(fixtures.gateways.Items, projectGateway)
-	protocols := compileTestObjects(fixtures.aiBackends.Items, compileModelBackend)
-	stop := krt.WithStop(t.Context().Done())
-	reconciler.sources = &compilationSource{
-		gateways: &resourceSource[*gatewayv1alpha1.Gateway, gatewayv1alpha1.Gateway]{
-			projected: krt.NewStaticCollection(nil, gateways, stop),
-		},
-		httpRoutes: &resourceSource[*gatewayv1alpha1.HTTPRoute, httpRoute]{
-			projected: krt.NewStaticCollection(nil, compiled.httpRoutes, stop),
-		},
-		backends: &resourceSource[*gatewayv1alpha1.Backend, networkBackend]{
-			projected: krt.NewStaticCollection(nil, compiled.backends, stop),
-		},
-		aiBackends: &resourceSource[*gatewayv1alpha1.AIBackend, modelBackend]{
-			projected: krt.NewStaticCollection(nil, protocols, stop),
-		},
-		modelRoutes: &resourceSource[*gatewayv1alpha1.ModelRoute, modelRoute]{
-			projected: krt.NewStaticCollection(nil, compiled.modelRoutes, stop),
-		},
-		mcpRoutes: &resourceSource[*gatewayv1alpha1.MCPRoute, mcpRoute]{
-			projected: krt.NewStaticCollection(nil, compiled.mcpRoutes, stop),
-		},
-		bindings:    krt.NewStaticCollection(nil, compiled.aiBackends, stop),
-		mcpBindings: krt.NewStaticCollection(nil, compiled.mcpBackends, stop),
-		mcpBackends: &resourceSource[*gatewayv1alpha1.MCPBackend, mcpBackend]{
-			projected: krt.NewStaticCollection(nil, compileTestObjects(fixtures.mcpBackends.Items, compileMCPBackend), stop),
-		},
-		secrets: &resourceSource[*corev1.Secret, credentialSecret]{
-			projected: krt.NewStaticCollection(nil, compileTestObjects(fixtures.secrets.Items, compileCredentialSecret), stop),
-		},
-		consumers: &resourceSource[*gatewayv1alpha1.Consumer, gatewayv1alpha1.Consumer]{
-			projected: krt.NewStaticCollection(nil, compileTestObjects(fixtures.consumers.Items, projectConsumer), stop),
-		},
-		consumerKeys: &resourceSource[*gatewayv1alpha1.ConsumerKey, compiledConsumerKey]{
-			projected: krt.NewStaticCollection(nil, compileTestObjects(fixtures.consumerKeys.Items, compileConsumerKey), stop),
-		},
-	}
-	reconciler.sources.registerAuthentications(t.Context(), newResourceSourceQueue(t))
-	if err := reconciler.sources.waitForAuthentications(t.Context()); err != nil {
-		t.Fatalf("waitForAuthentications() error = %v, want nil", err)
-	}
+	source := newCompilationSource(nil)
+	loadTestObjects(source.gateways, fixtures.gateways.Items, projectGateway)
+	loadTestObjects(source.httpRoutes, fixtures.httpRoutes.Items, compileHTTPRoute)
+	loadTestObjects(source.backends, fixtures.backends.Items, compileNetworkBackend)
+	loadTestObjects(source.aiBackends, fixtures.aiBackends.Items, compileModelBackend)
+	loadTestObjects(source.modelRoutes, fixtures.modelRoutes.Items, compileModelRoute)
+	loadTestObjects(source.mcpRoutes, fixtures.mcpRoutes.Items, compileMCPRoute)
+	loadTestObjects(source.mcpBackends, fixtures.mcpBackends.Items, compileMCPBackend)
+	loadTestObjects(source.secrets, fixtures.secrets.Items, compileCredentialSecret)
+	loadTestObjects(source.consumers, fixtures.consumers.Items, projectConsumer)
+	loadTestObjects(source.consumerKeys, fixtures.consumerKeys.Items, compileConsumerKey)
+	reconciler.sources = source
+}
 
-	reconciler.sources.registerEntryGraph(t.Context(), newResourceSourceQueue(t))
-	if err := reconciler.sources.waitForEntries(t.Context()); err != nil {
-		t.Fatalf("waitForEntries() error = %v, want nil", err)
+func loadTestObjects[T any, P interface {
+	*T
+	client.Object
+}, R any](destination map[string]*R, objects []T, compile func(P) *R) {
+	for i := range objects {
+		object := P(&objects[i])
+		destination[path.Join(object.GetNamespace(), object.GetName())] = compile(object)
 	}
+}
 
-	if err := wait.PollUntilContextTimeout(t.Context(), time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-		return reconciler.sources.readPublication().err == nil, nil
-	}); err != nil {
-		t.Fatalf("test entry graph did not converge: %v", err)
-	}
+func (s *compilationSource) readPublication() publication {
+	return compilePublication(s.snapshot(), time.Now())
+}
+
+func (p publication) aiConfig() (aidataplane.Config, error) {
+	return p.ai, p.aiErr
 }
 
 func compileTestObjects[T, R any](objects []T, compile func(*T) *R) []*R {

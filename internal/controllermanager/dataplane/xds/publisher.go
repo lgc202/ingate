@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	cachev3 "github.com/envoyproxy/go-control-plane/pkg/cache/v3"
@@ -24,7 +25,7 @@ const sharedDataPlaneCluster = aidataplanev1.SharedDataPlaneCluster
 type Publisher struct {
 	// security 同时决定 Server 的传输认证与凭据发布权限，启动后保持只读。
 	security *Security
-	// mu 保证并发 AI 发布在两个缓存中采用同一安装顺序；不构成跨代理原子提交。
+	// mu 保证并发拓扑发布在两个缓存中采用同一安装顺序。
 	mu          sync.Mutex
 	envoy       *envoy.Publisher
 	aiResources *aiResourceCache
@@ -54,20 +55,30 @@ func NewPublisher(aiIngressSocket, aiEgressSocket string, security *Security, op
 	return p
 }
 
-// Publish 更新普通 HTTP 输出，不改动 AI Proxy 资源。
-func (p *Publisher) Publish(ctx context.Context, config dataplane.Config) error {
-	if !p.SupportsHTTPS() {
-		var listeners []dataplane.Listener
-		for _, listener := range config.Listeners {
-			if !slices.ContainsFunc(listener.Hosts, func(host dataplane.Host) bool { return host.TLS != nil }) {
-				listeners = append(listeners, listener)
-			}
-		}
+// PublishTopology 同批更新 Envoy 拓扑，并独立发布 AI Proxy 拓扑资源。
+func (p *Publisher) PublishTopology(
+	ctx context.Context,
+	http dataplane.Config,
+	ai *aidataplane.Config,
+	resources map[string]dataplane.AIResource,
+) (error, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 
-		config.Listeners = listeners
+	http = p.publicHTTP(http)
+	if ai == nil {
+		return p.envoy.Publish(ctx, http), nil
 	}
 
-	return p.envoy.Publish(ctx, config)
+	httpErr, envoyAIErr := p.envoy.PublishTopology(ctx, http, *ai)
+	aiErr := p.publishAIResources(ctx, resources)
+
+	return httpErr, errors.Join(envoyAIErr, aiErr)
+}
+
+// Publish 更新普通 HTTP 输出，不改动 AI Proxy 资源。
+func (p *Publisher) Publish(ctx context.Context, config dataplane.Config) error {
+	return p.envoy.Publish(ctx, p.publicHTTP(config))
 }
 
 // PublishAI 独立尝试两个缓存的安装；失败交给协调器对最新期望重试，不回滚已发出的结果。
@@ -98,7 +109,7 @@ func (p *Publisher) PublishAI(
 		envoyErr = fmt.Errorf("publish Envoy AI resources: %w", envoyErr)
 	}
 
-	aiErr := p.aiResources.publish(resources)
+	aiErr := p.aiResources.publish(ctx, resources)
 	if aiErr != nil {
 		aiErr = fmt.Errorf("publish AI Proxy resources: %w", aiErr)
 	}
@@ -106,9 +117,72 @@ func (p *Publisher) PublishAI(
 	return errors.Join(envoyErr, aiErr)
 }
 
+// PublishAIIR 更新 AI 拓扑，不读取 Consumer 或 ConsumerKey。
+func (p *Publisher) PublishAIIR(
+	ctx context.Context,
+	config aidataplane.Config,
+	resources map[string]dataplane.AIResource,
+) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	envoyErr := p.envoy.PublishAI(ctx, config)
+	if envoyErr != nil {
+		envoyErr = fmt.Errorf("publish Envoy AI resources: %w", envoyErr)
+	}
+
+	return errors.Join(envoyErr, p.publishAIResources(ctx, resources))
+}
+
+// PublishConsumerKeys 更新独立的调用方密钥集合。
+func (p *Publisher) PublishConsumerKeys(ctx context.Context, resources map[string]dataplane.AIResource) error {
+	return p.aiResources.apply(ctx, resources, consumerKeyResource, false)
+}
+
+// PublishBackend 仅更新 Envoy 后端 Cluster IR。
+func (p *Publisher) PublishBackend(ctx context.Context, backend dataplane.Backend) error {
+	return p.envoy.PublishBackend(ctx, backend)
+}
+
 // SupportsHTTPS 表示 Envoy 可以通过已认证的 ADS 通道获取入口证书。
 func (p *Publisher) SupportsHTTPS() bool {
 	return p.security != nil
+}
+
+func (p *Publisher) publicHTTP(config dataplane.Config) dataplane.Config {
+	if p.SupportsHTTPS() {
+		return config
+	}
+
+	var listeners []dataplane.Listener
+	for _, listener := range config.Listeners {
+		if !slices.ContainsFunc(listener.Hosts, func(host dataplane.Host) bool { return host.TLS != nil }) {
+			listeners = append(listeners, listener)
+		}
+	}
+
+	config.Listeners = listeners
+
+	return config
+}
+
+func (p *Publisher) publishAIResources(ctx context.Context, resources map[string]dataplane.AIResource) error {
+	if p.security == nil {
+		public := make(map[string]dataplane.AIResource, len(resources))
+		for name, resource := range resources {
+			if !strings.HasPrefix(name, "authentication/") {
+				public[name] = resource
+			}
+		}
+
+		resources = public
+	}
+
+	if err := p.aiResources.apply(ctx, resources, func(name string) bool { return !consumerKeyResource(name) }, true); err != nil {
+		return fmt.Errorf("publish AI Proxy resources: %w", err)
+	}
+
+	return nil
 }
 
 func (p *Publisher) checkReady() error {

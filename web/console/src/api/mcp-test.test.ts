@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { createMCPTestClient, mcpProtocolVersion, mcpTestTarget } from './mcp-test.ts';
+import { afterEach, onTestFinished, test, vi } from 'vitest';
+import { mockFetch } from '../test/mockFetch';
+import { createMCPTestClient, mcpProtocolVersion, mcpTestTarget } from './mcp-test';
+
+afterEach(() => vi.unstubAllGlobals());
 
 test('MCP 试调只走同源入口或本机开发代理，保留配置的尾斜杠', () => {
   const local = { baseURL: 'http://127.0.0.1:18088', hostHeader: 'mcp.example.test' };
@@ -21,11 +24,11 @@ test('MCP 试调只走同源入口或本机开发代理，保留配置的尾斜�
   assert.equal(mcpTestTarget(deployed, '//other.example.test/mcp', sameOrigin, false), undefined);
 });
 
-test('官方客户端携带调用密钥发现服务、读取分页工具并区分 SSE 工具错误与 HTTP 成功', async (t) => {
+test('官方客户端携带调用密钥发现服务、读取分页工具并区分 SSE 工具错误与 HTTP 成功', async () => {
   const url = new URL('https://mcp.example.test/mcp/docs');
   const tool = { name: 'search_docs', inputSchema: { type: 'object' } };
   const requests: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (target: URL, options: RequestInit) => {
+  mockFetch(async (target: URL, options: RequestInit) => {
     const body = JSON.parse(options.body as string);
     const headers = new Headers(options.headers);
     requests.push(body.method);
@@ -76,7 +79,7 @@ test('官方客户端携带调用密钥发现服务、读取分页工具并区�
   });
 
   const client = await createMCPTestClient(url, undefined, 'example-caller-key');
-  t.after(() => client.close());
+  onTestFinished(() => client.close());
   const { signal } = new AbortController();
   const tools = await client.listTools(signal);
   assert.deepEqual(
@@ -92,9 +95,9 @@ test('官方客户端携带调用密钥发现服务、读取分页工具并区�
   assert.equal(trial.error, '');
 });
 
-test('撤销连接测试时中断尚未完成的服务发现', { timeout: 2000 }, async (t) => {
+test('撤销连接测试时中断尚未完成的服务发现', { timeout: 2000 }, async () => {
   const started = Promise.withResolvers<AbortSignal>();
-  t.mock.method(globalThis, 'fetch', async (_target: URL, { signal }: RequestInit) => {
+  mockFetch(async (_target: URL, { signal }: RequestInit) => {
     assert.ok(signal);
     started.resolve(signal);
 
@@ -104,7 +107,7 @@ test('撤销连接测试时中断尚未完成的服务发现', { timeout: 2000 }
   });
 
   const client = await createMCPTestClient(new URL('https://mcp.example.test/mcp'));
-  t.after(() => client.close());
+  onTestFinished(() => client.close());
   const controller = new AbortController();
   const listing = client.listTools(controller.signal);
   const fetchSignal = await started.promise;
@@ -114,10 +117,10 @@ test('撤销连接测试时中断尚未完成的服务发现', { timeout: 2000 }
   assert.equal(fetchSignal.aborted, true);
 });
 
-test('聚合路由列出带前缀的同名工具，并用暴露名称试调指定工具', async (t) => {
+test('聚合路由列出带前缀的同名工具，并用暴露名称试调指定工具', async () => {
   const names = ['github__search', 'docs__search'];
   const requests: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (_target: URL, options: RequestInit) => {
+  mockFetch(async (_target: URL, options: RequestInit) => {
     const request = JSON.parse(options.body as string);
     requests.push(request.method);
     let result;
@@ -153,7 +156,7 @@ test('聚合路由列出带前缀的同名工具，并用暴露名称试调指�
   });
 
   const client = await createMCPTestClient(new URL('https://mcp.example.test/mcp'));
-  t.after(() => client.close());
+  onTestFinished(() => client.close());
   const { signal } = new AbortController();
   const tools = await client.listTools(signal);
   const trial = await client.callTool(tools[1].name, {}, signal);

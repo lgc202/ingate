@@ -17,7 +17,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
@@ -142,8 +141,8 @@ func TestSharedRequestSources(t *testing.T) {
 		t.Fatalf("enqueueInitialReconcile() error = %v", err)
 	}
 
-	if queue.Len() != 1 {
-		t.Fatalf("enqueueInitialReconcile() queue length = %d, want 1", queue.Len())
+	if queue.Len() != 2 {
+		t.Fatalf("enqueueInitialReconcile() queue length = %d, want 2", queue.Len())
 	}
 
 	request, shutdown := queue.Get()
@@ -154,6 +153,12 @@ func TestSharedRequestSources(t *testing.T) {
 	queue.Done(request)
 	if request != sharedRequest() {
 		t.Errorf("enqueueInitialReconcile() request = %v, want %v", request, sharedRequest())
+	}
+
+	request, _ = queue.Get()
+	queue.Done(request)
+	if request.Name != consumerRequestName {
+		t.Errorf("enqueueInitialReconcile() second request = %v, want %s", request, consumerRequestName)
 	}
 }
 
@@ -237,11 +242,20 @@ func TestReconcileReturnsStatusUpdateFailure(t *testing.T) {
 	}
 }
 
-func (f publisherFunc) Publish(ctx context.Context, config dataplane.Config) error {
-	return f(ctx, config)
+func (f publisherFunc) PublishTopology(
+	ctx context.Context,
+	http dataplane.Config,
+	_ *aidataplane.Config,
+	_ map[string]dataplane.AIResource,
+) (error, error) {
+	return f(ctx, http), nil
 }
 
-func (f publisherFunc) PublishAI(context.Context, aidataplane.Config, []*aidataplanev1.Resource) error {
+func (f publisherFunc) PublishBackend(context.Context, dataplane.Backend) error {
+	return nil
+}
+
+func (f publisherFunc) PublishConsumerKeys(context.Context, map[string]dataplane.AIResource) error {
 	return nil
 }
 

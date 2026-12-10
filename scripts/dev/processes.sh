@@ -28,23 +28,30 @@ component_ports() {
     esac
 }
 
-require_web_tools() {
-    local tool npm_version
-    for tool in node npm shasum; do
+require_tools() {
+    local tool
+    for tool in "$@"; do
         if ! command -v "$tool" >/dev/null; then
-            echo "前端缺少开发工具：$tool" >&2
+            echo "缺少开发工具：$tool" >&2
             return 1
         fi
     done
-    node --eval 'if (Number(process.versions.node.split(".")[0]) !== 24) {
-        console.error("前端需要 Node.js 24，请先调整 PATH；当前为 " + process.versions.node);
-        process.exit(1);
-    }' || return
-    npm_version=$(npm --version)
-    case "$npm_version" in
-        11.*|12.*) ;;
-        *) echo '前端需要 npm 11 或 12。' >&2; return 1 ;;
-    esac
+}
+
+require_web_tools() {
+    local node_version npm_version
+    require_tools node npm shasum || return
+    node_version=$(node --version) || return
+    if [[ ! ${node_version#v} =~ ^([0-9]+)\. ]] || ((BASH_REMATCH[1] < 22)); then
+        echo "前端需要 Node.js 22 或更新版本，当前为 ${node_version}。" >&2
+        return 1
+    fi
+
+    npm_version=$(npm --version) || return
+    if [[ ! $npm_version =~ ^([0-9]+)\. ]] || ((BASH_REMATCH[1] < 10)); then
+        echo "前端需要 npm 10 或更新版本，当前为 ${npm_version}。" >&2
+        return 1
+    fi
 }
 
 prepare_component() {
@@ -158,7 +165,7 @@ stop_component() {
 
     if component_running "$component"; then
         # 相当于前台 Ctrl+C，由组件自行排空、关闭连接；不根据端口或历史 PID 发信号。
-        dev_tmux send-keys -t "=$component:0.0" C-c
+        dev_tmux send-keys -t "=$component:0.0" C-c || return
         for ((attempt=0; attempt<timeout_seconds*5; attempt++)); do
             if ! component_running "$component"; then
                 break
@@ -166,37 +173,30 @@ stop_component() {
             sleep 0.2
         done
         if component_running "$component"; then
-            echo "$component 在 ${timeout_seconds} 秒内未停止，保留会话和依赖，请先排查。" >&2
+            echo "$component 在 ${timeout_seconds} 秒内未停止，保留会话，请先排查。" >&2
             return 1
         fi
     fi
 
-    dev_tmux kill-session -t "=$component"
+    dev_tmux kill-session -t "=$component" || return
     echo "$component 已停止。"
 }
 
 dev_up() {
-    local component excluded excluded_component tool
+    local component
     local exclusions=${EXCLUDE:-}
-    local web_excluded=false dataplane_excluded=false
-    for component in ${exclusions//,/ }; do
-        require_component "$component"
-        if [[ "$component" == web ]]; then
-            web_excluded=true
-        fi
-        if [[ "$component" == data-plane ]]; then
-            dataplane_excluded=true
-        fi
-    done
-    if ! "$web_excluded"; then
-        require_web_tools
+    local -a excluded_components
+    if [[ -n "$exclusions" ]]; then
+        IFS=',' read -r -a excluded_components <<< "$exclusions"
+        for component in "${excluded_components[@]}"; do
+            require_component "$component" || return
+        done
     fi
-    for tool in tmux docker make openssl curl kubectl lsof; do
-        if ! command -v "$tool" >/dev/null; then
-            echo "缺少开发工具：$tool" >&2
-            return 1
-        fi
-    done
+    case ",$exclusions," in
+        *,web,*) ;;
+        *) require_web_tools ;;
+    esac
+    require_tools tmux docker make go openssl curl kubectl lsof
     # 在下载、构建和创建配置之前确认 daemon 可用；不替用户启动或切换容器运行时。
     docker info >/dev/null
     if [[ ! -d "$dev_dir" ]]; then
@@ -209,16 +209,12 @@ dev_up() {
     prepare_component admin-api
     bash scripts/dev.sh migrate
     for component in apiserver controller admin-api web; do
-        excluded=false
-        for excluded_component in ${exclusions//,/ }; do
-            if [[ "$component" == "$excluded_component" ]]; then
-                excluded=true
-            fi
-        done
-        if "$excluded"; then
-            echo "$component 已排除；由 IDE/外部进程提供，现有托管会话不受影响。"
-            continue
-        fi
+        case ",$exclusions," in
+            *,"$component",*)
+                echo "$component 已排除；由 IDE/外部进程提供，现有托管会话不受影响。"
+                continue
+                ;;
+        esac
 
         # Admin API 已为迁移准备过，不在同一次启动中重复构建。
         if [[ "$component" != admin-api ]]; then
@@ -236,20 +232,21 @@ dev_up() {
         fi
     done
 
-    if ! "$dataplane_excluded"; then
-        start_dataplane
-    fi
+    case ",$exclusions," in
+        *,data-plane,*) ;;
+        *) start_dataplane ;;
+    esac
     echo '启动流程完成；用 make dev-status 查看进程。前端：http://127.0.0.1:5173/gateways?namespace=dev'
 }
 
 dev_down() {
-    require_config
-    stop_dataplane
-    local component
+    local component failed=0
+    stop_dataplane || failed=1
     for component in web admin-api controller apiserver; do
-        stop_component "$component"
+        stop_component "$component" || failed=1
     done
-    compose down
+    compose --profile '*' down || failed=1
+    return "$failed"
 }
 
 dev_status() {
@@ -267,13 +264,13 @@ dev_status() {
         printf '%-14s %s\n' "$component" "$state"
     done
     echo '以上是进程状态，不代表配置已生效或请求链路可用。'
-    compose ps
+    compose --profile dataplane ps --all
 }
 
 dev_logs() {
     require_config
     if [[ "${COMPONENT:-}" == data-plane ]]; then
-        compose --profile dataplane logs --follow --tail=100 envoy ai-proxy als sink-worker
+        compose --profile dataplane logs --follow --tail=100 envoy ai-proxy policy als sink-worker
         return
     fi
     local component

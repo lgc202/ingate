@@ -8,8 +8,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/lgc202/ingate/internal/adminapi/repository/mcp"
-	"github.com/lgc202/ingate/internal/adminapi/repository/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -193,13 +192,4 @@ func backendFromMySQL(backend mysql.Backend) BackendInfo {
 		CreateTime:  backend.CreatedAt,
 		Version:     backend.Version,
 	}
-}
-
-// DiscoverMCPTools 通过已选网络端点读取 MCP 工具目录。
-func DiscoverMCPTools(
-	ctx context.Context,
-	backend *gatewayv1alpha1.Backend,
-	path, authHeader, authValue string,
-) ([]string, error) {
-	return mcp.DiscoverTools(ctx, backend.Spec.Endpoints[0], backend.Spec.TLS, path, authHeader, authValue)
 }

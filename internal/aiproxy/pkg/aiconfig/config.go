@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
@@ -66,8 +65,9 @@ type Model struct {
 type MCPRouteView struct {
 	RouteName    string
 	ConsumerName string
+	// Targets 属于当前捕获的配置视图，调用方只读。
 	Targets      []MCPTarget
-	grant        *aidataplanev1.MCPRouteGrant
+	allowedTools map[string]struct{}
 	byPrefix     map[string]int
 }
 
@@ -78,7 +78,7 @@ type MCPTarget struct {
 	NetworkBackendName string
 	BackendPath        string
 	TargetName         string
-	allowedTools       []string
+	allowedTools       map[string]struct{}
 	authHeader         string
 	authPrefix         string
 	apiKey             string
@@ -122,32 +122,35 @@ func (c *Config) ResolveModelForRequest(
 	now time.Time,
 ) (ModelBackend, error) {
 	entry := c.entries[hostKey{port: port, name: hostName}]
-	if entry != nil {
-		for _, candidate := range entry.models {
-			if !candidate.all && candidate.model != modelName {
-				continue
-			}
-
-			backend := candidate.backend
-			if candidate.requireConsumerAuth {
-				consumerName, err := c.authorizeConsumer(candidate, modelName, authorization, now)
-				if err != nil {
-					return ModelBackend{}, err
-				}
-
-				backend.ConsumerName = consumerName
-			}
-
-			if candidate.unavailable {
-				return ModelBackend{RouteName: backend.RouteName, ConsumerName: backend.ConsumerName},
-					fmt.Errorf("route %q: %w", backend.RouteName, ErrModelBackendUnavailable)
-			}
-
-			return backend, nil
-		}
+	if entry == nil {
+		return ModelBackend{}, fmt.Errorf("port %d host %q: %w", port, hostName, ErrModelRouteNotFound)
 	}
 
-	return ModelBackend{}, fmt.Errorf("port %d host %q: %w", port, hostName, ErrModelRouteNotFound)
+	candidate, found := entry.exactModels[modelName]
+	if !found {
+		if entry.fallbackModel == nil {
+			return ModelBackend{}, fmt.Errorf("port %d host %q: %w", port, hostName, ErrModelRouteNotFound)
+		}
+
+		candidate = *entry.fallbackModel
+	}
+
+	backend := candidate.backend
+	if candidate.requireConsumerAuth {
+		consumerName, err := c.authorizeConsumer(candidate, modelName, authorization, now)
+		if err != nil {
+			return ModelBackend{}, err
+		}
+
+		backend.ConsumerName = consumerName
+	}
+
+	if candidate.unavailable {
+		return ModelBackend{RouteName: backend.RouteName, ConsumerName: backend.ConsumerName},
+			fmt.Errorf("route %q: %w", backend.RouteName, ErrModelBackendUnavailable)
+	}
+
+	return backend, nil
 }
 
 // ListModels 返回指定入口下调用方可访问的显式模型名，按名称排序。
@@ -160,55 +163,46 @@ func (c *Config) ListModels(
 	now time.Time,
 ) ([]Model, error) {
 	entry := c.entries[hostKey{port: port, name: hostName}]
-	if entry == nil || len(entry.models) == 0 {
+	if entry == nil || len(entry.modelNamespaces) == 0 {
 		return nil, fmt.Errorf("port %d host %q: %w", port, hostName, ErrModelRouteNotFound)
 	}
 
-	hasKey := len(authorization) != 0
-	var digest [32]byte
-	if hasKey {
+	var keys map[string]consumerKey
+	if len(authorization) != 0 {
 		token, ok := parseBearerToken(authorization)
 		if !ok {
 			return nil, ErrConsumerUnauthorized
 		}
 
-		digest = sha256.Sum256([]byte(token))
+		digest := sha256.Sum256([]byte(token))
+		keys = make(map[string]consumerKey)
+		// A key can belong to any namespace contributing a rule, including a
+		// catch-all or a rule shadowed by another namespace's exact match.
+		for namespace := range entry.modelNamespaces {
+			if key, found := c.lookupActiveConsumerKey(namespace, digest, now); found {
+				keys[namespace] = key
+			}
+		}
+
+		if len(keys) == 0 {
+			return nil, ErrConsumerUnauthorized
+		}
 	}
 
-	models := make([]Model, 0)
-	seen := make(map[string]struct{})
-	validKey := false
-	for _, candidate := range entry.models {
-		// 通配规则也可确定密钥所属命名空间是否服务于当前入口。
-		var key consumerKey
-		var valid bool
-		if hasKey {
-			key, valid = c.lookupActiveConsumerKey(candidate.origin.Namespace, digest, now)
-			validKey = validKey || valid
-		}
-
-		if candidate.all {
-			continue
-		}
-
-		if _, exists := seen[candidate.model]; exists {
-			continue
-		}
-
-		seen[candidate.model] = struct{}{}
+	models := make([]Model, 0, len(entry.exactModels))
+	for name, candidate := range entry.exactModels {
 		if candidate.unavailable {
 			continue
 		}
 
-		if candidate.requireConsumerAuth && (!valid || !c.modelAuthorized(candidate, key.consumerName, candidate.model)) {
-			continue
+		if candidate.requireConsumerAuth {
+			key, found := keys[candidate.origin.Namespace]
+			if !found || !c.modelAuthorized(candidate, key.consumerName, name) {
+				continue
+			}
 		}
 
-		models = append(models, Model{ID: candidate.model, CreatedAt: candidate.origin.CreationTime.GetSeconds()})
-	}
-
-	if hasKey && !validKey {
-		return nil, ErrConsumerUnauthorized
+		models = append(models, Model{ID: name, CreatedAt: candidate.origin.CreationTime.GetSeconds()})
 	}
 
 	slices.SortFunc(models, func(a, b Model) int { return strings.Compare(a.ID, b.ID) })
@@ -245,19 +239,15 @@ func (c *Config) ResolveMCP(
 				fmt.Errorf("route %q: %w", route.RouteName, ErrConsumerUnauthorized)
 		}
 
-		index := slices.IndexFunc(candidate.grants, func(grant *aidataplanev1.MCPRouteGrant) bool {
-			return grant.GetConsumerName() == consumerName
-		})
-		if index < 0 {
+		tools, granted := candidate.grants[consumerName]
+		if !granted {
 			return MCPRouteView{RouteName: route.RouteName, ConsumerName: consumerName},
 				fmt.Errorf("route %q: %w", route.RouteName, ErrConsumerForbidden)
 		}
 
 		route.ConsumerName = consumerName
-		route.grant = candidate.grants[index]
+		route.allowedTools = tools
 	}
-
-	route.Targets = slices.Clone(route.Targets)
 
 	return route, nil
 }
@@ -332,17 +322,21 @@ func (t MCPTarget) ApplyAuthentication(header http.Header) {
 
 // AllowsUpstreamTool 检查上游原名是否匹配目标的路由白名单。
 func (t MCPTarget) AllowsUpstreamTool(name string) bool {
-	return len(t.allowedTools) == 0 || slices.Contains(t.allowedTools, name)
+	_, allowed := t.allowedTools[name]
+
+	return len(t.allowedTools) == 0 || allowed
 }
 
 // RestrictsTools 报告调用方授权是否限定为指定工具。
 func (r MCPRouteView) RestrictsTools() bool {
-	return len(r.grant.GetTools()) > 0
+	return len(r.allowedTools) > 0
 }
 
 // AllowsConsumerTool 检查调用方授权是否匹配对外暴露的工具名。
 func (r MCPRouteView) AllowsConsumerTool(name string) bool {
-	return !r.RestrictsTools() || slices.Contains(r.grant.GetTools(), name)
+	_, allowed := r.allowedTools[name]
+
+	return !r.RestrictsTools() || allowed
 }
 
 // TargetForPrefix 查找路由内工具前缀对应的目标。

@@ -1,4 +1,4 @@
-import { extractRouteModels, type ModelRoute, type ModelRule } from './resources.ts';
+import { extractRouteModels, type ModelRoute, type ModelRule } from './resources';
 
 export interface FlatModelRow {
   // 对外模型名；填 "*" 表示匹配任意模型（catch-all）。

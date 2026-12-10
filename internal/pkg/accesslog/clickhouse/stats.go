@@ -12,7 +12,11 @@ import (
 
 // Stats 读取预聚合结果，合并尚未后台合并的部分行。
 func (r *Reader) Stats(ctx context.Context, query accesslog.StatsQuery) (buckets []accesslog.StatsBucket, readErr error) {
-	bucket, parameters := statsBucketQuery(query)
+	bucket, parameters, err := statsBucketQuery(query)
+	if err != nil {
+		return nil, err
+	}
+
 	ctx = clickhouse.Context(ctx, clickhouse.WithParameters(parameters))
 	rows, err := r.conn.Query(ctx, `SELECT `+bucket+` AS bucket_start,
 		sum(request_count), sum(response_4xx_count), sum(response_5xx_count), sum(duration_ms_sum),
@@ -52,13 +56,17 @@ func (r *Reader) Stats(ctx context.Context, query accesslog.StatsQuery) (buckets
 	return buckets, nil
 }
 
-func statsBucketQuery(query accesslog.StatsQuery) (string, clickhouse.Parameters) {
-	bucket := "minute_start"
+func statsBucketQuery(query accesslog.StatsQuery) (string, clickhouse.Parameters, error) {
+	var bucket string
 	switch query.Granularity {
+	case "minute":
+		bucket = "minute_start"
 	case "hour":
 		bucket = "toStartOfHour(minute_start)"
 	case "day":
 		bucket = "toDateTime(toStartOfDay(minute_start, {zone:String}), {zone:String})"
+	default:
+		return "", nil, fmt.Errorf("unsupported stats granularity %q", query.Granularity)
 	}
 
 	parameters := clickhouse.Parameters{
@@ -70,5 +78,5 @@ func statsBucketQuery(query accesslog.StatsQuery) (string, clickhouse.Parameters
 		parameters["zone"] = query.TimeZone
 	}
 
-	return bucket, parameters
+	return bucket, parameters, nil
 }

@@ -1,8 +1,9 @@
 package xds
 
 import (
-	"google.golang.org/protobuf/proto"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 )
@@ -52,13 +53,13 @@ func TestPlaintextPublicationPreservesReferencesAndOmitsCredentials(t *testing.T
 		t.Fatalf("publish plaintext configuration: %v", err)
 	}
 
-	if _, exists := publisher.aiResources.resources[reference]; exists {
+	if _, exists := publisher.aiResources.cache.GetResources()[reference]; exists {
 		t.Fatal("plaintext ADS cache contains a credential")
 	}
 
 	modelRules := 0
-	for _, resource := range publisher.aiResources.resources {
-		if target := resource.GetModelRule().GetTarget(); target != nil {
+	for _, resource := range publisher.aiResources.cache.GetResources() {
+		if target := resource.(*aidataplanev1.Resource).GetModelRule().GetTarget(); target != nil {
 			modelRules++
 			if target.AuthenticationRef != reference {
 				t.Error("plaintext publication removed the credential reference")
@@ -70,7 +71,7 @@ func TestPlaintextPublicationPreservesReferencesAndOmitsCredentials(t *testing.T
 		t.Fatal("plaintext publication lost all model rules")
 	}
 
-	mcp := publisher.aiResources.resources["mcp/team-a/tools"].GetMcpRoute().GetTargets()[0].GetEndpoint()
+	mcp := publisher.aiResources.cache.GetResources()["mcp/team-a/tools"].(*aidataplanev1.Resource).GetMcpRoute().GetTargets()[0].GetEndpoint()
 	if want := resources[len(resources)-2].GetMcpRoute().GetTargets()[0].GetEndpoint(); !proto.Equal(mcp, want) {
 		t.Error("plaintext publication changed or dropped the MCP credential reference")
 	}

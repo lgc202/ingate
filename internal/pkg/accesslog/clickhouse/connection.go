@@ -46,7 +46,7 @@ func WriteEvents(ctx context.Context, conn driver.Conn, events []*alsv1.AccessEv
 	}))
 	batch, err := conn.PrepareBatch(ctx, `INSERT INTO access_log_events
 		(namespace, request_id, start_time, event_type, method, path, status_code, duration_ms,
-		 route_name, upstream_cluster, response_detail, consumer_name, backend_name,
+		 route_name, upstream_cluster, response_detail, rate_limit_rule, consumer_name, backend_name,
 		 requested_model, upstream_model, input_tokens, output_tokens, interrupted, reason,
 		 mcp_method, mcp_name)`)
 	if err != nil {
@@ -88,6 +88,7 @@ func WriteEvents(ctx context.Context, conn driver.Conn, events []*alsv1.AccessEv
 			event.GetNamespace(), event.GetRequestId(), event.GetStartTime().AsTime(), accesslog.EventType(event),
 			access.GetMethod(), access.GetPath(), statusCode, access.GetDurationMs(),
 			route, access.GetUpstreamCluster(), access.GetResponseDetail(),
+			access.GetRateLimitRule(),
 			consumer, backend, model.GetRequestedModel(), model.GetUpstreamModel(),
 			inputTokens, outputTokens, interrupted, reason,
 			mcp.GetMcpMethod(), mcp.GetMcpName(),

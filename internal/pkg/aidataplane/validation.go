@@ -6,10 +6,40 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"k8s.io/apimachinery/pkg/util/validation"
 )
+
+// MaxPathLength 限制代理路径的字符数。
+const MaxPathLength = 1024
+
+// ValidatePath 校验不含 authority、查询参数和片段的绝对路径。
+func ValidatePath(value string) error {
+	if !strings.HasPrefix(value, "/") || strings.Contains(value, "//") {
+		return errors.New("must be an absolute path without consecutive slashes")
+	}
+
+	if utf8.RuneCountInString(value) > MaxPathLength {
+		return fmt.Errorf("path must contain at most %d characters", MaxPathLength)
+	}
+
+	if strings.ContainsFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return errors.New("path must not contain whitespace or control characters")
+	}
+
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return fmt.Errorf("parse path: %w", err)
+	}
+
+	if parsed.IsAbs() || parsed.Host != "" || parsed.User != nil || strings.ContainsAny(value, "?#") {
+		return errors.New("path must not contain an authority, query or fragment")
+	}
+
+	return nil
+}
 
 // Validate 检查编译配置的结构与引用，不修改输入，也不代替领域裁决及排序。
 // 用于控制面编译和 Envoy 消费边界。
@@ -55,7 +85,7 @@ func Validate(c Config) error {
 			return fmt.Errorf("backends[%d].schema.name must be OpenAI", i)
 		}
 
-		if err := validatePath(backend.Schema.Prefix); err != nil {
+		if err := ValidatePath(backend.Schema.Prefix); err != nil {
 			return fmt.Errorf("backends[%d].schema.prefix: %w", i, err)
 		}
 
@@ -97,8 +127,15 @@ func validateEndpoints(endpoints []Endpoint) error {
 	}
 	seen := make(map[endpointKey]bool, len(endpoints))
 	for i, endpoint := range endpoints {
-		if _, err := netip.ParseAddr(endpoint.Address); err != nil {
-			if messages := validation.IsDNS1123Subdomain(endpoint.Address); len(messages) != 0 {
+		address := endpoint.Address
+		addr, err := netip.ParseAddr(address)
+		switch {
+		case err == nil && addr.Zone() != "":
+			return fmt.Errorf("endpoints[%d].address must not contain an IPv6 zone", i)
+		case err == nil:
+			address = addr.String()
+		default:
+			if messages := validation.IsDNS1123Subdomain(address); len(messages) != 0 {
 				return fmt.Errorf("endpoints[%d].address: %s", i, strings.Join(messages, "; "))
 			}
 		}
@@ -107,7 +144,7 @@ func validateEndpoints(endpoints []Endpoint) error {
 			return fmt.Errorf("endpoints[%d] requires port between 1 and 65535 and positive weight", i)
 		}
 
-		key := endpointKey{address: endpoint.Address, port: endpoint.Port}
+		key := endpointKey{address: address, port: endpoint.Port}
 		if seen[key] {
 			return fmt.Errorf("endpoints[%d] duplicates an address and port", i)
 		}
@@ -134,6 +171,10 @@ func validateHosts(hosts []Host, backendNames, networkNames map[string]bool) err
 		}
 
 		if *host.Hostname != "" {
+			if _, err := netip.ParseAddr(*host.Hostname); err == nil {
+				return fmt.Errorf("hosts[%d].hostname must be a DNS hostname", i)
+			}
+
 			if messages := validation.IsDNS1123Subdomain(*host.Hostname); len(messages) != 0 {
 				return fmt.Errorf("hosts[%d].hostname: %s", i, strings.Join(messages, "; "))
 			}
@@ -200,11 +241,7 @@ func validateMCPRoutes(routes []MCPRoute, networkNames map[string]bool) error {
 			return fmt.Errorf("mcpRoutes[%d].name must be nonempty and unique", i)
 		}
 
-		if !strings.HasPrefix(route.Path, "/") || utf8.RuneCountInString(route.Path) > 1024 {
-			return fmt.Errorf("mcpRoutes[%d].path must be an absolute path of at most 1024 characters", i)
-		}
-
-		if err := validatePath(route.Path); err != nil {
+		if err := ValidatePath(route.Path); err != nil {
 			return fmt.Errorf("mcpRoutes[%d].path: %w", i, err)
 		}
 
@@ -221,33 +258,12 @@ func validateMCPRoutes(routes []MCPRoute, networkNames map[string]bool) error {
 				return fmt.Errorf("mcpRoutes[%d].targets[%d] references a missing network backend", i, j)
 			}
 
-			if !strings.HasPrefix(target.BackendPath, "/") || utf8.RuneCountInString(target.BackendPath) > 1024 {
-				return fmt.Errorf("mcpRoutes[%d].targets[%d].backendPath must be an absolute path of at most 1024 characters", i, j)
-			}
-
-			if err := validatePath(target.BackendPath); err != nil {
+			if err := ValidatePath(target.BackendPath); err != nil {
 				return fmt.Errorf("mcpRoutes[%d].targets[%d].backendPath: %w", i, j, err)
 			}
 		}
 
 		names[route.Name] = true
-	}
-
-	return nil
-}
-
-func validatePath(value string) error {
-	if value == "" {
-		return errors.New("path must be nonempty after defaulting")
-	}
-
-	parsed, err := url.Parse(value)
-	if err != nil {
-		return fmt.Errorf("parse path: %w", err)
-	}
-
-	if parsed.IsAbs() || parsed.Host != "" || parsed.User != nil || strings.ContainsAny(value, "?#") {
-		return errors.New("path must not contain an authority, query or fragment")
 	}
 
 	return nil

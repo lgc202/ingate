@@ -1,19 +1,40 @@
 package v1alpha1
 
 import (
+	"net/url"
+	"strings"
+
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
 )
 
 // SetDefaultsAIBackend 应用 OpenAI 上游路径前缀，不推断 API 格式或网络目标。
 func SetDefaultsAIBackend(backend *AIBackend) {
-	if backend.Spec.Schema.Name == APISchemaOpenAI && backend.Spec.Schema.Prefix == "" {
-		backend.Spec.Schema.Prefix = "/v1"
-	}
+	backend.Spec.Schema = NormalizeAISchema(backend.Spec.Schema)
+	setDefaultsUpstreamSecurityPolicy(backend.Spec.SecurityPolicy)
 }
 
-// SetDefaultsHTTPRoute 应用 Gateway API 的缺省路径；不改变父引用、规则顺序或目标。
+// NormalizeAISchema 补全默认路径并规范化旧版本 API 已接受的相对前缀。
+func NormalizeAISchema(schema APISchema) APISchema {
+	if schema.Name == APISchemaOpenAI && schema.Prefix == "" {
+		schema.Prefix = "/v1"
+	}
+
+	if schema.Prefix != "" && !strings.HasPrefix(schema.Prefix, "/") {
+		if parsed, err := url.Parse(schema.Prefix); err == nil && !parsed.IsAbs() {
+			schema.Prefix = "/" + schema.Prefix
+		}
+	}
+
+	return schema
+}
+
+// SetDefaultsHTTPRoute 应用缺省匹配路径和已配置限流的缺省故障策略。
 func SetDefaultsHTTPRoute(route *HTTPRoute) {
+	if rateLimit := route.Spec.RateLimit; rateLimit != nil && rateLimit.FailureMode == "" {
+		rateLimit.FailureMode = RateLimitFailureModeFailOpen
+	}
+
 	for i := range route.Spec.Rules {
 		rule := &route.Spec.Rules[i]
 		if len(rule.Matches) == 0 {
@@ -62,12 +83,38 @@ func SetDefaultsMCPBackend(backend *MCPBackend) {
 	if backend.Spec.Path == nil {
 		backend.Spec.Path = ptr.To("/mcp")
 	}
+
+	setDefaultsUpstreamSecurityPolicy(backend.Spec.SecurityPolicy)
 }
 
 // SetDefaultsMCPRoute 为省略的入口路径设置 /mcp，保留显式值。
 func SetDefaultsMCPRoute(route *MCPRoute) {
 	if route.Spec.Path == nil {
 		route.Spec.Path = ptr.To("/mcp")
+	}
+
+	if auth := route.Spec.Authentication; auth != nil && auth.Mode == "" && len(auth.Grants) == 0 {
+		auth.Mode = ClientAuthModeNone
+	}
+}
+
+func setDefaultsUpstreamSecurityPolicy(policy *UpstreamSecurityPolicy) {
+	if policy == nil || policy.Type != UpstreamSecurityPolicyTypeAPIKey || policy.APIKey == nil {
+		return
+	}
+
+	auth := policy.APIKey
+	if auth.Header == "" {
+		auth.Header = "Authorization"
+	}
+
+	if auth.Prefix == nil {
+		prefix := ""
+		if strings.EqualFold(auth.Header, "Authorization") {
+			prefix = "Bearer "
+		}
+
+		auth.Prefix = ptr.To(prefix)
 	}
 }
 

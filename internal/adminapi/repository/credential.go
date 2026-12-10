@@ -3,11 +3,13 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -138,6 +140,23 @@ func (r *Credential) List(ctx context.Context, params CredentialListParams) (Cre
 	return CredentialPage{Items: items, NextPageToken: list.Continue}, nil
 }
 
+// ListMetadataByName 批量读取同空间已管理凭据的元数据，避免读取 Secret.data。
+func (r *Credential) ListMetadataByName(ctx context.Context, namespace string) (map[string]CredentialInfo, error) {
+	list, err := r.metadata.Resource(secretResource).Namespace(namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: CredentialTypeLabel + " in (" + CredentialTypeAPIKey + "," + CredentialTypeTLS + ")",
+	})
+	if err != nil {
+		return nil, translateCredentialError(err)
+	}
+
+	result := make(map[string]CredentialInfo, len(list.Items))
+	for _, item := range list.Items {
+		result[item.Name] = credentialFromMetadata(item.ObjectMeta)
+	}
+
+	return result, nil
+}
+
 // Update 用 Merge Patch 修改展示名并可选替换密钥；resourceVersion 由 API Server 原子比较。
 // Data 为 nil 时保留原密钥。Patch 的响应协商为元数据，避免读取保留的原密钥。
 func (r *Credential) Update(ctx context.Context, secret *corev1.Secret) (CredentialInfo, error) {
@@ -199,7 +218,15 @@ func (r *Credential) Delete(ctx context.Context, namespace, name string) error {
 }
 
 func (e *credentialStorageError) Error() string {
-	return "credential API server operation failed"
+	var apiError apierrors.APIStatus
+	if errors.As(e.cause, &apiError) {
+		// API Server 的自由文本可能包含 Secret 数据。
+		status := apiError.Status()
+
+		return fmt.Sprintf("credential API server operation failed: status %d (%s)", status.Code, status.Reason)
+	}
+
+	return fmt.Sprintf("credential API server operation failed (%T)", e.cause)
 }
 
 func (e *credentialStorageError) Unwrap() error {

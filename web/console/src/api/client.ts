@@ -10,7 +10,10 @@ export class APIError extends Error {
   }
 }
 
-export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function request<T>(
+  path: string,
+  { notifyUnauthorized = true, ...options }: RequestInit & { notifyUnauthorized?: boolean } = {},
+): Promise<T> {
   const headers = new Headers(options.headers);
   headers.set('Accept', 'application/protojson');
   headers.set('X-Ingate-Browser', '1');
@@ -38,6 +41,10 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
         : '无法连接管理 API 或请求超时，请检查服务和同源代理。',
     );
   }
+  if (response.status === 401 && notifyUnauthorized && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('ingate:unauthorized'));
+  }
+
   let body: unknown;
   try {
     body = text ? JSON.parse(text) : {};
@@ -50,9 +57,6 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   }
 
   if (!response.ok) {
-    if (response.status === 401 && path !== '/auth/login' && typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('ingate:unauthorized'));
-    }
     const error = body as { reason?: string; message?: string } | null;
     throw new APIError(
       response.status,

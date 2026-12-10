@@ -13,6 +13,7 @@ type Entry struct {
 	UpstreamCluster string
 	StatusCode      uint32
 	ResponseDetail  string
+	RateLimitRule   string
 }
 
 // Model 保存 AI Proxy 观察到的模型调用结果。nil Token 数表示未知。

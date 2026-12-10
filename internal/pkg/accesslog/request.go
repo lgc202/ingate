@@ -9,6 +9,9 @@ import (
 // PublicLogName 标识由公网监听器发出的 Envoy ALS 流。
 const PublicLogName = "ingate-public"
 
+// RateLimitMetadataNamespace 是 Envoy 在公网限流 Filter 中写入 RLS 决策的命名空间。
+const RateLimitMetadataNamespace = "ingate.ratelimit"
+
 // StartTimeHeader 由公网 Envoy 写入，供 AI Proxy 关联原始请求时间。
 const StartTimeHeader = "x-ingate-request-start-time"
 
@@ -59,6 +62,10 @@ func RouteNamespace(name string) string {
 
 // Truncate 限制日志字段字符数，截短时复制前缀避免保留原正文的内存。
 func Truncate(value string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+
 	for index := range value {
 		if limit == 0 {
 			return strings.Clone(value[:index])

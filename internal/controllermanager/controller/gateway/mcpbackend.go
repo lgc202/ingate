@@ -3,7 +3,6 @@ package gateway
 import (
 	"path"
 
-	"istio.io/istio/pkg/kube/krt"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -50,23 +49,4 @@ func (b *mcpBackend) ResourceName() string {
 // ResourceName 沿用 MCP 服务的身份，网络目标变化不改变该身份。
 func (b *mcpBackendBinding) ResourceName() string {
 	return b.backend.ResourceName()
-}
-
-func (b *mcpBackendBinding) forwarding() backendForwarding {
-	if b.network == nil || b.backend.securityPolicy.policyInvalid {
-		return backendForwarding{}
-	}
-
-	return backendForwarding{networkKey: b.backend.networkKey, path: b.backend.path}
-}
-
-func bindMCPBackend(
-	ctx krt.HandlerContext,
-	backend *mcpBackend,
-	networks krt.Collection[*networkBackend],
-) *mcpBackendBinding {
-	return &mcpBackendBinding{
-		backend: backend,
-		network: fetchBackendNetwork(ctx, backend.networkKey, backend.deleting, networks),
-	}
 }

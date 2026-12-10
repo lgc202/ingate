@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	kratosmiddleware "github.com/go-kratos/kratos/v3/middleware"
+	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 )
 
@@ -71,5 +73,26 @@ func TestRequestLogging(t *testing.T) {
 				t.Errorf("requestLogging(%s) internal cause present = %t, want %t", tt.name, hasCause, tt.wantCause)
 			}
 		})
+	}
+}
+
+func TestMiddlewareRecoversPanicWithoutLoggingRequest(t *testing.T) {
+	var output bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&output, nil))
+	chain := NewMiddlewareChain(logger, func(next kratosmiddleware.Handler) kratosmiddleware.Handler { return next })
+	handle := kratosmiddleware.Chain(chain.middlewares...)(func(context.Context, any) (any, error) {
+		panic(errors.New("private-panic-payload"))
+	})
+
+	_, err := handle(t.Context(), &adminv1.LoginRequest{Username: "admin", Password: "private-password"})
+	if !errors.Is(err, errno.ErrInternal) {
+		t.Errorf("panic error = %v, want ErrInternal", err)
+	}
+
+	logs := output.String()
+	if !strings.Contains(logs, `"panic_type":"*errors.errorString"`) ||
+		!strings.Contains(logs, `"panic":"private-panic-payload"`) ||
+		!strings.Contains(logs, `"stack":"goroutine`) || strings.Contains(logs, "private-password") {
+		t.Errorf("panic logs = %s, want panic value, type, and stack without request payload", logs)
 	}
 }

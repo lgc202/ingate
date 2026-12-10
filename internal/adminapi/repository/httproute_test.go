@@ -5,70 +5,26 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	clienttesting "k8s.io/client-go/testing"
 
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
 )
 
-func TestHTTPRouteRejectsInvalidContractBeforeWriting(t *testing.T) {
-	for _, tt := range []struct {
-		name   string
-		update func(*gatewayv1alpha1.HTTPRoute)
-	}{
-		{name: "invalid identity", update: func(r *gatewayv1alpha1.HTTPRoute) { r.Name = "INVALID" }},
-		{
-			name: "duplicate parent",
-			update: func(r *gatewayv1alpha1.HTTPRoute) {
-				r.Spec.ParentRefs = append(r.Spec.ParentRefs, r.Spec.ParentRefs[0])
-			},
-		},
-		{
-			name: "overlapping parent",
-			update: func(r *gatewayv1alpha1.HTTPRoute) {
-				r.Spec.ParentRefs = append(r.Spec.ParentRefs, gatewayv1alpha1.ParentReference{
-					Name:        "edge",
-					SectionName: "http",
-				})
-			},
-		},
-		{name: "no rule", update: func(r *gatewayv1alpha1.HTTPRoute) { r.Spec.Rules = nil }},
-		{
-			name: "multiple targets",
-			update: func(r *gatewayv1alpha1.HTTPRoute) {
-				r.Spec.Rules[0].BackendRefs = append(r.Spec.Rules[0].BackendRefs, gatewayv1alpha1.BackendReference{Name: "other"})
-			},
-		},
-		{
-			name: "query path",
-			update: func(r *gatewayv1alpha1.HTTPRoute) {
-				r.Spec.Rules[0].Matches = []gatewayv1alpha1.HTTPRouteMatch{
-					{Path: &gatewayv1alpha1.PathMatch{Value: "/api?q=1"}},
-				}
-			},
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			client := clientfake.NewSimpleClientset()
-			route := gatewayv1alpha1.HTTPRoute{
-				ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "public"},
-				Spec: gatewayv1alpha1.HTTPRouteSpec{
-					ParentRefs: []gatewayv1alpha1.ParentReference{{Name: "edge"}},
-					Rules: []gatewayv1alpha1.HTTPRouteRule{
-						{BackendRefs: []gatewayv1alpha1.BackendReference{{Name: "backend"}}},
-					},
-				},
-			}
-			tt.update(&route)
-			_, err := NewHTTPRoute(client.GatewayV1alpha1(), nil).Create(t.Context(), &route)
-			if !errors.Is(err, ErrInvalid) {
-				t.Errorf("Create error = %v, want ErrInvalid", err)
-			}
+func TestHTTPRouteTranslatesAPIValidationError(t *testing.T) {
+	client := clientfake.NewSimpleClientset()
+	want := apierrors.NewBadRequest("invalid route")
+	client.PrependReactor("create", "httproutes", func(clienttesting.Action) (bool, runtime.Object, error) {
+		return true, nil, want
+	})
+	route := &gatewayv1alpha1.HTTPRoute{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "invalid"}}
 
-			if actions := client.Actions(); len(actions) != 0 {
-				t.Errorf("invalid write caused API actions: %v", actions)
-			}
-		})
+	_, err := NewHTTPRoute(client.GatewayV1alpha1(), nil).Create(t.Context(), route)
+	if !errors.Is(err, ErrInvalid) || !errors.Is(err, want) {
+		t.Errorf("Create() error = %v, want ErrInvalid wrapping %v", err, want)
 	}
 }
 
@@ -97,6 +53,17 @@ func TestHTTPRouteDefaultingCopiesInputAndPreservesRuleOrder(t *testing.T) {
 	want := input.DeepCopy()
 	gatewayv1alpha1.SetDefaultsHTTPRoute(want)
 	client := clientfake.NewSimpleClientset()
+	client.PrependReactor("create", "httproutes", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		route := action.(clienttesting.CreateAction).GetObject().(*gatewayv1alpha1.HTTPRoute)
+		if diff := cmp.Diff(before.Spec, route.Spec); diff != "" {
+			t.Errorf("Create changed spec before API server defaulting (-want +got):\n%s", diff)
+		}
+
+		gatewayv1alpha1.SetDefaultsHTTPRoute(route)
+
+		return false, nil, nil
+	})
+
 	created, err := NewHTTPRoute(client.GatewayV1alpha1(), nil).Create(t.Context(), &input)
 	if err != nil {
 		t.Fatal(err)

@@ -9,22 +9,27 @@
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "node --experimental-strip-types --test src/api/*.test.ts src/domain/*.test.ts && vitest run --environment jsdom src/features/ src/domain/mcpRoute.spec.ts",
+    "test": "vitest run",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.4.0",
+    "@tanstack/react-query": "5.108.7",
     "lucide-react": "0.468.0",
     "react": "19.2.5",
     "react-dom": "19.2.5",
     "react-router-dom": "7.18.5"
   },
   "devDependencies": {
+    "@bufbuild/protobuf": "2.17.0",
+    "@bufbuild/protoc-gen-es": "2.17.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
+    "@types/node": "24.19.4",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "4.7.0",

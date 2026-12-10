@@ -1,5 +1,7 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { errorMessage, request } from '../api/client';
+import { useId, useState, type FormEvent } from 'react';
+import { errorMessage } from '../api/client';
+import { changePassword } from '../api/auth';
+import { ModalDialog } from './ModalDialog';
 
 export function ChangePasswordModal({
   onClose,
@@ -13,14 +15,7 @@ export function ChangePasswordModal({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const dialog = useRef<HTMLDialogElement>(null);
   const titleID = useId();
-
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -33,13 +28,7 @@ export function ChangePasswordModal({
     setBusy(true);
     setError('');
     try {
-      await request('/accounts/me:changePassword', {
-        method: 'POST',
-        body: JSON.stringify({
-          currentPassword,
-          newPassword,
-        }),
-      });
+      await changePassword(currentPassword, newPassword);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -52,14 +41,11 @@ export function ChangePasswordModal({
   };
 
   return (
-    <dialog
-      ref={dialog}
+    <ModalDialog
       className="confirm-dialog password-dialog"
-      aria-labelledby={titleID}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) onClose();
-      }}
+      labelledBy={titleID}
+      dismissible={!busy}
+      onClose={onClose}
     >
       <header>
         <h2 id={titleID}>修改密码</h2>
@@ -123,6 +109,6 @@ export function ChangePasswordModal({
           </button>
         </footer>
       </form>
-    </dialog>
+    </ModalDialog>
   );
 }

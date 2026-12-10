@@ -2,17 +2,12 @@ package validation
 
 import (
 	"regexp"
-	"unicode/utf8"
 
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
-)
-
-const (
-	maxConsumerKeyDisplayNameLen = 128
 )
 
 var (
@@ -28,6 +23,7 @@ func ValidateConsumerKey(key *gateway.ConsumerKey) field.ErrorList {
 		apivalidation.NameIsDNSSubdomain,
 		field.NewPath("metadata"),
 	)
+	// 通用元数据校验已要求 owner UID，此处核对引用的资源种类与名称。
 	ownersPath := field.NewPath("metadata", "ownerReferences")
 	if len(key.OwnerReferences) != 1 {
 		errs = append(errs, field.Invalid(ownersPath, key.OwnerReferences, "exactly one consumer owner reference is required"))
@@ -71,10 +67,7 @@ func ValidateConsumerKeyUpdate(next, previous *gateway.ConsumerKey) field.ErrorL
 }
 
 func validateConsumerKeySpec(spec *gateway.ConsumerKeySpec, path *field.Path) field.ErrorList {
-	var errs field.ErrorList
-	if utf8.RuneCountInString(spec.DisplayName) > maxConsumerKeyDisplayNameLen {
-		errs = append(errs, field.TooLong(path.Child("displayName"), spec.DisplayName, maxConsumerKeyDisplayNameLen))
-	}
+	errs := validateDisplayName(spec.DisplayName, path.Child("displayName"))
 
 	if spec.KeyPrefix == "" {
 		errs = append(errs, field.Required(path.Child("keyPrefix"), "a key prefix is required"))

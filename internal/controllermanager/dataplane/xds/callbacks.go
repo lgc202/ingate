@@ -90,7 +90,11 @@ func (c *callbacks) OnStreamDeltaRequest(streamID int64, request *discoveryv3.De
 	}
 
 	if detail := request.GetErrorDetail(); detail != nil {
-		// ErrorDetail.Message 可能包含配置正文或凭据，只记录错误码。
+		// Envoy 可能在 Secret 的错误详情里带上证书私钥。
+		if request.GetTypeUrl() != resourcev3.SecretType {
+			logger = logger.WithValues("error_message", detail.GetMessage())
+		}
+
 		logger.Error(nil, "xDS configuration rejected",
 			"result", "nack",
 			"system_version", response.systemVersion,

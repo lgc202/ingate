@@ -3,7 +3,6 @@ package gateway
 import (
 	"path"
 
-	"istio.io/istio/pkg/kube/krt"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -30,11 +29,8 @@ type modelBackendBinding struct {
 }
 
 func compileModelBackend(backend *gatewayv1alpha1.AIBackend) *modelBackend {
-	prefix := backend.Spec.Schema.Prefix
-	if backend.Spec.Schema.Name == gatewayv1alpha1.APISchemaOpenAI && prefix == "" {
-		prefix = "/v1"
-	}
-
+	// 已存储的旧版本对象也沿用 API 的前缀规范化。
+	schema := gatewayv1alpha1.NormalizeAISchema(backend.Spec.Schema)
 	key := client.ObjectKeyFromObject(backend)
 
 	return &modelBackend{
@@ -43,7 +39,7 @@ func compileModelBackend(backend *gatewayv1alpha1.AIBackend) *modelBackend {
 		generation:     backend.Generation,
 		securityPolicy: compileBackendSecurityPolicy(key, backend.Spec.SecurityPolicy),
 		networkKey:     client.ObjectKey{Namespace: backend.Namespace, Name: backend.Spec.BackendRef.Name},
-		schema:         aidataplane.APISchema{Name: aidataplane.APISchemaName(backend.Spec.Schema.Name), Prefix: prefix},
+		schema:         aidataplane.APISchema{Name: aidataplane.APISchemaName(schema.Name), Prefix: schema.Prefix},
 		deleting:       !backend.DeletionTimestamp.IsZero(),
 	}
 }
@@ -56,42 +52,4 @@ func (b *modelBackend) ResourceName() string {
 // ResourceName 让绑定沿用协议声明的身份，网络目标变化不改变该身份。
 func (b *modelBackendBinding) ResourceName() string {
 	return b.backend.ResourceName()
-}
-
-func (b *modelBackendBinding) forwarding() backendForwarding {
-	if b.network == nil || b.backend.securityPolicy.policyInvalid {
-		return backendForwarding{}
-	}
-
-	return backendForwarding{networkKey: b.backend.networkKey, schema: b.backend.schema}
-}
-
-func bindModelBackend(
-	ctx krt.HandlerContext,
-	backend *modelBackend,
-	networks krt.Collection[*networkBackend],
-) *modelBackendBinding {
-	return &modelBackendBinding{
-		backend: backend,
-		network: fetchBackendNetwork(ctx, backend.networkKey, backend.deleting, networks),
-	}
-}
-
-func fetchBackendNetwork(
-	ctx krt.HandlerContext,
-	key client.ObjectKey,
-	deleting bool,
-	networks krt.Collection[*networkBackend],
-) *networkBackend {
-	if deleting {
-		return nil
-	}
-
-	// 缺失时也记录查询，Backend 创建或同名重建后可以恢复引用。
-	network := krt.FetchOne(ctx, networks, krt.FilterKey(path.Join(key.Namespace, key.Name)))
-	if network == nil || (*network).deleting {
-		return nil
-	}
-
-	return *network
 }

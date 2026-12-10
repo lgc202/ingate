@@ -4,12 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/lgc202/ingate/internal/adminapi/repository"
+	"github.com/lgc202/ingate/internal/adminapi/service/resource"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -25,6 +25,10 @@ var (
 	// ErrConflict 表示网关版本已发生变化。
 	ErrConflict = errors.New("gateway version conflict")
 )
+
+var repositoryErrors = resource.Errors{
+	Invalid: ErrInvalidArgument, AlreadyExists: ErrAlreadyExists, NotFound: ErrNotFound, Conflict: ErrConflict,
+}
 
 // CreateParams 保存创建 Gateway 所需的参数。
 type CreateParams struct {
@@ -78,7 +82,7 @@ func (s *Service) Create(
 
 	created, err := s.gateways.Create(ctx, gateway)
 	if err != nil {
-		return repository.GatewayInfo{}, translateRepositoryError(err)
+		return repository.GatewayInfo{}, repositoryErrors.Translate(err)
 	}
 
 	return created, nil
@@ -91,7 +95,7 @@ func (s *Service) Get(
 ) (repository.GatewayInfo, error) {
 	gateway, err := s.gateways.Get(ctx, namespace, name)
 	if err != nil {
-		return repository.GatewayInfo{}, translateRepositoryError(err)
+		return repository.GatewayInfo{}, repositoryErrors.Translate(err)
 	}
 
 	return gateway, nil
@@ -117,7 +121,7 @@ func (s *Service) List(
 		DisplayName: params.DisplayName,
 	})
 	if err != nil {
-		return repository.GatewayPage{}, translateRepositoryError(err)
+		return repository.GatewayPage{}, repositoryErrors.Translate(err)
 	}
 
 	return page, nil
@@ -142,7 +146,7 @@ func (s *Service) Update(
 
 	updated, err := s.gateways.Update(ctx, gateway)
 	if err != nil {
-		return repository.GatewayInfo{}, translateRepositoryError(err)
+		return repository.GatewayInfo{}, repositoryErrors.Translate(err)
 	}
 
 	return updated, nil
@@ -150,20 +154,5 @@ func (s *Service) Update(
 
 // Delete 删除指定 Gateway。
 func (s *Service) Delete(ctx context.Context, namespace, name string) error {
-	return translateRepositoryError(s.gateways.Delete(ctx, namespace, name))
-}
-
-func translateRepositoryError(err error) error {
-	switch {
-	case errors.Is(err, repository.ErrInvalid):
-		return fmt.Errorf("%w: %w", ErrInvalidArgument, err)
-	case errors.Is(err, repository.ErrAlreadyExists):
-		return fmt.Errorf("%w: %w", ErrAlreadyExists, err)
-	case errors.Is(err, repository.ErrNotFound):
-		return fmt.Errorf("%w: %w", ErrNotFound, err)
-	case errors.Is(err, repository.ErrConflict):
-		return fmt.Errorf("%w: %w", ErrConflict, err)
-	default:
-		return err
-	}
+	return repositoryErrors.Translate(s.gateways.Delete(ctx, namespace, name))
 }

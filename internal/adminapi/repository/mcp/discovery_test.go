@@ -73,8 +73,8 @@ func TestDiscoverToolsPreservesContextCauseAndHidesUpstreamBody(t *testing.T) {
 			t.Fatal("DiscoverTools(upstream error) error = nil, want non-nil")
 		}
 
-		if strings.Contains(err.Error(), diagnostic) {
-			t.Errorf("DiscoverTools(upstream error) = %q, must not expose upstream response body", err.Error())
+		if !strings.Contains(err.Error(), "HTTP status 500") || strings.Contains(err.Error(), diagnostic) {
+			t.Errorf("DiscoverTools(upstream error) = %q, want HTTP status without upstream response body", err.Error())
 		}
 	})
 }

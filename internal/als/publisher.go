@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -14,8 +15,9 @@ import (
 
 const (
 	memoryBatches = 16 // 每批最多 MaxBatchSize 条，队列满时按上报协议拒收。
+	maxInFlight   = 4 * accesslog.MaxBatchSize
 	retryInterval = 200 * time.Millisecond
-	retryDelay    = time.Second
+	maxRetryDelay = 5 * time.Second
 )
 
 type publisher struct {
@@ -23,21 +25,35 @@ type publisher struct {
 	spool   *spool
 	logger  *slog.Logger
 	queue   chan []*kgo.Record
+
+	mu      sync.Mutex
+	stopped bool
 }
 
 type deliveryResult struct {
-	entry queuedRecord
-	err   error
+	record *kgo.Record
+	err    error
 }
 
-type delivery struct {
-	remaining int
-	confirmed []uint64
-	failed    []*kgo.Record
-	err       error
+type deliveryState struct {
+	inFlight    int
+	replaying   bool
+	diskBacklog bool
+	ackReplay   bool
+	pending     []*kgo.Record
+	replay      []*kgo.Record
+	retryAt     time.Time
+	delay       time.Duration
 }
 
 func (p *publisher) enqueue(records []*kgo.Record) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.stopped {
+		return false
+	}
+
 	select {
 	case p.queue <- records:
 		return true
@@ -46,144 +62,171 @@ func (p *publisher) enqueue(records []*kgo.Record) bool {
 	}
 }
 
-// run 独占磁盘队列。Kafka 回调只交还确认结果，等待确认期间仍可收取并落盘新批次。
+// run 单独管理投递预算和磁盘队列。结果通道有一个在途窗口的容量，Kafka
+// 回调可立即返回，即使发送协程正在同步磁盘。
 func (p *publisher) run(ctx context.Context) error {
 	ticker := time.NewTicker(retryInterval)
 	defer ticker.Stop()
 
-	// 一次只有一批在途。完整批次的回调均可返回，即使此时正在提交磁盘事务。
-	results := make(chan deliveryResult, accesslog.MaxBatchSize)
-	var pending []*kgo.Record
-	var flight delivery
-	var retryAt time.Time
-	for {
-		if ctx.Err() != nil {
-			return p.drain(pending, flight, results)
-		}
+	results := make(chan deliveryResult, maxInFlight)
+	state := deliveryState{diskBacklog: p.spool.queue.Depth() > 0}
+	for ctx.Err() == nil {
+		p.advance(ctx, &state, results)
 
-		retrying := time.Now().Before(retryAt)
-		if len(pending) != 0 && (retrying || p.spool.queued != 0 || len(p.queue) >= memoryBatches/2) {
-			batch := pending[:min(len(pending), accesslog.MaxBatchSize)]
-			if err := p.spool.save(batch); err != nil {
-				p.logger.WarnContext(ctx, "buffer access logs", "count", len(batch), "error", err)
-			} else {
-				pending = pending[len(batch):]
-			}
-		}
-
-		if flight.remaining == 0 && !retrying {
-			if len(flight.confirmed) != 0 {
-				if err := p.spool.remove(flight.confirmed); err != nil {
-					p.logger.WarnContext(ctx, "remove delivered access logs", "error", err)
-					retryAt = time.Now().Add(retryDelay)
-
-					continue
-				}
-
-				flight.confirmed = nil
-			}
-
-			entries, err := p.nextDelivery(pending)
-			if err != nil {
-				p.logger.WarnContext(ctx, "read pending access logs", "error", err)
-				retryAt = time.Now().Add(retryDelay)
-			} else if len(entries) != 0 {
-				flight.remaining = len(entries)
-				if entries[0].id == 0 {
-					pending = pending[len(entries):]
-				}
-
-				for _, entry := range entries {
-					p.produce(ctx, entry.record, func(_ *kgo.Record, err error) {
-						results <- deliveryResult{entry: entry, err: err}
-					})
-				}
-			}
-		}
-
-		// 内存中的待发记录先落盘或进入在途批次，再继续从接收队列取数据。
 		var next <-chan []*kgo.Record
-		if len(pending) == 0 {
+		if len(state.pending) == 0 {
 			next = p.queue
 		}
 
 		select {
 		case <-ctx.Done():
-			return p.drain(pending, flight, results)
-		case pending = <-next:
 		case <-ticker.C:
+		case state.pending = <-next:
 		case result := <-results:
-			flight.add(result)
-			if flight.remaining != 0 {
-				continue
+			p.complete(ctx, &state, result)
+			// 汇总已经返回的失败记录，再做一次磁盘容量检查。
+			for len(results) != 0 {
+				p.complete(ctx, &state, <-results)
 			}
-
-			pending = append(flight.failed, pending...)
-			if flight.err != nil {
-				p.logger.WarnContext(ctx, "deliver access logs", "error", flight.err)
-				retryAt = time.Now().Add(retryDelay)
-			}
-
-			flight = delivery{confirmed: flight.confirmed}
 		}
 	}
+
+	return p.drain(ctx, &state, results)
 }
 
-func (p *publisher) nextDelivery(pending []*kgo.Record) ([]queuedRecord, error) {
-	if p.spool.queued != 0 {
-		return p.spool.oldest()
-	}
-
-	batch := pending[:min(len(pending), accesslog.MaxBatchSize)]
-	entries := make([]queuedRecord, len(batch))
-	for i, record := range batch {
-		entries[i].record = record
-	}
-
-	return entries, nil
-}
-
-// drain 由停止接收后的取消触发。已存盘的失败记录继续留在队列中。
-func (p *publisher) drain(pending []*kgo.Record, flight delivery, results <-chan deliveryResult) error {
-	for flight.remaining > 0 {
-		flight.add(<-results)
-	}
-
-	var removeErr error
-	if len(flight.confirmed) != 0 {
-		removeErr = p.spool.remove(flight.confirmed)
-	}
-
-	pending = append(flight.failed, pending...)
-	for len(pending) != 0 || len(p.queue) != 0 {
-		if len(pending) == 0 {
-			pending = <-p.queue
+func (p *publisher) advance(ctx context.Context, state *deliveryState, results chan<- deliveryResult) {
+	waiting := time.Now().Before(state.retryAt)
+	if state.ackReplay && !waiting {
+		if err := p.spool.ack(ctx); err != nil {
+			p.retry(ctx, state, err)
+			return
 		}
 
-		batch := pending[:min(len(pending), accesslog.MaxBatchSize)]
-		if err := p.spool.save(batch); err != nil {
-			return errors.Join(removeErr, fmt.Errorf("save access logs at shutdown (%d held, %d batches queued): %w",
-				len(pending), len(p.queue), err))
-		}
-
-		pending = pending[len(batch):]
+		state.ackReplay = false
+		state.diskBacklog = p.spool.queue.Depth() > 0
+		state.delay = 0
 	}
 
-	return removeErr
-}
+	if len(state.pending) != 0 && (waiting || state.diskBacklog || state.inFlight+len(state.pending) > maxInFlight) {
+		saved, err := p.spool.save(state.pending)
+		if err != nil && !errors.Is(err, errSpoolFull) {
+			p.logger.WarnContext(ctx, "buffer access logs", "error", err)
+		}
 
-func (d *delivery) add(result deliveryResult) {
-	d.remaining--
-	if result.err != nil {
-		d.err = result.err
-		if result.entry.id == 0 {
-			d.failed = append(d.failed, result.entry.record)
+		state.pending = state.pending[saved:]
+		if len(state.pending) == 0 {
+			state.pending = nil
+		}
+
+		state.diskBacklog = state.diskBacklog || saved != 0
+	}
+
+	if waiting || state.replaying {
+		return
+	}
+
+	if state.diskBacklog {
+		if state.inFlight == 0 {
+			p.startReplay(ctx, state, results)
 		}
 
 		return
 	}
 
-	if result.entry.id != 0 {
-		d.confirmed = append(d.confirmed, result.entry.id)
+	if len(state.pending) != 0 && state.inFlight+len(state.pending) <= maxInFlight {
+		p.submit(ctx, state, state.pending, results)
+		state.pending = nil
 	}
+}
+
+func (p *publisher) startReplay(ctx context.Context, state *deliveryState, results chan<- deliveryResult) {
+	if len(state.replay) == 0 {
+		records, err := p.spool.peek(ctx)
+		if err != nil {
+			state.diskBacklog = p.spool.queue.Depth() > 0
+			p.retry(ctx, state, fmt.Errorf("read access log queue: %w", err))
+
+			return
+		}
+
+		state.replay = records
+	}
+
+	p.submit(ctx, state, state.replay, results)
+	state.replay = nil
+	state.replaying = true
+}
+
+func (p *publisher) submit(ctx context.Context, state *deliveryState, records []*kgo.Record, results chan<- deliveryResult) {
+	state.inFlight += len(records)
+	for _, record := range records {
+		p.produce(ctx, record, func(_ *kgo.Record, err error) {
+			results <- deliveryResult{record: record, err: err}
+		})
+	}
+}
+
+func (p *publisher) complete(ctx context.Context, state *deliveryState, result deliveryResult) {
+	state.inFlight--
+	if result.err != nil {
+		if state.replaying {
+			state.replay = append(state.replay, result.record)
+		} else {
+			state.pending = append(state.pending, result.record)
+		}
+
+		p.retry(ctx, state, result.err)
+	}
+
+	if state.inFlight == 0 {
+		state.ackReplay = state.replaying && len(state.replay) == 0
+		state.replaying = false
+		if result.err == nil && len(state.pending) == 0 && len(state.replay) == 0 {
+			state.delay = 0
+			state.retryAt = time.Time{}
+		}
+	}
+}
+
+func (p *publisher) retry(ctx context.Context, state *deliveryState, err error) {
+	if time.Now().Before(state.retryAt) {
+		return
+	}
+
+	state.delay = min(max(state.delay*2, retryInterval), maxRetryDelay)
+	state.retryAt = time.Now().Add(state.delay)
+	p.logger.WarnContext(ctx, "retry access log delivery", "delay", state.delay, "error", err)
+}
+
+// drain 收集投递结果并写回未确认的内存记录。回放失败的批次仍在磁盘。
+func (p *publisher) drain(ctx context.Context, state *deliveryState, results <-chan deliveryResult) error {
+	p.mu.Lock()
+	p.stopped = true
+	p.mu.Unlock()
+
+	for state.inFlight != 0 {
+		p.complete(ctx, state, <-results)
+	}
+
+	var ackErr error
+	if state.ackReplay {
+		ackErr = p.spool.ack(context.WithoutCancel(ctx))
+	}
+
+	pending := state.pending
+	for len(pending) != 0 || len(p.queue) != 0 {
+		if len(pending) == 0 {
+			pending = <-p.queue
+		}
+
+		saved, err := p.spool.save(pending)
+		if err != nil {
+			return errors.Join(ackErr, fmt.Errorf("save access logs at shutdown (%d held, %d batches queued): %w",
+				len(pending)-saved, len(p.queue), err))
+		}
+
+		pending = nil
+	}
+
+	return ackErr
 }

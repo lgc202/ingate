@@ -2,13 +2,8 @@ package envoy
 
 import (
 	"fmt"
-	"net"
-	"slices"
-	"strconv"
 
-	clusterv3 "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
-	endpointv3 "github.com/envoyproxy/go-control-plane/envoy/config/endpoint/v3"
 	listenerv3 "github.com/envoyproxy/go-control-plane/envoy/config/listener/v3"
 	routev3 "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
 	routerv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/router/v3"
@@ -18,71 +13,25 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
 const aiEgressName = "ai/egress"
 
-func newAICluster(
-	target string,
-	network aidataplane.NetworkBackend,
-) (*clusterv3.Cluster, *endpointv3.ClusterLoadAssignment, error) {
-	addresses := make([]dataplane.Endpoint, len(network.Endpoints))
-	for i, endpoint := range network.Endpoints {
-		addresses[i] = dataplane.Endpoint{Address: endpoint.Address, Port: endpoint.Port, Weight: endpoint.Weight}
-	}
-
-	var tls *dataplane.BackendTLSSettings
-	if network.TLS != nil {
-		tls = &dataplane.BackendTLSSettings{
-			SNI: network.TLS.SNI,
-		}
-	}
-
-	cluster, assignment, err := newCluster(dataplane.Backend{Name: target, Endpoints: addresses, TLS: tls})
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// Envoy 按实际选中的端点生成 Host，包括 IP、IPv6 与非默认端口；不采用客户端 Host。
-	for _, locality := range assignment.Endpoints {
-		for _, endpoint := range locality.LbEndpoints {
-			address := endpoint.GetEndpoint().GetAddress().GetSocketAddress()
-			port := strconv.FormatUint(uint64(address.GetPortValue()), 10)
-			endpoint.GetEndpoint().Hostname = net.JoinHostPort(address.Address, port)
-		}
-	}
-
-	if err := cluster.ValidateAll(); err != nil {
-		return nil, nil, fmt.Errorf("validate AI cluster %q: %w", target, err)
-	}
-
-	if err := assignment.ValidateAll(); err != nil {
-		return nil, nil, fmt.Errorf("validate AI endpoints %q: %w", target, err)
-	}
-
-	return cluster, assignment, nil
-}
-
-func newAIEgressRoutes(entries []*routev3.Route) (*routev3.RouteConfiguration, error) {
+func newAIEgressRoutes(entries []*routev3.Route) *routev3.RouteConfiguration {
 	// 未知、缺失或已撤销目标仍明确拒绝，不回退到普通 HTTP 或其他 AI 后端。
-	routes := append(slices.Clone(entries), &routev3.Route{
+	routes := append(entries, &routev3.Route{
 		Name:   aiEgressName + "/unavailable",
 		Match:  &routev3.RouteMatch{PathSpecifier: &routev3.RouteMatch_Prefix{Prefix: "/"}},
 		Action: &routev3.Route_DirectResponse{DirectResponse: &routev3.DirectResponseAction{Status: 503}},
 	})
-	config := &routev3.RouteConfiguration{
+
+	return &routev3.RouteConfiguration{
 		Name: aiEgressName,
 		VirtualHosts: []*routev3.VirtualHost{{
 			Name: aiEgressName, Domains: []string{"*"}, Routes: routes,
 		}},
 	}
-	if err := config.ValidateAll(); err != nil {
-		return nil, fmt.Errorf("validate AI egress routes: %w", err)
-	}
-
-	return config, nil
 }
 
 // newAIEgressRoute 按受信任目标 Header 和 POST 选择静态 Cluster，模型与 MCP 共用网络出口。
@@ -127,13 +76,10 @@ func newAIListener(socket string) (*listenerv3.Listener, error) {
 
 	listener := &listenerv3.Listener{
 		Name:    aiEgressName,
-		Address: &corev3.Address{Address: &corev3.Address_Pipe{Pipe: &corev3.Pipe{Path: socket, Mode: 0o600}}},
+		Address: &corev3.Address{Address: &corev3.Address_Pipe{Pipe: &corev3.Pipe{Path: socket, Mode: 0o660}}},
 		FilterChains: []*listenerv3.FilterChain{{Filters: []*listenerv3.Filter{{
 			Name: hcmFilterName, ConfigType: &listenerv3.Filter_TypedConfig{TypedConfig: hcm},
 		}}}},
-	}
-	if err := listener.ValidateAll(); err != nil {
-		return nil, fmt.Errorf("validate AI egress listener: %w", err)
 	}
 
 	return listener, nil

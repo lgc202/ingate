@@ -24,6 +24,21 @@ func TestValidateBackend(t *testing.T) {
 	}{
 		{name: "valid"},
 		{
+			name:       "scoped IPv6 endpoint",
+			update:     func(b *gateway.Backend) { b.Spec.Endpoints[0].Address = "fe80::1%en0" },
+			wantFields: []string{"spec.endpoints[0].address"},
+		},
+		{
+			name: "equivalent IPv6 endpoints",
+			update: func(b *gateway.Backend) {
+				b.Spec.Endpoints[0].Address = "2001:db8::1"
+				alias := b.Spec.Endpoints[0]
+				alias.Address = "2001:0db8:0:0:0:0:0:1"
+				b.Spec.Endpoints = append(b.Spec.Endpoints, alias)
+			},
+			wantFields: []string{"spec.endpoints[1]"},
+		},
+		{
 			name:       "missing namespace",
 			update:     func(b *gateway.Backend) { b.Namespace = "" },
 			wantFields: []string{"metadata.namespace"},

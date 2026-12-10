@@ -16,10 +16,10 @@ func newHTTP(config *conf.Server_HTTP, middlewares ...kratosmiddleware.Middlewar
 		kratoshttp.Middleware(middlewares...),
 		kratoshttp.Filter(browserSession),
 		kratoshttp.RequestDecoder(decodeHTTPRequest),
-		kratoshttp.ResponseEncoder(encodeHTTPResponse),
+		kratoshttp.ResponseEncoder(encodeBrowserResponse(encodeHTTPResponse)),
 		kratoshttp.ErrorEncoder(encodeHTTPError),
 		// 不回退到全局 DefaultServeMux，避免导入 pprof 后从业务端口意外暴露。
 		kratoshttp.NotFoundHandler(http.NotFoundHandler()),
-		kratoshttp.MethodNotAllowedHandler(http.NotFoundHandler()),
+		kratoshttp.MethodNotAllowedHandler(nil),
 	)
 }

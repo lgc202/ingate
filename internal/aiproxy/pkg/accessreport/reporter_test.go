@@ -3,8 +3,10 @@ package accessreport
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"google.golang.org/grpc"
 
@@ -13,6 +15,7 @@ import (
 
 type modelLogReceiver struct {
 	reported chan *alsv1.ModelLog
+	delay    time.Duration
 }
 
 type mcpLogReceiver struct {
@@ -20,10 +23,20 @@ type mcpLogReceiver struct {
 }
 
 func (r modelLogReceiver) ReportModelLogs(
-	_ context.Context,
+	ctx context.Context,
 	request *alsv1.ReportModelLogsRequest,
 	_ ...grpc.CallOption,
 ) (*alsv1.ReportModelLogsResponse, error) {
+	if r.delay > 0 {
+		timer := time.NewTimer(r.delay)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+
 	for _, log := range request.GetLogs() {
 		r.reported <- log
 	}
@@ -99,6 +112,89 @@ func TestReporterFlushesFinalLogFromActiveHandler(t *testing.T) {
 			}
 		default:
 			t.Error("shutdown did not flush the handler's final MCP log")
+		}
+	})
+}
+
+func TestReporterCloseBeforeStart(t *testing.T) {
+	reporter, err := New("/unused.sock", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := reporter.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reporter.Start(t.Context())
+	reporter.Enqueue(&alsv1.ModelLog{})
+	if err := reporter.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if reporter.Begin() || reporter.cancel != nil || len(reporter.queue) != 0 {
+		t.Fatal("closed reporter accepted work or started a worker")
+	}
+}
+
+func TestReporterConcurrentStartAndClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reporter, err := New("/unused.sock", slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var calls sync.WaitGroup
+		for range 8 {
+			calls.Go(func() { reporter.Start(t.Context()) })
+			calls.Go(func() {
+				if err := reporter.Close(); err != nil {
+					t.Errorf("Close() = %v", err)
+				}
+			})
+		}
+
+		calls.Wait()
+		if reporter.Begin() {
+			reporter.End()
+			t.Fatal("closed reporter accepted work")
+		}
+	})
+}
+
+func TestReporterDrainBudgetStartsAfterHandlerWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reporter, err := New("/unused.sock", slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		reported := make(chan *alsv1.ModelLog, 1)
+		reporter.client = modelLogReceiver{reported: reported, delay: time.Second}
+		reporter.Start(t.Context())
+		if !reporter.Begin() {
+			t.Fatal("reporter did not accept handler")
+		}
+
+		defer reporter.End()
+		closed := make(chan error, 1)
+		go func() { closed <- reporter.Close() }()
+		synctest.Wait()
+
+		time.Sleep(reportTimeout - time.Millisecond)
+		final := &alsv1.ModelLog{Interrupted: true}
+		reporter.Enqueue(final)
+		if err := <-closed; err != nil {
+			t.Fatal(err)
+		}
+
+		select {
+		case got := <-reported:
+			if got != final {
+				t.Errorf("reported %v, want %v", got, final)
+			}
+		default:
+			t.Fatal("handler wait consumed the independent drain budget")
 		}
 	})
 }

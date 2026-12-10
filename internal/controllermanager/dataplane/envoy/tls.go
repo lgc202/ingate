@@ -12,11 +12,11 @@ import (
 )
 
 // 官方 Envoy 标准 Ubuntu 镜像安装 ca-certificates；此路径由 Envoy 读取，不能读取 Controller 的根证书代替。
-const systemCABundle = "/etc/ssl/certs/ca-certificates.crt"
+const defaultSystemCABundle = "/etc/ssl/certs/ca-certificates.crt"
 
 // newUpstreamTLSSocket 转换已校验的 TLS 意图，系统信任根是此适配器的固定能力。
-// HTTP 输入已经过权威资源校验，模型/MCP 输入已在 buildAIResources 通过派生配置校验。
-func newUpstreamTLSSocket(settings dataplane.BackendTLSSettings) (*corev3.TransportSocket, error) {
+// HTTP 输入已经过权威资源校验，模型与 MCP 输入已由 Controller 的发布编译器校验。
+func newUpstreamTLSSocket(settings dataplane.BackendTLSSettings, caBundle string) (*corev3.TransportSocket, error) {
 	// Envoy 1.39 的 system_root_certs 尚未实现，必须指定系统 CA 文件并显式检查 DNS SAN。
 	// 与 Envoy Gateway buildValidationContext 的显式 SNI 分支一致，DNS exact matcher 由 Envoy 执行证书域名匹配。
 	// 不使用客户端 Host 或端点地址替换配置的身份；来源见 docs/design/ai-gateway-upstream-alignment.md。
@@ -26,7 +26,7 @@ func newUpstreamTLSSocket(settings dataplane.BackendTLSSettings) (*corev3.Transp
 			ValidationContextType: &tlsv3.CommonTlsContext_ValidationContext{
 				ValidationContext: &tlsv3.CertificateValidationContext{
 					TrustedCa: &corev3.DataSource{
-						Specifier: &corev3.DataSource_Filename{Filename: systemCABundle},
+						Specifier: &corev3.DataSource_Filename{Filename: caBundle},
 					},
 					MatchTypedSubjectAltNames: []*tlsv3.SubjectAltNameMatcher{{
 						SanType: tlsv3.SubjectAltNameMatcher_DNS,
@@ -38,10 +38,6 @@ func newUpstreamTLSSocket(settings dataplane.BackendTLSSettings) (*corev3.Transp
 			},
 		},
 	}
-	if err := tlsContext.ValidateAll(); err != nil {
-		return nil, fmt.Errorf("validate upstream TLS context: %w", err)
-	}
-
 	config, err := anypb.New(tlsContext)
 	if err != nil {
 		return nil, fmt.Errorf("marshal upstream TLS context: %w", err)

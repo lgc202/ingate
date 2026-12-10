@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package admin.v1;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/lgc202/ingate/api/admin/v1;v1";
+
+// RateLimitFailureMode 定义限流决策不可用时的降级策略。
+enum RateLimitFailureMode {
+  // RATE_LIMIT_FAILURE_MODE_UNSPECIFIED 由 API Server 应用默认策略。
+  RATE_LIMIT_FAILURE_MODE_UNSPECIFIED = 0;
+  // RATE_LIMIT_FAILURE_MODE_FAIL_OPEN 在限流决策不可用时放行请求。
+  RATE_LIMIT_FAILURE_MODE_FAIL_OPEN = 1;
+  // RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED 在限流决策不可用时拒绝请求。
+  RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED = 2;
+}
+
+// RateLimitMetric 表示限流计量维度。
+enum RateLimitMetric {
+  // RATE_LIMIT_METRIC_UNSPECIFIED 表示未指定计量维度。
+  RATE_LIMIT_METRIC_UNSPECIFIED = 0;
+  // RATE_LIMIT_METRIC_REQUESTS 按请求次数计量。
+  RATE_LIMIT_METRIC_REQUESTS = 1;
+  // RATE_LIMIT_METRIC_TOKENS 按 Token 用量计量。
+  RATE_LIMIT_METRIC_TOKENS = 2;
+}
+
+// RateLimitWindow 表示固定计数窗口。
+enum RateLimitWindow {
+  // RATE_LIMIT_WINDOW_UNSPECIFIED 表示未指定窗口。
+  RATE_LIMIT_WINDOW_UNSPECIFIED = 0;
+  // RATE_LIMIT_WINDOW_SECOND 表示一秒窗口。
+  RATE_LIMIT_WINDOW_SECOND = 1;
+  // RATE_LIMIT_WINDOW_MINUTE 表示一分钟窗口。
+  RATE_LIMIT_WINDOW_MINUTE = 2;
+  // RATE_LIMIT_WINDOW_DAY 表示 UTC 自然日。
+  RATE_LIMIT_WINDOW_DAY = 3;
+}
+
+// RouteRateLimitConfig 定义单条路由的限流策略。
+message RouteRateLimitConfig {
+  // failure_mode 省略或为 UNSPECIFIED 时由 API Server 默认填充 FAIL_OPEN。
+  RateLimitFailureMode failure_mode = 1 [(buf.validate.field).enum.defined_only = true];
+  // rules 按声明顺序保存同时生效的限流规则。
+  repeated RateLimitRule rules = 2 [
+    (buf.validate.field).repeated = {min_items: 1, max_items: 8},
+    (buf.validate.field).cel = {
+      id: "route_rate_limit.rules.unique_names"
+      message: "rule names must be unique"
+      expression: "this.map(rule, rule.name).unique()"
+    },
+    (buf.validate.field).cel = {
+      id: "route_rate_limit.rules.unique_metric_windows"
+      message: "metric and window combinations must be unique"
+      expression: "size(this) > 8 || this.all(rule, this.exists_one(other, other.metric == rule.metric && other.window == rule.window))"
+    }
+  ];
+}
+
+// RateLimitRule 表示单条限流或配额规则。
+message RateLimitRule {
+  // name 是同一资源内的稳定规则标识，调整 limit 时保留窗口已用量。
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+    pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+  }];
+  // metric 指定窗口内累计的计量维度。
+  RateLimitMetric metric = 2 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
+  // window 指定固定计数窗口。
+  RateLimitWindow window = 3 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
+  // limit 是窗口内允许的最大数量。
+  int64 limit = 4 [(buf.validate.field).int64 = {gte: 1, lte: 1000000000000}];
+}

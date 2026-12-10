@@ -27,6 +27,8 @@ message HTTPAccessLog {
   string route_name = 5;
   string upstream_cluster = 6;
   string response_detail = 7;
+  // rate_limit_rule 仅记录网关本地限流命中的规则。
+  string rate_limit_rule = 8;
 }
 
 message ModelAccessLog {

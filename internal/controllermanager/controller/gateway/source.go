@@ -2,9 +2,13 @@ package gateway
 
 import (
 	"context"
-	"fmt"
+	"maps"
+	"path"
+	"reflect"
+	"slices"
+	"sync"
 
-	"istio.io/istio/pkg/kube/krt"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -16,118 +20,179 @@ import (
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-// resourceSource 将 Manager 的 Informer 事件接入 krt，不创建第二套 List/Watch。
-// 原始集合沿用 Informer 的只读对象；运行投影另建副本，后续转换也只能读取。
-type resourceSource[T client.Object, R any] struct {
-	cache        cache.Cache
-	object       T
-	project      func(T) *R
-	objects      krt.StaticCollection[T]
-	projected    krt.Collection[*R]
-	kind         source.SyncingSource
-	subscription krt.HandlerRegistration
-	replayed     chan struct{}
+// compilationSource 通过 Manager 的 Informer 收集不可变投影。共用锁只保护事件登记和快照读取。
+type compilationSource struct {
+	mu           sync.Mutex
+	watches      []source.SyncingSource
+	gateways     map[string]*gatewayv1alpha1.Gateway
+	httpRoutes   map[string]*httpRoute
+	backends     map[string]*networkBackend
+	aiBackends   map[string]*modelBackend
+	modelRoutes  map[string]*modelRoute
+	mcpRoutes    map[string]*mcpRoute
+	mcpBackends  map[string]*mcpBackend
+	secrets      map[string]*credentialSecret
+	consumers    map[string]*gatewayv1alpha1.Consumer
+	consumerKeys map[string]*compiledConsumerKey
 }
 
-// replaySync 在本次注册的初始事件处理完成后，才允许派生集合报告已同步。
-// Informer.HasSynced 只说明底层 Store 已同步，不保证这个 Handler 已收到全部初始对象。
-type replaySync struct {
-	done <-chan struct{}
+type topologySnapshot struct {
+	gateways    []*gatewayv1alpha1.Gateway
+	httpRoutes  []*httpRoute
+	backends    map[string]*networkBackend
+	aiBackends  []*modelBackend
+	modelRoutes []*modelRoute
+	mcpRoutes   []*mcpRoute
+	mcpBackends []*mcpBackend
+	secrets     map[string]*credentialSecret
 }
 
-var _ source.SyncingSource = (*resourceSource[*gatewayv1alpha1.Gateway, gatewayv1alpha1.Gateway])(nil)
+func newCompilationSource(resourceCache cache.Cache) *compilationSource {
+	s := &compilationSource{
+		gateways:     make(map[string]*gatewayv1alpha1.Gateway),
+		httpRoutes:   make(map[string]*httpRoute),
+		backends:     make(map[string]*networkBackend),
+		aiBackends:   make(map[string]*modelBackend),
+		modelRoutes:  make(map[string]*modelRoute),
+		mcpRoutes:    make(map[string]*mcpRoute),
+		mcpBackends:  make(map[string]*mcpBackend),
+		secrets:      make(map[string]*credentialSecret),
+		consumers:    make(map[string]*gatewayv1alpha1.Consumer),
+		consumerKeys: make(map[string]*compiledConsumerKey),
+	}
+	s.watches = []source.SyncingSource{
+		watchResource(&s.mu, resourceCache, &gatewayv1alpha1.Gateway{}, s.gateways, projectGateway, topologyRequest),
+		watchResource(&s.mu, resourceCache, &gatewayv1alpha1.HTTPRoute{}, s.httpRoutes, compileHTTPRoute, topologyRequest),
+		watchResource(&s.mu, resourceCache, &gatewayv1alpha1.Backend{}, s.backends, compileNetworkBackend, backendRequest),
+		watchResource(&s.mu, resourceCache, &gatewayv1alpha1.AIBackend{}, s.aiBackends, compileModelBackend, topologyRequest),
+		watchResource(&s.mu, resourceCache, &gatewayv1alpha1.ModelRoute{}, s.modelRoutes, compileModelRoute, topologyRequest),
+		watchResource(&s.mu, resourceCache, &gatewayv1alpha1.MCPRoute{}, s.mcpRoutes, compileMCPRoute, topologyRequest),
+		watchResource(&s.mu, resourceCache, &gatewayv1alpha1.MCPBackend{}, s.mcpBackends, compileMCPBackend, topologyRequest),
+		watchResource(&s.mu, resourceCache, &corev1.Secret{}, s.secrets, compileCredentialSecret, topologyRequest),
+		watchResource(&s.mu, resourceCache, &gatewayv1alpha1.Consumer{}, s.consumers, projectConsumer, consumerRequest),
+		watchResource(&s.mu, resourceCache, &gatewayv1alpha1.ConsumerKey{}, s.consumerKeys, compileConsumerKey, consumerRequest),
+	}
 
-func newResourceSource[T client.Object, R any](
-	resourceCache cache.Cache,
-	object T,
-	project func(T) *R,
-) *resourceSource[T, R] {
-	return &resourceSource[T, R]{cache: resourceCache, object: object, project: project}
+	return s
 }
 
-func (s *resourceSource[T, R]) Start(
-	ctx context.Context,
-	queue workqueue.TypedRateLimitingInterface[reconcile.Request],
-) error {
-	s.replayed = make(chan struct{})
-	s.objects = krt.NewMutableCollection[T](
-		replaySync{done: s.replayed},
-		nil,
-		krt.WithStop(ctx.Done()),
-		krt.WithName(fmt.Sprintf("gateway/%T", s.object)),
-	)
-
-	// 投影内容相等时由 krt 保留旧结果，不通知队列或后续派生集合。
-	s.projected = krt.NewPointerCollection(s.objects.AsCollection(), func(_ krt.HandlerContext, resource T) *R {
-		return s.project(resource)
-	}, krt.WithStop(ctx.Done()), krt.WithName(fmt.Sprintf("gateway/%T/runtime", s.object)))
-	s.subscription = s.projected.RegisterBatch(func(changes []krt.Event[*R]) {
-		for range changes {
-			queue.Add(sharedRequest())
+// Start 注册所有 Kind，保留 controller-runtime 的初始回放和取消语义。
+func (s *compilationSource) Start(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
+	for _, watch := range s.watches {
+		if err := watch.Start(ctx, queue); err != nil {
+			return err
 		}
-	}, true)
-
-	// 原生 Kind 负责异步取得 Informer、启动重试和 Handler 初始回放等待。
-	// Manager 停止 Informer；krt 使用相同的运行 Context，不另建运行循环。
-	s.kind = source.Kind(s.cache, s.object, handler.TypedFuncs[T, reconcile.Request]{
-		CreateFunc: func(
-			_ context.Context,
-			created event.TypedCreateEvent[T],
-			_ workqueue.TypedRateLimitingInterface[reconcile.Request],
-		) {
-			s.objects.UpdateObject(created.Object)
-		},
-		UpdateFunc: func(
-			_ context.Context,
-			updated event.TypedUpdateEvent[T],
-			_ workqueue.TypedRateLimitingInterface[reconcile.Request],
-		) {
-			s.objects.UpdateObject(updated.ObjectNew)
-		},
-		DeleteFunc: func(
-			_ context.Context,
-			deleted event.TypedDeleteEvent[T],
-			_ workqueue.TypedRateLimitingInterface[reconcile.Request],
-		) {
-			s.objects.DeleteObject(krt.GetKey(deleted.Object))
-		},
-	})
-
-	return s.kind.Start(ctx, queue)
-}
-
-func (s *resourceSource[T, R]) WaitForSync(ctx context.Context) error {
-	if err := s.kind.WaitForSync(ctx); err != nil {
-		return fmt.Errorf("sync %T source: %w", s.object, err)
-	}
-
-	// Kind 在等待被取消时可以返回 nil，不能据此把尚未回放的空集合标为已同步。
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
-	close(s.replayed)
-	if !s.subscription.WaitUntilSynced(ctx.Done()) {
-		return fmt.Errorf("wait for %T collection handler: %w", s.object, ctx.Err())
 	}
 
 	return nil
 }
 
-func (s replaySync) HasSynced() bool {
-	select {
-	case <-s.done:
-		return true
-	default:
-		return false
+// WaitForSync 等待每个 Kind 的事件处理器完成初始回放。
+func (s *compilationSource) WaitForSync(ctx context.Context) error {
+	for _, watch := range s.watches {
+		if err := watch.WaitForSync(ctx); err != nil {
+			return err
+		}
+	}
+
+	return ctx.Err()
+}
+
+func (s *compilationSource) snapshot() topologySnapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return topologySnapshot{
+		gateways:    slices.Collect(maps.Values(s.gateways)),
+		httpRoutes:  slices.Collect(maps.Values(s.httpRoutes)),
+		backends:    maps.Clone(s.backends),
+		aiBackends:  slices.Collect(maps.Values(s.aiBackends)),
+		modelRoutes: slices.Collect(maps.Values(s.modelRoutes)),
+		mcpRoutes:   slices.Collect(maps.Values(s.mcpRoutes)),
+		mcpBackends: slices.Collect(maps.Values(s.mcpBackends)),
+		secrets:     maps.Clone(s.secrets),
 	}
 }
 
-func (s replaySync) WaitUntilSynced(stop <-chan struct{}) bool {
-	select {
-	case <-s.done:
-		return true
-	case <-stop:
-		return false
+func (s *compilationSource) backend(key client.ObjectKey) *networkBackend {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.backends[path.Join(key.Namespace, key.Name)]
+}
+
+func (s *compilationSource) activeConsumerKeys() []*compiledConsumerKey {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var active []*compiledConsumerKey
+	for _, key := range s.consumerKeys {
+		if !key.valid {
+			continue
+		}
+
+		owner := client.ObjectKey{Namespace: key.key.Namespace, Name: key.consumerName}
+		consumer := s.consumers[path.Join(owner.Namespace, owner.Name)]
+		if consumer != nil && consumer.DeletionTimestamp.IsZero() && consumer.UID == key.consumerUID {
+			active = append(active, key)
+		}
 	}
+
+	return active
+}
+
+func watchResource[T client.Object, R any](
+	mu *sync.Mutex,
+	resourceCache cache.Cache,
+	object T,
+	objects map[string]*R,
+	project func(T) *R,
+	requestFor func(*R, *R) reconcile.Request,
+) source.SyncingSource {
+	update := func(object T, next *R, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+		key := path.Join(object.GetNamespace(), object.GetName())
+		mu.Lock()
+		defer mu.Unlock()
+
+		previous := objects[key]
+		if reflect.DeepEqual(previous, next) {
+			return
+		}
+
+		if next == nil {
+			delete(objects, key)
+		} else {
+			objects[key] = next
+		}
+
+		queue.Add(requestFor(previous, next))
+	}
+
+	return source.Kind(resourceCache, object, handler.TypedFuncs[T, reconcile.Request]{
+		CreateFunc: func(_ context.Context, created event.TypedCreateEvent[T], queue workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			update(created.Object, project(created.Object), queue)
+		},
+		UpdateFunc: func(_ context.Context, updated event.TypedUpdateEvent[T], queue workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			update(updated.ObjectNew, project(updated.ObjectNew), queue)
+		},
+		DeleteFunc: func(_ context.Context, deleted event.TypedDeleteEvent[T], queue workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			update(deleted.Object, nil, queue)
+		},
+	})
+}
+
+func topologyRequest[R any](_, _ *R) reconcile.Request {
+	return sharedRequest()
+}
+
+func consumerRequest[R any](_, _ *R) reconcile.Request {
+	return reconcile.Request{NamespacedName: client.ObjectKey{Name: consumerRequestName}}
+}
+
+func backendRequest(previous, next *networkBackend) reconcile.Request {
+	if previous != nil && next != nil && previous.uid == next.uid && !previous.deleting && !next.deleting {
+		return reconcile.Request{NamespacedName: next.key}
+	}
+
+	return sharedRequest()
 }

@@ -2,7 +2,7 @@
 package validation
 
 import (
-	"net"
+	"net/netip"
 	"strings"
 
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
@@ -26,6 +26,8 @@ func ValidateGateway(gateway *gateway.Gateway) field.ErrorList {
 		field.NewPath("metadata"),
 	)
 
+	errs = append(errs, validateDisplayName(gateway.Spec.DisplayName, field.NewPath("spec", "displayName"))...)
+
 	return append(errs, validateSpec(&gateway.Spec, field.NewPath("spec"))...)
 }
 
@@ -48,7 +50,7 @@ func ValidateGatewayStatusUpdate(next, previous *gateway.Gateway) field.ErrorLis
 		field.NewPath("metadata"),
 	)
 
-	return append(errs, validateConditions(next.Status.Conditions, next.Generation)...)
+	return append(errs, validateConditions(next.Status.Conditions, next.Generation, field.NewPath("status", "conditions"))...)
 }
 
 func validateSpec(spec *gateway.GatewaySpec, path *field.Path) field.ErrorList {
@@ -130,7 +132,7 @@ func validateListener(listener gateway.Listener, path *field.Path) field.ErrorLi
 			errs = append(errs, field.Invalid(
 				path.Child("hostname"), listener.Hostname, strings.Join(messages, "; "),
 			))
-		} else if listener.Protocol == gateway.ProtocolHTTPS && net.ParseIP(listener.Hostname) != nil {
+		} else if _, err := netip.ParseAddr(listener.Hostname); listener.Protocol == gateway.ProtocolHTTPS && err == nil {
 			errs = append(errs, field.Invalid(path.Child("hostname"), listener.Hostname, "HTTPS requires a DNS hostname for SNI"))
 		}
 	}

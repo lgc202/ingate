@@ -67,6 +67,13 @@ func TestHTTPRouteAndBackendConversion(t *testing.T) {
 				Matches:     []HTTPRouteMatch{{Path: &PathMatch{Type: PathMatchPrefix, Value: "/api"}}},
 				BackendRefs: []BackendReference{{Name: "backend-1"}},
 			}},
+			RateLimit: &RouteRateLimitConfig{
+				FailureMode: RateLimitFailureModeFailClosed,
+				Rules: []RateLimitRule{
+					{Name: "rps", Metric: RateLimitMetricRequests, Window: RateLimitWindowSecond, Limit: 10},
+					{Name: "rpm", Metric: RateLimitMetricRequests, Window: RateLimitWindowMinute, Limit: 200},
+				},
+			},
 		},
 	}
 	var internalHTTPRoute gateway.HTTPRoute
@@ -81,9 +88,25 @@ func TestHTTPRouteAndBackendConversion(t *testing.T) {
 			Matches:     []gateway.HTTPRouteMatch{{Path: &gateway.PathMatch{Type: gateway.PathMatchPrefix, Value: "/api"}}},
 			BackendRefs: []gateway.BackendReference{{Name: "backend-1"}},
 		}},
+		RateLimit: &gateway.RouteRateLimitConfig{
+			FailureMode: gateway.RateLimitFailureModeFailClosed,
+			Rules: []gateway.RateLimitRule{
+				{Name: "rps", Metric: gateway.RateLimitMetricRequests, Window: gateway.RateLimitWindowSecond, Limit: 10},
+				{Name: "rpm", Metric: gateway.RateLimitMetricRequests, Window: gateway.RateLimitWindowMinute, Limit: 200},
+			},
+		},
 	}
 	if diff := cmp.Diff(wantHTTPRoute, internalHTTPRoute.Spec); diff != "" {
 		t.Errorf("HTTPRoute conversion (-want +got):\n%s", diff)
+	}
+
+	var converted HTTPRoute
+	if err := scheme.Convert(&internalHTTPRoute, &converted, nil); err != nil {
+		t.Fatalf("scheme.Convert(internal HTTPRoute, HTTPRoute) error = %v", err)
+	}
+
+	if diff := cmp.Diff(route.Spec, converted.Spec); diff != "" {
+		t.Errorf("HTTPRoute round trip mismatch (-want +got):\n%s", diff)
 	}
 
 	backend := &Backend{

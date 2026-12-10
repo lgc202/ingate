@@ -6,6 +6,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
+	gatewayapi "github.com/lgc202/ingate/pkg/apis/gateway"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -97,6 +98,55 @@ func TestCompileNormalizesPathPrefix(t *testing.T) {
 
 	if diff := cmp.Diff(want, config.Listeners); diff != "" {
 		t.Errorf("compile(PathPrefix /api/) listeners mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestCompileHTTPRouteSharesRateLimitAcrossMatches(t *testing.T) {
+	route := routeResource("orders", 1, "edge", "http", "backend", gatewayv1alpha1.PathMatchPrefix)
+	route.Namespace, route.Generation = "team-a", 7
+	route.Spec.Rules[0].Matches = append(route.Spec.Rules[0].Matches, gatewayv1alpha1.HTTPRouteMatch{})
+	route.Spec.RateLimit = &gatewayv1alpha1.RouteRateLimitConfig{
+		FailureMode: gatewayv1alpha1.RateLimitFailureModeFailClosed,
+		Rules: []gatewayv1alpha1.RateLimitRule{
+			{Name: "steady", Metric: gatewayv1alpha1.RateLimitMetricRequests, Window: gatewayv1alpha1.RateLimitWindowMinute, Limit: 100},
+			{Name: "burst", Metric: gatewayv1alpha1.RateLimitMetricRequests, Window: gatewayv1alpha1.RateLimitWindowSecond, Limit: 5},
+		},
+	}
+	first := compileHTTPRoute(&route)
+	route.Generation++
+	next := compileHTTPRoute(&route)
+	if diff := cmp.Diff(first.rules[0].matches, next.rules[0].matches); diff != "" {
+		t.Errorf("generation-only update changed compiled matches (-want +got):\n%s", diff)
+	}
+
+	parent := gatewayResource("edge", 1, listener("http", 8080, ""))
+	parent.Namespace = route.Namespace
+	backend := backendResource("backend")
+	backend.Namespace = route.Namespace
+
+	config := compile(resolve([]gatewayv1alpha1.Gateway{parent}, []*httpRoute{compileHTTPRoute(&route)},
+		compileTestBackends([]gatewayv1alpha1.Backend{backend})))
+	route.Spec.RateLimit.Rules[0].Limit = 1
+
+	want := &dataplane.RouteRateLimit{
+		Namespace: "team-a", Name: "orders",
+		RouteRateLimitConfig: gatewayapi.RouteRateLimitConfig{
+			FailureMode: gatewayapi.RateLimitFailureModeFailClosed,
+			Rules: []gatewayapi.RateLimitRule{
+				{Name: "steady", Metric: gatewayapi.RateLimitMetricRequests, Window: gatewayapi.RateLimitWindowMinute, Limit: 100},
+				{Name: "burst", Metric: gatewayapi.RateLimitMetricRequests, Window: gatewayapi.RateLimitWindowSecond, Limit: 5},
+			},
+		},
+	}
+	matches := config.Listeners[0].Hosts[0].Routes
+	if len(matches) != 2 {
+		t.Fatalf("compile HTTPRoute matches = %d, want 2", len(matches))
+	}
+
+	for _, match := range matches {
+		if diff := cmp.Diff(want, match.RateLimit); diff != "" {
+			t.Errorf("compile HTTPRoute match %q rate limit (-want +got):\n%s", match.Name, diff)
+		}
 	}
 }
 

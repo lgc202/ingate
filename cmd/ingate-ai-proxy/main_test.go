@@ -7,39 +7,49 @@ import (
 	"testing"
 )
 
-func TestRunHelpAndVersionWithoutConfig(t *testing.T) {
-	for _, option := range []string{"--help", "--version"} {
+func TestCommandHelpAndVersionWithoutConfig(t *testing.T) {
+	for _, option := range []string{"--help", "--version", "-v"} {
 		t.Run(option, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
+			var stdout bytes.Buffer
 			configFile := filepath.Join(t.TempDir(), "missing.yaml")
 
-			code := run([]string{option, "--conf", configFile}, &stdout, &stderr)
+			err := execute(t, []string{option, "--conf", configFile}, &stdout)
 
-			if code != 0 || stdout.Len()+stderr.Len() == 0 {
-				t.Errorf("run(%s) exit/output = %d/%q/%q, want success without reading config", option, code, stdout.String(), stderr.String())
+			if err != nil || stdout.Len() == 0 {
+				t.Errorf("execute(%s) stdout/error = %q/%v, want success without reading config", option, stdout.String(), err)
 			}
 		})
 	}
 }
 
-func TestRunRejectsUnknownFlagAndMissingConfig(t *testing.T) {
+func TestCommandRejectsUnknownFlagAndMissingConfig(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		args []string
-		want int
+		want string
 	}{
-		{name: "unknown flag", args: []string{"--unknown"}, want: 2},
-		{name: "positional argument", args: []string{"unused"}, want: 2},
-		{name: "missing config", args: []string{"--conf", filepath.Join(t.TempDir(), "missing.yaml")}, want: 1},
+		{name: "unknown flag", args: []string{"--unknown"}, want: "unknown flag"},
+		{name: "positional argument", args: []string{"unused"}, want: "unknown command"},
+		{name: "missing config", args: []string{"--conf", filepath.Join(t.TempDir(), "missing.yaml")}, want: "load AI Proxy config"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
+			var stdout bytes.Buffer
 
-			code := run(tt.args, &stdout, &stderr)
+			err := execute(t, tt.args, &stdout)
 
-			if code != tt.want || stdout.Len() != 0 || !strings.Contains(stderr.String(), "ingate-ai-proxy") {
-				t.Errorf("run(%s) exit/output = %d/%q/%q, want %d with diagnostic", tt.name, code, stdout.String(), stderr.String(), tt.want)
+			if stdout.Len() != 0 || err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("execute(%s) stdout/error = %q/%v, want %q with diagnostic", tt.name, stdout.String(), err, tt.want)
 			}
 		})
 	}
+}
+
+func execute(t *testing.T, args []string, stdout *bytes.Buffer) error {
+	t.Helper()
+
+	cmd := newCommand()
+	cmd.SetArgs(args)
+	cmd.SetOut(stdout)
+
+	return cmd.ExecuteContext(t.Context())
 }

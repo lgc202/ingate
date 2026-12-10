@@ -12,6 +12,12 @@ import (
 
 // ModelUsage 读取已上报总 Token 最多的 20 个分组。
 func (r *Reader) ModelUsage(ctx context.Context, query accesslog.ModelUsageQuery) (groups []accesslog.ModelUsageGroup, readErr error) {
+	switch query.GroupBy {
+	case "requested_model", "upstream_model", "consumer_name":
+	default:
+		return nil, fmt.Errorf("unsupported model usage group %q", query.GroupBy)
+	}
+
 	parameters := clickhouse.Parameters{
 		"namespace": query.Namespace,
 		"start":     queryTimestamp(query.StartTime),

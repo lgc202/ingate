@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/lgc202/ingate/internal/adminapi/repository"
+	"github.com/lgc202/ingate/internal/adminapi/service/resource"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -36,6 +37,10 @@ var (
 	// ErrConflict 表示调用密钥版本已发生变化。
 	ErrConflict = errors.New("consumer key version conflict")
 )
+
+var repositoryErrors = resource.Errors{
+	Invalid: ErrInvalidArgument, AlreadyExists: ErrAlreadyExists, NotFound: ErrNotFound, Conflict: ErrConflict,
+}
 
 // CreateParams 保存创建调用密钥的可配置字段；实际密钥由服务端随机生成。
 type CreateParams struct {
@@ -127,7 +132,7 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (CreateResult
 
 	created, err := s.keys.Create(ctx, key)
 	if err != nil {
-		return CreateResult{}, translateRepositoryError(err)
+		return CreateResult{}, repositoryErrors.Translate(err)
 	}
 
 	return CreateResult{ConsumerKey: created, PlaintextKey: plaintext}, nil
@@ -137,7 +142,7 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (CreateResult
 func (s *Service) Get(ctx context.Context, namespace, name string) (repository.ConsumerKeyInfo, error) {
 	key, err := s.keys.Get(ctx, namespace, name)
 	if err != nil {
-		return repository.ConsumerKeyInfo{}, translateRepositoryError(err)
+		return repository.ConsumerKeyInfo{}, repositoryErrors.Translate(err)
 	}
 
 	return key, nil
@@ -166,7 +171,7 @@ func (s *Service) List(ctx context.Context, params ListParams) (repository.Consu
 
 	page, err := s.keys.List(ctx, query)
 	if err != nil {
-		return repository.ConsumerKeyPage{}, translateRepositoryError(err)
+		return repository.ConsumerKeyPage{}, repositoryErrors.Translate(err)
 	}
 
 	return page, nil
@@ -192,7 +197,7 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (repository.C
 
 	updated, err := s.keys.Update(ctx, key)
 	if err != nil {
-		return repository.ConsumerKeyInfo{}, translateRepositoryError(err)
+		return repository.ConsumerKeyInfo{}, repositoryErrors.Translate(err)
 	}
 
 	return updated, nil
@@ -200,7 +205,7 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (repository.C
 
 // Delete 删除指定调用密钥，数据面撤销沿 Delta ADS 传播。
 func (s *Service) Delete(ctx context.Context, namespace, name string) error {
-	return translateRepositoryError(s.keys.Delete(ctx, namespace, name))
+	return repositoryErrors.Translate(s.keys.Delete(ctx, namespace, name))
 }
 
 func generateVirtualKey() (plaintext, prefix, hash string, err error) {
@@ -215,19 +220,4 @@ func generateVirtualKey() (plaintext, prefix, hash string, err error) {
 	hash = "sha256:" + hex.EncodeToString(sum[:])
 
 	return plaintext, prefix, hash, nil
-}
-
-func translateRepositoryError(err error) error {
-	switch {
-	case errors.Is(err, repository.ErrInvalid):
-		return fmt.Errorf("%w: %w", ErrInvalidArgument, err)
-	case errors.Is(err, repository.ErrAlreadyExists):
-		return fmt.Errorf("%w: %w", ErrAlreadyExists, err)
-	case errors.Is(err, repository.ErrNotFound):
-		return fmt.Errorf("%w: %w", ErrNotFound, err)
-	case errors.Is(err, repository.ErrConflict):
-		return fmt.Errorf("%w: %w", ErrConflict, err)
-	default:
-		return err
-	}
 }

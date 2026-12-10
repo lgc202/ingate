@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
@@ -17,7 +18,7 @@ const defaultConsumerKeyPageSize = 50
 
 // ConsumerKeyHandler 适配下游调用密钥的 HTTP/gRPC 管理协议。
 type ConsumerKeyHandler struct {
-	adminv1.UnsafeConsumerKeyServiceServer
+	adminv1.UnimplementedConsumerKeyServiceServer
 	service *consumerkeyservice.Service
 }
 
@@ -36,15 +37,24 @@ func (h *ConsumerKeyHandler) CreateConsumerKey(
 	ctx context.Context,
 	req *adminv1.CreateConsumerKeyRequest,
 ) (*adminv1.CreateConsumerKeyReply, error) {
+	expiresAt, err := timestampToTimePtr(req.GetExpiresAt())
+	if err != nil {
+		return nil, err
+	}
+
 	created, err := h.service.Create(ctx, consumerkeyservice.CreateParams{
 		Namespace:    req.GetNamespace(),
 		DisplayName:  req.GetDisplayName(),
 		Disabled:     req.GetDisabled(),
 		ConsumerName: req.GetConsumerName(),
-		ExpiresAt:    timestampToTimePtr(req.GetExpiresAt()),
+		ExpiresAt:    expiresAt,
 	})
 	if err != nil {
 		return nil, toConsumerKeyError(err)
+	}
+
+	if response, ok := kratoshttp.ResponseWriterFromServerContext(ctx); ok {
+		response.Header().Set("Cache-Control", "no-store")
 	}
 
 	return &adminv1.CreateConsumerKeyReply{
@@ -102,13 +112,18 @@ func (h *ConsumerKeyHandler) UpdateConsumerKey(
 	ctx context.Context,
 	req *adminv1.UpdateConsumerKeyRequest,
 ) (*adminv1.UpdateConsumerKeyReply, error) {
+	expiresAt, err := timestampToTimePtr(req.GetExpiresAt())
+	if err != nil {
+		return nil, err
+	}
+
 	updated, err := h.service.Update(ctx, consumerkeyservice.UpdateParams{
 		Namespace:   req.GetNamespace(),
 		Name:        req.GetName(),
 		Version:     req.GetVersion(),
 		DisplayName: req.GetDisplayName(),
 		Disabled:    req.GetDisabled(),
-		ExpiresAt:   timestampToTimePtr(req.GetExpiresAt()),
+		ExpiresAt:   expiresAt,
 	})
 	if err != nil {
 		return nil, toConsumerKeyError(err)
@@ -129,14 +144,18 @@ func (h *ConsumerKeyHandler) DeleteConsumerKey(
 	return &adminv1.DeleteConsumerKeyReply{}, nil
 }
 
-func timestampToTimePtr(ts *timestamppb.Timestamp) *time.Time {
+func timestampToTimePtr(ts *timestamppb.Timestamp) (*time.Time, error) {
 	if ts == nil {
-		return nil
+		return nil, nil
+	}
+
+	if err := ts.CheckValid(); err != nil {
+		return nil, errno.ErrInvalidArgument.WithCause(err)
 	}
 
 	value := ts.AsTime().UTC()
 
-	return &value
+	return &value, nil
 }
 
 func consumerKeyToProto(key repository.ConsumerKeyInfo) *adminv1.ConsumerKey {

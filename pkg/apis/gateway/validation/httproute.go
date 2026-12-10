@@ -2,14 +2,20 @@ package validation
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
 
-// ValidateHTTPRoute 校验资源身份、父引用和当前支持的 HTTP 规则。
+var httpRouteRateLimitWindows = map[gateway.RateLimitMetric][]gateway.RateLimitWindow{
+	gateway.RateLimitMetricRequests: {gateway.RateLimitWindowSecond, gateway.RateLimitWindowMinute},
+}
+
+// ValidateHTTPRoute 校验资源身份、父引用、HTTP 规则和路由限流配置。
 func ValidateHTTPRoute(route *gateway.HTTPRoute) field.ErrorList {
 	errs := apivalidation.ValidateObjectMeta(
 		&route.ObjectMeta,
@@ -45,9 +51,12 @@ func ValidateHTTPRouteStatusUpdate(next, previous *gateway.HTTPRoute) field.Erro
 
 func validateHTTPRouteSpec(spec *gateway.HTTPRouteSpec, path *field.Path) field.ErrorList {
 	errs := validateParentRefs(spec.ParentRefs, path.Child("parentRefs"))
+	errs = append(errs, validateDisplayName(spec.DisplayName, path.Child("displayName"))...)
 	rulesPath := path.Child("rules")
 	if len(spec.Rules) == 0 {
 		errs = append(errs, field.Required(rulesPath, "at least one rule is required"))
+	} else if len(spec.Rules) > 64 {
+		errs = append(errs, field.TooMany(rulesPath, len(spec.Rules), 64))
 	}
 
 	names := make(map[string]bool)
@@ -75,12 +84,21 @@ func validateHTTPRouteSpec(spec *gateway.HTTPRouteSpec, path *field.Path) field.
 			errs = append(errs, validateReferenceName(ref.Name, refPath)...)
 		}
 
+		matchesPath := rulePath.Child("matches")
+		if len(rule.Matches) > 128 {
+			errs = append(errs, field.TooMany(matchesPath, len(rule.Matches), 128))
+		}
+
 		for j, match := range rule.Matches {
 			if match.Path != nil {
-				matchPath := rulePath.Child("matches").Index(j).Child("path")
+				matchPath := matchesPath.Index(j).Child("path")
 				errs = append(errs, validatePathMatch(*match.Path, matchPath)...)
 			}
 		}
+	}
+
+	if rateLimit := spec.RateLimit; rateLimit != nil {
+		errs = append(errs, validateRateLimit(rateLimit.FailureMode, rateLimit.Rules, httpRouteRateLimitWindows, path.Child("rateLimit"))...)
 	}
 
 	return errs
@@ -90,6 +108,8 @@ func validateParentRefs(refs []gateway.ParentReference, path *field.Path) field.
 	var errs field.ErrorList
 	if len(refs) == 0 {
 		errs = append(errs, field.Required(path, "at least one parent is required"))
+	} else if len(refs) > 16 {
+		errs = append(errs, field.TooMany(path, len(refs), 16))
 	}
 
 	seen := make(map[gateway.ParentReference]bool)
@@ -99,6 +119,10 @@ func validateParentRefs(refs []gateway.ParentReference, path *field.Path) field.
 		errs = append(errs, validateReferenceName(ref.Name, refPath.Child("name"))...)
 		if ref.SectionName != "" {
 			errs = append(errs, validateListenerName(ref.SectionName, refPath.Child("sectionName"))...)
+		}
+
+		if ref.Name == "" {
+			continue
 		}
 
 		if seen[ref] {
@@ -134,16 +158,36 @@ func validatePathMatch(match gateway.PathMatch, path *field.Path) field.ErrorLis
 		))
 	}
 
-	if match.Value != "" && (!strings.HasPrefix(match.Value, "/") ||
-		strings.ContainsAny(match.Value, "?#") || strings.Contains(match.Value, "//")) {
-		errs = append(errs, field.Invalid(
-			path.Child("value"),
-			match.Value,
-			"must be an absolute path without consecutive slashes, query, or fragment",
-		))
+	if match.Value != "" {
+		errs = append(errs, validateAbsolutePath(match.Value, path.Child("value"))...)
 	}
 
 	return errs
+}
+
+func validateAbsolutePath(value string, path *field.Path) field.ErrorList {
+	if value == "" {
+		return field.ErrorList{field.Required(path, "an absolute path is required")}
+	}
+
+	if utf8.RuneCountInString(value) > aidataplane.MaxPathLength {
+		return field.ErrorList{field.TooLongCharacters(path, value, aidataplane.MaxPathLength)}
+	}
+
+	if err := aidataplane.ValidatePath(value); err != nil {
+		return field.ErrorList{field.Invalid(path, value, err.Error())}
+	}
+
+	return nil
+}
+
+func validateDisplayName(name string, path *field.Path) field.ErrorList {
+	const maxDisplayNameLength = 128
+	if utf8.RuneCountInString(name) > maxDisplayNameLength {
+		return field.ErrorList{field.TooLongCharacters(path, name, maxDisplayNameLength)}
+	}
+
+	return nil
 }
 
 func validateReferenceName(name string, path *field.Path) field.ErrorList {

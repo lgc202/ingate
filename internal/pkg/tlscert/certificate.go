@@ -3,7 +3,7 @@ package tlscert
 
 import (
 	"bytes"
-	"crypto/tls"
+	"crypto"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -22,18 +22,21 @@ type Chain struct {
 // Parse 解析整条证书链并核对叶证书与私钥。
 // 客户端根据自身信任根验证证书链，入口无需持有信任根。
 func Parse(certificate, key []byte) (Chain, error) {
-	begin := []byte("-----BEGIN ")
-	var chain Chain
-	for certificate = bytes.TrimSpace(certificate); len(certificate) != 0; {
-		block, rest := pem.Decode(certificate)
-		// pem.Decode 会跳过无法解析的内容；要求从开头开始，且只消费一个块。
-		if !bytes.HasPrefix(certificate, begin) || block == nil || bytes.Count(certificate[:len(certificate)-len(rest)], begin) != 1 {
-			return Chain{}, errors.New("malformed certificate PEM")
-		}
+	keyBlock, rest := decodePEM(key)
+	if keyBlock == nil || len(bytes.TrimSpace(rest)) != 0 {
+		return Chain{}, errors.New("expected exactly one private key PEM block")
+	}
 
-		certificate = bytes.TrimSpace(rest)
-		if block.Type != "CERTIFICATE" {
-			continue
+	privateKey, err := parsePrivateKey(keyBlock)
+	if err != nil {
+		return Chain{}, fmt.Errorf("parse private key: %w", err)
+	}
+
+	var chain Chain
+	for len(bytes.TrimSpace(certificate)) != 0 {
+		block, rest := decodePEM(certificate)
+		if block == nil || block.Type != "CERTIFICATE" {
+			return Chain{}, errors.New("expected a CERTIFICATE PEM block")
 		}
 
 		parsed, err := x509.ParseCertificate(block.Bytes)
@@ -55,11 +58,17 @@ func Parse(certificate, key []byte) (Chain, error) {
 			chain.NotAfter = parsed.NotAfter
 		}
 
-		chain.PEM = append(chain.PEM, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: block.Bytes})...)
+		chain.PEM = append(chain.PEM, pem.EncodeToMemory(&pem.Block{Type: block.Type, Bytes: block.Bytes})...)
+		certificate = rest
 	}
 
-	if _, err := tls.X509KeyPair(chain.PEM, key); err != nil {
-		return Chain{}, err
+	if chain.Leaf == nil {
+		return Chain{}, errors.New("expected a leaf certificate")
+	}
+
+	publicKey, ok := chain.Leaf.PublicKey.(interface{ Equal(crypto.PublicKey) bool })
+	if !ok || !publicKey.Equal(privateKey.Public()) {
+		return Chain{}, errors.New("private key does not match the leaf certificate")
 	}
 
 	if !chain.NotBefore.Before(chain.NotAfter) {
@@ -67,4 +76,48 @@ func Parse(certificate, key []byte) (Chain, error) {
 	}
 
 	return chain, nil
+}
+
+func parsePrivateKey(block *pem.Block) (crypto.Signer, error) {
+	switch block.Type {
+	case "RSA PRIVATE KEY":
+		return x509.ParsePKCS1PrivateKey(block.Bytes)
+	case "EC PRIVATE KEY":
+		return x509.ParseECPrivateKey(block.Bytes)
+	case "PRIVATE KEY":
+		key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+		if err != nil {
+			return nil, err
+		}
+
+		if signer, ok := key.(crypto.Signer); ok {
+			return signer, nil
+		}
+
+		return nil, errors.New("key does not support signing")
+	default:
+		return nil, errors.New("unsupported private key PEM block")
+	}
+}
+
+// decodePEM 接受前导文字，但拒绝 pem.Decode 在有效块之前跳过的损坏 PEM 边界。
+func decodePEM(data []byte) (*pem.Block, []byte) {
+	block, rest := pem.Decode(data)
+	if block == nil {
+		return nil, nil
+	}
+
+	consumed := data[:len(data)-len(rest)]
+	start := bytes.LastIndex(consumed, []byte("\n-----BEGIN "))
+	if start < 0 {
+		return block, rest
+	}
+
+	for line := range bytes.Lines(consumed[:start+1]) {
+		if line[0] == '-' && bytes.HasPrefix(bytes.TrimLeft(line, "-"), []byte("BEGIN ")) {
+			return nil, nil
+		}
+	}
+
+	return block, rest
 }

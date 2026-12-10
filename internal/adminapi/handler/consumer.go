@@ -16,7 +16,7 @@ const defaultConsumerPageSize = 50
 
 // ConsumerHandler 适配下游调用方的 HTTP/gRPC 管理协议。
 type ConsumerHandler struct {
-	adminv1.UnsafeConsumerServiceServer
+	adminv1.UnimplementedConsumerServiceServer
 	service *consumerservice.Service
 }
 

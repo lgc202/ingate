@@ -1,3 +1,4 @@
+// Package openai 定义 AI Proxy 使用的 OpenAI 响应结构与用量读取逻辑。
 package openai
 
 import (
@@ -10,6 +11,16 @@ import (
 
 // maxUsageCaptureBytes 限制用于提取用量的单个 JSON 正文或 SSE 事件大小。
 const maxUsageCaptureBytes = 1 << 20
+
+// UsageOperation selects the usage fields for a model operation.
+type UsageOperation uint8
+
+const (
+	// ChatCompletionUsage reads Chat Completions token counts.
+	ChatCompletionUsage UsageOperation = iota
+	// ResponsesUsage reads Responses token counts.
+	ResponsesUsage
+)
 
 // TokenUsage 保存上游明确报告的用量。nil 字段表示该项未上报。
 type TokenUsage struct {
@@ -33,9 +44,9 @@ type responseTokenCounts struct {
 	OutputTokens *uint64 `json:"output_tokens"`
 }
 
-// NewUsageReader 包装成功响应的 Body。chatCompletion 决定读取 Chat Completions 还是 Responses 字段。
+// NewUsageReader 包装成功响应的 Body。operation 决定读取 Chat Completions 还是 Responses 字段。
 // 返回 nil 时，调用方直接读取并关闭原始 Body。
-func NewUsageReader(response *http.Response, chatCompletion bool) *UsageReader {
+func NewUsageReader(response *http.Response, operation UsageOperation) *UsageReader {
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		return nil
 	}
@@ -64,9 +75,8 @@ func NewUsageReader(response *http.Response, chatCompletion bool) *UsageReader {
 		return nil
 	}
 
-	if chatCompletion {
-		stream := reader.stream != nil
-		reader.decode = func(body []byte) *TokenUsage { return chatCompletionUsage(body, stream) }
+	if operation == ChatCompletionUsage {
+		reader.decode = chatCompletionUsage
 	}
 
 	return reader
@@ -77,6 +87,9 @@ func (r *UsageReader) Read(p []byte) (int, error) {
 	n, err := r.ReadCloser.Read(p)
 	if r.stream != nil {
 		r.stream.observe(p[:n], r.decode)
+		if err == io.EOF {
+			r.stream.finishEvent(r.decode)
+		}
 	} else {
 		r.observeJSON(p[:n], err == io.EOF)
 	}
@@ -113,20 +126,14 @@ func (r *UsageReader) observeJSON(chunk []byte, complete bool) {
 	}
 }
 
-func chatCompletionUsage(body []byte, stream bool) *TokenUsage {
+func chatCompletionUsage(body []byte) *TokenUsage {
 	var completion struct {
-		Choices []struct{} `json:"choices"`
-		Usage   struct {
+		Usage struct {
 			PromptTokens     *uint64 `json:"prompt_tokens"`
 			CompletionTokens *uint64 `json:"completion_tokens"`
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(body, &completion); err != nil {
-		return nil
-	}
-
-	// 标准流式用量块的 choices 为空数组，带 delta 的事件可能只提供累计量。
-	if stream && (completion.Choices == nil || len(completion.Choices) != 0) {
 		return nil
 	}
 

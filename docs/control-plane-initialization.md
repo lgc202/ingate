@@ -116,7 +116,7 @@ transport_socket:
 ```
 
 TLS 和证书用途检查由 Go/gRPC 或 Envoy 提供，最低 TLS 版本为 1.2。
-证书及授权配置在启动时加载，更新需要重启相应组件。路由配置仍使用 Delta ADS 动态同步。
+ADS 服务端证书和 Client CA 在每次新握手时重读。Controller 的授权名单及数据面客户端证书在启动时加载。路由配置经 Delta ADS 同步。
 Node ID 只用于实例标识，Node cluster 仍使用固定共享组名。授权同时检查后续订阅与 ACK/NACK，
 流内切换类型或数据面组越权时返回 PermissionDenied。
 AIBackend 和 MCPBackend 使用内联 securityPolicy 引用凭据。Manager 将密钥编译为独立 Authentication 资源，

@@ -24,6 +24,10 @@
 Controller 直接复用 `adminapi/repository/mysql` 的资源投影 Store 是本产品已确认的
 共享边界，不因通用剖面禁止跨组件实现依赖而复制两套表模型或增加转发包。
 
+Batch 1 更新：Admin API 和 Controller Manager 通过
+[`internal/pkg/projection/mysql`](../../internal/pkg/projection/mysql) 共享资源查询投影。
+账户存储留在 Admin API。组件通过 depguard 禁止直接导入彼此的实现。
+
 ## 运行边界调整
 
 Admin API 请求完成日志采用 GoCanon 0057 的固定字段、级别及唯一所有者：

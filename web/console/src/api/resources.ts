@@ -1,5 +1,4 @@
-import { APIError, request } from './client.ts';
-import { validateMCPBackendRefs } from '../domain/mcpRoute.ts';
+import { APIError, request } from './client';
 import {
   isUpstreamServiceKind,
   mcpBackendRefsSpec,
@@ -10,7 +9,7 @@ import {
   type Resources,
   type Spec,
   type UpstreamServiceKind,
-} from '../domain/resources.ts';
+} from '../domain/resources';
 
 export interface ListQuery {
   pageNum: number;
@@ -46,11 +45,7 @@ function collectionPath(namespace: string, kind: Kind): string {
 }
 
 function unwrap<K extends Kind>(kind: K, reply: Record<string, unknown>): Resources[K] {
-  const resource = reply[replyKeys[kind].item] as Resources[K] | undefined;
-  if (!resource?.name || !resource.version || !resource.namespace)
-    throw new Error('管理 API 返回的资源缺少身份或版本。');
-
-  return resource;
+  return reply[replyKeys[kind].item] as Resources[K];
 }
 
 export async function listResources<K extends Kind>(
@@ -73,8 +68,7 @@ export async function listResources<K extends Kind>(
   );
   const items = reply[replyKeys[kind].list] ?? [];
   const total = Number(reply.totalCount ?? '0');
-  if (!Array.isArray(items) || !Number.isSafeInteger(total) || total < 0)
-    throw new Error('管理 API 返回了无效的分页数据。');
+  if (!Number.isSafeInteger(total) || total < 0) throw new Error('管理 API 返回了无效的分页数据。');
 
   return { items: items as Resources[K][], total };
 }
@@ -137,15 +131,6 @@ export async function saveResource<K extends Kind>(
   const path =
     collectionPath(namespace, kind) + (observed ? '/' + encodeURIComponent(observed.name) : '');
   const mcpRoute = kind === 'mcp-routes' ? (spec as Spec<MCPRoute>) : undefined;
-  if (mcpRoute) {
-    const errors = validateMCPBackendRefs(mcpRoute.backendRefs ?? []);
-    if (errors.count) throw new Error(errors.count);
-    for (const [index, { name, toolPrefix, tools }] of errors.refs.entries()) {
-      const message = name || toolPrefix || tools;
-      if (message) throw new Error(`第 ${index + 1} 个 MCP 服务：${message}`);
-    }
-  }
-
   const body = {
     ...spec,
     namespace,
@@ -185,12 +170,7 @@ export async function discoverAIBackendModels(
       signal,
     },
   );
-  const models = reply.models ?? [];
-  if (!Array.isArray(models)) {
-    throw new Error('管理 API 返回了无效的模型列表。');
-  }
-
-  return models.filter((item): item is DiscoveredModel => Boolean(item?.id));
+  return reply.models ?? [];
 }
 
 export async function discoverMCPBackendTools(
@@ -204,12 +184,7 @@ export async function discoverMCPBackendTools(
       { method: 'POST', body: '{}', signal },
     );
 
-    const names = reply.toolNames ?? [];
-    if (!Array.isArray(names) || !names.every((name) => typeof name === 'string')) {
-      throw new Error('管理 API 返回了无效的工具列表。');
-    }
-
-    return names;
+    return reply.toolNames ?? [];
   } catch (cause) {
     if (cause instanceof APIError && cause.status === 0) {
       throw new Error('无法加载工具目录，请重试。', { cause });

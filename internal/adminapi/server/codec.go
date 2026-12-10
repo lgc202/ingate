@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 
-	kratosprotojson "github.com/go-kratos/kratos/v3/encoding/protojson"
 	kratoserrors "github.com/go-kratos/kratos/v3/errors"
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -17,10 +16,12 @@ import (
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 )
 
+const maxRequestBodyBytes = 2 << 20
+
 func decodeHTTPRequest(r *http.Request, value any) error {
 	message, ok := value.(proto.Message)
 	if !ok {
-		return kratoshttp.DefaultRequestDecoder(r, value)
+		return decodeOtherContent(r, value)
 	}
 
 	contentType := r.Header.Get("Content-Type")
@@ -42,21 +43,16 @@ func decodeHTTPRequest(r *http.Request, value any) error {
 		return decodeProtoJSON(r, message)
 	}
 
-	return kratoshttp.DefaultRequestDecoder(r, message)
+	return decodeOtherContent(r, message)
 }
 
 // decodeProtoJSON 拒绝未实现的字段，避免把未知约束丢弃后扩大匹配或忽略用户意图。
 func decodeProtoJSON(r *http.Request, message proto.Message) error {
-	if r.Body == nil {
-		return nil
-	}
-
-	data, err := io.ReadAll(r.Body)
+	data, err := readRequestBody(r)
 	if err != nil {
-		return kratoserrors.BadRequest("CODEC", "read JSON request failed").WithCause(err)
+		return err
 	}
 
-	r.Body = io.NopCloser(bytes.NewReader(data))
 	if len(data) == 0 {
 		return nil
 	}
@@ -68,20 +64,53 @@ func decodeProtoJSON(r *http.Request, message proto.Message) error {
 	return nil
 }
 
+// decodeOtherContent bounds bodies before the default decoder, which discards read error causes.
+func decodeOtherContent(r *http.Request, value any) error {
+	if _, err := readRequestBody(r); err != nil {
+		return err
+	}
+
+	return kratoshttp.DefaultRequestDecoder(r, value)
+}
+
+func readRequestBody(r *http.Request) ([]byte, error) {
+	if r.Body == nil || r.Body == http.NoBody {
+		return nil, nil
+	}
+
+	data, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxRequestBodyBytes))
+	if err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			return nil, kratoserrors.New(http.StatusRequestEntityTooLarge,
+				errno.ErrInvalidArgument.Reason, errno.ErrInvalidArgument.Message).WithCause(err)
+		}
+
+		return nil, kratoserrors.BadRequest("CODEC", "read request body failed").WithCause(err)
+	}
+
+	r.Body = io.NopCloser(bytes.NewReader(data))
+
+	return data, nil
+}
+
 func encodeHTTPResponse(w http.ResponseWriter, r *http.Request, value any) error {
-	value = browserReply(w, r, value)
 	message, ok := value.(proto.Message)
-	if !ok || r.Header.Get("Accept") == "application/protojson" {
+	if !ok {
 		return kratoshttp.DefaultResponseEncoder(w, r, value)
 	}
 
 	// 普通 JSON 客户端也必须拿到标准 ProtoJSON，包括枚举和 Timestamp。
-	data, err := kratosprotojson.MarshalOptions.Marshal(message)
+	data, err := (protojson.MarshalOptions{EmitUnpopulated: true}).Marshal(message)
 	if err != nil {
 		return err
 	}
 
-	w.Header().Set("Content-Type", "application/json")
+	contentType := "application/json"
+	if r.Header.Get("Accept") == "application/protojson" {
+		contentType = "application/protojson"
+	}
+
+	w.Header().Set("Content-Type", contentType)
 	_, err = w.Write(data)
 
 	return err

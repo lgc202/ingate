@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -12,7 +13,6 @@ import (
 	"strings"
 
 	kratoserrors "github.com/go-kratos/kratos/v3/errors"
-
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 
 	"github.com/lgc202/ingate/internal/aiproxy/errno"
@@ -42,36 +42,41 @@ func NewMCPProxy(
 // Forward 使用 Kratos 原生 HTTP Handler 签名，保留普通响应和流式响应的写入接口。
 // 入站适配层须先设置可信入口；校验与转发失败在写出错误响应后返回 nil，不交给 Kratos 再编码。
 func (h *MCPProxyHandler) Forward(ctx kratoshttp.Context) error {
-	// 原生 HTTP 消息不绑定 protobuf；整个读取与转发阶段仍须经过中间件，
-	// 保证鉴权先于正文读取，并将中间件派生的上下文传到 Service 和后续阶段。
+	// Pass the context from the Kratos middleware chain through to the service.
 	process := ctx.Middleware(func(requestContext context.Context, _ any) (any, error) {
 		return nil, h.forwardRequest(requestContext, ctx.Response(), ctx.Request())
 	})
 	_, err := process(ctx, nil)
 	if err != nil {
-		public, ok := errors.AsType[*kratoserrors.Error](err)
-		if !ok {
-			public = errno.ErrInternal
-		}
-
-		code := mcpprotocol.CodeInvalidRequest
-		if public.Code >= http.StatusInternalServerError {
-			code = mcpprotocol.CodeInternalError
-		}
-
-		if errors.Is(public, errno.ErrMCPUnauthorized) {
-			ctx.Response().Header().Set("WWW-Authenticate", "Bearer")
-		}
-
-		if record := MCPRequestLogFromContext(ctx); record != nil {
-			record.StatusCode = int(public.Code)
-			record.Reason = public.Reason
-		}
-
-		mcpprotocol.WriteError(ctx.Response(), int(public.Code), code, public.Message, nil, nil)
+		WriteMCPTransportError(ctx, ctx.Response(), err, nil)
 	}
 
 	return nil
+}
+
+// WriteMCPTransportError encodes a public entry or service error and records its status.
+func WriteMCPTransportError(ctx context.Context, w http.ResponseWriter, err error, id json.RawMessage) {
+	public, ok := errors.AsType[*kratoserrors.Error](err)
+	if !ok {
+		public = errno.ErrInternal
+	}
+
+	status := int(public.Code)
+	if status == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+	}
+
+	if record := MCPRequestLogFromContext(ctx); record != nil {
+		record.StatusCode = status
+		record.Reason = public.Reason
+	}
+
+	code := mcpprotocol.CodeInvalidRequest
+	if status >= http.StatusInternalServerError {
+		code = mcpprotocol.CodeInternalError
+	}
+
+	mcpprotocol.WriteError(w, status, code, public.Message, id, nil)
 }
 
 func (h *MCPProxyHandler) forwardRequest(
@@ -79,10 +84,6 @@ func (h *MCPProxyHandler) forwardRequest(
 	response http.ResponseWriter,
 	request *http.Request,
 ) error {
-	if err := ctx.Err(); err != nil {
-		return toMCPTransportError(err)
-	}
-
 	entry, ok := entryFromContext(ctx)
 	if !ok {
 		return errno.ErrMCPEntryUnavailable
@@ -112,6 +113,10 @@ func (h *MCPProxyHandler) forwardRequest(
 		return nil
 	}
 
+	if !identityEncoding(request.Header) {
+		return errno.ErrMCPEncodingUnsupported
+	}
+
 	body, err := io.ReadAll(http.MaxBytesReader(response, request.Body, h.maxRequestBodyBytes))
 	if err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
@@ -138,19 +143,26 @@ func (h *MCPProxyHandler) forwardRequest(
 	}
 
 	if err != nil {
-		protocolErr, ok := errors.AsType[*mcpprotocol.Error](err)
-		if ok {
+		if protocolErr, ok := errors.AsType[*mcpprotocol.Error](err); ok {
+			status := http.StatusBadRequest
+			switch protocolErr.Code {
+			case mcpprotocol.CodeMethodNotFound, mcpprotocol.CodeInvalidParams:
+				status = http.StatusOK
+			}
+
 			if record != nil {
-				record.StatusCode = http.StatusBadRequest
+				record.StatusCode = status
 				record.Reason = mcpProtocolErrorReason(protocolErr.Code)
 			}
 
-			mcpprotocol.WriteError(response, http.StatusBadRequest, protocolErr.Code, protocolErr.Message, protocolErr.ID, protocolErr.Data)
+			mcpprotocol.WriteError(response, status, protocolErr.Code, protocolErr.Message, protocolErr.ID, protocolErr.Data)
 
 			return nil
 		}
 
-		return toMCPTransportError(err)
+		WriteMCPTransportError(ctx, response, toMCPTransportError(err), route.RequestID)
+
+		return nil
 	}
 
 	if record != nil {

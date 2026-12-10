@@ -8,10 +8,8 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/lgc202/ingate/internal/adminapi/repository/mysql"
-	gatewayapi "github.com/lgc202/ingate/pkg/apis/gateway"
+	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
-	gatewayvalidation "github.com/lgc202/ingate/pkg/apis/gateway/validation"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
 
@@ -38,6 +36,7 @@ type HTTPRouteInfo struct {
 	DisplayName string
 	ParentRefs  []gatewayv1alpha1.ParentReference
 	Rules       []gatewayv1alpha1.HTTPRouteRule
+	RateLimit   *gatewayv1alpha1.RouteRateLimitConfig
 	CreateTime  time.Time
 	Version     string
 }
@@ -58,13 +57,7 @@ func (r *HTTPRoute) Create(
 	ctx context.Context,
 	route *gatewayv1alpha1.HTTPRoute,
 ) (HTTPRouteInfo, error) {
-	candidate := route.DeepCopy()
-	gatewayv1alpha1.SetDefaultsHTTPRoute(candidate)
-	if err := validateRoute(candidate); err != nil {
-		return HTTPRouteInfo{}, err
-	}
-
-	created, err := r.client.HTTPRoutes(route.Namespace).Create(ctx, candidate, metav1.CreateOptions{})
+	created, err := r.client.HTTPRoutes(route.Namespace).Create(ctx, route.DeepCopy(), metav1.CreateOptions{})
 	if err != nil {
 		return HTTPRouteInfo{}, translateResourceError(err)
 	}
@@ -128,13 +121,7 @@ func (r *HTTPRoute) Update(
 		return HTTPRouteInfo{}, ErrConflict
 	}
 
-	candidate := route.DeepCopy()
-	gatewayv1alpha1.SetDefaultsHTTPRoute(candidate)
-	if err := validateRoute(candidate); err != nil {
-		return HTTPRouteInfo{}, err
-	}
-
-	current.Spec = candidate.Spec
+	current.Spec = route.DeepCopy().Spec
 	updated, err := r.client.HTTPRoutes(route.Namespace).Update(ctx, current, metav1.UpdateOptions{})
 	if err != nil {
 		return HTTPRouteInfo{}, translateResourceError(err)
@@ -148,19 +135,6 @@ func (r *HTTPRoute) Delete(ctx context.Context, namespace, name string) error {
 	return translateResourceError(r.client.HTTPRoutes(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
 }
 
-func validateRoute(route *gatewayv1alpha1.HTTPRoute) error {
-	var internal gatewayapi.HTTPRoute
-	if err := gatewayv1alpha1.Convert_v1alpha1_HTTPRoute_To_gateway_HTTPRoute(route, &internal, nil); err != nil {
-		return fmt.Errorf("convert HTTPRoute: %w", err)
-	}
-
-	if errs := gatewayvalidation.ValidateHTTPRoute(&internal); len(errs) > 0 {
-		return fmt.Errorf("%w: %w", ErrInvalid, errs.ToAggregate())
-	}
-
-	return nil
-}
-
 func routeFromAPI(route *gatewayv1alpha1.HTTPRoute) HTTPRouteInfo {
 	spec := route.DeepCopy().Spec
 
@@ -170,6 +144,7 @@ func routeFromAPI(route *gatewayv1alpha1.HTTPRoute) HTTPRouteInfo {
 		DisplayName: spec.DisplayName,
 		ParentRefs:  spec.ParentRefs,
 		Rules:       spec.Rules,
+		RateLimit:   spec.RateLimit,
 		CreateTime:  route.CreationTimestamp.Time,
 		Version:     route.ResourceVersion,
 	}
@@ -182,6 +157,7 @@ func routeFromMySQL(route mysql.HTTPRoute) HTTPRouteInfo {
 		DisplayName: route.DisplayName,
 		CreateTime:  route.CreatedAt,
 		Version:     route.Version,
+		RateLimit:   httpRouteRateLimitFromMySQL(route.RateLimit),
 	}
 
 	for _, ref := range route.Parents {
@@ -210,4 +186,23 @@ func routeFromMySQL(route mysql.HTTPRoute) HTTPRouteInfo {
 	}
 
 	return result
+}
+
+func httpRouteRateLimitFromMySQL(config *mysql.HTTPRouteRateLimit) *gatewayv1alpha1.RouteRateLimitConfig {
+	if config == nil {
+		return nil
+	}
+
+	rules := make([]gatewayv1alpha1.RateLimitRule, len(config.Rules))
+	for i, rule := range config.Rules {
+		rules[i] = gatewayv1alpha1.RateLimitRule{
+			Name: rule.Name, Metric: gatewayv1alpha1.RateLimitMetric(rule.Metric),
+			Window: gatewayv1alpha1.RateLimitWindow(rule.Window), Limit: rule.Limit,
+		}
+	}
+
+	return &gatewayv1alpha1.RouteRateLimitConfig{
+		FailureMode: gatewayv1alpha1.RateLimitFailureMode(config.FailureMode),
+		Rules:       rules,
+	}
 }

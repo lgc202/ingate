@@ -7,8 +7,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	mysqlstore "github.com/lgc202/ingate/internal/adminapi/repository/mysql"
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	mysqlclient "github.com/lgc202/ingate/internal/pkg/mysql"
+	mysqlstore "github.com/lgc202/ingate/internal/pkg/projection/mysql"
 	"github.com/lgc202/ingate/internal/pkg/version"
 )
 
@@ -48,7 +49,7 @@ func (o *Options) Run(ctx context.Context) (runErr error) {
 		return err
 	}
 
-	db, err := mysqlclient.Open(mysqlConfig(bootstrap.GetMysql()))
+	db, err := mysqlclient.Open(pkgconf.ToMySQLConfig(bootstrap.GetMysql()))
 	if err != nil {
 		return fmt.Errorf("open MySQL projection store: %w", err)
 	}

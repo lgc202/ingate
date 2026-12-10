@@ -2,25 +2,25 @@ package gateway
 
 import (
 	"cmp"
+	"slices"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-// resources 保存单入口计算需要的只读派生结果，不作为全量重编译的回退路径。
+// resources 保存一次拓扑编译需要的只读运行投影。
 type resources struct {
-	gateways          gatewayv1alpha1.GatewayList
-	httpRoutes        []*httpRoute
-	backends          []*networkBackend
-	aiBackends        []*modelBackendBinding
-	mcpBackends       []*mcpBackendBinding
-	aiBackendVersions map[string]backendForwarding
-	modelRoutes       []*modelRoute
-	mcpRoutes         []*mcpRoute
+	gateways    gatewayv1alpha1.GatewayList
+	httpRoutes  []*httpRoute
+	backends    []*networkBackend
+	aiBackends  []*modelBackendBinding
+	mcpBackends []*mcpBackendBinding
+	modelRoutes []*modelRoute
+	mcpRoutes   []*mcpRoute
 }
 
-// resolution 是本轮配置及父引用状态，不修改输入，也不代表数据面已 ACK。
+// resolution 是本轮配置及父引用状态，不代表数据面已 ACK。
 type resolution struct {
 	gateways         []*gatewayv1alpha1.Gateway
 	backends         []*networkBackend
@@ -29,12 +29,14 @@ type resolution struct {
 	parents          []httpRouteParentResolution
 }
 
-// resolve 按创建时间、Namespace 和名称稳定排列候选；引用失效不移除路径匹配。
+// resolve 就地排序本轮快照拥有的 HTTPRoute 切片；引用失效不移除路径匹配。
 func resolve(
 	gateways []gatewayv1alpha1.Gateway,
 	routes []*httpRoute,
 	backends []*networkBackend,
 ) resolution {
+	slices.SortFunc(routes, func(a, b *httpRoute) int { return compareMeta(a.ObjectMeta, b.ObjectMeta) })
+
 	var result resolution
 	result.selectGateways(gateways)
 	result.selectHTTPRoutes(routes, backends)

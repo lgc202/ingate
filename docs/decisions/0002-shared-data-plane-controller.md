@@ -2,7 +2,7 @@
 
 > 历史决策保留当时的 Route/Upstream 契约；2026-10-10 的 HTTPRoute/Backend 替换和行为变更见 [0011](0011-http-resource-contract.md)。
 
-> 全量计算与发布部分已由[控制面增量设计](../design/control-plane-incremental-design.md)替代并实现。当前六类源资源接入 krt，分别向 Envoy 和 AI Proxy 提供 Delta ADS。下文保留初版三资源全量方案，不描述当前计算路径；共享输出所有权、单 Worker 与最终一致性边界仍保留。
+> 全量计算与发布部分已由[控制面增量设计](../design/control-plane-incremental-design.md)替代并实现。当前控制器使用 Informer 事件快照与分层 IR，分别向 Envoy 和 AI Proxy 提供 Delta ADS。下文保留初版三资源全量方案，不描述当前计算路径；共享输出所有权、单 Worker 与最终一致性边界仍保留。
 
 - 状态：已确认裁决策略，分步实施中
 

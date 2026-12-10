@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/lgc202/ingate/internal/adminapi/repository"
+	"github.com/lgc202/ingate/internal/adminapi/service/resource"
 	"github.com/lgc202/ingate/internal/pkg/tlscert"
 )
 
@@ -25,6 +26,10 @@ var (
 	// ErrConflict 表示凭据在读取后已发生变化。
 	ErrConflict = errors.New("credential version conflict")
 )
+
+var repositoryErrors = resource.Errors{
+	Invalid: ErrInvalidArgument, AlreadyExists: ErrAlreadyExists, NotFound: ErrNotFound, Conflict: ErrConflict,
+}
 
 // CreateParams 保存创建凭据的可写字段，结构约束由协议入口校验。
 type CreateParams struct {
@@ -71,8 +76,8 @@ func New(credentials *repository.Credential) *Service {
 // Create 生成稳定标识并保存原生 Secret，展示名称允许重复。
 func (s *Service) Create(ctx context.Context, params CreateParams) (repository.CredentialInfo, error) {
 	kind, secretType, data, err := credentialData(params.APIKey, params.TLS)
-	if err != nil || data == nil {
-		return repository.CredentialInfo{}, ErrInvalidArgument
+	if err != nil {
+		return repository.CredentialInfo{}, err
 	}
 
 	secret := &corev1.Secret{
@@ -88,7 +93,7 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (repository.C
 
 	created, err := s.credentials.Create(ctx, secret)
 	if err != nil {
-		return repository.CredentialInfo{}, translateRepositoryError(err)
+		return repository.CredentialInfo{}, repositoryErrors.Translate(err)
 	}
 
 	return created, nil
@@ -98,7 +103,7 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (repository.C
 func (s *Service) Get(ctx context.Context, namespace, name string) (repository.CredentialInfo, error) {
 	credential, err := s.credentials.Get(ctx, namespace, name)
 	if err != nil {
-		return repository.CredentialInfo{}, translateRepositoryError(err)
+		return repository.CredentialInfo{}, repositoryErrors.Translate(err)
 	}
 
 	return credential, nil
@@ -113,7 +118,7 @@ func (s *Service) List(ctx context.Context, params ListParams) (repository.Crede
 		Type:      params.Type,
 	})
 	if err != nil {
-		return repository.CredentialPage{}, translateRepositoryError(err)
+		return repository.CredentialPage{}, repositoryErrors.Translate(err)
 	}
 
 	return page, nil
@@ -144,7 +149,7 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (repository.C
 
 	updated, err := s.credentials.Update(ctx, secret)
 	if err != nil {
-		return repository.CredentialInfo{}, translateRepositoryError(err)
+		return repository.CredentialInfo{}, repositoryErrors.Translate(err)
 	}
 
 	return updated, nil
@@ -152,7 +157,7 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (repository.C
 
 // Delete 删除指定凭据，数据面撤销沿既有 Secret 分发链路传播。
 func (s *Service) Delete(ctx context.Context, namespace, name string) error {
-	return translateRepositoryError(s.credentials.Delete(ctx, namespace, name))
+	return repositoryErrors.Translate(s.credentials.Delete(ctx, namespace, name))
 }
 
 func credentialData(apiKey string, certificate *TLSCertificate) (string, corev1.SecretType, map[string][]byte, error) {
@@ -164,32 +169,13 @@ func credentialData(apiKey string, certificate *TLSCertificate) (string, corev1.
 		return repository.CredentialTypeAPIKey, corev1.SecretTypeOpaque, map[string][]byte{"apiKey": []byte(apiKey)}, nil
 	}
 
-	if apiKey != "" {
-		return "", "", nil, ErrInvalidArgument
-	}
-
 	key := []byte(certificate.PrivateKey)
 	chain, err := tlscert.Parse([]byte(certificate.Certificate), key)
 	if err != nil {
-		return "", "", nil, ErrInvalidArgument
+		return "", "", nil, fmt.Errorf("%w: %w", ErrInvalidArgument, err)
 	}
 
 	return repository.CredentialTypeTLS, corev1.SecretTypeTLS, map[string][]byte{
 		corev1.TLSCertKey: chain.PEM, corev1.TLSPrivateKeyKey: key,
 	}, nil
-}
-
-func translateRepositoryError(err error) error {
-	switch {
-	case errors.Is(err, repository.ErrInvalid):
-		return fmt.Errorf("%w: %w", ErrInvalidArgument, err)
-	case errors.Is(err, repository.ErrAlreadyExists):
-		return fmt.Errorf("%w: %w", ErrAlreadyExists, err)
-	case errors.Is(err, repository.ErrNotFound):
-		return fmt.Errorf("%w: %w", ErrNotFound, err)
-	case errors.Is(err, repository.ErrConflict):
-		return fmt.Errorf("%w: %w", ErrConflict, err)
-	default:
-		return err
-	}
 }

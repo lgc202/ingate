@@ -35,7 +35,13 @@ func TestResourceBatchUpdatesOnlyAffectedEntry(t *testing.T) {
 
 	// 更新一个规则，不改变另一个入口的视图指针；已捕获视图继续交付旧目标。
 	rule.GetModelRule().GetTarget().ModelNameOverride = "code-v3"
-	applyTestBatch(t, loader, rule)
+	batch := testBatch(t, rule)
+	batch.Resources[0].Version = loader.state.resources[rule.Name].version
+	batch.Resources[0].Aliases = []string{"model-rule"}
+	if err := loader.apply(batch); err != nil {
+		t.Fatalf("apply(rule update with reused version and aliases): %v", err)
+	}
+
 	current, _ := loader.Capture()
 	after, err := current.ResolveModel(8080, "host", "coding")
 	if err != nil || after.ModelNameOverride != "code-v3" {
@@ -82,7 +88,6 @@ func TestResourceBatchRejectsInvalidWithoutChangingAcceptedState(t *testing.T) {
 		{name: "duplicate removal", change: func(r *discoveryv3.DeltaDiscoveryResponse) { r.RemovedResources = []string{"unknown", "unknown"} }},
 		{name: "missing entry", change: func(r *discoveryv3.DeltaDiscoveryResponse) { r.RemovedResources = []string{entry.Name} }},
 		{name: "invalid protobuf", change: func(r *discoveryv3.DeltaDiscoveryResponse) { r.Resources[0].Resource.Value = []byte{255} }},
-		{name: "unsupported TTL", change: func(r *discoveryv3.DeltaDiscoveryResponse) { r.Resources[0].Aliases = []string{"alias"} }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			loader := NewLoader(nil, "test", slog.Default())

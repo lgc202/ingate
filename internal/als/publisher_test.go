@@ -2,193 +2,197 @@ package als
 
 import (
 	"context"
-	"io"
+	"errors"
 	"log/slog"
-	"path/filepath"
+	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
-	bolt "go.etcd.io/bbolt"
+
+	"github.com/lgc202/ingate/internal/pkg/accesslog"
 )
 
-func TestPublisherSpoolsNewBatchWhileReplayIsInFlight(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		queue := publisherSpool(t, 100)
-		old := &kgo.Record{Key: []byte("test"), Value: []byte("old")}
-		if err := queue.save([]*kgo.Record{old}); err != nil {
-			t.Fatal(err)
+type testDelivery struct {
+	record *kgo.Record
+	finish func(error)
+}
+
+func TestPublisherPipelinesMultipleBatchesWithoutSpilling(t *testing.T) {
+	p, deliveries := startTestPublisher(t, newTestSpool(t, 1<<20))
+	batch := make([]*kgo.Record, accesslog.MaxBatchSize)
+	for i := range batch {
+		batch[i] = &kgo.Record{Key: []byte("key"), Value: []byte("event")}
+	}
+
+	for range 3 {
+		if !p.enqueue(batch) {
+			t.Fatal("publisher rejected a batch below the memory limit")
 		}
+	}
 
-		acks := make(chan func(), 2)
-		p := publisher{
-			spool: queue, logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-			queue: make(chan []*kgo.Record, memoryBatches),
-			produce: func(_ context.Context, record *kgo.Record, done func(*kgo.Record, error)) {
-				acks <- func() { done(record, nil) }
-			},
+	// 不确认第一批。停等实现无法交出第二、第三批。
+	var inFlight []testDelivery
+	for range 3 * accesslog.MaxBatchSize {
+		inFlight = append(inFlight, nextTestDelivery(t, deliveries))
+	}
+
+	if depth := p.spool.queue.Depth(); depth != 0 {
+		t.Errorf("healthy pipeline wrote %d records to disk", depth)
+	}
+
+	for _, delivery := range inFlight {
+		delivery.finish(nil)
+	}
+}
+
+func TestPublisherSpillsAtInFlightLimit(t *testing.T) {
+	p, deliveries := startTestPublisher(t, newTestSpool(t, 1<<20))
+	batch := make([]*kgo.Record, accesslog.MaxBatchSize)
+	for i := range batch {
+		batch[i] = &kgo.Record{Key: []byte("key"), Value: []byte("event")}
+	}
+
+	for range maxInFlight/accesslog.MaxBatchSize + 1 {
+		if !p.enqueue(batch) {
+			t.Fatal("publisher rejected a batch before reaching the input queue limit")
 		}
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan error, 1)
-		go func() { done <- p.run(ctx) }()
+	}
 
-		defer func() {
-			cancel()
-			for {
-				select {
-				case ack := <-acks:
-					ack()
-				case err := <-done:
-					if err != nil {
-						t.Errorf("publisher shutdown error = %v, want nil", err)
-					}
+	var inFlight []testDelivery
+	for range maxInFlight {
+		inFlight = append(inFlight, nextTestDelivery(t, deliveries))
+	}
 
-					return
-				}
-			}
-		}()
+	deadline := time.After(5 * time.Second)
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
 
-		first := <-acks
-		fresh := &kgo.Record{Key: []byte("test"), Value: []byte("new")}
-		p.queue <- []*kgo.Record{fresh}
-		synctest.Wait()
+	for p.spool.queue.Depth() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("publisher did not spill the batch after exhausting the in-flight budget")
+		case <-ticker.C:
+		}
+	}
 
-		entries, err := queue.oldest()
-		first()
+	for _, delivery := range inFlight {
+		delivery.finish(nil)
+	}
+
+	for range accesslog.MaxBatchSize {
+		nextTestDelivery(t, deliveries).finish(nil)
+	}
+}
+
+func TestPublisherRetriesUnconfirmedDiskRecords(t *testing.T) {
+	queue := newTestSpool(t, 1<<20)
+	saveSpool(t, queue, []*kgo.Record{
+		{Key: []byte("key"), Value: []byte("first")},
+		{Key: []byte("key"), Value: []byte("second")},
+	})
+
+	_, deliveries := startTestPublisher(t, queue)
+	first := nextTestDelivery(t, deliveries)
+	second := nextTestDelivery(t, deliveries)
+	first.finish(nil)
+	second.finish(errors.New("Kafka unavailable"))
+
+	retry := nextTestDelivery(t, deliveries)
+	if got := string(retry.record.Value); got != "second" {
+		t.Errorf("replayed %q, want only the unconfirmed second record", got)
+	}
+
+	retry.finish(nil)
+}
+
+func TestPublisherPersistsUnconfirmedRecordsAtShutdown(t *testing.T) {
+	queue := newTestSpool(t, 1<<20)
+	deliveries := make(chan testDelivery, 1)
+	p := newTestPublisher(queue, deliveries)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() { done <- p.run(ctx) }()
+
+	if !p.enqueue([]*kgo.Record{{Key: []byte("key"), Value: []byte("unconfirmed")}}) {
+		t.Fatal("publisher rejected an empty queue")
+	}
+
+	nextTestDelivery(t, deliveries)
+	cancel()
+	select {
+	case err := <-done:
 		if err != nil {
 			t.Fatal(err)
 		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("publisher did not exit after cancellation")
+	}
 
-		if len(entries) != 2 || string(entries[1].record.Value) != "new" {
-			t.Errorf("spool during replay = %v, want old and new records", entries)
-		}
-	})
-}
-
-func TestPublisherSendsWhenBatchDoesNotFitDisk(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		queue := publisherSpool(t, 1)
-		records := make(chan *kgo.Record, memoryBatches)
-		p := publisher{
-			spool: queue, logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-			queue: make(chan []*kgo.Record, memoryBatches),
-			produce: func(_ context.Context, record *kgo.Record, done func(*kgo.Record, error)) {
-				records <- record
-				done(record, nil)
-			},
-		}
-		for range memoryBatches {
-			p.queue <- []*kgo.Record{{Key: []byte("test"), Value: []byte("event")}}
-		}
-
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan error, 1)
-		go func() { done <- p.run(ctx) }()
-		synctest.Wait()
-
-		sent := len(records)
-		cancel()
-		if err := <-done; err != nil {
-			t.Errorf("publisher shutdown error = %v, want nil", err)
-		}
-
-		if sent != memoryBatches {
-			t.Errorf("sent batches after disk capacity failure = %d, want %d", sent, memoryBatches)
-		}
-	})
-}
-
-func TestPublisherKeepsLowVolumeInMemoryWhileAwaitingConfirmation(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		queue := publisherSpool(t, 100)
-		deliveries := make(chan func(), 2)
-		p := publisher{
-			spool: queue, logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-			queue: make(chan []*kgo.Record, memoryBatches),
-			produce: func(_ context.Context, record *kgo.Record, done func(*kgo.Record, error)) {
-				deliveries <- func() { done(record, nil) }
-			},
-		}
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		done := make(chan error, 1)
-		go func() { done <- p.run(ctx) }()
-
-		p.enqueue([]*kgo.Record{{Key: []byte("test"), Value: []byte("first")}})
-		confirmFirst := <-deliveries
-		p.enqueue([]*kgo.Record{{Key: []byte("test"), Value: []byte("second")}})
-		synctest.Wait()
-
-		if queue.queued != 0 {
-			t.Errorf("queued bytes = %d, want no disk writes while healthy and below high water", queue.queued)
-		}
-
-		confirmFirst()
-		(<-deliveries)()
-		cancel()
-		if err := <-done; err != nil {
-			t.Errorf("publisher shutdown error = %v, want nil", err)
-		}
-	})
-}
-
-func TestPublisherDoesNotResendAfterDiskDeletionFails(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		queue := publisherSpool(t, 100)
-		if err := queue.save([]*kgo.Record{{Key: []byte("test"), Value: []byte("event")}}); err != nil {
-			t.Fatal(err)
-		}
-
-		path := queue.db.Path()
-		if err := queue.db.Close(); err != nil {
-			t.Fatal(err)
-		}
-
-		readOnly, err := bolt.Open(path, 0o600, &bolt.Options{ReadOnly: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		queue.db = readOnly
-		sent := 0
-		p := publisher{
-			spool: queue, logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-			queue: make(chan []*kgo.Record, memoryBatches),
-			produce: func(_ context.Context, record *kgo.Record, done func(*kgo.Record, error)) {
-				sent++
-				done(record, nil)
-			},
-		}
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan error, 1)
-		go func() { done <- p.run(ctx) }()
-		time.Sleep(3 * retryDelay)
-		cancel()
-
-		if err := <-done; err == nil {
-			t.Error("publisher shutdown succeeded while confirmed records could not be removed")
-		}
-
-		if sent != 1 {
-			t.Errorf("sent %d records, want the original delivery only", sent)
-		}
-	})
-}
-
-func publisherSpool(t *testing.T, size uint64) *spool {
-	t.Helper()
-
-	queue, err := openSpool(filepath.Join(t.TempDir(), "queue.db"), size)
+	got, err := queue.peek(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	if len(got) != 1 || string(got[0].Value) != "unconfirmed" {
+		t.Fatalf("shutdown spool = %v, want the unconfirmed Kafka record", got)
+	}
+
+	if p.enqueue([]*kgo.Record{{Key: []byte("late")}}) {
+		t.Error("publisher accepted a record after its shutdown drain")
+	}
+}
+
+func startTestPublisher(t *testing.T, queue *spool) (*publisher, <-chan testDelivery) {
+	t.Helper()
+
+	deliveries := make(chan testDelivery, maxInFlight)
+	p := newTestPublisher(queue, deliveries)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- p.run(ctx) }()
+
 	t.Cleanup(func() {
-		if err := queue.db.Close(); err != nil {
-			t.Error(err)
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("publisher did not exit after cancellation")
 		}
 	})
 
-	return queue
+	return p, deliveries
+}
+
+func newTestPublisher(queue *spool, deliveries chan<- testDelivery) *publisher {
+	return &publisher{
+		spool: queue, logger: slog.New(slog.DiscardHandler), queue: make(chan []*kgo.Record, memoryBatches),
+		produce: func(ctx context.Context, record *kgo.Record, done func(*kgo.Record, error)) {
+			var once sync.Once
+			complete := func(err error) { once.Do(func() { done(record, err) }) }
+			stop := context.AfterFunc(ctx, func() { complete(ctx.Err()) })
+			deliveries <- testDelivery{record: record, finish: func(err error) {
+				stop()
+				complete(err)
+			}}
+		},
+	}
+}
+
+func nextTestDelivery(t *testing.T, deliveries <-chan testDelivery) testDelivery {
+	t.Helper()
+
+	select {
+	case delivery := <-deliveries:
+		return delivery
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for Kafka submission")
+
+		return testDelivery{}
+	}
 }

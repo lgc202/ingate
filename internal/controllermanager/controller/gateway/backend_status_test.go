@@ -8,6 +8,8 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"google.golang.org/protobuf/proto"
+
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -226,7 +228,7 @@ func TestMCPRoutePublishesHealthyTargetsWithUnresolvedSiblings(t *testing.T) {
 				t.Fatalf("Reconcile(%s): %v", reason, err)
 			}
 
-			resource := reconciler.aiResources.sources["mcp/team-a/tools"].resource
+			resource := compiledAIResources(t, source.readPublication())["mcp/team-a/tools"]
 			targets := resource.GetMcpRoute().GetTargets()
 			if len(targets) != 2 || targets[0].ToolPrefix != "github" || targets[1].ToolPrefix != "jira" ||
 				!slices.Equal(targets[0].AllowedTools, []string{"search"}) || targets[0].GetEndpoint() == nil {
@@ -239,7 +241,7 @@ func TestMCPRoutePublishesHealthyTargetsWithUnresolvedSiblings(t *testing.T) {
 
 			if endpoint && (targets[1].GetEndpoint().GetBackendPath() != "/jira" ||
 				targets[1].GetEndpoint().GetTargetName() == targets[0].GetEndpoint().GetTargetName()) {
-				t.Error("jira target did not preserve its own path and content-addressed network target")
+				t.Error("jira target did not preserve its own path and network target")
 			}
 
 			var stored gatewayv1alpha1.MCPRoute
@@ -267,7 +269,7 @@ func TestMCPRoutePublishesHealthyTargetsWithUnresolvedSiblings(t *testing.T) {
 		secretEvents.Delete(secret)
 		synctest.Wait()
 		withoutSecret := check("SecretNotFound", true)
-		if withoutSecret != initial || reconciler.aiResources.sources["authentication/team-a/jira-key"].resource != nil {
+		if !proto.Equal(withoutSecret, initial) || compiledAIResources(t, source.readPublication())["authentication/team-a/jira-key"] != nil {
 			t.Error("credential deletion changed the MCP route resource or kept the missing Authentication")
 		}
 

@@ -20,15 +20,13 @@ linters:
           files:
             - "${base-path}/internal/adminapi/service/**"
             - "${base-path}/internal/adminapi/handler/**"
-            - "${base-path}/internal/service/**"
-            - "${base-path}/internal/handler/**"
             - "!$test"
           deny:
             - pkg: "database/sql$"
               desc: 业务层通过 Repository 资源门面访问存储
             - pkg: "github.com/lgc202/ingate/internal/adminapi/repository/"
               desc: 业务层通过 Repository 资源门面访问存储
-            - pkg: "github.com/lgc202/ingate/internal/repository/"
+            - pkg: "github.com/lgc202/ingate/internal/pkg/projection/"
               desc: 业务层通过 Repository 资源门面访问存储
             - pkg: "github.com/lgc202/ingate/internal/pkg/mysql$"
               desc: 业务层通过 Repository 资源门面访问存储
@@ -36,6 +34,83 @@ linters:
               desc: 业务层通过 Repository 资源门面访问存储
             - pkg: "github.com/lgc202/ingate/pkg/generated/clientset/"
               desc: 业务层通过 Repository 资源门面访问存储
+        isolate-adminapi:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/adminapi/**"
+          allow:
+            - "github.com/lgc202/ingate/internal/adminapi$"
+            - "github.com/lgc202/ingate/internal/adminapi/"
+            - "github.com/lgc202/ingate/internal/pkg/"
+          deny:
+            - pkg: "github.com/lgc202/ingate/internal/"
+              desc: 组件通过公开协议或 internal/pkg 共享实现
+        isolate-aiproxy:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/aiproxy/**"
+          allow:
+            - "github.com/lgc202/ingate/internal/aiproxy$"
+            - "github.com/lgc202/ingate/internal/aiproxy/"
+            - "github.com/lgc202/ingate/internal/pkg/"
+          deny:
+            - pkg: "github.com/lgc202/ingate/internal/"
+              desc: 组件通过公开协议或 internal/pkg 共享实现
+        isolate-als:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/als/**"
+          allow:
+            - "github.com/lgc202/ingate/internal/als$"
+            - "github.com/lgc202/ingate/internal/als/"
+            - "github.com/lgc202/ingate/internal/pkg/"
+          deny:
+            - pkg: "github.com/lgc202/ingate/internal/"
+              desc: 组件通过公开协议或 internal/pkg 共享实现
+        isolate-apiserver:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/apiserver/**"
+          allow:
+            - "github.com/lgc202/ingate/internal/apiserver$"
+            - "github.com/lgc202/ingate/internal/apiserver/"
+            - "github.com/lgc202/ingate/internal/pkg/"
+          deny:
+            - pkg: "github.com/lgc202/ingate/internal/"
+              desc: 组件通过公开协议或 internal/pkg 共享实现
+        isolate-controllermanager:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/controllermanager/**"
+          allow:
+            - "github.com/lgc202/ingate/internal/controllermanager$"
+            - "github.com/lgc202/ingate/internal/controllermanager/"
+            - "github.com/lgc202/ingate/internal/pkg/"
+          deny:
+            - pkg: "github.com/lgc202/ingate/internal/"
+              desc: 组件通过公开协议或 internal/pkg 共享实现
+        isolate-policy:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/policy/**"
+          allow:
+            - "github.com/lgc202/ingate/internal/policy$"
+            - "github.com/lgc202/ingate/internal/policy/"
+            - "github.com/lgc202/ingate/internal/pkg/"
+          deny:
+            - pkg: "github.com/lgc202/ingate/internal/"
+              desc: 组件通过公开协议或 internal/pkg 共享实现
+        isolate-sinkworker:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/sinkworker/**"
+          allow:
+            - "github.com/lgc202/ingate/internal/sinkworker$"
+            - "github.com/lgc202/ingate/internal/sinkworker/"
+            - "github.com/lgc202/ingate/internal/pkg/"
+          deny:
+            - pkg: "github.com/lgc202/ingate/internal/"
+              desc: 组件通过公开协议或 internal/pkg 共享实现
     revive:
       enable-all-rules: false
       enable-default-rules: false

@@ -1,161 +1,219 @@
 package als
 
 import (
-	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
-	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/nsqio/go-diskqueue"
 	"github.com/twmb/franz-go/pkg/kgo"
-	bolt "go.etcd.io/bbolt"
 
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 )
 
-var spoolBucket = []byte("records")
+const (
+	spoolName           = "access-logs"
+	spoolSegmentBytes   = 8 << 20
+	spoolIOTimeout      = time.Second
+	spoolHeaderBytes    = 4           // uint32 key length
+	spoolRecordLength   = 4           // uint32 record length within the queue batch
+	diskQueueFrameBytes = 4           // go-diskqueue int32 message length
+	maxSpoolKeyBytes    = 63 + 1 + 36 // DNS label, separator, UUID
+	maxSpoolRecordBytes = spoolHeaderBytes + maxSpoolKeyBytes + accesslog.MaxEventBytes
+	maxSpoolBatchBytes  = accesslog.MaxBatchSize * (spoolRecordLength + maxSpoolRecordBytes)
+	minRotatingSegment  = 2 * (diskQueueFrameBytes + spoolRecordLength + maxSpoolRecordBytes)
+)
 
-// spool 由发送协程独占。键 0 保存负载字节数，其他键按序号保存待重传消息。
+var errSpoolFull = errors.New("access log disk queue is full")
+
+// spool 由发送协程独占。磁盘预算包含尚未清理的分段和损坏分段。
 type spool struct {
-	db     *bolt.DB
-	limit  uint64
-	queued uint64
+	queue          diskqueue.Interface
+	path           string
+	limit          uint64
+	batchSizeLimit uint64
 }
 
-type queuedRecord struct {
-	id     uint64
-	record *kgo.Record
-}
-
-func openSpool(path string, limit uint64) (*spool, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, fmt.Errorf("create log queue directory: %w", err)
+func openSpool(path string, limit uint64, logger *slog.Logger) (*spool, error) {
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		return nil, fmt.Errorf("create access log queue directory: %w", err)
 	}
 
-	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: time.Second})
+	info, err := os.Lstat(path)
 	if err != nil {
-		return nil, fmt.Errorf("open log queue: %w", err)
+		return nil, fmt.Errorf("inspect access log queue directory: %w", err)
 	}
 
-	queue := &spool{db: db, limit: limit}
-	err = db.Update(func(tx *bolt.Tx) error {
-		bucket, err := tx.CreateBucketIfNotExists(spoolBucket)
+	if !info.IsDir() {
+		return nil, fmt.Errorf("access log queue path %q is not a directory", path)
+	}
+
+	segmentSize := min(limit, spoolSegmentBytes, max(limit/4, minRotatingSegment))
+	batchSizeLimit := segmentSize
+	if segmentSize < limit {
+		// 分段至少容纳两个批次。库在首批已被预读、直接跨段写下一批时
+		// 可能把已消费分段的正常 EOF 当成损坏并留在磁盘。
+		batchSizeLimit /= 2
+	}
+
+	queue := diskqueue.New(spoolName, path, int64(segmentSize), spoolRecordLength+spoolHeaderBytes, maxSpoolBatchBytes,
+		1, time.Second, func(level diskqueue.LogLevel, format string, args ...any) {
+			switch level {
+			case diskqueue.DEBUG, diskqueue.INFO:
+				logger.Debug(fmt.Sprintf(format, args...))
+			case diskqueue.WARN:
+				logger.Warn(fmt.Sprintf(format, args...))
+			default:
+				logger.Error(fmt.Sprintf(format, args...))
+			}
+		})
+
+	return &spool{queue: queue, path: path, limit: limit, batchSizeLimit: batchSizeLimit}, nil
+}
+
+// save 返回实际加入队列的前缀长度。剩余记录由调用方保留以便重试。
+func (s *spool) save(records []*kgo.Record) (int, error) {
+	// 库自动删除已经轮转的分段。空队列再次写入前回收末段。
+	if s.queue.Depth() == 0 {
+		if err := s.queue.Empty(); err != nil {
+			return 0, fmt.Errorf("reclaim access log queue tail: %w", err)
+		}
+	}
+
+	used, err := s.segmentBytes()
+	if err != nil {
+		return 0, err
+	}
+
+	saved := 0
+	for saved < len(records) {
+		available := min(s.batchSizeLimit, s.limit-min(used, s.limit))
+		if available <= diskQueueFrameBytes {
+			return saved, errSpoolFull
+		}
+
+		prefix := records[saved:min(saved+accesslog.MaxBatchSize, len(records))]
+		data, count := encodeSpoolBatch(prefix, int(available)-diskQueueFrameBytes)
+		if count == 0 {
+			return saved, errSpoolFull
+		}
+
+		if err := s.queue.Put(data); err != nil {
+			return saved, fmt.Errorf("write access log queue: %w", err)
+		}
+
+		saved += count
+		used += uint64(diskQueueFrameBytes + len(data))
+	}
+
+	// Depth 经过 I/O 协程，等待最后一次 Put 触发的同步尝试完成。
+	s.queue.Depth()
+
+	return saved, nil
+}
+
+func (s *spool) peek(ctx context.Context) ([]*kgo.Record, error) {
+	ctx, cancel := context.WithTimeout(ctx, spoolIOTimeout)
+	defer cancel()
+
+	select {
+	case data := <-s.queue.PeekChan():
+		return decodeSpoolBatch(data)
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (s *spool) ack(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, spoolIOTimeout)
+	defer cancel()
+
+	select {
+	case <-s.queue.ReadChan():
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *spool) segmentBytes() (uint64, error) {
+	files, err := os.ReadDir(s.path)
+	if err != nil {
+		return 0, fmt.Errorf("list access log queue segments: %w", err)
+	}
+
+	var used uint64
+	for _, file := range files {
+		name := file.Name()
+		if !strings.HasPrefix(name, spoolName+".diskqueue.") ||
+			(!strings.HasSuffix(name, ".dat") && !strings.HasSuffix(name, ".dat.bad")) ||
+			name == spoolName+".diskqueue.meta.dat" {
+			continue
+		}
+
+		info, err := file.Info()
 		if err != nil {
-			return err
+			return 0, fmt.Errorf("inspect access log queue segment: %w", err)
 		}
 
-		size := bucket.Get(spoolKey(0))
-		if size == nil {
-			return bucket.Put(spoolKey(0), spoolKey(0))
-		}
-
-		if len(size) != 8 {
-			return errors.New("invalid log queue size")
-		}
-
-		queue.queued = binary.BigEndian.Uint64(size)
-
-		return nil
-	})
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("initialize log queue: %w", err), db.Close())
+		used += uint64(info.Size())
 	}
 
-	return queue, nil
+	return used, nil
 }
 
-func (s *spool) save(records []*kgo.Record) error {
-	var size uint64
+func encodeSpoolBatch(records []*kgo.Record, limit int) ([]byte, int) {
+	size := 0
+	for i, record := range records {
+		recordSize := spoolHeaderBytes + len(record.Key) + len(record.Value)
+		if size+spoolRecordLength+recordSize > limit {
+			records = records[:i]
+			break
+		}
+
+		size += spoolRecordLength + recordSize
+	}
+
+	data := make([]byte, 0, size)
 	for _, record := range records {
-		size += uint64(len(record.Key) + len(record.Value) + 1)
+		data = binary.BigEndian.AppendUint32(data, uint32(spoolHeaderBytes+len(record.Key)+len(record.Value)))
+		data = binary.BigEndian.AppendUint32(data, uint32(len(record.Key)))
+		data = append(data, record.Key...)
+		data = append(data, record.Value...)
 	}
 
-	if size > s.limit || s.queued > s.limit-size {
-		return errors.New("log disk queue is full")
-	}
-
-	err := s.db.Update(func(tx *bolt.Tx) error {
-		bucket := tx.Bucket(spoolBucket)
-		for _, record := range records {
-			id, err := bucket.NextSequence()
-			if err != nil {
-				return err
-			}
-
-			value := make([]byte, 0, len(record.Key)+len(record.Value)+1)
-			value = append(value, record.Key...)
-			value = append(value, 0)
-			value = append(value, record.Value...)
-			if err := bucket.Put(spoolKey(id), value); err != nil {
-				return err
-			}
-		}
-
-		return bucket.Put(spoolKey(0), spoolKey(s.queued+size))
-	})
-	if err != nil {
-		return fmt.Errorf("save log queue batch: %w", err)
-	}
-
-	s.queued += size
-
-	return nil
+	return data, len(records)
 }
 
-func (s *spool) oldest() ([]queuedRecord, error) {
-	records := make([]queuedRecord, 0, accesslog.MaxBatchSize)
-	err := s.db.View(func(tx *bolt.Tx) error {
-		cursor := tx.Bucket(spoolBucket).Cursor()
-		for key, value := cursor.Seek(spoolKey(1)); key != nil && len(records) < cap(records); key, value = cursor.Next() {
-			partKey, payload, ok := bytes.Cut(value, []byte{0})
-			if !ok || len(key) != 8 || len(partKey) == 0 || len(payload) == 0 {
-				return errors.New("invalid stored access log")
-			}
-
-			records = append(records, queuedRecord{
-				id: binary.BigEndian.Uint64(key),
-				record: &kgo.Record{
-					Topic: accesslog.Topic,
-					Key:   bytes.Clone(partKey),
-					Value: bytes.Clone(payload),
-				},
-			})
+func decodeSpoolBatch(data []byte) ([]*kgo.Record, error) {
+	var records []*kgo.Record
+	for len(data) >= spoolRecordLength {
+		size := int(binary.BigEndian.Uint32(data))
+		data = data[spoolRecordLength:]
+		if size < spoolHeaderBytes || size > len(data) {
+			return nil, errors.New("invalid access log queue record length")
 		}
 
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("read log queue batch: %w", err)
+		keySize := int(binary.BigEndian.Uint32(data))
+		content := data[spoolHeaderBytes:size]
+		if keySize < 0 || keySize > len(content) {
+			return nil, errors.New("invalid access log queue key length")
+		}
+
+		records = append(records, &kgo.Record{
+			Topic: accesslog.Topic, Key: content[:keySize:keySize], Value: content[keySize:len(content):len(content)],
+		})
+		data = data[size:]
+	}
+
+	if len(data) != 0 || len(records) == 0 {
+		return nil, errors.New("invalid access log queue batch")
 	}
 
 	return records, nil
-}
-
-func (s *spool) remove(ids []uint64) error {
-	remaining := s.queued
-	err := s.db.Update(func(tx *bolt.Tx) error {
-		bucket := tx.Bucket(spoolBucket)
-		for _, id := range ids {
-			key := spoolKey(id)
-			remaining -= uint64(len(bucket.Get(key)))
-			if err := bucket.Delete(key); err != nil {
-				return err
-			}
-		}
-
-		return bucket.Put(spoolKey(0), spoolKey(remaining))
-	})
-	if err != nil {
-		return fmt.Errorf("delete delivered log queue entries: %w", err)
-	}
-
-	s.queued = remaining
-
-	return nil
-}
-
-func spoolKey(value uint64) []byte {
-	return binary.BigEndian.AppendUint64(nil, value)
 }

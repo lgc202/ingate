@@ -3,7 +3,7 @@ import {
   modelCallBody,
   modelCallPath,
   type ModelEndpointKind,
-} from '../domain/curl.ts';
+} from '../domain/curl';
 
 export type ModelTestResult = {
   status: number;

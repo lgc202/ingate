@@ -1,4 +1,7 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+// @vitest-environment jsdom
+
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { renderWithQueries } from '../test/renderWithQueries';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { discoverMCPBackendTools } from '../api/resources';
 import { listConsumers } from '../api/security';
@@ -27,7 +30,7 @@ it('直接展示白名单，并发发现其余服务，单个服务失败时仍�
     .mockReturnValueOnce(docs)
     .mockReturnValueOnce(offline);
   const onSave = vi.fn(async () => true);
-  render(
+  renderWithQueries(
     <MCPRouteAccess
       namespace="team-a"
       backendRefs={[

@@ -24,14 +24,14 @@ func TestTranslateRepositoryErrorPreservesCause(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			input := fmt.Errorf("storage context: %w", tt.cause)
-			got := translateRepositoryError(input)
+			got := repositoryErrors.Translate(input)
 			if !errors.Is(got, tt.want) || !errors.Is(got, input) || !errors.Is(got, tt.cause) {
-				t.Errorf("translateRepositoryError(%s) = %v, want %v with full cause chain", tt.name, got, tt.want)
+				t.Errorf("repositoryErrors.Translate(%s) = %v, want %v with full cause chain", tt.name, got, tt.want)
 			}
 		})
 	}
 
-	if got := translateRepositoryError(nil); got != nil {
-		t.Errorf("translateRepositoryError(nil) = %v, want nil", got)
+	if got := repositoryErrors.Translate(nil); got != nil {
+		t.Errorf("repositoryErrors.Translate(nil) = %v, want nil", got)
 	}
 }

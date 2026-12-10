@@ -52,6 +52,6 @@ func upstreamCredentialSummaryToProto(summary *repository.UpstreamCredentialSumm
 	return &adminv1.UpstreamCredentialSummary{
 		CredentialName:        summary.CredentialName,
 		CredentialDisplayName: summary.CredentialDisplayName,
-		Status:                summary.Status,
+		Status:                string(summary.Status),
 	}
 }

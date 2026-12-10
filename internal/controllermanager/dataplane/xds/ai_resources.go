@@ -1,8 +1,9 @@
 package xds
 
 import (
+	"context"
 	"fmt"
-	"sync"
+	"strings"
 	"sync/atomic"
 
 	"github.com/envoyproxy/go-control-plane/pkg/cache/types"
@@ -10,88 +11,137 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
+	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
+	"github.com/lgc202/ingate/internal/controllermanager/dataplane/ir"
 )
 
-// aiResourceCache 只拥有已编译资源，不解析业务引用或执行路由裁决。
-// LinearCache 延迟编码和计算内容版本，因此安装后持有的 protobuf 必须保持只读。
+// aiResourceCache 将独立的 AI IR 键编译到 LinearCache。
 type aiResourceCache struct {
 	cache       *cachev3.LinearCache
 	initialized atomic.Bool
-	// mu 串行保护资源比较、所有权移交和失败通知的重试集合。
-	mu        sync.Mutex
-	resources map[string]*aidataplanev1.Resource
-	pending   map[string]bool
+	resources   ir.Map[string, aiResourceIR]
+	// pending 只在原生缓存已安装但通知失败时保留，访问由 IR Map 串行化。
+	pending map[string]types.Resource
+}
+
+type aiResourceIR struct {
+	resource dataplane.AIResource
+}
+
+type protoResource struct {
+	message *aidataplanev1.Resource
 }
 
 func newAIResourceCache() *aiResourceCache {
-	return &aiResourceCache{
-		cache:     cachev3.NewLinearCache(aidataplanev1.ResourceType),
-		resources: make(map[string]*aidataplanev1.Resource),
-		pending:   make(map[string]bool),
-	}
+	return &aiResourceCache{cache: cachev3.NewLinearCache(aidataplanev1.ResourceType)}
 }
 
-func (c *aiResourceCache) publish(resources []*aidataplanev1.Resource) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+// Equal 把相等性判断交给资源自己的编译输入。
+func (r aiResourceIR) Equal(other aiResourceIR) bool {
+	return r.resource.Equal(other.resource)
+}
 
-	desired := make(map[string]*aidataplanev1.Resource, len(resources))
+func (c *aiResourceCache) publish(ctx context.Context, resources []*aidataplanev1.Resource) error {
+	desired := make(map[string]dataplane.AIResource, len(resources))
 	for _, resource := range resources {
-		if _, exists := desired[resource.Name]; exists {
-			return fmt.Errorf("duplicate AI Proxy resource %q", resource.Name)
+		name := resource.GetName()
+		if _, exists := desired[name]; exists {
+			return fmt.Errorf("duplicate AI Proxy resource %q", name)
 		}
 
-		if previous := c.resources[resource.Name]; proto.Equal(previous, resource) {
-			desired[resource.Name] = previous
-			continue
-		}
-
-		// 在安装前完成可编码性检查，避免延迟编码失败污染最近有效缓存。
-		owned := proto.CloneOf(resource)
-		if _, err := cachev3.MarshalResource(owned); err != nil {
-			return fmt.Errorf("encode AI Proxy resource %q: %w", resource.Name, err)
-		}
-
-		desired[resource.Name] = owned
+		desired[name] = protoResource{message: proto.CloneOf(resource)}
 	}
 
-	for name, resource := range desired {
-		if resource != c.resources[name] {
-			c.pending[name] = true
-		}
-	}
+	return c.apply(ctx, desired, nil, true)
+}
 
-	for name := range c.resources {
-		if _, exists := desired[name]; !exists {
-			c.pending[name] = true
+func (c *aiResourceCache) apply(
+	_ context.Context,
+	resources map[string]dataplane.AIResource,
+	scope func(string) bool,
+	initialize bool,
+) error {
+	return c.resources.Apply(func(desired map[string]aiResourceIR) error {
+		for name := range desired {
+			if scope == nil || scope(name) {
+				delete(desired, name)
+			}
 		}
-	}
 
-	if c.initialized.Load() && len(c.pending) == 0 {
+		for name, resource := range resources {
+			desired[name] = aiResourceIR{resource: resource}
+		}
+
 		return nil
+	}, func(changes []ir.Update[string, aiResourceIR]) (bool, error) {
+		return c.install(changes, initialize)
+	})
+}
+
+func (c *aiResourceCache) install(changes []ir.Update[string, aiResourceIR], initialize bool) (bool, error) {
+	if len(changes) == 0 && len(c.pending) == 0 && (!initialize || c.initialized.Load()) {
+		return true, nil
 	}
 
 	updates := make(map[string]types.Resource)
 	var removals []string
-	for name := range c.pending {
-		if resource, exists := desired[name]; exists {
+	for _, change := range changes {
+		if change.Delete {
+			updates[change.Key] = nil
+			continue
+		}
+
+		resource, err := change.Value.resource.Compile(change.Key)
+		if err != nil {
+			return false, err
+		}
+
+		updates[change.Key] = resource
+	}
+
+	for name, resource := range c.pending {
+		if _, found := updates[name]; !found {
 			updates[name] = resource
-		} else {
-			removals = append(removals, name)
 		}
 	}
 
-	// 原生 UpdateResources 先安装整批再通知；失败也不能回滚已安装的资源。
-	// 保留受影响名称，下一次对最新期望重试，包括通知失败后又被修改或撤销的资源。
-	c.resources = desired
-	if err := c.cache.UpdateResources(updates, removals); err != nil {
-		c.initialized.Store(true)
-
-		return fmt.Errorf("notify AI Proxy resource watches: %w", err)
+	for name, resource := range updates {
+		if resource == nil {
+			removals = append(removals, name)
+			delete(updates, name)
+		}
 	}
 
-	c.initialized.Store(true)
-	clear(c.pending)
+	err := c.cache.UpdateResources(updates, removals)
+	if initialize {
+		c.initialized.Store(true)
+	}
 
-	return nil
+	c.pending = nil
+	if err != nil {
+		c.pending = updates
+		for _, name := range removals {
+			c.pending[name] = nil
+		}
+
+		return true, fmt.Errorf("notify AI Proxy resource watches: %w", err)
+	}
+
+	return true, nil
+}
+
+// Equal 比较直接发布的 protobuf 消息。
+func (r protoResource) Equal(other dataplane.AIResource) bool {
+	value, ok := other.(protoResource)
+
+	return ok && proto.Equal(r.message, value.message)
+}
+
+// Compile 返回归发布端所有的 protobuf。
+func (r protoResource) Compile(_ string) (*aidataplanev1.Resource, error) {
+	return r.message, nil
+}
+
+func consumerKeyResource(name string) bool {
+	return strings.HasPrefix(name, "consumer-key/")
 }

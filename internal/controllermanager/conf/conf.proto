@@ -3,19 +3,19 @@ syntax = "proto3";
 package controllermanager.conf;
 
 import "buf/validate/validate.proto";
-import "google/protobuf/duration.proto";
+import "pkg/conf/conf.proto";
 
 option go_package = "github.com/lgc202/ingate/internal/controllermanager/conf;conf";
 
 // Bootstrap 保存 Controller Manager 的组件配置。
 message Bootstrap {
   // mysql 配置资源查询模型使用的 MySQL。
-  MySQL mysql = 1 [(buf.validate.field).required = true];
+  pkg.conf.MySQL mysql = 1 [(buf.validate.field).required = true];
   // discovery_security 配置 ADS 的 mTLS 与证书身份授权；省略时为无敏感资源的开发通道。
   DiscoverySecurity discovery_security = 2;
 }
 
-// DiscoverySecurity 的证书与授权名单在启动时加载，更新需要重启组件。
+// DiscoverySecurity 的证书与客户端 CA 在新握手时重读，授权名单在启动时加载。
 message DiscoverySecurity {
   option (buf.validate.message).cel = {
     id: "discovery_security.canonical_names"
@@ -32,35 +32,4 @@ message DiscoverySecurity {
     keys: {string: {hostname: true}}
     values: {string: {in: ["envoy", "ai-proxy"]}}
   }];
-}
-
-// MySQL 配置资源查询模型使用的数据库连接。
-message MySQL {
-  option (buf.validate.message).cel = {
-    id: "mysql.pool_size"
-    message: "max_idle_connections must not exceed max_open_connections"
-    expression: "this.max_idle_connections <= this.max_open_connections"
-  };
-
-  // dsn 是 MySQL Driver 使用的连接字符串。
-  string dsn = 1 [(buf.validate.field).string.min_len = 1];
-  // max_open_connections 限制本组件的数据库连接总数。
-  int32 max_open_connections = 2 [(buf.validate.field).int32.gt = 0];
-  // max_idle_connections 是允许保留的空闲连接数，零值不保留。
-  int32 max_idle_connections = 3 [(buf.validate.field).int32.gte = 0];
-  // connection_max_lifetime 限制连接总存活时间。
-  google.protobuf.Duration connection_max_lifetime = 4 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).duration.gt = {}
-  ];
-  // connection_max_idle_time 限制空闲连接的存活时间。
-  google.protobuf.Duration connection_max_idle_time = 5 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).duration.gt = {}
-  ];
-  // ping_timeout 仅用于组件启动前探测，不进入共享客户端配置。
-  google.protobuf.Duration ping_timeout = 6 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).duration.gt = {}
-  ];
 }

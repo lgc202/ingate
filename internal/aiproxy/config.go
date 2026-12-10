@@ -4,38 +4,19 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
-	"buf.build/go/protovalidate"
-	"google.golang.org/protobuf/encoding/protojson"
-	"sigs.k8s.io/yaml"
-
 	"github.com/lgc202/ingate/internal/aiproxy/conf"
-	logconfig "github.com/lgc202/ingate/internal/pkg/log"
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 )
 
 // loadConfig 只读取、解码和校验启动配置，不创建客户端、监听 socket 或订阅动态配置。
 func loadConfig(configFile string) (*conf.Bootstrap, error) {
-	data, err := os.ReadFile(configFile)
-	if err != nil {
-		return nil, fmt.Errorf("read config file %q: %w", configFile, err)
-	}
-
-	jsonData, err := yaml.YAMLToJSONStrict(data)
-	if err != nil {
-		return nil, fmt.Errorf("decode config file %q: %w", configFile, err)
-	}
-
 	config := new(conf.Bootstrap)
-	if err := protojson.Unmarshal(jsonData, config); err != nil {
-		return nil, fmt.Errorf("unmarshal config file %q: %w", configFile, err)
-	}
-
-	if err := protovalidate.Validate(config); err != nil {
-		return nil, fmt.Errorf("validate config file %q: %w", configFile, err)
+	if err := pkgconf.LoadYAMLProto(configFile, config); err != nil {
+		return nil, err
 	}
 
 	if err := validateStartupConfig(config); err != nil {
@@ -63,8 +44,8 @@ func validateStartupConfig(config *conf.Bootstrap) error {
 
 	ingress := config.GetServer().GetSocket()
 	egress := config.GetEnvoy().GetEgressSocket()
-	if !filepath.IsAbs(ingress) || strings.ContainsRune(ingress, 0) {
-		return errors.New("AI ingress socket must be an absolute path without NUL")
+	if !filepath.IsAbs(ingress) {
+		return errors.New("AI ingress socket must be an absolute path")
 	}
 
 	if !filepath.IsAbs(egress) || strings.ContainsRune(egress, 0) {
@@ -86,25 +67,4 @@ func validateStartupConfig(config *conf.Bootstrap) error {
 	}
 
 	return nil
-}
-
-func logConfig(config *conf.Log) logconfig.Config {
-	var outputs []logconfig.Output
-	for _, output := range config.GetOutputs() {
-		outputs = append(outputs, logconfig.Output(output))
-	}
-
-	return logconfig.Config{
-		Level:     config.GetLevel(),
-		Format:    logconfig.Format(config.GetFormat()),
-		Outputs:   outputs,
-		AddSource: config.GetAddSource(),
-		File: logconfig.FileConfig{
-			Path:       config.GetFile().GetPath(),
-			MaxSizeMB:  int(config.GetFile().GetMaxSizeMb()),
-			MaxBackups: int(config.GetFile().GetMaxBackups()),
-			MaxAgeDays: int(config.GetFile().GetMaxAgeDays()),
-			Compress:   config.GetFile().GetCompress(),
-		},
-	}
 }

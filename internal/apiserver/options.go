@@ -103,6 +103,7 @@ func (o *Options) Config() (*Config, error) {
 	return &Config{
 		GenericConfig:        genericConfig,
 		Scheme:               o.scheme,
+		codecs:               o.codecs,
 		namespaceInitializer: namespaceInitializer,
 	}, nil
 }

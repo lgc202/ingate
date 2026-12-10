@@ -46,9 +46,7 @@ func ValidateModelRouteStatusUpdate(next, previous *gateway.ModelRoute) field.Er
 func validateModelRouteSpec(spec *gateway.ModelRouteSpec, path *field.Path) field.ErrorList {
 	parentsPath := path.Child("parentRefs")
 	errs := validateParentRefs(spec.ParentRefs, parentsPath)
-	if len(spec.ParentRefs) > 16 {
-		errs = append(errs, field.TooMany(parentsPath, len(spec.ParentRefs), 16))
-	}
+	errs = append(errs, validateDisplayName(spec.DisplayName, path.Child("displayName"))...)
 
 	if spec.Authentication != nil {
 		authPath := path.Child("authentication", "mode")
@@ -57,7 +55,11 @@ func validateModelRouteSpec(spec *gateway.ModelRouteSpec, path *field.Path) fiel
 			if len(spec.Authentication.Grants) > 0 {
 				errs = append(errs, field.Required(authPath, "authentication mode is required when grants are set"))
 			}
-		case gateway.ClientAuthModeNone, gateway.ClientAuthModeRequired:
+		case gateway.ClientAuthModeNone:
+			if len(spec.Authentication.Grants) > 0 {
+				errs = append(errs, field.Forbidden(path.Child("authentication", "grants"), "requires authentication mode Required"))
+			}
+		case gateway.ClientAuthModeRequired:
 		default:
 			errs = append(errs, field.NotSupported(authPath, spec.Authentication.Mode, []gateway.ClientAuthMode{
 				gateway.ClientAuthModeNone,
@@ -109,7 +111,7 @@ func validateModelRouteGrants(grants []gateway.ModelRouteGrant, path *field.Path
 		grantPath := path.Index(i)
 		consumerPath := grantPath.Child("consumerName")
 		errs = append(errs, validateReferenceName(grant.ConsumerName, consumerPath)...)
-		if consumers[grant.ConsumerName] {
+		if grant.ConsumerName != "" && consumers[grant.ConsumerName] {
 			errs = append(errs, field.Duplicate(consumerPath, grant.ConsumerName))
 		}
 

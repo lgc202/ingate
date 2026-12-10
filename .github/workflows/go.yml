@@ -34,3 +34,40 @@ jobs:
           go run github.com/bufbuild/buf/cmd/buf@v1.73.0 generate
           git diff --exit-code -- api ':(glob)internal/**/*.pb.go'
           test -z "$(git ls-files --others --exclude-standard api ':(glob)internal/**/*.pb.go')"
+
+  web-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+      - name: Install Console dependencies
+        working-directory: web/console
+        run: npm ci --ignore-scripts
+      - name: Generated console wire types
+        run: |
+          make generate-console-proto
+          git diff --exit-code -- web/console/src/api/generated
+          test -z "$(git ls-files --others --exclude-standard web/console/src/api/generated)"
+      - run: make web-verify
+
+  dev-script-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install shell test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tmux lsof libdigest-sha-perl
+      - run: make dev-script-test

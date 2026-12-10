@@ -30,84 +30,75 @@ type Handlers struct {
 	AccessLogs AccessLogReporter
 }
 
-// New 注册模型固定操作与 MCP 通配入口，但不开始接受请求或运行 Loader。
-// 必须传入已有的 Unix Listener，不能退回 Kratos 的默认 TCP 监听。
-// Listener 的创建、权限及失败清理由调用方负责；开始服务后由原生 Server.Stop 关闭。
-func New(listener *net.UnixListener, handlers Handlers, logger *slog.Logger) *kratoshttp.Server {
-	httpServer := newHTTP(listener)
-	routes := httpServer.Route("/")
-	routes.POST(
-		aidataplane.ModelChatCompletionsPath,
-		dispatchModel(handlers.ModelProxy.ChatCompletion, handlers.MCPProxy),
-		modelEntry(logger, aidataplane.ModelChatCompletionsPath, handlers.AccessLogs, true),
-	)
-	routes.POST(
-		aidataplane.ModelResponsesPath,
-		dispatchModel(handlers.ModelProxy.CreateResponse, handlers.MCPProxy),
-		modelEntry(logger, aidataplane.ModelResponsesPath, handlers.AccessLogs, true),
-	)
-	routes.GET(
-		aidataplane.ModelListPath,
-		dispatchModel(handlers.ModelProxy.ListModels, handlers.MCPProxy),
-		modelEntry(logger, aidataplane.ModelListPath, handlers.AccessLogs, false),
-	)
-	// MCP 入口路径由配置决定；固定模型路径也依赖 Envoy 已选择的协议，避免遮蔽 MCP-only 入口。
-	// 不限定方法，让精确路径整体接管：非 POST 由 Handler 返回 405，不落普通 HTTP 兜底。
-	routes.Handle("*", "/{path:.*}", dispatchMCP(handlers.MCPProxy), mcpEntry(logger, handlers.AccessLogs))
-
-	return httpServer
+type modelRoute struct {
+	path   string
+	method string
+	handle kratoshttp.HandlerFunc
+	report AccessLogReporter
 }
 
-// dispatchModel 仅在受保护 UDS 上采信 Envoy 覆盖的协议标记，不再读取一份配置。
-func dispatchModel(model kratoshttp.HandlerFunc, mcp *handler.MCPProxyHandler) kratoshttp.HandlerFunc {
-	return func(ctx kratoshttp.Context) error {
-		if ctx.Request().Header.Get(aidataplane.EntryProtocolHeader) == "mcp" {
-			return mcp.Forward(ctx)
-		}
+// New registers the two protocol routers behind one protected Unix listener.
+func New(listener net.Listener, handlers Handlers, logger *slog.Logger) *kratoshttp.Server {
+	mcp := kratoshttp.NewServer(
+		kratoshttp.StrictSlash(false),
+		kratoshttp.Timeout(0),
+		kratoshttp.ErrorEncoder(encodeMCPError),
+	)
+	mcp.Route("/").Handle("*", "/{path:.*}", handlers.MCPProxy.Forward)
+	mcpEntry := trustedEntry(errno.ErrInvalidMCPEntry, encodeMCPError)(mcp)
 
-		return model(ctx)
+	modelRoutes := []modelRoute{
+		{path: aidataplane.ModelChatCompletionsPath, method: http.MethodPost, handle: handlers.ModelProxy.ChatCompletion, report: handlers.AccessLogs},
+		{path: aidataplane.ModelResponsesPath, method: http.MethodPost, handle: handlers.ModelProxy.CreateResponse, report: handlers.AccessLogs},
+		{path: aidataplane.ModelListPath, method: http.MethodGet, handle: handlers.ModelProxy.ListModels},
 	}
+	allowed := make(map[string]string, len(modelRoutes))
+	for _, route := range modelRoutes {
+		allowed[route.path] = route.method
+	}
+
+	server := newHTTP(listener,
+		kratoshttp.Filter(dispatchProtocol(mcpRequestLogging(logger, mcpEntry, handlers.AccessLogs))),
+		kratoshttp.NotFoundHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			encodeModelError(w, r, errno.ErrModelOperationNotFound)
+		})),
+		kratoshttp.MethodNotAllowedHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Allow", allowed[r.URL.Path])
+			encodeModelError(w, r, errno.ErrModelMethodNotAllowed)
+		})),
+	)
+	routes := server.Route("/")
+	for _, route := range modelRoutes {
+		routes.Handle(route.method, route.path, route.handle, func(next http.Handler) http.Handler {
+			model := trustedEntry(errno.ErrInvalidModelEntry, encodeModelError)(next)
+
+			return modelRequestLogging(logger, route.path, model, route.report)
+		})
+	}
+
+	return server
 }
 
-// modelEntry 根据 Envoy 的可信标记选择入口错误协议。访问记录覆盖入口校验。
-func modelEntry(logger *slog.Logger, operation string, report AccessLogReporter, reportModel bool) kratoshttp.FilterFunc {
-	return func(next http.Handler) http.Handler {
-		var modelReport AccessLogReporter
-		if reportModel {
-			modelReport = report
-		}
-
-		model := trustedEntry(errno.ErrInvalidModelEntry, encodeModelError)(next)
-		model = modelRequestLogging(logger, operation, model, modelReport)
-		mcp := mcpEntry(logger, report)(next)
-
+func dispatchProtocol(mcp http.Handler) kratoshttp.FilterFunc {
+	return func(model http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get(aidataplane.EntryProtocolHeader) == "mcp" {
-				mcp.ServeHTTP(w, r)
-				return
+			values := r.Header.Values(aidataplane.EntryProtocolHeader)
+			if len(values) == 1 {
+				switch values[0] {
+				case "mcp":
+					mcp.ServeHTTP(w, r)
+					return
+				case "model":
+					model.ServeHTTP(w, r)
+					return
+				}
 			}
 
-			model.ServeHTTP(w, r)
+			encodeModelError(w, r, errno.ErrInvalidEntryProtocol)
 		})
 	}
 }
 
-func mcpEntry(logger *slog.Logger, report AccessLogReporter) kratoshttp.FilterFunc {
-	return func(next http.Handler) http.Handler {
-		mcp := trustedEntry(errno.ErrInvalidMCPEntry, encodeMCPError)(next)
-
-		return mcpRequestLogging(logger, mcp, report)
-	}
-}
-
-// dispatchMCP 只为 Envoy 明确选中的 MCP 入口接管其他方法，未知操作保持 404。
-func dispatchMCP(mcp *handler.MCPProxyHandler) kratoshttp.HandlerFunc {
-	return func(ctx kratoshttp.Context) error {
-		if ctx.Request().Method != http.MethodPost && ctx.Request().Header.Get(aidataplane.EntryProtocolHeader) != "mcp" {
-			encodeMCPError(ctx.Response(), ctx.Request(), errno.ErrMCPRouteNotFound)
-			return nil
-		}
-
-		return mcp.Forward(ctx)
-	}
+func encodeMCPError(w http.ResponseWriter, r *http.Request, err error) {
+	handler.WriteMCPTransportError(r.Context(), w, err, nil)
 }

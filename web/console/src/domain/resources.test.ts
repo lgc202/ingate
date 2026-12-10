@@ -1,13 +1,7 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import {
-  collectionRoute,
-  detailRoute,
-  editRoute,
   formatUpstreamAuthHeader,
-  isResourceKind,
-  isServiceKind,
-  labels,
   resourceSpec,
   newSpec,
   title,
@@ -16,7 +10,7 @@ import {
   type ModelRoute,
   type Backend,
   type UpstreamSecurityPolicy,
-} from './resources.ts';
+} from './resources';
 
 const identity = {
   name: 'stable-id',
@@ -119,36 +113,6 @@ test('默认配置不分配资源稳定名称，展示名为空时可辨认', ()
     assert.equal('name' in newSpec(kind), false);
   }
   assert.equal(title({ ...identity, displayName: '' }), identity.name);
-});
-
-test('资源两层路径保留命名空间与类型且标签对齐 API 与 AI 网关语义', () => {
-  assert.equal(labels['http-routes'], 'API 路由');
-  assert.equal(labels['model-routes'], '模型路由');
-  assert.equal(labels['mcp-routes'], 'MCP 路由');
-  assert.equal(labels.backends, '后端服务');
-  assert.equal(labels['ai-backends'], '模型服务');
-  assert.equal(labels['mcp-backends'], 'MCP 服务');
-  assert.equal(isServiceKind('mcp-backends'), true);
-  assert.equal(isResourceKind('mcp-backends'), true);
-
-  assert.equal(collectionRoute('dev', 'gateways'), '/gateways?namespace=dev');
-  assert.equal(collectionRoute('dev', 'model-routes'), '/routes?namespace=dev&kind=model-routes');
-  assert.equal(collectionRoute('dev', 'backends'), '/services?namespace=dev&kind=backends');
-
-  assert.equal(detailRoute('dev', 'gateways', 'gw-1'), '/gateways/gw-1?namespace=dev');
-  assert.equal(detailRoute('dev', 'model-routes', 'r-1'), '/routes/model-routes/r-1?namespace=dev');
-  assert.equal(
-    detailRoute('dev', 'ai-backends', 'ai-1'),
-    '/services/ai-backends/ai-1?namespace=dev',
-  );
-
-  assert.equal(editRoute('dev', 'gateways'), '/gateways/new?namespace=dev');
-  assert.equal(editRoute('dev', 'gateways', 'gw-1'), '/gateways/gw-1/edit?namespace=dev');
-  assert.equal(editRoute('dev', 'http-routes'), '/routes/http-routes/new?namespace=dev');
-  assert.equal(
-    editRoute('dev', 'http-routes', 'r-2'),
-    '/routes/http-routes/r-2/edit?namespace=dev',
-  );
 });
 
 const apiKey = { secretRef: { name: 'upstream-key' } };

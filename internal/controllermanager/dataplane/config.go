@@ -1,7 +1,10 @@
 // Package dataplane 定义 Controller 交给数据面适配器的已接纳配置。
 package dataplane
 
+import "github.com/lgc202/ingate/pkg/apis/gateway"
+
 // Config 是一次完整发布的期望配置；空集合表示移除已发布的资源。
+// 发布器只读使用输入，在缓存中保留资源时拥有自己的副本。
 type Config struct {
 	Listeners []Listener
 	Backends  []Backend
@@ -40,6 +43,14 @@ type Route struct {
 	Path     string
 	// BackendName 是包含作用域的编译标识；为空时保持匹配并返回 HTTP 500，不转发到其他规则。
 	BackendName string
+	RateLimit   *RouteRateLimit
+}
+
+// RouteRateLimit 保存多个路径匹配共享的 HTTPRoute 限流规则与预算主体。
+type RouteRateLimit struct {
+	Namespace string
+	Name      string
+	gateway.RouteRateLimitConfig
 }
 
 // PathMatchType 是数据面使用的路径匹配方式。
@@ -55,7 +66,8 @@ const (
 // Backend 是一组可供 Route 引用的后端地址。
 type Backend struct {
 	// Name 是来源 Backend 的作用域标识，必须与 Route.BackendName 一致。
-	Name      string
+	Name string
+	// Endpoints 已按地址、端口和权重排列。
 	Endpoints []Endpoint
 	TLS       *BackendTLSSettings
 }

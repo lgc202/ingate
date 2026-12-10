@@ -25,6 +25,8 @@ const (
 	MaxMCPMethodRunes = 128
 	// MaxMCPNameRunes 限制 MCP 工具、资源或提示名在上报队列和明细中的长度。
 	MaxMCPNameRunes = 255
+	// MaxRateLimitRuleRunes 限制限流规则名在上报队列和明细中的长度。
+	MaxRateLimitRuleRunes = 128
 	// DetailRetentionDays 包含当前 UTC 日和此前七个完整 UTC 日。
 	DetailRetentionDays = 8
 )
@@ -55,7 +57,7 @@ func ValidateEvent(event *alsv1.AccessEvent) error {
 	}
 
 	start := event.GetStartTime()
-	if !start.IsValid() || start.GetNanos()%int32(time.Millisecond) != 0 {
+	if !start.IsValid() || !ValidQueryTime(start.AsTime()) || start.GetNanos()%int32(time.Millisecond) != 0 {
 		return errors.New("invalid event start time")
 	}
 

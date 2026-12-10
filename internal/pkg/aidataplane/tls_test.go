@@ -24,13 +24,13 @@ func TestTLSTargetsAndValidation(t *testing.T) {
 		}
 
 		model, err := ModelTargetName(backend, network)
-		if err != nil || model == previousModel {
-			t.Errorf("ModelTargetName(TLS=%q) = (%q, %v), want changed target", identity, model, err)
+		if err != nil || model != previousModel {
+			t.Errorf("ModelTargetName(TLS=%q) = (%q, %v), want unchanged target", identity, model, err)
 		}
 
 		mcp, err := MCPTargetName(network)
-		if err != nil || mcp == previousMCP {
-			t.Errorf("MCPTargetName(TLS=%q) = (%q, %v), want changed target", identity, mcp, err)
+		if err != nil || mcp != previousMCP {
+			t.Errorf("MCPTargetName(TLS=%q) = (%q, %v), want unchanged target", identity, mcp, err)
 		}
 
 		previousModel, previousMCP = model, mcp

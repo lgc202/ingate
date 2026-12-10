@@ -5,6 +5,7 @@ package mcpproxy
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,7 +15,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/aiconfig"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/mcpprotocol"
-	"github.com/lgc202/ingate/internal/pkg/accesslog"
+	"github.com/lgc202/ingate/internal/aiproxy/pkg/proxyhttp"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
@@ -51,6 +52,8 @@ type ResolvedRoute struct {
 	BackendName  string
 	MCPMethod    string
 	MCPName      string
+	// RequestID is the validated JSON-RPC ID, used to correlate error responses.
+	RequestID json.RawMessage
 }
 
 // Service 使用一次捕获的只读配置完成 MCP 转发，Client 只能连接受限 Envoy 出口。
@@ -58,6 +61,7 @@ type Service struct {
 	loader *aiconfig.Loader
 	client *http.Client
 	logger *slog.Logger
+	now    func() time.Time
 }
 
 // New 注入 Loader、组件 Logger 和 envoyclient.New 返回的原生 Client。
@@ -74,13 +78,16 @@ func New(loader *aiconfig.Loader, client *http.Client, logger *slog.Logger) *Ser
 // 成功交付响应 Body 的所有权，调用方须流式读取并关闭，不能将整个 SSE 缓存到内存。
 // 取消传播到出站请求及响应读取；入站 Handler 只允许 POST。
 func (s *Service) Forward(ctx context.Context, params RequestParams) (*http.Response, ResolvedRoute, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, ResolvedRoute{}, err
+	// Retain IDs for service errors while preserving route and authorization precedence.
+	var route ResolvedRoute
+	message, messageErr := mcpprotocol.ParseMessage(params.Header, params.Body)
+	if messageErr == nil {
+		route.RequestID = message.ID
 	}
 
 	config, loaded := s.loader.Capture()
 	if !loaded {
-		return nil, ResolvedRoute{}, ErrUnavailable
+		return nil, route, ErrUnavailable
 	}
 
 	view, err := config.ResolveMCP(
@@ -88,30 +95,27 @@ func (s *Service) Forward(ctx context.Context, params RequestParams) (*http.Resp
 		params.HostName,
 		params.Path,
 		params.Header.Values("Authorization"),
-		time.Now(),
+		s.currentTime(),
 	)
 	if err != nil {
-		route := ResolvedRoute{RouteName: view.RouteName, ConsumerName: view.ConsumerName}
+		route.RouteName = view.RouteName
+		route.ConsumerName = view.ConsumerName
 		switch {
 		case errors.Is(err, aiconfig.ErrConsumerUnauthorized):
 			return nil, route, fmt.Errorf("%w: %w", ErrUnauthorized, err)
 		case errors.Is(err, aiconfig.ErrConsumerForbidden):
 			return nil, route, fmt.Errorf("%w: %w", ErrForbidden, err)
 		case errors.Is(err, aiconfig.ErrMCPRouteNotFound):
-			return nil, ResolvedRoute{}, fmt.Errorf("%w: %w", ErrRouteNotFound, err)
+			return nil, route, fmt.Errorf("%w: %w", ErrRouteNotFound, err)
 		default:
 			return nil, route, err
 		}
 	}
 
-	route := ResolvedRoute{
-		RouteName:    view.RouteName,
-		ConsumerName: view.ConsumerName,
-	}
-
-	message, err := mcpprotocol.ParseMessage(params.Header, params.Body)
-	if err != nil {
-		return nil, route, err
+	route.RouteName = view.RouteName
+	route.ConsumerName = view.ConsumerName
+	if messageErr != nil {
+		return nil, route, messageErr
 	}
 
 	route.MCPMethod = message.Method
@@ -120,17 +124,18 @@ func (s *Service) Forward(ctx context.Context, params RequestParams) (*http.Resp
 	return s.handleMessage(ctx, params, view, message, route)
 }
 
+func (s *Service) currentTime() time.Time {
+	if s.now != nil {
+		return s.now().UTC()
+	}
+
+	return time.Now().UTC()
+}
+
 func (s *Service) forwardRequest(request *http.Request) (*http.Response, error) {
 	response, err := s.client.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrForwardFailed, err)
-	}
-
-	if response.StatusCode == http.StatusSwitchingProtocols {
-		// MCP 没有请求协议升级；不能把上游双向连接当作普通正文交付。
-		cause := errors.Join(errors.New("unexpected MCP protocol upgrade"), response.Body.Close())
-
-		return nil, fmt.Errorf("%w: %w", ErrForwardFailed, cause)
 	}
 
 	return response, nil
@@ -148,7 +153,6 @@ func newMCPRequest(ctx context.Context, params RequestParams, backend aiconfig.M
 		return nil, fmt.Errorf("build MCP request: %w", err)
 	}
 
-	request.GetBody = nil
 	request.Header = forwardableMCPHeaders(params.Header)
 	request.Header.Set(aidataplane.TargetHeader, backend.TargetName)
 	backend.ApplyAuthentication(request.Header)
@@ -160,28 +164,17 @@ func newMCPRequest(ctx context.Context, params RequestParams, backend aiconfig.M
 // 不继承入站 Host、分帧、Trailer 或 Envoy 控制 Header；目标 Header 由调用方重写。
 // 保留 Origin、MCP 协议 Header 与未知扩展 Header，交由后端按所选版本解释。
 func forwardableMCPHeaders(source http.Header) http.Header {
-	headers := source.Clone()
+	headers := proxyhttp.EndToEndHeaders(source)
 	// 不允许客户端通过 Envoy 控制字段影响固定出口的重试、超时或路由。
 	for name := range headers {
 		lower := strings.ToLower(name)
-		if strings.HasPrefix(lower, "x-envoy-") || strings.HasPrefix(lower, "x-forwarded-") || lower == "forwarded" {
+		if strings.HasPrefix(lower, "x-envoy-") || strings.HasPrefix(lower, "x-forwarded-") || strings.HasPrefix(lower, "x-ingate-") || lower == "forwarded" {
 			delete(headers, name)
 		}
 	}
 
-	for _, connection := range source.Values("Connection") {
-		for name := range strings.SplitSeq(connection, ",") {
-			headers.Del(strings.TrimSpace(name))
-		}
-	}
-
 	for _, name := range []string{
-		"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate",
-		"Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade",
-		"Content-Length", "Host", "Authorization", "Cookie",
-		aidataplane.ListenerPortHeader, aidataplane.HostNameHeader, aidataplane.EntryProtocolHeader, aidataplane.TargetHeader,
-		aidataplane.EntrySchemeHeader,
-		accesslog.StartTimeHeader,
+		"Content-Encoding", "Content-Length", "Host", "Authorization", "Cookie",
 	} {
 		headers.Del(name)
 	}

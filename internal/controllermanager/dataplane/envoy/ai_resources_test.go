@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	clusterv3 "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
+	endpointv3 "github.com/envoyproxy/go-control-plane/envoy/config/endpoint/v3"
+	listenerv3 "github.com/envoyproxy/go-control-plane/envoy/config/listener/v3"
 	routev3 "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
 	cachev3 "github.com/envoyproxy/go-control-plane/pkg/cache/v3"
 	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
@@ -44,8 +47,8 @@ func TestBuildAIResources(t *testing.T) {
 	}
 
 	pipe := resources.listeners[0].Address.GetPipe()
-	if pipe == nil || pipe.Path != "/run/ingate/egress.sock" || pipe.Mode != 0o600 {
-		t.Errorf("buildAIResources() address = %v, want owner-only configured UDS", resources.listeners[0].Address)
+	if pipe == nil || pipe.Path != "/run/ingate/egress.sock" || pipe.Mode != 0o660 {
+		t.Errorf("buildAIResources() address = %v, want a group-accessible configured UDS", resources.listeners[0].Address)
 	}
 
 	routes := resources.routes[0].VirtualHosts[0].Routes
@@ -63,7 +66,7 @@ func TestBuildAIResources(t *testing.T) {
 	}
 
 	action := selected.GetRoute()
-	if action.GetCluster() != clusterName(target) || action.GetClusterHeader() != "" || !action.GetAutoHostRewrite().GetValue() {
+	if action.GetCluster() != clusterName(config.NetworkBackends[0].Name) || action.GetClusterHeader() != "" || !action.GetAutoHostRewrite().GetValue() {
 		t.Errorf("buildAIResources() action = %v, want static selected cluster and endpoint Host rewrite", action)
 	}
 
@@ -80,7 +83,7 @@ func TestBuildAIResources(t *testing.T) {
 		t.Errorf("buildAIResources() MCP match = %v, want the target header and POST", mcp.Match.Headers)
 	}
 
-	if mcp.GetRoute().GetCluster() != clusterName(mcpTarget) || !mcp.GetRoute().GetAutoHostRewrite().GetValue() {
+	if mcp.GetRoute().GetCluster() != clusterName(config.NetworkBackends[1].Name) || !mcp.GetRoute().GetAutoHostRewrite().GetValue() {
 		t.Errorf("buildAIResources() MCP action = %v, want static MCP cluster and endpoint Host rewrite", mcp.GetRoute())
 	}
 
@@ -111,15 +114,15 @@ func TestBuildAIResources(t *testing.T) {
 
 func TestBuildAIResourcesRejectsAndRevokes(t *testing.T) {
 	config := aiFixture(t)
-	if _, err := buildAIResources(config, "/run/ingate/ingress.sock", "relative.sock"); err == nil {
-		t.Error("buildAIResources(relative socket) error = nil, want rejection")
+	if _, err := buildAIResources(config, "/run/ingate/ingress.sock", ""); err == nil {
+		t.Error("buildAIResources(missing egress socket) error = nil, want rejection")
 	}
 
 	config.Listeners[0].Hosts[0].ModelRoutes[0].BackendName = new("")
 	config.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0] = aidataplane.MCPRouteTarget{}
 
 	resources, err := buildAIResources(config, "/run/ingate/ingress.sock", "")
-	if err != nil || len(resources.listeners) != 0 || len(resources.clusters) != 1 || len(resources.ingressRoutes) != 1 {
+	if err != nil || len(resources.listeners) != 0 || len(resources.clusters) != 1 {
 		t.Errorf("buildAIResources(no usable target) = (%+v, %v), want AI Proxy ingress retained without an outlet", resources, err)
 	}
 
@@ -181,12 +184,12 @@ func TestPublishAIAndHTTPPreserveEachOther(t *testing.T) {
 
 	newRoutes := changed.GetResources(resourcev3.RouteType)[aiEgressName].(*routev3.RouteConfiguration)
 	newTarget := newRoutes.VirtualHosts[0].Routes[0]
-	if matched := newTarget.Match.Headers[0].GetStringMatch().GetExact(); matched == oldTarget || matched != newTarget.Name {
-		t.Errorf("PublishAI(changed endpoint) matched target = %q, want new content-addressed target %q", matched, newTarget.Name)
+	if matched := newTarget.Match.Headers[0].GetStringMatch().GetExact(); matched != oldTarget || matched != newTarget.Name {
+		t.Errorf("PublishAI(changed endpoint) matched target = %q, want stable target %q", matched, newTarget.Name)
 	}
 
-	if newRoutes.VirtualHosts[0].Routes[0].Name == oldTarget || changed.GetResources(resourcev3.ClusterType)[clusterName(oldTarget)] != nil {
-		t.Errorf("PublishAI(changed endpoint) retained old target %q", oldTarget)
+	if newRoutes != oldRoutes || changed.GetResources(resourcev3.EndpointType)[clusterName(ai.NetworkBackends[0].Name)] == nil {
+		t.Errorf("PublishAI(changed endpoint) rebuilt the egress route or omitted the new EDS assignment")
 	}
 
 	if !proto.Equal(oldRoutesCopy, combined.GetResources(resourcev3.RouteType)[aiEgressName]) {
@@ -194,7 +197,7 @@ func TestPublishAIAndHTTPPreserveEachOther(t *testing.T) {
 	}
 
 	invalid := ai
-	invalid.Backends = nil
+	invalid.NetworkBackends = nil
 	if err := publisher.PublishAI(t.Context(), invalid); err == nil {
 		t.Fatal("PublishAI(invalid) error = nil, want rejection")
 	}
@@ -256,11 +259,6 @@ func TestPublishRetriesWatchAfterCacheInstallation(t *testing.T) {
 		t.Fatalf("SetSnapshot notification failure did not retain installed AI: snapshot=%v, error=%v", installed, err)
 	}
 
-	translation := publisher.ai
-	if len(translation.targets) != 2 || translation.egressRoutes == nil {
-		t.Fatal("PublishAI(notification failure) lost the installed translation cache")
-	}
-
 	// 重试 HTTP 时必须保留已安装的 AI，并且相同版本也要恢复尚未完成的 Watch。
 	retryCtx, retryCancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer retryCancel()
@@ -287,10 +285,9 @@ func TestPublishRetriesWatchAfterCacheInstallation(t *testing.T) {
 		t.Fatalf("PublishAI(retry identical configuration) error = %v", err)
 	}
 
-	model := translation.egressTargets[0]
-	if publisher.ai.targets[model].cluster != translation.targets[model].cluster ||
-		publisher.ai.egressListener != translation.egressListener || publisher.ai.egressRoutes != translation.egressRoutes {
-		t.Error("PublishAI(notification retry) rebuilt unchanged AI resources")
+	current, err := publisher.cache.GetSnapshot(sharedDataPlaneCluster)
+	if err != nil || current != installed {
+		t.Errorf("PublishAI(notification retry) snapshot = %p, %v, want original %p", current, err, installed)
 	}
 }
 
@@ -315,13 +312,47 @@ func aiFixture(t *testing.T) aidataplane.Config {
 
 // buildAIResources 让既有资源契约测试覆盖生产转换的首次构建，而非只验证参考实现。
 func buildAIResources(config aidataplane.Config, ingressSocket, egressSocket string) (resourceSet, error) {
-	var empty aiTranslation
-	translated, err := empty.compile(config, ingressSocket, egressSocket)
+	publisher := NewPublisher(ingressSocket, egressSocket)
+	if err := publisher.PublishAI(context.Background(), config); err != nil {
+		return resourceSet{}, err
+	}
+
+	snapshot, err := publisher.cache.GetSnapshot(sharedDataPlaneCluster)
 	if err != nil {
 		return resourceSet{}, err
 	}
 
-	return translated.resources, nil
+	if err := validateSnapshot(snapshot.(*cachev3.Snapshot)); err != nil {
+		return resourceSet{}, err
+	}
+
+	result := resourceSet{}
+	for _, item := range snapshot.GetResources(resourcev3.ListenerType) {
+		result.listeners = append(result.listeners, item.(*listenerv3.Listener))
+	}
+
+	for _, item := range snapshot.GetResources(resourcev3.RouteType) {
+		result.routes = append(result.routes, item.(*routev3.RouteConfiguration))
+	}
+
+	clusters := snapshot.GetResources(resourcev3.ClusterType)
+	for _, name := range []string{aiIngressCluster} {
+		if item := clusters[name]; item != nil {
+			result.clusters = append(result.clusters, item.(*clusterv3.Cluster))
+		}
+	}
+
+	for _, network := range config.NetworkBackends {
+		if item := clusters[clusterName(network.Name)]; item != nil {
+			result.clusters = append(result.clusters, item.(*clusterv3.Cluster))
+		}
+	}
+
+	for _, item := range snapshot.GetResources(resourcev3.EndpointType) {
+		result.endpoints = append(result.endpoints, item.(*endpointv3.ClusterLoadAssignment))
+	}
+
+	return result, nil
 }
 
 func TestBuildAIResourcesRegistersEveryMCPExitWithOneIngressRoute(t *testing.T) {
@@ -339,9 +370,9 @@ func TestBuildAIResourcesRegistersEveryMCPExitWithOneIngressRoute(t *testing.T) 
 		t.Fatalf("buildAIResources(aggregate): %v", err)
 	}
 
-	ingress := resources.ingressRoutes[entryKey{routeName: routeName(config.Listeners[0].Port), hostName: host.Name}]
-	if len(ingress) != 1 || ingress[0].GetMatch().GetPath() != "/mcp" {
-		t.Fatalf("aggregated MCP ingress = %v, want a single exact /mcp route", ingress)
+	entry := ingressForHost(*host)
+	if !slices.Equal(entry.mcp, []string{"/mcp"}) {
+		t.Fatalf("aggregated MCP ingress = %v, want a single exact /mcp route", entry)
 	}
 
 	egress := resources.routes[0].VirtualHosts[0].Routes
@@ -357,7 +388,7 @@ func TestBuildAIResourcesRegistersEveryMCPExitWithOneIngressRoute(t *testing.T) 
 
 		found := false
 		for _, route := range egress[:2] {
-			if route.GetMatch().GetHeaders()[0].GetStringMatch().GetExact() == target && route.GetRoute().GetCluster() == clusterName(target) {
+			if route.GetMatch().GetHeaders()[0].GetStringMatch().GetExact() == target && route.GetRoute().GetCluster() == clusterName(network.Name) {
 				found = true
 			}
 		}

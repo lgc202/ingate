@@ -4,6 +4,7 @@ package envoy
 import (
 	"cmp"
 	"fmt"
+	"net"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -16,7 +17,7 @@ import (
 	routev3 "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
 	routerv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/router/v3"
 	hcmv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/network/http_connection_manager/v3"
-	tlsv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/transport_sockets/tls/v3"
+	upstreamhttpv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/upstreams/http/v3"
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
@@ -30,15 +31,9 @@ const (
 	routerFilterName = "envoy.filters.http.router"
 )
 
-// resourceSet 只在 Envoy 适配层内使用，不向 Controller 暴露协议类型。
-type resourceSet struct {
-	listeners []*listenerv3.Listener
-	routes    []*routev3.RouteConfiguration
-	clusters  []*clusterv3.Cluster
-	endpoints []*endpointv3.ClusterLoadAssignment
-	secrets   []*tlsv3.Secret
-	// 模型与 MCP 入口在发布时合入 HTTP 拥有的公共 VirtualHost，不另建重复 Listener。
-	ingressRoutes map[entryKey][]*routev3.Route
+type publicHTTPOptions struct {
+	accessLogEnabled bool
+	rateLimitFilters []*hcmv3.HttpFilter
 }
 
 func newRouteConfiguration(listener dataplane.Listener) (*routev3.RouteConfiguration, error) {
@@ -57,10 +52,6 @@ func newNamedRouteConfiguration(name string, hosts []dataplane.Host) (*routev3.R
 		}
 
 		config.VirtualHosts = append(config.VirtualHosts, virtualHost)
-	}
-
-	if err := config.ValidateAll(); err != nil {
-		return nil, fmt.Errorf("validate route configuration %q: %w", config.Name, err)
 	}
 
 	return config, nil
@@ -87,6 +78,7 @@ func newVirtualHost(host dataplane.Host) (*routev3.VirtualHost, error) {
 			Match: match,
 			Action: &routev3.Route_Route{Route: &routev3.RouteAction{
 				ClusterSpecifier: &routev3.RouteAction_Cluster{Cluster: clusterName(route.BackendName)},
+				RateLimits:       newRouteRateLimits(route.RateLimit),
 			}},
 		}
 		if route.BackendName == "" {
@@ -139,8 +131,8 @@ func newRouteMatch(route dataplane.Route) (*routev3.RouteMatch, error) {
 	return match, nil
 }
 
-func newListener(port int32, accessLogEnabled bool) (*listenerv3.Listener, error) {
-	filter, err := newHTTPFilter(port, routeName(port), accessLogEnabled)
+func newListener(port int32, options publicHTTPOptions) (*listenerv3.Listener, error) {
+	filter, err := newHTTPFilter(port, routeName(port), options)
 	if err != nil {
 		return nil, err
 	}
@@ -150,14 +142,11 @@ func newListener(port int32, accessLogEnabled bool) (*listenerv3.Listener, error
 		Address:      socketAddress(listenerAddress, port),
 		FilterChains: []*listenerv3.FilterChain{{Filters: []*listenerv3.Filter{filter}}},
 	}
-	if err := listener.ValidateAll(); err != nil {
-		return nil, fmt.Errorf("validate listener %q: %w", listener.Name, err)
-	}
 
 	return listener, nil
 }
 
-func newHTTPFilter(port int32, route string, accessLogEnabled bool) (*listenerv3.Filter, error) {
+func newHTTPFilter(port int32, route string, options publicHTTPOptions) (*listenerv3.Filter, error) {
 	routerConfig, err := anypb.New(&routerv3.Router{})
 	if err != nil {
 		return nil, fmt.Errorf("marshal router filter: %w", err)
@@ -169,19 +158,15 @@ func newHTTPFilter(port int32, route string, accessLogEnabled bool) (*listenerv3
 			ConfigSource:    adsConfigSource(),
 			RouteConfigName: route,
 		}},
-		HttpFilters: []*hcmv3.HttpFilter{{
+		HttpFilters: append(slices.Clone(options.rateLimitFilters), &hcmv3.HttpFilter{
 			Name:       routerFilterName,
 			ConfigType: &hcmv3.HttpFilter_TypedConfig{TypedConfig: routerConfig},
-		}},
+		}),
 	}
-	if accessLogEnabled {
+	if options.accessLogEnabled {
 		if err := configureAccessLog(hcm); err != nil {
 			return nil, err
 		}
-	}
-
-	if err := hcm.ValidateAll(); err != nil {
-		return nil, fmt.Errorf("validate HTTP connection manager for port %d: %w", port, err)
 	}
 
 	hcmConfig, err := anypb.New(hcm)
@@ -195,7 +180,43 @@ func newHTTPFilter(port int32, route string, accessLogEnabled bool) (*listenerv3
 	}, nil
 }
 
-func newCluster(backend dataplane.Backend) (*clusterv3.Cluster, *endpointv3.ClusterLoadAssignment, error) {
+func newGRPCSocketCluster(name, socket string, timeout time.Duration) (*clusterv3.Cluster, error) {
+	protocol, err := anypb.New(&upstreamhttpv3.HttpProtocolOptions{
+		UpstreamProtocolOptions: &upstreamhttpv3.HttpProtocolOptions_ExplicitHttpConfig_{
+			ExplicitHttpConfig: &upstreamhttpv3.HttpProtocolOptions_ExplicitHttpConfig{
+				ProtocolConfig: &upstreamhttpv3.HttpProtocolOptions_ExplicitHttpConfig_Http2ProtocolOptions{
+					Http2ProtocolOptions: &corev3.Http2ProtocolOptions{},
+				},
+			},
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("marshal upstream protocol for cluster %q: %w", name, err)
+	}
+
+	return newSocketCluster(name, socket, timeout, map[string]*anypb.Any{
+		"envoy.extensions.upstreams.http.v3.HttpProtocolOptions": protocol,
+	}), nil
+}
+
+func newSocketCluster(name, socket string, timeout time.Duration, options map[string]*anypb.Any) *clusterv3.Cluster {
+	return &clusterv3.Cluster{
+		Name:                          name,
+		ClusterDiscoveryType:          &clusterv3.Cluster_Type{Type: clusterv3.Cluster_STATIC},
+		ConnectTimeout:                durationpb.New(timeout),
+		TypedExtensionProtocolOptions: options,
+		LoadAssignment: &endpointv3.ClusterLoadAssignment{
+			ClusterName: name,
+			Endpoints: []*endpointv3.LocalityLbEndpoints{{LbEndpoints: []*endpointv3.LbEndpoint{{
+				HostIdentifier: &endpointv3.LbEndpoint_Endpoint{Endpoint: &endpointv3.Endpoint{
+					Address: &corev3.Address{Address: &corev3.Address_Pipe{Pipe: &corev3.Pipe{Path: socket}}},
+				}},
+			}}}},
+		},
+	}
+}
+
+func newCluster(backend dataplane.Backend, caBundle string) (*clusterv3.Cluster, *endpointv3.ClusterLoadAssignment, error) {
 	name := clusterName(backend.Name)
 	assignment, hasDNSName := newEndpointAssignment(name, backend.Endpoints)
 	cluster := &clusterv3.Cluster{
@@ -219,7 +240,7 @@ func newCluster(backend dataplane.Backend) (*clusterv3.Cluster, *endpointv3.Clus
 	}
 
 	if backend.TLS != nil {
-		socket, err := newUpstreamTLSSocket(*backend.TLS)
+		socket, err := newUpstreamTLSSocket(*backend.TLS, caBundle)
 		if err != nil {
 			return nil, nil, fmt.Errorf("build TLS for cluster %q: %w", name, err)
 		}
@@ -227,42 +248,22 @@ func newCluster(backend dataplane.Backend) (*clusterv3.Cluster, *endpointv3.Clus
 		cluster.TransportSocket = socket
 	}
 
-	if err := cluster.ValidateAll(); err != nil {
-		return nil, nil, fmt.Errorf("validate cluster %q: %w", name, err)
-	}
-
-	if err := assignment.ValidateAll(); err != nil {
-		return nil, nil, fmt.Errorf("validate endpoints for %q: %w", name, err)
-	}
-
 	return cluster, assignment, nil
 }
 
-// newEndpointAssignment 克隆后排序端点并识别 DNS；完整校验由 newCluster 按原顺序执行。
+// newEndpointAssignment 使用已排序的端点构建负载分配，并识别是否需要 DNS。
 func newEndpointAssignment(name string, endpoints []dataplane.Endpoint) (*endpointv3.ClusterLoadAssignment, bool) {
-	ordered := slices.Clone(endpoints)
-	slices.SortFunc(ordered, func(a, b dataplane.Endpoint) int {
-		if n := cmp.Compare(a.Address, b.Address); n != 0 {
-			return n
-		}
-
-		if n := cmp.Compare(a.Port, b.Port); n != 0 {
-			return n
-		}
-
-		return cmp.Compare(a.Weight, b.Weight)
-	})
-
 	locality := &endpointv3.LocalityLbEndpoints{}
 	hasDNSName := false
-	for _, endpoint := range ordered {
+	for _, endpoint := range endpoints {
 		if _, err := netip.ParseAddr(endpoint.Address); err != nil {
 			hasDNSName = true
 		}
 
 		locality.LbEndpoints = append(locality.LbEndpoints, &endpointv3.LbEndpoint{
 			HostIdentifier: &endpointv3.LbEndpoint_Endpoint{Endpoint: &endpointv3.Endpoint{
-				Address: socketAddress(endpoint.Address, endpoint.Port),
+				Address:  socketAddress(endpoint.Address, endpoint.Port),
+				Hostname: net.JoinHostPort(endpoint.Address, strconv.Itoa(int(endpoint.Port))),
 			}},
 			LoadBalancingWeight: wrapperspb.UInt32(uint32(endpoint.Weight)),
 		})

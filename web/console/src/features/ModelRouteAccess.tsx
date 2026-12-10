@@ -67,7 +67,7 @@ export function ModelRouteAccess({
     });
   };
 
-  const extraModels = draft?.extraModels.split('\n').filter((model) => model.trim() !== '') ?? [];
+  const extraModels = draft?.extraModels.split('\n').filter(Boolean) ?? [];
   const selectedModels = [...new Set([...(draft?.models ?? []), ...extraModels])];
   const selectedModelsValid = selectedModels.length > 0 && selectedModels.length <= 128;
   const saveGrant = async () => {

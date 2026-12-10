@@ -47,7 +47,7 @@ message CreateGatewayRequest {
   reserved 1;
   reserved "name";
   // display_name 是供人阅读的名称，不参与资源引用或流量匹配。
-  string display_name = 2;
+  string display_name = 2 [(buf.validate.field).string.max_len = 128];
   // listeners 是网关对外暴露的监听入口。
   repeated Listener listeners = 3 [(buf.validate.field).repeated.min_items = 1];
   // namespace 是本次操作的目标命名空间，必须显式指定。
@@ -87,7 +87,7 @@ message ListGatewaysRequest {
   // page_size 是单页最大数量；为零时使用服务端默认值。
   int32 page_size = 1 [(buf.validate.field).int32 = {gte: 0, lte: 200}];
   // page_num 是从 1 开始的页码；为零时使用第一页。
-  int32 page_num = 2 [(buf.validate.field).int32.gte = 0];
+  int32 page_num = 2 [(buf.validate.field).int32 = {gte: 0, lte: 10000}];
   // display_name 按展示名称文字包含匹配筛选，空值表示不筛选。
   string display_name = 3;
   // namespace 是本次操作的目标命名空间，必须显式指定。
@@ -113,7 +113,7 @@ message UpdateGatewayRequest {
   // version 是读取网关时获得的版本，用于并发更新检查。
   string version = 2 [(buf.validate.field).string.min_len = 1];
   // display_name 是供人阅读的名称。
-  string display_name = 3;
+  string display_name = 3 [(buf.validate.field).string.max_len = 128];
   // listeners 是网关对外暴露的监听入口。
   repeated Listener listeners = 4 [(buf.validate.field).repeated.min_items = 1];
   // namespace 是本次操作的目标命名空间，必须显式指定。
@@ -171,6 +171,12 @@ message ParentReference {
 
 // Listener 表示网关对外暴露的一个监听入口。
 message Listener {
+  option (buf.validate.message).cel = {
+    id: "listener.tls_protocol"
+    message: "HTTPS requires a hostname and TLS, and HTTP forbids TLS"
+    expression: "this.protocol == 2 ? this.hostname != \"\" && has(this.tls) : !has(this.tls)"
+  };
+
   // name 是当前 Gateway 内稳定且唯一的 Listener 名称。
   string name = 1 [(buf.validate.field).string = {
     max_len: 63
@@ -204,7 +210,11 @@ message ListenerTLSConfig {
 
 // SecretObjectReference 引用同一命名空间下的核心 Secret。
 message SecretObjectReference {
-  string name = 1 [(buf.validate.field).string = {min_len: 1, max_len: 253}];
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 253
+    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+  }];
 }
 
 // ListenerProtocol 表示 Listener 处理的应用层协议。

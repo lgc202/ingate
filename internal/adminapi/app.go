@@ -9,12 +9,13 @@ import (
 	"time"
 
 	"github.com/go-kratos/kratos/v3"
+
 	"github.com/lgc202/ingate/internal/adminapi/conf"
 	"github.com/lgc202/ingate/internal/adminapi/handler"
 	"github.com/lgc202/ingate/internal/adminapi/middleware"
 	"github.com/lgc202/ingate/internal/adminapi/repository"
 	apiserverstore "github.com/lgc202/ingate/internal/adminapi/repository/apiserver"
-	mysqlstore "github.com/lgc202/ingate/internal/adminapi/repository/mysql"
+	accountstore "github.com/lgc202/ingate/internal/adminapi/repository/mysql"
 	redisstore "github.com/lgc202/ingate/internal/adminapi/repository/redis"
 	"github.com/lgc202/ingate/internal/adminapi/server"
 	accesslogservice "github.com/lgc202/ingate/internal/adminapi/service/accesslog"
@@ -31,8 +32,10 @@ import (
 	modelrouteservice "github.com/lgc202/ingate/internal/adminapi/service/modelroute"
 	namespaceservice "github.com/lgc202/ingate/internal/adminapi/service/namespace"
 	"github.com/lgc202/ingate/internal/pkg/accesslog/clickhouse"
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 	mysqlclient "github.com/lgc202/ingate/internal/pkg/mysql"
+	mysqlstore "github.com/lgc202/ingate/internal/pkg/projection/mysql"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
 	"github.com/lgc202/ingate/internal/pkg/version"
 )
@@ -50,7 +53,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		return fmt.Errorf("load Admin API config: %w", err)
 	}
 
-	logger, closeLog, err := logconfig.New(logConfig(config.GetLog()))
+	logger, closeLog, err := logconfig.New(pkgconf.ToLogConfig(config.GetLog()))
 	if err != nil {
 		return fmt.Errorf("initialize Admin API log: %w", err)
 	}
@@ -68,7 +71,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		return fmt.Errorf("create API server store: %w", err)
 	}
 
-	db, err := mysqlclient.Open(mysqlConfig(config.GetMysql()))
+	db, err := mysqlclient.Open(pkgconf.ToMySQLConfig(config.GetMysql()))
 	if err != nil {
 		return fmt.Errorf("open MySQL store: %w", err)
 	}
@@ -93,7 +96,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 
 	mysqlStore := mysqlstore.New(db)
 
-	redisClient, err := redisclient.New(redisConfig(config.GetRedis()))
+	redisClient, err := redisclient.New(pkgconf.ToRedisConfig(config.GetRedis()))
 	if err != nil {
 		return fmt.Errorf("open session store: %w", err)
 	}
@@ -112,7 +115,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 
 	redisStore := redisstore.New(redisClient)
 
-	accounts := repository.NewAccount(mysqlStore)
+	accounts := repository.NewAccount(accountstore.New(db), redisStore)
 	sessions := repository.NewSession(redisStore)
 	accountService := accountservice.New(accounts, sessions)
 	if err := accountService.Bootstrap(ctx); err != nil {

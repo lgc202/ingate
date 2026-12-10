@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
 	"io"
 	"log/slog"
@@ -138,6 +139,71 @@ func TestConfigLoaderRejectsMissingTLSCertificate(t *testing.T) {
 	}
 }
 
+func TestDiscoveryCredentialsReloadClientCertificateOnHandshake(t *testing.T) {
+	const serverName = "controller.ingate.internal"
+	ca := testcert.NewAuthority(t)
+	serverPair := ca.Issue(t, x509.Certificate{
+		DNSNames:    []string{serverName},
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	})
+	serverCertificate, err := tls.LoadX509KeyPair(serverPair.CertificateFile, serverPair.PrivateKeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	caPEM, err := os.ReadFile(ca.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(caPEM) {
+		t.Fatal("test CA has no certificates")
+	}
+
+	original := ca.Issue(t, x509.Certificate{
+		Subject:     pkix.Name{CommonName: "original"},
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	})
+	clientCredentials, err := discoveryCredentials(&conf.DiscoveryTLS{
+		CertificateFile: original.CertificateFile,
+		PrivateKeyFile:  original.PrivateKeyFile,
+		CaFile:          ca.File,
+		ServerName:      serverName,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	config := &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		Certificates: []tls.Certificate{serverCertificate},
+		ClientCAs:    roots,
+		ClientAuth:   tls.RequireAndVerifyClientCert,
+		NextProtos:   []string{"h2"},
+	}
+	if got := discoveryPeerName(t, config, clientCredentials, serverName); got != "original" {
+		t.Fatalf("initial handshake client identity = %q, want original", got)
+	}
+
+	rotated := ca.Issue(t, x509.Certificate{
+		Subject:     pkix.Name{CommonName: "rotated"},
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	})
+	for _, files := range [][2]string{
+		{rotated.CertificateFile, original.CertificateFile},
+		{rotated.PrivateKeyFile, original.PrivateKeyFile},
+	} {
+		if err := os.Rename(files[0], files[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := discoveryPeerName(t, config, clientCredentials, serverName); got != "rotated" {
+		t.Errorf("next handshake client identity = %q, want rotated", got)
+	}
+}
+
 func (s *discoveryTLSADS) DeltaAggregatedResources(stream discoveryv3.AggregatedDiscoveryService_DeltaAggregatedResourcesServer) error {
 	request, err := stream.Recv()
 	if err != nil {
@@ -162,4 +228,34 @@ func (s *discoveryTLSADS) DeltaAggregatedResources(stream discoveryv3.Aggregated
 	<-stream.Context().Done()
 
 	return stream.Context().Err()
+}
+
+func discoveryPeerName(t *testing.T, config *tls.Config, creds credentials.TransportCredentials, serverName string) string {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	clientConn, serverConn := net.Pipe()
+	defer func() {
+		_ = clientConn.Close()
+		_ = serverConn.Close()
+	}()
+	result := make(chan string, 1)
+	go func() {
+		server := tls.Server(serverConn, config)
+		if err := server.HandshakeContext(ctx); err != nil {
+			t.Errorf("TLS server handshake: %v", err)
+			result <- ""
+
+			return
+		}
+
+		result <- server.ConnectionState().PeerCertificates[0].Subject.CommonName
+	}()
+
+	if _, _, err := creds.ClientHandshake(ctx, serverName, clientConn); err != nil {
+		t.Fatalf("TLS client handshake: %v", err)
+	}
+
+	return <-result
 }

@@ -52,7 +52,7 @@ message CreateConsumerKeyRequest {
     max_len: 63
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
   }];
-  string display_name = 2;
+  string display_name = 2 [(buf.validate.field).string.max_len = 128];
   // expires_at 未设置表示永不过期。
   google.protobuf.Timestamp expires_at = 4;
   // disabled 为 true 时创建为停用状态，不下发到数据面。
@@ -124,7 +124,7 @@ message UpdateConsumerKeyRequest {
   }];
   string name = 2 [(buf.validate.field).string.min_len = 1];
   string version = 3 [(buf.validate.field).string.min_len = 1];
-  string display_name = 4;
+  string display_name = 4 [(buf.validate.field).string.max_len = 128];
   // expires_at 未设置表示清除过期时间（永不过期）。
   google.protobuf.Timestamp expires_at = 6;
   bool disabled = 7;

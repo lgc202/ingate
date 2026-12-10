@@ -28,8 +28,12 @@ func resolveAI(snapshot resources) (*aiCompilation, error) {
 	var accepted resolution
 	accepted.selectGateways(snapshot.gateways.Items)
 
+	return resolveAIForGateways(snapshot, accepted.gateways)
+}
+
+func resolveAIForGateways(snapshot resources, gateways []*gatewayv1alpha1.Gateway) (*aiCompilation, error) {
 	c := aiCompilation{
-		gateways:         accepted.gateways,
+		gateways:         gateways,
 		aiBackends:       make(map[client.ObjectKey]*modelBackendBinding),
 		mcpBackends:      make(map[client.ObjectKey]*mcpBackendBinding),
 		backends:         make(map[client.ObjectKey]*networkBackend),

@@ -3,7 +3,7 @@ server:
   http:
     network: tcp
     addr: 127.0.0.1:8000
-    timeout: 5s
+    timeout: 15s
   grpc:
     network: tcp
     addr: 127.0.0.1:9000
@@ -23,7 +23,7 @@ log:
   format: json
   outputs: [stdout]
 clickhouse:
-  addresses: ["127.0.0.1:19090"]
+  addresses: ["127.0.0.1:9000"]
   database: ingate
   username: ingate_reader
 redis:

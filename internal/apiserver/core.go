@@ -16,6 +16,7 @@ import (
 func installCoreAPIGroup(
 	server *genericapiserver.GenericAPIServer,
 	scheme *runtime.Scheme,
+	codecs serializer.CodecFactory,
 	optionsGetter generic.RESTOptionsGetter,
 ) error {
 	storage, err := coreregistry.NewStorage(optionsGetter)
@@ -23,7 +24,7 @@ func installCoreAPIGroup(
 		return fmt.Errorf("create core API group storage: %w", err)
 	}
 
-	apiGroupInfo := coreAPIGroupInfo(scheme, storage)
+	apiGroupInfo := coreAPIGroupInfo(scheme, codecs, storage)
 	if err := server.InstallLegacyAPIGroup(genericapiserver.DefaultLegacyAPIPrefix, &apiGroupInfo); err != nil {
 		for _, resourceStorage := range storage {
 			resourceStorage.Destroy()
@@ -37,13 +38,14 @@ func installCoreAPIGroup(
 
 func coreAPIGroupInfo(
 	scheme *runtime.Scheme,
+	codecs serializer.CodecFactory,
 	storage map[string]rest.Storage,
 ) genericapiserver.APIGroupInfo {
 	apiGroupInfo := genericapiserver.NewDefaultAPIGroupInfo(
 		corev1.GroupName,
 		scheme,
 		runtime.NewParameterCodec(scheme),
-		serializer.NewCodecFactory(scheme),
+		codecs,
 	)
 	apiGroupInfo.VersionedResourcesStorageMap[corev1.SchemeGroupVersion.Version] = storage
 

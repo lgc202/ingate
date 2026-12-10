@@ -46,7 +46,7 @@ service ModelRouteService {
 // CreateModelRouteRequest 表示创建路由的请求。
 message CreateModelRouteRequest {
   // display_name 是可修改且允许重复的展示名称；技术标识由服务端生成。
-  string display_name = 1;
+  string display_name = 1 [(buf.validate.field).string.max_len = 128];
   // parent_refs 引用入口及可选 Listener。
   repeated ParentReference parent_refs = 2 [(buf.validate.field).repeated = {
     min_items: 1
@@ -99,7 +99,7 @@ message ListModelRoutesRequest {
     lte: 200
   }];
   // page_num 是从 1 开始的页码；为零时使用第一页。
-  int32 page_num = 2 [(buf.validate.field).int32.gte = 0];
+  int32 page_num = 2 [(buf.validate.field).int32 = {gte: 0, lte: 10000}];
   // display_name 按展示名称文字包含匹配筛选。
   string display_name = 3;
   // gateway_name 精确筛选声明了指定 Gateway 引用的路由。
@@ -139,7 +139,7 @@ message UpdateModelRouteRequest {
     max_items: 15
   }];
   // display_name 是可修改且允许重复的展示名称，不改变资源引用。
-  string display_name = 5;
+  string display_name = 5 [(buf.validate.field).string.max_len = 128];
   // namespace 是本次操作的目标命名空间，必须显式指定。
   string namespace = 6 [(buf.validate.field).string = {
     min_len: 1
@@ -207,12 +207,15 @@ enum ClientAuthMode {
 // ModelRouteAuthentication 保存模型路由的下游调用方鉴权策略。
 message ModelRouteAuthentication {
   option (buf.validate.message).cel = {
-    id: "model_route_authentication.grants_require_mode"
-    message: "authentication mode is required when grants are set"
-    expression: "size(this.grants) == 0 || this.mode != 0"
+    id: "model_route_authentication.grants_require_key"
+    message: "grants require authentication mode Required"
+    expression: "size(this.grants) == 0 || this.mode == 2"
   };
 
-  ClientAuthMode mode = 1 [(buf.validate.field).enum.defined_only = true];
+  ClientAuthMode mode = 1 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
   repeated ModelRouteGrant grants = 2 [(buf.validate.field).repeated.max_items = 128];
 }
 

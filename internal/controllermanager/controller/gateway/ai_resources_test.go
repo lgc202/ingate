@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"buf.build/go/protovalidate"
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
@@ -204,11 +205,10 @@ func TestAIResourcesChangesRemainScoped(t *testing.T) {
 		after = compiledAIResources(t, s.readPublication())
 
 		target := after[want.Name].GetModelRule().GetTarget().TargetName
-		if target == want.GetModelRule().GetTarget().TargetName {
-			t.Error("aiResources(network update) retained old model target")
+		if target != want.GetModelRule().GetTarget().TargetName {
+			t.Error("aiResources(network update) changed stable model target")
 		}
 
-		want.GetModelRule().GetTarget().TargetName = target
 		if diff := cmp.Diff(before, after, protocmp.Transform()); diff != "" {
 			t.Errorf("aiResources(network update) mismatch (-want +got):\n%s", diff)
 		}
@@ -307,8 +307,7 @@ func TestAIResourcesDoNotReturnPartialCandidates(t *testing.T) {
 		publication publication
 		wantErr     error
 	}{
-		{publication: publication{err: errCompilationPending}, wantErr: errCompilationPending},
-		{publication: publication{tables: []*entryTable{{aiErr: broken}}}, wantErr: broken},
+		{publication: publication{aiErr: broken}, wantErr: broken},
 	} {
 		got, err := tt.publication.aiResources()
 		if got != nil || !errors.Is(err, tt.wantErr) {
@@ -325,7 +324,6 @@ func TestAIResourcesRejectInconsistentEntryResults(t *testing.T) {
 		p := s.readPublication()
 		// 只破坏临时候选；Entry 开始构建后，规则来源与入口内容不一致应使整批失败。
 		table := *p.tables[0]
-		table.ai = table.aiHost()
 		table.ai.ModelRoutes = []aidataplane.ModelRoute{}
 		p.tables = []*entryTable{&table}
 
@@ -336,22 +334,7 @@ func TestAIResourcesRejectInconsistentEntryResults(t *testing.T) {
 	})
 }
 
-// aiResources 从空转换缓存构建测试参考结果；生产协调复用 Reconciler 的最近有效缓存。
-func (p publication) aiResources() ([]*aidataplanev1.Resource, error) {
-	config, err := p.aiConfig()
-	if err != nil {
-		return nil, err
-	}
-
-	var previous aiResourceTranslation
-	translation, err := previous.compile(p, config)
-	if err != nil {
-		return nil, err
-	}
-
-	return translation.resources, nil
-}
-
+// compiledAIResources 构建并校验生产编译器生成的 AI ADS 消息。
 func compiledAIResources(t *testing.T, p publication) map[string]*aidataplanev1.Resource {
 	t.Helper()
 	resources, err := p.aiResources()
@@ -360,14 +343,17 @@ func compiledAIResources(t *testing.T, p publication) map[string]*aidataplanev1.
 	}
 
 	got := make(map[string]*aidataplanev1.Resource, len(resources))
-	previous := ""
-	for _, resource := range resources {
-		if resource.Name <= previous {
-			t.Fatalf("aiResources() names not unique and sorted: %q after %q", resource.Name, previous)
+	for name, input := range resources {
+		resource, err := input.Compile(name)
+		if err != nil {
+			t.Fatalf("compile AI resource %q: %v", name, err)
 		}
 
-		got[resource.Name] = resource
-		previous = resource.Name
+		if err := protovalidate.Validate(resource); err != nil {
+			t.Fatalf("validate compiled AI resource %q: %v", name, err)
+		}
+
+		got[name] = resource
 	}
 
 	return got

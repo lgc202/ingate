@@ -26,6 +26,12 @@ func NewReader(conn driver.Conn) *Reader {
 
 // List 按入口状态、模型和 MCP 属性筛选公网请求。候选查询只读取请求标识和筛选所需的字段。
 func (r *Reader) List(ctx context.Context, query accesslog.Query) (records []accesslog.Record, readErr error) {
+	hasModel := query.ModelOnly || query.RequestedModel != "" || query.UpstreamModel != ""
+	hasMCP := query.MCPOnly || query.MCPMethod != "" || query.MCPName != ""
+	if hasModel && hasMCP {
+		return nil, errors.New("model and MCP filters are mutually exclusive")
+	}
+
 	scope, match, parameters := listConditions(query)
 	const orderBy = " ORDER BY start_time DESC, request_id DESC"
 	const limit = " LIMIT {limit:UInt32}"
@@ -47,6 +53,7 @@ func (r *Reader) List(ctx context.Context, query accesslog.Query) (records []acc
 			anyIf(route_name, event_type = 'access_log') AS http_route,
 			anyIf(upstream_cluster, event_type = 'access_log') AS http_cluster,
 			anyIf(response_detail, event_type = 'access_log') AS http_detail,
+			anyIf(rate_limit_rule, event_type = 'access_log') AS http_rate_limit_rule,
 			countIf(event_type = 'model_log') AS model_count,
 			anyIf(route_name, event_type = 'model_log') AS model_route,
 			anyIf(consumer_name, event_type = 'model_log') AS caller,
@@ -192,7 +199,8 @@ func scanRecord(rows driver.Rows) (accesslog.Record, error) {
 	entry := &record.Entry
 	err := rows.Scan(
 		&entry.RequestID, &entry.StartTime, &entry.Method, &entry.Path, &status, &entry.DurationMS,
-		&entry.RouteName, &entry.UpstreamCluster, &entry.ResponseDetail, &modelCount,
+		&entry.RouteName, &entry.UpstreamCluster, &entry.ResponseDetail, &entry.RateLimitRule,
+		&modelCount,
 		&model.RouteName, &model.ConsumerName, &model.BackendName, &model.RequestedModel, &model.UpstreamModel,
 		&model.InputTokens, &model.OutputTokens, &model.Interrupted, &model.Reason,
 		&mcpCount, &mcp.RouteName, &mcp.ConsumerName, &mcp.BackendName, &mcp.MCPMethod, &mcp.MCPName,

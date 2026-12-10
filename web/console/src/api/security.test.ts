@@ -1,6 +1,7 @@
-import { test } from 'node:test';
+import { afterEach, test, vi } from 'vitest';
+import { mockFetch } from '../test/mockFetch';
 import assert from 'node:assert/strict';
-import { APIError } from './client.ts';
+import { APIError } from './client';
 import {
   createConsumerKey,
   deleteSecurityResource,
@@ -9,7 +10,9 @@ import {
   saveCredential,
   saveConsumer,
   updateConsumerKey,
-} from './security.ts';
+} from './security';
+
+afterEach(() => vi.unstubAllGlobals());
 
 const credential = {
   namespace: 'team-a',
@@ -17,8 +20,8 @@ const credential = {
   displayName: '模型密钥',
   version: '9007199254740993',
 };
-test('服务凭据按 API Key 类型和原生游标读取', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+test('服务凭据按 API Key 类型和原生游标读取', async () => {
+  mockFetch(async (url: string, options: RequestInit) => {
     const parsed = new URL(url, 'https://ingate.example');
     assert.equal(parsed.pathname, '/api/admin/v1/namespaces/team-a/credentials');
     assert.equal(parsed.searchParams.get('pageSize'), '20');
@@ -43,9 +46,9 @@ test('服务凭据按 API Key 类型和原生游标读取', async (t) => {
   assert.equal('total' in page, false);
 });
 
-test('重命名省略密钥字段，显式替换原样提交密钥并保留字符串版本', async (t) => {
+test('重命名省略密钥字段，显式替换原样提交密钥并保留字符串版本', async () => {
   const bodies: Record<string, unknown>[] = [];
-  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+  mockFetch(async (url: string, options: RequestInit) => {
     assert.equal(url, '/api/admin/v1/namespaces/team-a/credentials/key');
     assert.equal(options.method, 'PUT');
     assert.equal(new Headers(options.headers).get('X-Ingate-Browser'), '1');
@@ -64,8 +67,8 @@ test('重命名省略密钥字段，显式替换原样提交密钥并保留字�
   });
 });
 
-test('创建凭据只提交写入参数，稳定名称由后台生成', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+test('创建凭据只提交写入参数，稳定名称由后台生成', async () => {
+  mockFetch(async (url: string, options: RequestInit) => {
     assert.equal(url, '/api/admin/v1/namespaces/team-a/credentials');
     assert.equal(options.method, 'POST');
     assert.deepEqual(JSON.parse(options.body as string), {
@@ -78,9 +81,9 @@ test('创建凭据只提交写入参数，稳定名称由后台生成', async (t
   assert.deepEqual(await saveCredential('team-a', '新凭据', 'ui-only-key'), credential);
 });
 
-test('详情和删除使用资源稳定标识，版本冲突保留一次失败结果', async (t) => {
+test('详情和删除使用资源稳定标识，版本冲突保留一次失败结果', async () => {
   let calls = 0;
-  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+  mockFetch(async (url: string, options: RequestInit) => {
     assert.equal(url, '/api/admin/v1/namespaces/team-a/credentials/key');
     calls++;
     if (options.method === 'DELETE') {
@@ -104,7 +107,7 @@ test('详情和删除使用资源稳定标识，版本冲突保留一次失败�
   assert.equal(calls, 3);
 });
 
-test('调用密钥签发绑定调用方，更新提交密钥状态与版本', async (t) => {
+test('调用密钥签发绑定调用方，更新提交密钥状态与版本', async () => {
   const consumerKey = {
     namespace: 'team-a',
     name: 'consumerkey-abc',
@@ -115,7 +118,7 @@ test('调用密钥签发绑定调用方，更新提交密钥状态与版本', as
     expiresAt: '2027-01-01T00:00:00Z',
     version: '4',
   };
-  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+  mockFetch(async (url: string, options: RequestInit) => {
     if (options.method === 'POST') {
       assert.equal(url, '/api/admin/v1/namespaces/team-a/consumer-keys');
       assert.deepEqual(JSON.parse(options.body as string), {
@@ -157,9 +160,9 @@ test('调用密钥签发绑定调用方，更新提交密钥状态与版本', as
   assert.equal(updated.version, '5');
 });
 
-test('调用方支持独立创建，密钥列表只传调用方和分页条件', async (t) => {
+test('调用方支持独立创建，密钥列表只传调用方和分页条件', async () => {
   const consumer = { ...credential, name: 'client-a', displayName: '研发客户端' };
-  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+  mockFetch(async (url: string, options: RequestInit) => {
     if (options.method === 'POST') {
       assert.equal(url, '/api/admin/v1/namespaces/team-a/consumers');
       assert.deepEqual(JSON.parse(options.body as string), { displayName: consumer.displayName });

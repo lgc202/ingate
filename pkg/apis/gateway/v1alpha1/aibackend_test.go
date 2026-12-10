@@ -24,7 +24,7 @@ func TestAIBackendDefaulting(t *testing.T) {
 	}{
 		{name: APISchemaOpenAI, want: "/v1"},
 		{name: APISchemaOpenAI, prefix: "/", want: "/"},
-		{name: APISchemaOpenAI, prefix: "v1beta/openai", want: "v1beta/openai"},
+		{name: APISchemaOpenAI, prefix: "v1beta/openai", want: "/v1beta/openai"},
 		{name: "Anthropic"},
 		{},
 	} {

@@ -51,13 +51,17 @@ func TestNewHTTPServerConnectsMCPPipeline(t *testing.T) {
 			t.Errorf("MCP pipeline path = %q, want the configured backend path", r.URL)
 		}
 
-		const target = "ai/mcp-target/f302e6faf73db6eca1dab4385f17012e06b05d90e0ca416ddfcec9aa73fb4af3"
+		const target = "ai/mcp-target/1602ef60fd2d69854ee71c19cf32d3c14f977260556424ca033acd6fd7d3cf6f"
 		if r.Header.Get(aidataplane.TargetHeader) != target {
 			t.Errorf("MCP pipeline target = %q, want the tools network target", r.Header.Get(aidataplane.TargetHeader))
 		}
 
 		if r.Header.Get(aidataplane.ListenerPortHeader) != "" || r.Header.Get(aidataplane.HostNameHeader) != "" {
 			t.Errorf("MCP pipeline forwarded entry headers to egress: %v", r.Header)
+		}
+
+		if got := r.Header.Get("Content-Encoding"); got != "" {
+			t.Errorf("Content-Encoding reached the MCP upstream: %q", got)
 		}
 
 		if r.Header.Get("Mcp-Protocol-Version") != "2026-07-28" {
@@ -85,15 +89,44 @@ func TestNewHTTPServerConnectsMCPPipeline(t *testing.T) {
 		request := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"target-0__search","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`))
 		request.Header.Set(aidataplane.ListenerPortHeader, "8080")
 		request.Header.Set(aidataplane.HostNameHeader, "gateway/team-a/public/listener/api")
+		request.Header.Set(aidataplane.EntryProtocolHeader, "mcp")
 		request.Header.Set("Mcp-Protocol-Version", "2026-07-28")
 		request.Header.Set("Mcp-Method", "tools/call")
 		request.Header.Set("Mcp-Name", "target-0__search")
+		request.Header.Set("Content-Encoding", "identity")
 		response := httptest.NewRecorder()
 
 		httpServer.ServeHTTP(response, request)
 
 		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"name":"search"`) || calls.Load() != 1 {
 			t.Errorf("assembled MCP pipeline = (%d, %s, calls %d), want peer echo with upstream tool name and one call", response.Code, response.Body, calls.Load())
+		}
+
+		for _, tt := range []struct {
+			name, body, version string
+			encoding            []string
+			status              int
+		}{
+			{name: "notification", body: `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`, version: mcpprotocol.Version, status: http.StatusAccepted},
+			{name: "tools/call notification does not execute", body: `{"jsonrpc":"2.0","method":"tools/call","params":{"name":"target-0__search"}}`, version: mcpprotocol.Version, status: http.StatusAccepted},
+			{name: "notification requires version", body: `{"jsonrpc":"2.0","method":"notify"}`, status: http.StatusBadRequest},
+			{name: "null request ID is invalid", body: `{"jsonrpc":"2.0","id":null,"method":"notify"}`, version: mcpprotocol.Version, status: http.StatusBadRequest},
+			{name: "gzip rejected", body: `{"jsonrpc":"2.0","method":"notify"}`, version: mcpprotocol.Version, encoding: []string{"gzip"}, status: http.StatusBadRequest},
+			{name: "mixed encodings rejected", body: `{"jsonrpc":"2.0","method":"notify"}`, version: mcpprotocol.Version, encoding: []string{"identity", "br"}, status: http.StatusBadRequest},
+		} {
+			notification := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(tt.body))
+			notification.Header = request.Header.Clone()
+			notification.Header.Del("Mcp-Method")
+			notification.Header.Del("Mcp-Name")
+			notification.Header.Set("MCP-Protocol-Version", tt.version)
+			notification.Header["Content-Encoding"] = tt.encoding
+			response := httptest.NewRecorder()
+
+			httpServer.ServeHTTP(response, notification)
+
+			if response.Code != tt.status || calls.Load() != 1 || (response.Body.Len() == 0) != (tt.status == http.StatusAccepted) {
+				t.Errorf("%s: status=%d body=%q, want status %d without forwarding", tt.name, response.Code, response.Body, tt.status)
+			}
 		}
 
 		deleteRequest := httptest.NewRequest(http.MethodDelete, "/mcp", nil)
@@ -121,10 +154,11 @@ func TestNewHTTPServerConnectsMCPPipeline(t *testing.T) {
 			{name: "unknown path", method: http.MethodPost, path: "/unknown", entry: true, wantStatus: http.StatusNotFound, wantCode: "MCP_ROUTE_NOT_FOUND"},
 			{name: "trailing slash is a different entry", method: http.MethodPost, path: "/mcp/", entry: true, wantStatus: http.StatusNotFound, wantCode: "MCP_ROUTE_NOT_FOUND"},
 			{name: "cross origin", method: http.MethodPost, path: "/mcp", entry: true, origin: "http://evil.example", wantStatus: http.StatusForbidden, wantCode: "MCP_ORIGIN_REJECTED"},
-			{name: "non-post model path rejected by MCP entry", method: http.MethodGet, path: "/v1/chat/completions", entry: true, wantStatus: http.StatusNotFound, wantCode: "MCP_ROUTE_NOT_FOUND"},
+			{name: "non-post model path rejected by MCP entry", method: http.MethodGet, path: "/v1/chat/completions", entry: true, wantStatus: http.StatusMethodNotAllowed, wantCode: "MCP_METHOD_NOT_ALLOWED"},
 		} {
 			before := calls.Load()
 			request := httptest.NewRequest(tt.method, tt.path, strings.NewReader(`{}`))
+			request.Header.Set(aidataplane.EntryProtocolHeader, "mcp")
 			if tt.entry {
 				request.Header.Set(aidataplane.ListenerPortHeader, "8080")
 				request.Header.Set(aidataplane.HostNameHeader, "gateway/team-a/public/listener/api")
@@ -203,10 +237,7 @@ func TestMCPPipelineStreamsBeforeCompletionAndCancelsUpstream(t *testing.T) {
 		entry := &httptest.Server{Listener: ingress, Config: &http.Server{Handler: httpServer}}
 		entry.Start()
 		t.Cleanup(entry.Close)
-		client, err := envoyclient.New(ingress.Addr().String())
-		if err != nil {
-			t.Fatalf("New(Unix ingress client) error = %v", err)
-		}
+		client := envoyclient.New(ingress.Addr().String())
 
 		t.Cleanup(client.CloseIdleConnections)
 		request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://ingate-ai-ingress/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"target-0__search","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`))
@@ -216,6 +247,7 @@ func TestMCPPipelineStreamsBeforeCompletionAndCancelsUpstream(t *testing.T) {
 
 		request.Header.Set(aidataplane.ListenerPortHeader, "8080")
 		request.Header.Set(aidataplane.HostNameHeader, "gateway/team-a/public/listener/api")
+		request.Header.Set(aidataplane.EntryProtocolHeader, "mcp")
 		request.Header.Set("Mcp-Protocol-Version", "2026-07-28")
 		request.Header.Set("Mcp-Method", "tools/call")
 		request.Header.Set("Mcp-Name", "target-0__search")
@@ -357,10 +389,7 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 		entry := &httptest.Server{Listener: ingress, Config: &http.Server{Handler: server}}
 		entry.Start()
 		t.Cleanup(entry.Close)
-		client, err := envoyclient.New(ingress.Addr().String())
-		if err != nil {
-			t.Fatal(err)
-		}
+		client := envoyclient.New(ingress.Addr().String())
 
 		t.Cleanup(client.CloseIdleConnections)
 
@@ -375,7 +404,7 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 			{name: "MCP-only chat path", method: "POST", path: aidataplane.ModelChatCompletionsPath, body: call, status: 200, forward: true},
 			{name: "MCP-only models POST", method: "POST", path: aidataplane.ModelListPath, body: call, status: 200, forward: true},
 			{name: "MCP-only models GET", method: "GET", path: aidataplane.ModelListPath, status: 405},
-			{name: "unsupported method", method: "POST", path: "/mcp/", body: `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`, mcpMethod: "resources/list", status: 400},
+			{name: "unsupported method", method: "POST", path: "/mcp/", body: `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`, mcpMethod: "resources/list", status: 200},
 			{name: "upstream rejection", method: "POST", path: "/mcp/", body: call, reply: "error", status: 429, forward: true},
 			{name: "GET", method: "GET", path: "/mcp/", status: 405},
 			{name: "HEAD", method: "HEAD", path: "/mcp/", status: 405},
@@ -457,7 +486,7 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 				t.Errorf("%s missing WWW-Authenticate: Bearer", tt.name)
 			}
 
-			if tt.status == http.StatusOK {
+			if tt.status == http.StatusOK && tt.forward {
 				want := `{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}`
 				if string(received) != want {
 					t.Errorf("%s response = %s, want %s", tt.name, received, want)
@@ -719,10 +748,10 @@ func TestMCPPipelineAggregatesToolsAndIsolatesFailedTargets(t *testing.T) {
 		t.Errorf("aggregated ping = %d %s, want local result with request ID", ping.Code, ping.Body)
 	}
 
-	assertMCPPipelineError(t, send("/mcp", mcpprotocol.MethodListTools, "", "cursor", ""), http.StatusBadRequest, mcpprotocol.CodeInvalidParams)
-	assertMCPPipelineError(t, send("/mcp", "resources/list", "", "", ""), http.StatusBadRequest, mcpprotocol.CodeMethodNotFound)
-	assertMCPPipelineError(t, send("/mcp", mcpprotocol.MethodCallTool, "other__search", "", ""), http.StatusBadRequest, mcpprotocol.CodeInvalidParams)
-	assertMCPPipelineError(t, send("/mcp", mcpprotocol.MethodCallTool, "github__write", "", ""), http.StatusBadRequest, mcpprotocol.CodeInvalidParams)
+	assertMCPPipelineError(t, send("/mcp", mcpprotocol.MethodListTools, "", "cursor", ""), http.StatusOK, mcpprotocol.CodeInvalidParams)
+	assertMCPPipelineError(t, send("/mcp", "resources/list", "", "", ""), http.StatusOK, mcpprotocol.CodeMethodNotFound)
+	assertMCPPipelineError(t, send("/mcp", mcpprotocol.MethodCallTool, "other__search", "", ""), http.StatusOK, mcpprotocol.CodeInvalidParams)
+	assertMCPPipelineError(t, send("/mcp", mcpprotocol.MethodCallTool, "github__write", "", ""), http.StatusOK, mcpprotocol.CodeInvalidParams)
 	assertMCPPipelineTools(t, send("/secured", mcpprotocol.MethodListTools, "", "", "allowed-token"), "github__search")
 	assertMCPPipelineError(t, send("/secured", mcpprotocol.MethodCallTool, "jira__search", "", "allowed-token"), http.StatusForbidden, 0)
 	if got := send("/secured", mcpprotocol.MethodCallTool, "github__search", "", "allowed-token"); got.Code != http.StatusOK {
@@ -731,7 +760,7 @@ func TestMCPPipelineAggregatesToolsAndIsolatesFailedTargets(t *testing.T) {
 
 	for _, tc := range []struct{ path, token string }{{"/single", ""}, {"/single-secured", "allowed-token"}} {
 		assertMCPPipelineTools(t, send(tc.path, mcpprotocol.MethodListTools, "", "", tc.token), "github__search")
-		assertMCPPipelineError(t, send(tc.path, mcpprotocol.MethodCallTool, "github__write", "", tc.token), http.StatusBadRequest, mcpprotocol.CodeInvalidParams)
+		assertMCPPipelineError(t, send(tc.path, mcpprotocol.MethodCallTool, "github__write", "", tc.token), http.StatusOK, mcpprotocol.CodeInvalidParams)
 		if call := send(tc.path, mcpprotocol.MethodCallTool, "github__search", "", tc.token); call.Code != http.StatusOK {
 			t.Errorf("single target call on %s = %d %s, want 200", tc.path, call.Code, call.Body)
 		}
@@ -742,7 +771,7 @@ func TestMCPPipelineAggregatesToolsAndIsolatesFailedTargets(t *testing.T) {
 		}
 	}
 
-	assertMCPPipelineError(t, send("/single", mcpprotocol.MethodCallTool, "search", "", ""), http.StatusBadRequest, mcpprotocol.CodeInvalidParams)
+	assertMCPPipelineError(t, send("/single", mcpprotocol.MethodCallTool, "search", "", ""), http.StatusOK, mcpprotocol.CodeInvalidParams)
 	assertMCPPipelineError(t, send("/single-secured", mcpprotocol.MethodCallTool, "search", "", "allowed-token"), http.StatusForbidden, 0)
 
 	failGitHub.Store(true)
@@ -870,16 +899,14 @@ func assertMCPPipelineError(t *testing.T, response *httptest.ResponseRecorder, s
 		t.Errorf("MCP response = %d %s, want status %d", response.Code, response.Body, status)
 	}
 
-	if code != 0 {
-		var rpc struct {
-			ID    string `json:"id"`
-			Error struct {
-				Code int `json:"code"`
-			} `json:"error"`
-		}
-		err := json.Unmarshal(response.Body.Bytes(), &rpc)
-		if err != nil || rpc.ID != "req-7" || rpc.Error.Code != code {
-			t.Errorf("MCP JSON-RPC error = %s (%v), want code %d and id req-7", response.Body, err, code)
-		}
+	var rpc struct {
+		ID    string `json:"id"`
+		Error struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	err := json.Unmarshal(response.Body.Bytes(), &rpc)
+	if err != nil || rpc.ID != "req-7" || (code != 0 && rpc.Error.Code != code) {
+		t.Errorf("MCP JSON-RPC error = %s (%v), want code %d and id req-7", response.Body, err, code)
 	}
 }

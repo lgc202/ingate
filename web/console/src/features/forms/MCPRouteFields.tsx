@@ -5,11 +5,9 @@ import { Field, Section } from '../../components/ui';
 import { ResourcePicker, type CreateResource } from '../../components/ResourcePicker';
 import {
   exposedMCPToolName,
-  isMCPToolName,
   maxMCPBackendRefs,
   maxMCPToolPrefixLength,
   maxMCPUpstreamToolNameLength,
-  validateMCPBackendRefs,
 } from '../../domain/mcpRoute';
 import type { MCPBackendReference, MCPRoute, Spec } from '../../domain/resources';
 import { MCPToolPicker } from '../MCPToolPicker';
@@ -33,7 +31,6 @@ export function MCPRouteFields({
   const nextRowKey = useRef(backendRefs.length);
   const fieldID = useId();
   const multiple = backendRefs.length > 1;
-  const errors = validateMCPBackendRefs(backendRefs);
 
   function updateRef(index: number, ref: MCPBackendReference) {
     onChange({
@@ -83,14 +80,8 @@ export function MCPRouteFields({
           </button>
         }
       >
-        {errors.count && (
-          <p className="error" role="alert">
-            {errors.count}
-          </p>
-        )}
         <div className="mcp-backend-refs">
           {backendRefs.map((ref, index) => {
-            const problems = errors.refs[index];
             const prefixHint = `${fieldID}-${rowKeys[index]}-prefix`;
             // 编辑中的空数组保留指定工具模式，提交时按全部工具处理。
             const restricted = ref.tools !== undefined;
@@ -115,11 +106,6 @@ export function MCPRouteFields({
                           updateRef(index, { ...ref, name, tools: restricted ? [] : undefined });
                       }}
                     />
-                    {ref.name && problems.name && (
-                      <p className="mcp-backend-hint error" role="alert">
-                        {problems.name}
-                      </p>
-                    )}
                   </Field>
                   {multiple && (
                     <button
@@ -134,9 +120,9 @@ export function MCPRouteFields({
                 <Field label="工具前缀（必填）">
                   <input
                     aria-label="工具前缀"
-                    aria-invalid={Boolean(problems.toolPrefix)}
                     aria-describedby={prefixHint}
                     required
+                    pattern="[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?"
                     maxLength={maxMCPToolPrefixLength}
                     spellCheck={false}
                     placeholder="例如 github"
@@ -149,11 +135,6 @@ export function MCPRouteFields({
                     对外工具名{' '}
                     <code>{exposedMCPToolName(ref.toolPrefix || '<前缀>', '<工具名>')}</code>
                   </p>
-                  {problems.toolPrefix && (
-                    <p className="mcp-backend-hint error" role="alert">
-                      {problems.toolPrefix}
-                    </p>
-                  )}
                 </Field>
                 <Field label="暴露工具范围">
                   <select
@@ -174,11 +155,6 @@ export function MCPRouteFields({
                   <>
                     {!ref.tools?.length && (
                       <p className="muted mcp-backend-hint">未选工具时，保存后将暴露全部工具。</p>
-                    )}
-                    {problems.tools && (
-                      <p className="error mcp-backend-hint" role="alert">
-                        {problems.tools}
-                      </p>
                     )}
                     <MCPBackendTools
                       key={JSON.stringify([namespace, ref.name])}
@@ -228,8 +204,7 @@ function MCPBackendTools({
   }, [namespace, name, attempt]);
 
   const maxNameLength = maxMCPUpstreamToolNameLength(toolPrefix ?? '');
-  const names =
-    catalog?.names.filter((tool) => isMCPToolName(tool) && tool.length <= maxNameLength) ?? [];
+  const names = catalog?.names.filter((tool) => tool.length <= maxNameLength) ?? [];
   return (
     <MCPToolPicker
       names={names}

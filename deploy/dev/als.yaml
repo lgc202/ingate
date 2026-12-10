@@ -1,5 +1,5 @@
 socket: /run/ingate/als.sock
 kafka:
   brokers: [kafka:9092]
-queue_path: /var/lib/ingate/access-logs/queue.db
+queue_path: /var/lib/ingate/access-logs/queue
 queue_bytes: "536870912"

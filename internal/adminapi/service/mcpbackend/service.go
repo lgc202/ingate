@@ -5,12 +5,12 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/lgc202/ingate/internal/adminapi/repository"
+	"github.com/lgc202/ingate/internal/adminapi/service/resource"
 	"github.com/lgc202/ingate/internal/adminapi/service/upstream"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
@@ -33,6 +33,10 @@ var (
 	// ErrDiscoveryFailed 表示上游 MCP 工具目录探测失败。
 	ErrDiscoveryFailed = errors.New("MCPBackend upstream tool discovery failed")
 )
+
+var repositoryErrors = resource.Errors{
+	Invalid: ErrInvalidArgument, AlreadyExists: ErrAlreadyExists, NotFound: ErrNotFound, Conflict: ErrConflict,
+}
 
 // CreateParams 保存创建 MCPBackend 所需的参数。
 type CreateParams struct {
@@ -68,6 +72,7 @@ type Service struct {
 	mcpBackends *repository.MCPBackend
 	backends    *repository.Backend
 	credentials *repository.Credential
+	summaries   upstream.Summaries
 }
 
 // New 创建 MCPBackend Service。
@@ -80,6 +85,7 @@ func New(
 		mcpBackends: mcpBackends,
 		backends:    backends,
 		credentials: credentials,
+		summaries:   upstream.NewSummaries(backends, credentials),
 	}
 }
 
@@ -103,7 +109,7 @@ func (s *Service) Create(
 
 	created, err := s.mcpBackends.Create(ctx, backend)
 	if err != nil {
-		return repository.MCPBackendInfo{}, translateRepositoryError(err)
+		return repository.MCPBackendInfo{}, repositoryErrors.Translate(err)
 	}
 
 	return created, nil
@@ -117,16 +123,13 @@ func (s *Service) Get(
 ) (repository.MCPBackendInfo, error) {
 	backend, err := s.mcpBackends.Get(ctx, namespace, name)
 	if err != nil {
-		return repository.MCPBackendInfo{}, translateRepositoryError(err)
+		return repository.MCPBackendInfo{}, repositoryErrors.Translate(err)
 	}
 
 	if includeSummary {
-		items := []repository.MCPBackendInfo{backend}
-		if err := s.enrichSummaries(ctx, namespace, items); err != nil {
-			return repository.MCPBackendInfo{}, translateRepositoryError(err)
+		if err := s.summaries.Get(ctx, namespace, &backend.UpstreamBackend, s.mcpBackends.GetObservation); err != nil {
+			return repository.MCPBackendInfo{}, repositoryErrors.Translate(err)
 		}
-
-		backend = items[0]
 	}
 
 	return backend, nil
@@ -152,12 +155,17 @@ func (s *Service) List(
 		DisplayName: params.DisplayName,
 	})
 	if err != nil {
-		return repository.MCPBackendPage{}, translateRepositoryError(err)
+		return repository.MCPBackendPage{}, repositoryErrors.Translate(err)
 	}
 
 	if params.IncludeSummary && len(page.Items) > 0 {
-		if err := s.enrichSummaries(ctx, params.Namespace, page.Items); err != nil {
-			return repository.MCPBackendPage{}, translateRepositoryError(err)
+		items := make([]*repository.UpstreamBackend, len(page.Items))
+		for i := range page.Items {
+			items[i] = &page.Items[i].UpstreamBackend
+		}
+
+		if err := s.summaries.Batch(ctx, params.Namespace, items, s.mcpBackends.ListObservations); err != nil {
+			return repository.MCPBackendPage{}, repositoryErrors.Translate(err)
 		}
 	}
 
@@ -185,7 +193,7 @@ func (s *Service) Update(
 
 	updated, err := s.mcpBackends.Update(ctx, backend)
 	if err != nil {
-		return repository.MCPBackendInfo{}, translateRepositoryError(err)
+		return repository.MCPBackendInfo{}, repositoryErrors.Translate(err)
 	}
 
 	return updated, nil
@@ -193,77 +201,5 @@ func (s *Service) Update(
 
 // Delete 删除指定 MCPBackend。
 func (s *Service) Delete(ctx context.Context, namespace, name string) error {
-	return translateRepositoryError(s.mcpBackends.Delete(ctx, namespace, name))
-}
-
-func (s *Service) enrichSummaries(
-	ctx context.Context,
-	namespace string,
-	items []repository.MCPBackendInfo,
-) error {
-	refNames := make([]string, 0, len(items))
-	for _, item := range items {
-		if item.BackendRef.Name != "" {
-			refNames = append(refNames, item.BackendRef.Name)
-		}
-	}
-
-	loaded, err := s.backends.GetByNames(ctx, namespace, refNames)
-	if err != nil {
-		return err
-	}
-
-	for i := range items {
-		item := &items[i]
-		if found, ok := loaded[item.BackendRef.Name]; ok {
-			item.Backend = &found
-		}
-
-		if item.SecurityPolicy == nil {
-			continue
-		}
-
-		summary, err := s.credentialSummary(ctx, namespace, *item)
-		if err != nil {
-			return err
-		}
-
-		item.CredentialSummary = summary
-	}
-
-	return nil
-}
-
-func (s *Service) credentialSummary(
-	ctx context.Context,
-	namespace string,
-	item repository.MCPBackendInfo,
-) (*repository.UpstreamCredentialSummary, error) {
-	current, err := s.mcpBackends.GetFromAPI(ctx, namespace, item.Name)
-	if errors.Is(err, repository.ErrNotFound) {
-		// 对象已删除而投影尚未更新，保留投影配置并标记为待观测。
-		return upstream.CredentialSummary(ctx, s.credentials, namespace, item.SecurityPolicy, nil, 0, nil)
-	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	return upstream.CredentialSummary(ctx, s.credentials, namespace,
-		item.SecurityPolicy, current.Spec.SecurityPolicy, current.Generation, current.Status.Conditions)
-}
-
-func translateRepositoryError(err error) error {
-	switch {
-	case errors.Is(err, repository.ErrInvalid):
-		return fmt.Errorf("%w: %w", ErrInvalidArgument, err)
-	case errors.Is(err, repository.ErrAlreadyExists):
-		return fmt.Errorf("%w: %w", ErrAlreadyExists, err)
-	case errors.Is(err, repository.ErrNotFound):
-		return fmt.Errorf("%w: %w", ErrNotFound, err)
-	case errors.Is(err, repository.ErrConflict):
-		return fmt.Errorf("%w: %w", ErrConflict, err)
-	default:
-		return err
-	}
+	return repositoryErrors.Translate(s.mcpBackends.Delete(ctx, namespace, name))
 }

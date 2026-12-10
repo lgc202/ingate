@@ -92,6 +92,33 @@ func TestAccountSessionLifecycle(t *testing.T) {
 	}
 }
 
+func TestBootstrapUsesConfiguredInitialPassword(t *testing.T) {
+	t.Setenv(initialPasswordEnv, "configured-test-password")
+	accounts := new(fakeAccountRepository)
+	service := New(accounts, nil)
+
+	if err := service.Bootstrap(t.Context()); err != nil {
+		t.Fatalf("Bootstrap(configured password) error = %v, want nil", err)
+	}
+
+	if err := verifyPassword(accounts.account.PasswordHash, "configured-test-password"); err != nil {
+		t.Errorf("configured password failed verification: %v", err)
+	}
+
+	if err := verifyPassword(accounts.account.PasswordHash, initialAdminPassword); !errors.Is(err, ErrInvalidCredentials) {
+		t.Errorf("verify default password = %v, want ErrInvalidCredentials", err)
+	}
+
+	t.Setenv(initialPasswordEnv, "")
+	if err := service.Bootstrap(t.Context()); err != nil {
+		t.Errorf("Bootstrap(existing account) error = %v, want nil", err)
+	}
+
+	if err := New(new(fakeAccountRepository), nil).Bootstrap(t.Context()); err == nil {
+		t.Error("Bootstrap(explicit empty password) succeeded")
+	}
+}
+
 func TestPasswordVerificationRejectsIncorrectPassword(t *testing.T) {
 	hash := passwordHash(t, "current-password")
 	operations := []struct {
@@ -342,6 +369,12 @@ func (r *fakeAccountRepository) GetByUsername(_ context.Context, username string
 	}
 
 	return r.account, nil
+}
+
+func (r *fakeAccountRepository) SessionVersion(ctx context.Context, id uint64) (uint64, error) {
+	account, err := r.Get(ctx, id)
+
+	return account.SessionVersion, err
 }
 
 func (r *fakeAccountRepository) UpdatePassword(_ context.Context, id uint64, oldHash, newHash string) error {

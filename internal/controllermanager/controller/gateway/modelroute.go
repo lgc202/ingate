@@ -60,7 +60,7 @@ func (c *aiCompilation) bindModelBackend(
 ) string {
 	key := client.ObjectKey{Namespace: route.Namespace, Name: ref.Name}
 	binding := c.aiBackends[key]
-	if binding == nil || binding.forwarding() == (backendForwarding{}) {
+	if binding == nil || binding.network == nil || binding.backend.securityPolicy.policyInvalid {
 		return ""
 	}
 

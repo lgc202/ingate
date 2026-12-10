@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import {
   applyBaseURLToBackend,
@@ -7,7 +7,7 @@ import {
   needsAdvancedBackend,
   parseBaseURL,
   parseMCPServiceURL,
-} from './url.ts';
+} from './url';
 
 test('parseBaseURL 解析 HTTPS 根路径、带前缀路径及 HTTP 自定义端口', () => {
   const deepseek = parseBaseURL('https://api.deepseek.com/');

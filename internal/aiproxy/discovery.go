@@ -36,14 +36,14 @@ func newConfigLoader(config *conf.Discovery, logger *slog.Logger) (*aiconfig.Loa
 	return loader, connection.Close, nil
 }
 
-// discoveryCredentials 在启动时加载身份与信任根，TLS 失败沿启动链返回。
+// discoveryCredentials validates TLS files on startup and reloads the client identity on each handshake.
 func discoveryCredentials(config *conf.DiscoveryTLS) (credentials.TransportCredentials, error) {
 	if config == nil {
 		return insecure.NewCredentials(), nil
 	}
 
-	certificate, err := tls.LoadX509KeyPair(config.GetCertificateFile(), config.GetPrivateKeyFile())
-	if err != nil {
+	certFile, keyFile := config.GetCertificateFile(), config.GetPrivateKeyFile()
+	if _, err := tls.LoadX509KeyPair(certFile, keyFile); err != nil {
 		return nil, fmt.Errorf("load AI discovery client certificate: %w", err)
 	}
 
@@ -58,9 +58,16 @@ func discoveryCredentials(config *conf.DiscoveryTLS) (credentials.TransportCrede
 	}
 
 	return credentials.NewTLS(&tls.Config{
-		MinVersion:   tls.VersionTLS12,
-		ServerName:   config.GetServerName(),
-		RootCAs:      roots,
-		Certificates: []tls.Certificate{certificate},
+		MinVersion: tls.VersionTLS12,
+		ServerName: config.GetServerName(),
+		RootCAs:    roots,
+		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+			certificate, err := tls.LoadX509KeyPair(certFile, keyFile)
+			if err != nil {
+				return nil, fmt.Errorf("reload AI discovery client certificate: %w", err)
+			}
+
+			return &certificate, nil
+		},
 	}), nil
 }

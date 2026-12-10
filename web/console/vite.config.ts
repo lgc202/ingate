@@ -2,6 +2,12 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { developmentGateway } from './src/domain/curl';
 
+const validProxyHost = /^[a-z\d.-]{1,253}(?::\d{1,5})?$/i;
+
+function isJSON(contentType: string | undefined): boolean {
+  return contentType?.split(';', 1)[0].trim().toLowerCase() === 'application/json';
+}
+
 export default defineConfig({
   plugins: [react()],
   server: {
@@ -21,11 +27,12 @@ export default defineConfig({
           if (
             request.method !== 'POST' ||
             request.headers.origin !== `http://${request.headers.host}` ||
-            request.headers['content-type'] !== 'application/json' ||
-            (host !== undefined && (typeof host !== 'string' || !/^[a-z\d.-]{1,253}$/i.test(host)))
+            !isJSON(request.headers['content-type']) ||
+            (host !== undefined && (typeof host !== 'string' || !validProxyHost.test(host)))
           ) {
             return false;
           }
+          return undefined;
         },
         configure(proxy) {
           proxy.on('proxyReq', (upstream, request) => {
@@ -50,15 +57,16 @@ export default defineConfig({
           if (
             request.method !== 'POST' ||
             request.headers.origin !== `http://${request.headers.host}` ||
-            request.headers['content-type'] !== 'application/json' ||
+            !isJSON(request.headers['content-type']) ||
             (method !== 'server/discover' && method !== 'tools/list' && method !== 'tools/call') ||
             !path.startsWith('/') ||
             path.startsWith('//') ||
             /[?#\\]/.test(path) ||
-            (host !== undefined && (typeof host !== 'string' || !/^[a-z\d.-]{1,253}$/i.test(host)))
+            (host !== undefined && (typeof host !== 'string' || !validProxyHost.test(host)))
           ) {
             return false;
           }
+          return undefined;
         },
         configure(proxy) {
           proxy.on('proxyReq', (upstream, request) => {

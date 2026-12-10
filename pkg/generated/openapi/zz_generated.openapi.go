@@ -73,7 +73,9 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1alpha1.ModelRouteStatus{}.OpenAPIModelName():             schema_pkg_apis_gateway_v1alpha1_ModelRouteStatus(ref),
 		v1alpha1.ParentReference{}.OpenAPIModelName():              schema_pkg_apis_gateway_v1alpha1_ParentReference(ref),
 		v1alpha1.PathMatch{}.OpenAPIModelName():                    schema_pkg_apis_gateway_v1alpha1_PathMatch(ref),
+		v1alpha1.RateLimitRule{}.OpenAPIModelName():                schema_pkg_apis_gateway_v1alpha1_RateLimitRule(ref),
 		v1alpha1.RouteParentStatus{}.OpenAPIModelName():            schema_pkg_apis_gateway_v1alpha1_RouteParentStatus(ref),
+		v1alpha1.RouteRateLimitConfig{}.OpenAPIModelName():         schema_pkg_apis_gateway_v1alpha1_RouteRateLimitConfig(ref),
 		v1alpha1.SecretObjectReference{}.OpenAPIModelName():        schema_pkg_apis_gateway_v1alpha1_SecretObjectReference(ref),
 		v1alpha1.UpstreamAPIKeyAuth{}.OpenAPIModelName():           schema_pkg_apis_gateway_v1alpha1_UpstreamAPIKeyAuth(ref),
 		v1alpha1.UpstreamSecurityPolicy{}.OpenAPIModelName():       schema_pkg_apis_gateway_v1alpha1_UpstreamSecurityPolicy(ref),
@@ -1571,12 +1573,18 @@ func schema_pkg_apis_gateway_v1alpha1_HTTPRouteSpec(ref common.ReferenceCallback
 							},
 						},
 					},
+					"rateLimit": {
+						SchemaProps: spec.SchemaProps{
+							Description: "RateLimit 限制整条路由的每秒或每分钟请求数，省略时不限流。",
+							Ref:         ref(v1alpha1.RouteRateLimitConfig{}.OpenAPIModelName()),
+						},
+					},
 				},
 				Required: []string{"parentRefs", "rules"},
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.HTTPRouteRule{}.OpenAPIModelName(), v1alpha1.ParentReference{}.OpenAPIModelName()},
+			v1alpha1.HTTPRouteRule{}.OpenAPIModelName(), v1alpha1.ParentReference{}.OpenAPIModelName(), v1alpha1.RouteRateLimitConfig{}.OpenAPIModelName()},
 	}
 }
 
@@ -2630,6 +2638,52 @@ func schema_pkg_apis_gateway_v1alpha1_PathMatch(ref common.ReferenceCallback) co
 	}
 }
 
+func schema_pkg_apis_gateway_v1alpha1_RateLimitRule(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "RateLimitRule 表示单条限流或配额规则。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Name 是同一资源内的稳定规则标识，调整 Limit 时保留窗口已用量。",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metric": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Metric 指定窗口内累计的计量维度。",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"window": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Window 指定固定计数窗口。",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"limit": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Limit 是窗口内允许的最大数量，取值为 1 至 1_000_000_000_000。",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int64",
+						},
+					},
+				},
+				Required: []string{"name", "metric", "window", "limit"},
+			},
+		},
+	}
+}
+
 func schema_pkg_apis_gateway_v1alpha1_RouteParentStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -2676,6 +2730,47 @@ func schema_pkg_apis_gateway_v1alpha1_RouteParentStatus(ref common.ReferenceCall
 		},
 		Dependencies: []string{
 			v1alpha1.ParentReference{}.OpenAPIModelName(), metav1.Condition{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_gateway_v1alpha1_RouteRateLimitConfig(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "RouteRateLimitConfig 定义单条路由的限流策略。",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"failureMode": {
+						SchemaProps: spec.SchemaProps{
+							Description: "FailureMode 省略时默认 FailOpen。",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"rules": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Rules 按声明顺序保存同时生效的限流规则，至少一条且最多八条。",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(v1alpha1.RateLimitRule{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"rules"},
+			},
+		},
+		Dependencies: []string{
+			v1alpha1.RateLimitRule{}.OpenAPIModelName()},
 	}
 }
 

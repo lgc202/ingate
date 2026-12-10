@@ -1,7 +1,6 @@
 package envoy
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -16,7 +15,7 @@ import (
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 )
 
-func newHTTPSListener(config dataplane.Listener, accessLogEnabled bool) (*listenerv3.Listener, error) {
+func newHTTPSListener(config dataplane.Listener, options publicHTTPOptions) (*listenerv3.Listener, error) {
 	inspector, err := anypb.New(&tlsinspectorv3.TlsInspector{})
 	if err != nil {
 		return nil, fmt.Errorf("marshal TLS inspector: %w", err)
@@ -31,16 +30,12 @@ func newHTTPSListener(config dataplane.Listener, accessLogEnabled bool) (*listen
 		}},
 	}
 	for _, host := range config.Hosts {
-		if host.Hostname == "" || host.TLS == nil || host.TLS.Name == "" {
-			return nil, errors.New("HTTPS host requires a hostname and certificate reference")
-		}
-
 		socket, err := newDownstreamTLSSocket(host.TLS.Name)
 		if err != nil {
 			return nil, err
 		}
 
-		filter, err := newHTTPFilter(config.Port, httpsRouteName(config.Port, host.Hostname), accessLogEnabled)
+		filter, err := newHTTPFilter(config.Port, httpsRouteName(config.Port, host.Hostname), options)
 		if err != nil {
 			return nil, err
 		}
@@ -51,10 +46,6 @@ func newHTTPSListener(config dataplane.Listener, accessLogEnabled bool) (*listen
 			},
 			Filters: []*listenerv3.Filter{filter}, TransportSocket: socket,
 		})
-	}
-
-	if err := listener.ValidateAll(); err != nil {
-		return nil, fmt.Errorf("validate HTTPS listener %q: %w", listener.Name, err)
 	}
 
 	return listener, nil

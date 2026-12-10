@@ -1,3 +1,5 @@
+import { HTTPRouteRateLimitFields } from './HTTPRouteRateLimitFields';
+import { useRowKeys } from './rowKeys';
 import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 import { Field, Section } from '../../components/ui';
 import { ResourcePicker, type CreateResource } from '../../components/ResourcePicker';
@@ -15,11 +17,12 @@ export function HTTPRouteFields({
   onChange: (value: Spec<HTTPRoute>) => void;
   onCreate?: CreateResource;
 }) {
+  const { keyFor, replace } = useRowKeys();
   const rules = value.rules ?? [];
   const update = (index: number, rule: HTTPRule) =>
     onChange({
       ...value,
-      rules: rules.map((item, current) => (current === index ? rule : item)),
+      rules: rules.map((item, current) => (current === index ? replace(item, rule) : item)),
     });
   const move = (index: number, direction: number) => {
     const next = [...rules];
@@ -37,7 +40,7 @@ export function HTTPRouteFields({
       />
       {rules.map((rule, index) => (
         <Section
-          key={index}
+          key={keyFor(rule)}
           title={`规则 ${index + 1}`}
           action={
             <div className="inline-actions">
@@ -103,7 +106,7 @@ export function HTTPRouteFields({
           </div>
           {!rule.matches?.length && <p className="muted">匹配所有路径（PathPrefix /）</p>}
           {rule.matches?.map((match, matchIndex) => (
-            <div className="match-row" key={matchIndex}>
+            <div className="match-row" key={keyFor(match)}>
               <Field label="路径匹配">
                 <select
                   aria-label={`路径匹配 ${index + 1}-${matchIndex + 1}`}
@@ -125,7 +128,7 @@ export function HTTPRouteFields({
                     update(index, {
                       ...rule,
                       matches: rule.matches!.map((item, current) =>
-                        current === matchIndex ? next : item,
+                        current === matchIndex ? replace(item, next) : item,
                       ),
                     });
                   }}
@@ -144,13 +147,13 @@ export function HTTPRouteFields({
                       ...rule,
                       matches: rule.matches!.map((item, current) =>
                         current === matchIndex
-                          ? {
+                          ? replace(item, {
                               ...match,
                               path: {
                                 type: match.path?.type ?? 'PATH_MATCH_TYPE_PREFIX',
                                 value: event.target.value,
                               },
-                            }
+                            })
                           : item,
                       ),
                     })
@@ -203,6 +206,10 @@ export function HTTPRouteFields({
         <Plus />
         添加规则
       </button>
+      <HTTPRouteRateLimitFields
+        rateLimit={value.rateLimit}
+        onChange={(rateLimit) => onChange({ ...value, rateLimit })}
+      />
     </>
   );
 }

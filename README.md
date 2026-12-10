@@ -55,8 +55,9 @@ make verify
 `make build BINS=ingate-admin-api` 可以只构建一个入口。`verify` 执行格式、静态检查、
 普通测试和构建，不生成代码、不更新依赖，也不启动真实数据库。
 
-修改 protobuf 后显式执行 `make generate-proto`；修改 Kubernetes API 类型后执行
-`make generate-kubernetes`。生成文件不能手改。工具版本由 Make 规则和模块锁定。
+修改 protobuf 后，先用 Node.js 24 在 `web/console` 下执行 `npm ci`，然后在仓库根目录执行
+`make generate-proto`，同时更新 Go 与控制台的 ProtoJSON 类型。修改 Kubernetes API 类型后执行
+`make generate-kubernetes`。生成文件不能手改。工具版本由 Make 规则和依赖锁文件固定。
 
 ## 运行前准备
 
@@ -81,8 +82,9 @@ AI Proxy 的入口和出口使用两个不同的 UDS。
 ```
 
 先准备和迁移 MySQL，再启动依赖查询模型的组件。Admin API 当前只允许监听回环地址，
-内建初始账户为 `admin/admin`，提供修改密码接口；不要将默认凭证和未配置 TLS 的接口
-直接暴露到外部网络。AI Proxy 的 Socket 目录及 Envoy 连接由部署方预先保护。
+首次启动创建 `admin` 账户。通过 Admin API 进程环境变量 `INGATE_INITIAL_ADMIN_PASSWORD`
+设置初始密码。变量未设置时使用开发默认值 `admin`，设置为空会使首次启动失败。
+已有账户的密码保持不变。外部入口必须使用 HTTPS。AI Proxy 的 Socket 目录及 Envoy 连接由部署方预先保护。
 
 控制面 Namespace 的创建、启动顺序及失败边界见
 [初始化说明](docs/control-plane-initialization.md)。组件设计与当前验证范围见

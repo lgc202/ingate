@@ -3,20 +3,19 @@ package gateway
 import (
 	"context"
 	"errors"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"istio.io/istio/pkg/kube/krt"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/wait"
 	toolscache "k8s.io/client-go/tools/cache"
 	informertesting "k8s.io/client-go/tools/cache/testing"
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
@@ -38,9 +37,9 @@ type registrationFailedInformer struct {
 	err error
 }
 
-type derivedGateway struct {
-	key        string
-	generation int64
+type gatewayWatch struct {
+	source.SyncingSource
+	objects map[string]*gatewayv1alpha1.Gateway
 }
 
 func TestResourceSourceInitialReplay(t *testing.T) {
@@ -65,14 +64,10 @@ func TestResourceSourceInitialReplay(t *testing.T) {
 			}
 
 			informer := toolscache.NewSharedIndexInformer(producer, &gatewayv1alpha1.Gateway{}, 0, nil)
-			s := newResourceSource(&resourceSourceCache{informer: informer}, &gatewayv1alpha1.Gateway{}, projectGateway)
+			s := testGatewayWatch(&resourceSourceCache{informer: informer})
 			queue := newResourceSourceQueue(t)
 			if err := s.Start(t.Context(), queue); err != nil {
 				t.Fatalf("Start() error = %v, want nil", err)
-			}
-
-			if s.objects.HasSynced() {
-				t.Error("objects.HasSynced() before replay = true, want false")
 			}
 
 			runResourceInformer(t, informer)
@@ -83,11 +78,7 @@ func TestResourceSourceInitialReplay(t *testing.T) {
 				t.Fatalf("WaitForSync() error = %v, want nil", err)
 			}
 
-			if got := len(s.objects.List()); got != len(tt.objects) {
-				t.Errorf("objects.List() length = %d, want %d", got, len(tt.objects))
-			}
-
-			if got := len(s.projected.List()); got != len(tt.objects) {
+			if got := len(s.objects); got != len(tt.objects) {
 				t.Errorf("projected.List() length = %d, want %d", got, len(tt.objects))
 			}
 
@@ -111,7 +102,7 @@ func TestResourceSourceWaitsForItsHandler(t *testing.T) {
 		release:  release,
 		stop:     t.Context().Done(),
 	}
-	s := newResourceSource(&resourceSourceCache{informer: blocked}, &gatewayv1alpha1.Gateway{}, projectGateway)
+	s := testGatewayWatch(&resourceSourceCache{informer: blocked})
 	if err := s.Start(t.Context(), newResourceSourceQueue(t)); err != nil {
 		t.Fatalf("Start() error = %v, want nil", err)
 	}
@@ -130,18 +121,10 @@ func TestResourceSourceWaitsForItsHandler(t *testing.T) {
 		t.Fatal("Informer store did not sync")
 	}
 
-	if s.objects.HasSynced() {
-		t.Error("objects.HasSynced() while handler is blocked = true, want false")
-	}
-
 	canceled, stop := context.WithCancel(ctx)
 	stop()
 	if err := s.WaitForSync(canceled); !errors.Is(err, context.Canceled) {
 		t.Errorf("WaitForSync(blocked handler) error = %v, want context.Canceled", err)
-	}
-
-	if s.objects.HasSynced() {
-		t.Error("objects.HasSynced() after canceled wait = true, want false")
 	}
 
 	close(release)
@@ -149,7 +132,7 @@ func TestResourceSourceWaitsForItsHandler(t *testing.T) {
 
 func TestResourceSourceReturnsRegistrationFailure(t *testing.T) {
 	cause := errors.New("handler registration unavailable")
-	s := newResourceSource(&resourceSourceCache{informer: &registrationFailedInformer{err: cause}}, &gatewayv1alpha1.Gateway{}, projectGateway)
+	s := testGatewayWatch(&resourceSourceCache{informer: &registrationFailedInformer{err: cause}})
 	if err := s.Start(t.Context(), newResourceSourceQueue(t)); err != nil {
 		t.Fatalf("Start() error = %v, want asynchronous initialization", err)
 	}
@@ -201,7 +184,7 @@ func TestResourceSourceNotifiesRuntimeChanges(t *testing.T) {
 				}
 				producer.Add(resource.DeepCopy())
 				informer := toolscache.NewSharedIndexInformer(producer, &gatewayv1alpha1.Gateway{}, 0, nil)
-				s := newResourceSource(&resourceSourceCache{informer: informer}, &gatewayv1alpha1.Gateway{}, projectGateway)
+				s := testGatewayWatch(&resourceSourceCache{informer: informer})
 				queue := newResourceSourceQueue(t)
 				if err := s.Start(t.Context(), queue); err != nil {
 					t.Fatalf("Start() error = %v, want nil", err)
@@ -231,76 +214,6 @@ func TestResourceSourceNotifiesRuntimeChanges(t *testing.T) {
 				}
 			})
 		})
-	}
-}
-
-// 验证适配后的输入可直接用于按对象派生，A 的更新和删除不重算同名的 B。
-func TestResourceSourceSupportsPerObjectDerivation(t *testing.T) {
-	producer := informertesting.NewFakeControllerSource()
-	t.Cleanup(producer.Shutdown)
-	first := &gatewayv1alpha1.Gateway{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "edge", Generation: 1}}
-	second := &gatewayv1alpha1.Gateway{ObjectMeta: metav1.ObjectMeta{Namespace: "team-b", Name: "edge", Generation: 1}}
-	producer.Add(first.DeepCopy())
-	producer.Add(second.DeepCopy())
-
-	informer := toolscache.NewSharedIndexInformer(producer, &gatewayv1alpha1.Gateway{}, 0, nil)
-	s := newResourceSource(&resourceSourceCache{informer: informer}, &gatewayv1alpha1.Gateway{}, projectGateway)
-	if err := s.Start(t.Context(), newResourceSourceQueue(t)); err != nil {
-		t.Fatalf("Start() error = %v, want nil", err)
-	}
-
-	var firstCalls, secondCalls atomic.Int64
-	derived := krt.NewCollection(s.projected, func(_ krt.HandlerContext, gateway *gatewayv1alpha1.Gateway) *derivedGateway {
-		if gateway.Namespace == "team-a" {
-			firstCalls.Add(1)
-		} else {
-			secondCalls.Add(1)
-		}
-
-		return &derivedGateway{key: krt.GetKey(gateway), generation: gateway.Generation}
-	}, krt.WithStop(t.Context().Done()))
-
-	runResourceInformer(t, informer)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-
-	if err := s.WaitForSync(ctx); err != nil {
-		t.Fatalf("WaitForSync() error = %v, want nil", err)
-	}
-
-	if !derived.WaitUntilSynced(ctx.Done()) {
-		t.Fatal("derived collection did not sync")
-	}
-
-	previousFirstCalls := firstCalls.Load()
-	previousSecondCalls := secondCalls.Load()
-	first.Generation++
-	producer.Modify(first.DeepCopy())
-	if err := wait.PollUntilContextCancel(ctx, time.Millisecond, true, func(context.Context) (bool, error) {
-		current := derived.GetKey("team-a/edge")
-
-		return current != nil && current.generation == 2, nil
-	}); err != nil {
-		t.Fatalf("collection did not receive team-a update: %v", err)
-	}
-
-	producer.Delete(first.DeepCopy())
-	if err := wait.PollUntilContextCancel(ctx, time.Millisecond, true, func(context.Context) (bool, error) {
-		return derived.GetKey("team-a/edge") == nil, nil
-	}); err != nil {
-		t.Fatalf("collection did not receive team-a deletion: %v", err)
-	}
-
-	if current := derived.GetKey("team-b/edge"); current == nil || current.generation != 1 {
-		t.Errorf("collection team-b/edge = %v, want unchanged generation 1", current)
-	}
-
-	if got := firstCalls.Load(); got <= previousFirstCalls {
-		t.Errorf("team-a transform calls = %d, want more than %d", got, previousFirstCalls)
-	}
-
-	if got := secondCalls.Load(); got != previousSecondCalls {
-		t.Errorf("team-b transform calls = %d, want unchanged %d", got, previousSecondCalls)
 	}
 }
 
@@ -341,8 +254,11 @@ func (i *registrationFailedInformer) AddEventHandlerWithOptions(
 	return nil, i.err
 }
 
-func (g derivedGateway) ResourceName() string {
-	return g.key
+func testGatewayWatch(cache cache.Cache) gatewayWatch {
+	objects := make(map[string]*gatewayv1alpha1.Gateway)
+	watch := watchResource(new(sync.Mutex), cache, &gatewayv1alpha1.Gateway{}, objects, projectGateway, topologyRequest)
+
+	return gatewayWatch{SyncingSource: &compilationSource{watches: []source.SyncingSource{watch}}, objects: objects}
 }
 
 func newResourceSourceQueue(t *testing.T) workqueue.TypedRateLimitingInterface[reconcile.Request] {

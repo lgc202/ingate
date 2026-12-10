@@ -3,7 +3,6 @@ package server
 import (
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/lgc202/ingate/internal/aiproxy/handler"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
@@ -19,20 +18,14 @@ type errorEncoder func(http.ResponseWriter, *http.Request, error)
 func trustedEntry(invalidEntry error, encode errorEncoder) func(next http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ports := r.Header.Values(aidataplane.ListenerPortHeader)
-			hosts := r.Header.Values(aidataplane.HostNameHeader)
-			if len(ports) != 1 || len(hosts) != 1 || hosts[0] == "" || strings.ContainsAny(hosts[0], " ,\t\r\n") {
+			entryName := r.Header.Get(aidataplane.HostNameHeader)
+			port, err := strconv.ParseUint(r.Header.Get(aidataplane.ListenerPortHeader), 10, 16)
+			if err != nil || port == 0 || entryName == "" {
 				encode(w, r, invalidEntry)
 				return
 			}
 
-			port, err := strconv.ParseUint(ports[0], 10, 16)
-			if err != nil || port == 0 {
-				encode(w, r, invalidEntry)
-				return
-			}
-
-			listenerPort, entryName := int32(port), hosts[0]
+			listenerPort := int32(port)
 			if record := handler.ModelRequestLogFromContext(r.Context()); record != nil {
 				record.ListenerPort = listenerPort
 				record.EntryName = entryName

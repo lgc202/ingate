@@ -2,7 +2,9 @@ package projection
 
 import (
 	"context"
+	"database/sql/driver"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	"github.com/lgc202/ingate/internal/adminapi/repository/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -32,8 +34,9 @@ type projectionTestCase struct {
 	initialSyncName string
 	object          client.Object
 	newReconciler   func(client.Client, *mysql.Store) reconcile.Reconciler
-	expectCreate    func(sqlmock.Sqlmock, types.NamespacedName, string)
-	expectUpdate    func(sqlmock.Sqlmock, types.NamespacedName, string)
+	upsertColumns   []string
+	upsertValues    func(types.NamespacedName, string) []driver.Value
+	expectChildren  func(sqlmock.Sqlmock)
 	expectDelete    func(sqlmock.Sqlmock, types.NamespacedName)
 	expectDeleteErr func(sqlmock.Sqlmock, types.NamespacedName, error)
 }
@@ -44,7 +47,7 @@ func TestReconcileProjectsVersionAfterStatusOnlyUpdate(t *testing.T) {
 			store, mock := newProjectionTestStore(t)
 			apiClient := newProjectionTestClient(t, tc.object)
 			r := tc.newReconciler(apiClient, store)
-			tc.expectUpdate(mock, client.ObjectKeyFromObject(tc.object), "8")
+			tc.expectUpsert(mock, client.ObjectKeyFromObject(tc.object), "8", nil)
 
 			result, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(tc.object)})
 			if err != nil {
@@ -102,7 +105,7 @@ func TestReconcileProjectsVersionAfterStatusOnlyUpdate(t *testing.T) {
 					current.GetName(), current.GetResourceVersion(), current.GetGeneration(), tc.object.GetGeneration())
 			}
 
-			tc.expectUpdate(mock, client.ObjectKeyFromObject(current), current.GetResourceVersion())
+			tc.expectUpsert(mock, client.ObjectKeyFromObject(current), current.GetResourceVersion(), nil)
 			if _, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(current)}); err != nil {
 				t.Errorf("Reconcile(%q, status-only update) error = %v, want nil", current.GetName(), err)
 			}
@@ -129,7 +132,7 @@ func TestInitialSyncFillsCurrentResourcesBeforeDeletingStaleRows(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store, mock := newProjectionTestStore(t)
 			r := tc.newReconciler(newProjectionTestClient(t, tc.object), store)
-			tc.expectCreate(mock, client.ObjectKeyFromObject(tc.object), "8")
+			tc.expectUpsert(mock, client.ObjectKeyFromObject(tc.object), "8", nil)
 			expectProjectedKeys(
 				mock, tc.table,
 				client.ObjectKeyFromObject(tc.object),
@@ -212,7 +215,7 @@ func TestInitialSyncUpsertFailureStopsCleanupAndCanRetry(t *testing.T) {
 			store, mock := newProjectionTestStore(t)
 			r := tc.newReconciler(newProjectionTestClient(t, tc.object), store)
 			writeErr := errors.New("MySQL write unavailable")
-			expectProjectionLookupFailure(mock, tc.table, client.ObjectKeyFromObject(tc.object), writeErr)
+			tc.expectUpsert(mock, client.ObjectKeyFromObject(tc.object), "8", writeErr)
 
 			_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: types.NamespacedName{Name: tc.initialSyncName}})
 			if !errors.Is(err, writeErr) {
@@ -223,7 +226,7 @@ func TestInitialSyncUpsertFailureStopsCleanupAndCanRetry(t *testing.T) {
 				t.Fatalf("failed initial sync SQL expectations error = %v, want nil", err)
 			}
 
-			tc.expectCreate(mock, client.ObjectKeyFromObject(tc.object), "8")
+			tc.expectUpsert(mock, client.ObjectKeyFromObject(tc.object), "8", nil)
 			expectProjectedKeys(
 				mock, tc.table,
 				client.ObjectKeyFromObject(tc.object),
@@ -243,7 +246,7 @@ func TestInitialSyncCleanupFailureCanRetryAfterPartialProgress(t *testing.T) {
 			store, mock := newProjectionTestStore(t)
 			r := tc.newReconciler(newProjectionTestClient(t, tc.object), store)
 			deleteErr := errors.New("MySQL delete unavailable")
-			tc.expectCreate(mock, client.ObjectKeyFromObject(tc.object), "8")
+			tc.expectUpsert(mock, client.ObjectKeyFromObject(tc.object), "8", nil)
 			expectProjectedKeys(
 				mock, tc.table,
 				client.ObjectKeyFromObject(tc.object),
@@ -262,7 +265,7 @@ func TestInitialSyncCleanupFailureCanRetryAfterPartialProgress(t *testing.T) {
 				t.Fatalf("partially completed initial sync SQL expectations error = %v, want nil", err)
 			}
 
-			tc.expectUpdate(mock, client.ObjectKeyFromObject(tc.object), "8")
+			tc.expectUpsert(mock, client.ObjectKeyFromObject(tc.object), "8", nil)
 			expectProjectedKeys(
 				mock, tc.table,
 				client.ObjectKeyFromObject(tc.object),
@@ -303,7 +306,7 @@ func TestInitialSyncSeparatesSameNameKeys(t *testing.T) {
 			r := tc.newReconciler(newProjectionTestClient(t, other), store)
 			current := client.ObjectKeyFromObject(other)
 			stale := types.NamespacedName{Namespace: "team-a", Name: other.GetName()}
-			tc.expectCreate(mock, current, "8")
+			tc.expectUpsert(mock, current, "8", nil)
 			expectProjectedKeys(mock, tc.table, stale, current)
 			tc.expectDelete(mock, stale)
 
@@ -331,7 +334,7 @@ func projectionTestCases() []projectionTestCase {
 
 	return []projectionTestCase{
 		{
-			name: "ModelRoute", table: "modelroutes", initialSyncName: modelRouteInitialSyncName,
+			name: "ModelRoute", table: "modelroutes", initialSyncName: initialSyncName,
 			object: &gatewayv1alpha1.ModelRoute{
 				ObjectMeta: metadata,
 				Spec: gatewayv1alpha1.ModelRouteSpec{
@@ -351,19 +354,9 @@ func projectionTestCases() []projectionTestCase {
 				},
 			},
 			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewModelRoute(c, s) },
-			expectCreate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
-				expectProjectionLookup(mock, "modelroutes", key, false)
-				mock.ExpectExec("INSERT INTO `modelroutes` (`namespace`,`name`,`display_name`,`authentication`,`version`,`created_at`,`updated_at`,`parents`,`rules`) VALUES (?,?,?,?,?,?,?,?,?)").
-					WithArgs(key.Namespace, key.Name, "模型路由", `{"mode":"Required","grants":[{"consumerName":"client-a","models":["model"]}]}`, version, createdAt, sqlmock.AnyArg(), parentsJSON, modelRulesJSON).
-					WillReturnResult(sqlmock.NewResult(41, 1))
-				mock.ExpectCommit()
-			},
-			expectUpdate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
-				expectProjectionLookup(mock, "modelroutes", key, true)
-				mock.ExpectExec("UPDATE `modelroutes` SET `display_name`=?,`authentication`=?,`version`=?,`created_at`=?,`updated_at`=?,`parents`=?,`rules`=? WHERE `id` = ?").
-					WithArgs("模型路由", `{"mode":"Required","grants":[{"consumerName":"client-a","models":["model"]}]}`, version, createdAt, sqlmock.AnyArg(), parentsJSON, modelRulesJSON, 41).
-					WillReturnResult(sqlmock.NewResult(0, 1))
-				mock.ExpectCommit()
+			upsertColumns: []string{"namespace", "name", "display_name", "authentication", "version", "created_at", "updated_at", "parents", "rules"},
+			upsertValues: func(key types.NamespacedName, version string) []driver.Value {
+				return []driver.Value{key.Namespace, key.Name, "模型路由", `{"mode":"Required","grants":[{"consumerName":"client-a","models":["model"]}]}`, version, createdAt, sqlmock.AnyArg(), parentsJSON, modelRulesJSON}
 			},
 			expectDelete: func(mock sqlmock.Sqlmock, key types.NamespacedName) {
 				mock.ExpectBegin()
@@ -377,7 +370,7 @@ func projectionTestCases() []projectionTestCase {
 			},
 		},
 		{
-			name: "AIBackend", table: "aibackends", initialSyncName: aiBackendInitialSyncName,
+			name: "AIBackend", table: "aibackends", initialSyncName: initialSyncName,
 			object: &gatewayv1alpha1.AIBackend{
 				ObjectMeta: metadata,
 				Spec: gatewayv1alpha1.AIBackendSpec{
@@ -387,19 +380,9 @@ func projectionTestCases() []projectionTestCase {
 				},
 			},
 			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewAIBackend(c, s) },
-			expectCreate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
-				expectProjectionLookup(mock, "aibackends", key, false)
-				mock.ExpectExec("INSERT INTO `aibackends` (`namespace`,`name`,`display_name`,`backend_name`,`schema_name`,`schema_prefix`,`security_policy`,`version`,`created_at`,`updated_at`) VALUES (?,?,?,?,?,?,?,?,?,?)").
-					WithArgs(key.Namespace, key.Name, "模型服务", "network", "OpenAI", "/v1", nil, version, createdAt, sqlmock.AnyArg()).
-					WillReturnResult(sqlmock.NewResult(41, 1))
-				mock.ExpectCommit()
-			},
-			expectUpdate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
-				expectProjectionLookup(mock, "aibackends", key, true)
-				mock.ExpectExec("UPDATE `aibackends` SET `display_name`=?,`backend_name`=?,`schema_name`=?,`schema_prefix`=?,`security_policy`=?,`version`=?,`created_at`=?,`updated_at`=? WHERE `id` = ?").
-					WithArgs("模型服务", "network", "OpenAI", "/v1", nil, version, createdAt, sqlmock.AnyArg(), 41).
-					WillReturnResult(sqlmock.NewResult(0, 1))
-				mock.ExpectCommit()
+			upsertColumns: []string{"namespace", "name", "display_name", "backend_name", "schema_name", "schema_prefix", "security_policy", "version", "created_at", "updated_at"},
+			upsertValues: func(key types.NamespacedName, version string) []driver.Value {
+				return []driver.Value{key.Namespace, key.Name, "模型服务", "network", "OpenAI", "/v1", nil, version, createdAt, sqlmock.AnyArg()}
 			},
 			expectDelete: func(mock sqlmock.Sqlmock, key types.NamespacedName) {
 				mock.ExpectBegin()
@@ -414,7 +397,7 @@ func projectionTestCases() []projectionTestCase {
 			},
 		},
 		{
-			name: "MCPBackend", table: "mcpbackends", initialSyncName: mcpBackendInitialSyncName,
+			name: "MCPBackend", table: "mcpbackends", initialSyncName: initialSyncName,
 			object: &gatewayv1alpha1.MCPBackend{
 				ObjectMeta: metadata,
 				Spec: gatewayv1alpha1.MCPBackendSpec{
@@ -428,19 +411,9 @@ func projectionTestCases() []projectionTestCase {
 				},
 			},
 			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewMCPBackend(c, s) },
-			expectCreate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
-				expectProjectionLookup(mock, "mcpbackends", key, false)
-				mock.ExpectExec("INSERT INTO `mcpbackends` (`namespace`,`name`,`display_name`,`backend_name`,`path`,`security_policy`,`version`,`created_at`,`updated_at`) VALUES (?,?,?,?,?,?,?,?,?)").
-					WithArgs(key.Namespace, key.Name, "MCP 服务", "network", "/upstream/mcp/", `{"type":"APIKey","apiKey":{"secretName":"mcp-key"}}`, version, createdAt, sqlmock.AnyArg()).
-					WillReturnResult(sqlmock.NewResult(41, 1))
-				mock.ExpectCommit()
-			},
-			expectUpdate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
-				expectProjectionLookup(mock, "mcpbackends", key, true)
-				mock.ExpectExec("UPDATE `mcpbackends` SET `display_name`=?,`backend_name`=?,`path`=?,`security_policy`=?,`version`=?,`created_at`=?,`updated_at`=? WHERE `id` = ?").
-					WithArgs("MCP 服务", "network", "/upstream/mcp/", `{"type":"APIKey","apiKey":{"secretName":"mcp-key"}}`, version, createdAt, sqlmock.AnyArg(), 41).
-					WillReturnResult(sqlmock.NewResult(0, 1))
-				mock.ExpectCommit()
+			upsertColumns: []string{"namespace", "name", "display_name", "backend_name", "path", "security_policy", "version", "created_at", "updated_at"},
+			upsertValues: func(key types.NamespacedName, version string) []driver.Value {
+				return []driver.Value{key.Namespace, key.Name, "MCP 服务", "network", "/upstream/mcp/", `{"type":"APIKey","apiKey":{"secretName":"mcp-key"}}`, version, createdAt, sqlmock.AnyArg()}
 			},
 			expectDelete: func(mock sqlmock.Sqlmock, key types.NamespacedName) {
 				mock.ExpectBegin()
@@ -455,7 +428,7 @@ func projectionTestCases() []projectionTestCase {
 			},
 		},
 		{
-			name: "MCPRoute", table: "mcproutes", initialSyncName: mcpRouteInitialSyncName,
+			name: "MCPRoute", table: "mcproutes", initialSyncName: initialSyncName,
 			object: &gatewayv1alpha1.MCPRoute{
 				ObjectMeta: metadata,
 				Spec: gatewayv1alpha1.MCPRouteSpec{
@@ -470,19 +443,9 @@ func projectionTestCases() []projectionTestCase {
 				},
 			},
 			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewMCPRoute(c, s) },
-			expectCreate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
-				expectProjectionLookup(mock, "mcproutes", key, false)
-				mock.ExpectExec("INSERT INTO `mcproutes` (`namespace`,`name`,`display_name`,`version`,`created_at`,`updated_at`,`parents`,`path`,`backend_refs`,`authentication`) VALUES (?,?,?,?,?,?,?,?,?,?)").
-					WithArgs(key.Namespace, key.Name, "工具路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, "/tools/mcp/", `[{"name":"mcp-docs","toolPrefix":"mcp-docs"}]`, `{"mode":"Required","grants":[{"consumerName":"caller"}]}`).
-					WillReturnResult(sqlmock.NewResult(41, 1))
-				mock.ExpectCommit()
-			},
-			expectUpdate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
-				expectProjectionLookup(mock, "mcproutes", key, true)
-				mock.ExpectExec("UPDATE `mcproutes` SET `display_name`=?,`version`=?,`created_at`=?,`updated_at`=?,`parents`=?,`path`=?,`backend_refs`=?,`authentication`=? WHERE `id` = ?").
-					WithArgs("工具路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, "/tools/mcp/", `[{"name":"mcp-docs","toolPrefix":"mcp-docs"}]`, `{"mode":"Required","grants":[{"consumerName":"caller"}]}`, 41).
-					WillReturnResult(sqlmock.NewResult(0, 1))
-				mock.ExpectCommit()
+			upsertColumns: []string{"namespace", "name", "display_name", "version", "created_at", "updated_at", "parents", "path", "backend_refs", "authentication"},
+			upsertValues: func(key types.NamespacedName, version string) []driver.Value {
+				return []driver.Value{key.Namespace, key.Name, "工具路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, "/tools/mcp/", `[{"name":"mcp-docs","toolPrefix":"mcp-docs"}]`, `{"mode":"Required","grants":[{"consumerName":"caller"}]}`}
 			},
 			expectDelete: func(mock sqlmock.Sqlmock, key types.NamespacedName) {
 				mock.ExpectBegin()
@@ -496,7 +459,7 @@ func projectionTestCases() []projectionTestCase {
 			},
 		},
 		{
-			name: "Gateway", table: "gateways", initialSyncName: gatewayInitialSyncName,
+			name: "Gateway", table: "gateways", initialSyncName: initialSyncName,
 			object: &gatewayv1alpha1.Gateway{
 				ObjectMeta: metadata,
 				Spec: gatewayv1alpha1.GatewaySpec{
@@ -507,37 +470,35 @@ func projectionTestCases() []projectionTestCase {
 				},
 			},
 			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewGateway(c, s) },
-			expectCreate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
-				expectProjectionLookup(mock, "gateways", key, false)
-				mock.ExpectExec("INSERT INTO `gateways` (`namespace`,`name`,`display_name`,`version`,`created_at`,`updated_at`) VALUES (?,?,?,?,?,?)").
-					WithArgs(key.Namespace, key.Name, "Edge", version, createdAt, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(41, 1))
-				expectGatewayListeners(mock)
-				mock.ExpectCommit()
+			upsertColumns: []string{"namespace", "name", "display_name", "version", "created_at", "updated_at"},
+			upsertValues: func(key types.NamespacedName, version string) []driver.Value {
+				return []driver.Value{key.Namespace, key.Name, "Edge", version, createdAt, sqlmock.AnyArg()}
 			},
-			expectUpdate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
-				expectProjectionLookup(mock, "gateways", key, true)
-				mock.ExpectExec("UPDATE `gateways` SET `created_at`=?,`display_name`=?,`version`=?,`updated_at`=? WHERE `id` = ?").
-					WithArgs(createdAt, "Edge", version, sqlmock.AnyArg(), 41).WillReturnResult(sqlmock.NewResult(0, 1))
-				expectGatewayListeners(mock)
-				mock.ExpectCommit()
-			},
+			expectChildren: expectGatewayListeners,
 			expectDelete: func(mock sqlmock.Sqlmock, key types.NamespacedName) {
-				expectProjectionLookup(mock, "gateways", key, true)
+				mock.ExpectBegin()
+				expectParentLookup(mock, "gateways", key, " FOR UPDATE")
 				mock.ExpectExec("DELETE FROM `gateway_listeners` WHERE gateway_id = ?").WithArgs(41).WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectExec("DELETE FROM `gateways` WHERE `gateways`.`id` = ?").WithArgs(41).WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectCommit()
 			},
 			expectDeleteErr: func(mock sqlmock.Sqlmock, key types.NamespacedName, err error) {
-				expectProjectionLookupFailure(mock, "gateways", key, err)
+				expectParentLookupFailure(mock, "gateways", key, err)
 			},
 		},
 		{
-			name: "HTTPRoute", table: "httproutes", initialSyncName: routeInitialSyncName,
+			name: "HTTPRoute", table: "httproutes", initialSyncName: initialSyncName,
 			object: &gatewayv1alpha1.HTTPRoute{
 				ObjectMeta: metadata,
 				Spec: gatewayv1alpha1.HTTPRouteSpec{
 					DisplayName: "订单路由",
-					ParentRefs:  []gatewayv1alpha1.ParentReference{{Name: "edge", SectionName: "http"}},
+					RateLimit: &gatewayv1alpha1.RouteRateLimitConfig{
+						Rules: []gatewayv1alpha1.RateLimitRule{
+							{Name: "minute", Metric: gatewayv1alpha1.RateLimitMetricRequests, Window: gatewayv1alpha1.RateLimitWindowMinute, Limit: 600},
+							{Name: "second", Metric: gatewayv1alpha1.RateLimitMetricRequests, Window: gatewayv1alpha1.RateLimitWindowSecond, Limit: 20},
+						},
+					},
+					ParentRefs: []gatewayv1alpha1.ParentReference{{Name: "edge", SectionName: "http"}},
 					Rules: []gatewayv1alpha1.HTTPRouteRule{{
 						Matches: []gatewayv1alpha1.HTTPRouteMatch{{
 							Path: &gatewayv1alpha1.PathMatch{Type: gatewayv1alpha1.PathMatchPrefix, Value: "/api"},
@@ -547,19 +508,11 @@ func projectionTestCases() []projectionTestCase {
 				},
 			},
 			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewHTTPRoute(c, s) },
-			expectCreate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
-				expectProjectionLookup(mock, "httproutes", key, false)
-				mock.ExpectExec("INSERT INTO `httproutes` (`namespace`,`name`,`display_name`,`version`,`created_at`,`updated_at`,`parents`,`rules`) VALUES (?,?,?,?,?,?,?,?)").
-					WithArgs(key.Namespace, key.Name, "订单路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, rulesJSON).
-					WillReturnResult(sqlmock.NewResult(41, 1))
-				mock.ExpectCommit()
-			},
-			expectUpdate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
-				expectProjectionLookup(mock, "httproutes", key, true)
-				mock.ExpectExec("UPDATE `httproutes` SET `display_name`=?,`version`=?,`created_at`=?,`updated_at`=?,`parents`=?,`rules`=? WHERE `id` = ?").
-					WithArgs("订单路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, rulesJSON, 41).
-					WillReturnResult(sqlmock.NewResult(0, 1))
-				mock.ExpectCommit()
+			upsertColumns: []string{"namespace", "name", "display_name", "version", "created_at", "updated_at", "parents", "rules", "rate_limit"},
+			upsertValues: func(key types.NamespacedName, version string) []driver.Value {
+				return []driver.Value{key.Namespace, key.Name, "订单路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, rulesJSON,
+					`{"failureMode":"FailOpen","rules":[{"name":"minute","metric":"Requests","window":"Minute","limit":600},{"name":"second","metric":"Requests","window":"Second","limit":20}]}`,
+				}
 			},
 			expectDelete: func(mock sqlmock.Sqlmock, key types.NamespacedName) {
 				mock.ExpectBegin()
@@ -573,7 +526,7 @@ func projectionTestCases() []projectionTestCase {
 			},
 		},
 		{
-			name: "Backend", table: "backends", initialSyncName: backendInitialSyncName,
+			name: "Backend", table: "backends", initialSyncName: initialSyncName,
 			object: &gatewayv1alpha1.Backend{
 				ObjectMeta: metadata,
 				Spec: gatewayv1alpha1.BackendSpec{
@@ -589,33 +542,43 @@ func projectionTestCases() []projectionTestCase {
 				},
 			},
 			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewBackend(c, s) },
-			expectCreate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
-				expectProjectionLookup(mock, "backends", key, false)
-				mock.ExpectExec("INSERT INTO `backends` (`namespace`,`name`,`display_name`,`tls`,`version`,`created_at`,`updated_at`) VALUES (?,?,?,?,?,?,?)").
-					WithArgs(key.Namespace, key.Name, "订单后端", backendTLSJSON, version, createdAt, sqlmock.AnyArg()).
-					WillReturnResult(sqlmock.NewResult(41, 1))
-				expectBackendEndpoints(mock)
-				mock.ExpectCommit()
+			upsertColumns: []string{"namespace", "name", "display_name", "tls", "version", "created_at", "updated_at"},
+			upsertValues: func(key types.NamespacedName, version string) []driver.Value {
+				return []driver.Value{key.Namespace, key.Name, "订单后端", backendTLSJSON, version, createdAt, sqlmock.AnyArg()}
 			},
-			expectUpdate: func(mock sqlmock.Sqlmock, key types.NamespacedName, version string) {
-				expectProjectionLookup(mock, "backends", key, true)
-				mock.ExpectExec("UPDATE `backends` SET `display_name`=?,`tls`=?,`version`=?,`created_at`=?,`updated_at`=? WHERE `id` = ?").
-					WithArgs("订单后端", backendTLSJSON, version, createdAt, sqlmock.AnyArg(), 41).
-					WillReturnResult(sqlmock.NewResult(0, 1))
-				expectBackendEndpoints(mock)
-				mock.ExpectCommit()
-			},
+			expectChildren: expectBackendEndpoints,
 			expectDelete: func(mock sqlmock.Sqlmock, key types.NamespacedName) {
-				expectProjectionLookup(mock, "backends", key, true)
+				mock.ExpectBegin()
+				expectParentLookup(mock, "backends", key, " FOR UPDATE")
 				mock.ExpectExec("DELETE FROM `backend_endpoints` WHERE backend_id = ?").WithArgs(41).WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectExec("DELETE FROM `backends` WHERE `backends`.`id` = ?").WithArgs(41).WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectCommit()
 			},
 			expectDeleteErr: func(mock sqlmock.Sqlmock, key types.NamespacedName, err error) {
-				expectProjectionLookupFailure(mock, "backends", key, err)
+				expectParentLookupFailure(mock, "backends", key, err)
 			},
 		},
 	}
+}
+
+func (tc projectionTestCase) expectUpsert(mock sqlmock.Sqlmock, key types.NamespacedName, version string, failure error) {
+	mock.ExpectBegin()
+	write := mock.ExpectExec(projectionUpsertSQL(tc.table, tc.upsertColumns)).
+		WithArgs(tc.upsertValues(key, version)...)
+	if failure != nil {
+		write.WillReturnError(failure)
+		mock.ExpectRollback()
+
+		return
+	}
+
+	write.WillReturnResult(sqlmock.NewResult(41, 1))
+	if tc.expectChildren != nil {
+		expectParentLookup(mock, tc.table, key, "")
+		tc.expectChildren(mock)
+	}
+
+	mock.ExpectCommit()
 }
 
 func newProjectionTestStore(t *testing.T) (*mysql.Store, sqlmock.Sqlmock) {
@@ -662,20 +625,39 @@ func projectionRequest(name string) ctrl.Request {
 	return ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "team-a", Name: name}}
 }
 
-func expectProjectionLookup(mock sqlmock.Sqlmock, table string, key types.NamespacedName, exists bool) {
-	mock.ExpectBegin()
-	rows := sqlmock.NewRows([]string{"id"})
-	if exists {
-		rows.AddRow(41)
+func projectionUpsertSQL(table string, columns []string) string {
+	quoted := make([]string, 0, len(columns))
+	updates := make([]string, 0, len(columns)-2)
+	for _, column := range columns {
+		name := "`" + column + "`"
+		quoted = append(quoted, name)
+		switch column {
+		case "namespace", "name", "updated_at":
+			continue
+		default:
+			updates = append(updates, name+"=VALUES("+name+")")
+		}
 	}
 
-	mock.ExpectQuery("SELECT `id` FROM `"+table+"` WHERE namespace = ? AND name = ? LIMIT ?").WithArgs(key.Namespace, key.Name, 1).WillReturnRows(rows)
+	updates = append(updates, "`updated_at`=UTC_TIMESTAMP(6)")
+
+	return "INSERT INTO `" + table + "` (" + strings.Join(quoted, ",") + ") VALUES (?" +
+		strings.Repeat(",?", len(columns)-1) + ") ON DUPLICATE KEY UPDATE " + strings.Join(updates, ",")
 }
 
-func expectProjectionLookupFailure(mock sqlmock.Sqlmock, table string, key types.NamespacedName, err error) {
+func expectParentLookup(mock sqlmock.Sqlmock, table string, key types.NamespacedName, lock string) {
+	mock.ExpectQuery(parentLookupSQL(table)+lock).WithArgs(key.Namespace, key.Name, 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(41))
+}
+
+func expectParentLookupFailure(mock sqlmock.Sqlmock, table string, key types.NamespacedName, err error) {
 	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT `id` FROM `"+table+"` WHERE namespace = ? AND name = ? LIMIT ?").WithArgs(key.Namespace, key.Name, 1).WillReturnError(err)
+	mock.ExpectQuery(parentLookupSQL(table)+" FOR UPDATE").WithArgs(key.Namespace, key.Name, 1).WillReturnError(err)
 	mock.ExpectRollback()
+}
+
+func parentLookupSQL(table string) string {
+	return "SELECT `id` FROM `" + table + "` WHERE namespace = ? AND name = ? LIMIT ?"
 }
 
 func expectProjectedKeys(mock sqlmock.Sqlmock, table string, keys ...types.NamespacedName) {

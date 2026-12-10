@@ -80,7 +80,7 @@ func (s *Service) ChatCompletion(
 	ctx context.Context,
 	params RequestParams,
 ) (*http.Response, ResolvedRoute, error) {
-	config, err := s.captureConfig(ctx)
+	config, err := s.captureConfig()
 	if err != nil {
 		return nil, ResolvedRoute{}, err
 	}
@@ -90,14 +90,14 @@ func (s *Service) ChatCompletion(
 		return nil, ResolvedRoute{}, fmt.Errorf("%w: %w", ErrInvalidArgument, err)
 	}
 
-	return s.forward(ctx, config, params, request.Model, "chat/completions")
+	return s.forward(ctx, config, params, request, "chat/completions")
 }
 
 // CreateResponse 代理 OpenAI Responses 创建操作，响应 Body 的交付约定与 ChatCompletion 相同。
 // 模型路由共用原始 model；不会把 Responses 请求或具名 SSE 事件转换为 Chat Completions。
 // background 为 true 时拒绝；提供商状态引用原样传递，不保证跨目标的会话亲和性。
 func (s *Service) CreateResponse(ctx context.Context, params RequestParams) (*http.Response, ResolvedRoute, error) {
-	config, err := s.captureConfig(ctx)
+	config, err := s.captureConfig()
 	if err != nil {
 		return nil, ResolvedRoute{}, err
 	}
@@ -107,7 +107,7 @@ func (s *Service) CreateResponse(ctx context.Context, params RequestParams) (*ht
 		return nil, ResolvedRoute{}, fmt.Errorf("%w: %w", ErrInvalidArgument, err)
 	}
 
-	return s.forward(ctx, config, params, request.Model, "responses")
+	return s.forward(ctx, config, params, request, "responses")
 }
 
 // ListModels 从一次捕获的配置中查询当前入口可供调用方使用的模型。
@@ -117,7 +117,7 @@ func (s *Service) ListModels(
 	hostName string,
 	authorization []string,
 ) ([]aiconfig.Model, error) {
-	config, err := s.captureConfig(ctx)
+	config, err := s.captureConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -130,11 +130,7 @@ func (s *Service) ListModels(
 	return models, nil
 }
 
-func (s *Service) captureConfig(ctx context.Context) (*aiconfig.Config, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
+func (s *Service) captureConfig() (*aiconfig.Config, error) {
 	config, loaded := s.loader.Capture()
 	if !loaded {
 		return nil, ErrUnavailable
@@ -148,8 +144,10 @@ func (s *Service) forward(
 	ctx context.Context,
 	config *aiconfig.Config,
 	params RequestParams,
-	modelName, operationPath string,
+	request *endpointspec.OpenAIRequest,
+	operationPath string,
 ) (*http.Response, ResolvedRoute, error) {
+	modelName := request.Model
 	backend, err := config.ResolveModelForRequest(
 		params.ListenerPort,
 		params.HostName,
@@ -174,7 +172,7 @@ func (s *Service) forward(
 		RequestedModel: modelName,
 		UpstreamModel:  cmp.Or(backend.ModelNameOverride, modelName),
 	}
-	body, err := translator.TranslateOpenAIToOpenAI(params.Body, backend.ModelNameOverride)
+	body, err := translator.TranslateOpenAIToOpenAI(params.Body, request, backend.ModelNameOverride)
 	if err != nil {
 		return nil, route, err
 	}
@@ -187,12 +185,6 @@ func (s *Service) forward(
 	response, err := s.client.Do(upstream)
 	if err != nil {
 		return nil, route, fmt.Errorf("%w: %w", ErrForwardFailed, err)
-	}
-
-	if response.StatusCode == http.StatusSwitchingProtocols {
-		// 模型入口没有请求协议升级；不能把上游双向连接当作普通正文交付。
-		cause := errors.Join(errors.New("unexpected model protocol upgrade"), response.Body.Close())
-		return nil, route, fmt.Errorf("%w: %w", ErrForwardFailed, cause)
 	}
 
 	return response, route, nil
@@ -239,7 +231,6 @@ func newModelRequest(
 	}
 
 	// 从零构造出站请求，不继承客户端 URL、认证、分帧、Trailer 或 Envoy 控制 Header。
-	request.GetBody = nil
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set(aidataplane.TargetHeader, backend.TargetName)
 	request.Header["Accept"] = slices.Clone(accept)

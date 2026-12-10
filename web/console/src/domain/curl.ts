@@ -1,4 +1,4 @@
-import { listenerProtocol, type Gateway, type Listener, type ParentRef } from './resources.ts';
+import { listenerProtocol, type Gateway, type Listener, type ParentRef } from './resources';
 
 export type ModelEndpointKind = 'chat-completions' | 'responses';
 

@@ -174,10 +174,13 @@ func TestConsumerKeyDeltaUpdatesAndValidation(t *testing.T) {
 		t.Error("rejected duplicate consumer key batch replaced accepted Config")
 	}
 
-	// 授权不能包含空白模型名。
-	blankModel := testModelAuthorization("team-a", "coding", "client-a", "  ")
-	if err := loader.apply(testBatch(t, blankModel)); err == nil {
-		t.Fatal("model authorization with blank model was accepted")
+	// 长度或编码错误的摘要都不能进入密钥索引。
+	for _, hash := range []string{"aa", strings.Repeat("a", 66), strings.Repeat("z", 64)} {
+		corrupt := testConsumerKey("team-a", "key-corrupt", plaintext, "client-a", time.Time{})
+		corrupt.GetConsumerKey().KeyHash = hash
+		if err := loader.apply(testBatch(t, corrupt)); err == nil {
+			t.Fatalf("consumer key with invalid digest %q was accepted", hash)
+		}
 	}
 
 	// 删除后立即失效。

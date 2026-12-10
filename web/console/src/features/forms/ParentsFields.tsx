@@ -1,3 +1,4 @@
+import { useRowKeys } from './rowKeys';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { getResource, listResources } from '../../api/resources';
@@ -20,6 +21,7 @@ export function ParentsFields({
   onChange: (parents: ParentRef[]) => void;
   onCreate?: CreateResource;
 }) {
+  const { keyFor, replace } = useRowKeys();
   const [createdGateways, setCreatedGateways] = useState(() => new Map<string, Gateway>());
   const [autoGateway, setAutoGateway] = useState<Gateway>();
   const [expanded, setExpanded] = useState(false);
@@ -30,10 +32,10 @@ export function ParentsFields({
 
     setAutoGateway(gateway);
     onChange([
-      {
+      replace(parents[0], {
         name: gateway.name,
         sectionName: gateway.listeners?.length === 1 ? gateway.listeners[0].name : '',
-      },
+      }),
     ]);
   });
 
@@ -67,7 +69,7 @@ export function ParentsFields({
   }, [namespace, parents.length, parents[0]?.name]);
 
   const update = (index: number, parent: ParentRef) =>
-    onChange(parents.map((item, current) => (current === index ? parent : item)));
+    onChange(parents.map((item, current) => (current === index ? replace(item, parent) : item)));
 
   const showCompact =
     !expanded && autoGateway && parents.length === 1 && parents[0].name === autoGateway.name;
@@ -110,7 +112,7 @@ export function ParentsFields({
       }
     >
       {parents.map((parent, index) => (
-        <div className="parent" key={index}>
+        <div className="parent" key={keyFor(parent)}>
           <Field label="网关">
             <ResourcePicker
               onCreate={

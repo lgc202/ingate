@@ -38,8 +38,9 @@ func (h *HTTPRouteHandler) CreateHTTPRoute(
 	created, err := h.service.Create(ctx, httprouteservice.CreateParams{
 		Namespace:   req.GetNamespace(),
 		DisplayName: req.GetDisplayName(),
-		ParentRefs:  httpRouteParentsFromProto(req.GetParentRefs()),
+		ParentRefs:  parentRefsFromProto(req.GetParentRefs()),
 		Rules:       httpRouteRulesFromProto(req.GetRules()),
+		RateLimit:   httpRouteRateLimitFromProto(req.GetRateLimit()),
 	})
 	if err != nil {
 		return nil, toHTTPRouteError(err)
@@ -96,8 +97,9 @@ func (h *HTTPRouteHandler) UpdateHTTPRoute(
 		DisplayName: req.GetDisplayName(),
 		Name:        req.GetName(),
 		Version:     req.GetVersion(),
-		ParentRefs:  httpRouteParentsFromProto(req.GetParentRefs()),
+		ParentRefs:  parentRefsFromProto(req.GetParentRefs()),
 		Rules:       httpRouteRulesFromProto(req.GetRules()),
+		RateLimit:   httpRouteRateLimitFromProto(req.GetRateLimit()),
 	})
 	if err != nil {
 		return nil, toHTTPRouteError(err)
@@ -116,15 +118,6 @@ func (h *HTTPRouteHandler) DeleteHTTPRoute(
 	}
 
 	return &adminv1.DeleteHTTPRouteReply{}, nil
-}
-
-func httpRouteParentsFromProto(refs []*adminv1.ParentReference) []gatewayv1alpha1.ParentReference {
-	result := make([]gatewayv1alpha1.ParentReference, len(refs))
-	for i, ref := range refs {
-		result[i] = gatewayv1alpha1.ParentReference{Name: ref.GetName(), SectionName: ref.GetSectionName()}
-	}
-
-	return result
 }
 
 func httpRouteRulesFromProto(rules []*adminv1.HTTPRouteRule) []gatewayv1alpha1.HTTPRouteRule {
@@ -175,6 +168,7 @@ func httpRouteToProto(route repository.HTTPRouteInfo) *adminv1.HTTPRoute {
 		DisplayName: route.DisplayName,
 		CreateTime:  timestamppb.New(route.CreateTime),
 		Version:     route.Version,
+		RateLimit:   httpRouteRateLimitToProto(route.RateLimit),
 	}
 
 	for _, ref := range route.ParentRefs {

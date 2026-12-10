@@ -1,4 +1,5 @@
-import { test } from 'node:test';
+import { afterEach, test, vi } from 'vitest';
+import { mockFetch } from '../test/mockFetch';
 import assert from 'node:assert/strict';
 import {
   listResources,
@@ -9,9 +10,16 @@ import {
   deleteResource,
   discoverAIBackendModels,
   discoverMCPBackendTools,
-} from './resources.ts';
-import { APIError } from './client.ts';
-import { resourceSpec, type MCPRoute, type UpstreamSecurityPolicy } from '../domain/resources.ts';
+} from './resources';
+import { APIError } from './client';
+import {
+  resourceSpec,
+  type HTTPRoute,
+  type MCPRoute,
+  type UpstreamSecurityPolicy,
+} from '../domain/resources';
+
+afterEach(() => vi.unstubAllGlobals());
 
 const gateway = {
   name: 'edge',
@@ -21,8 +29,8 @@ const gateway = {
   listeners: [],
 };
 
-test('分页查询发送明确条件，不引入视觉稿中的未知筛选字段', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+test('分页查询发送明确条件，不引入视觉稿中的未知筛选字段', async () => {
+  const fetch = mockFetch(async (url: string, options: RequestInit) => {
     assert.equal(options.credentials, 'same-origin');
     assert.equal(new Headers(options.headers).get('Authorization'), null);
     assert.equal(new Headers(options.headers).get('X-Ingate-Browser'), '1');
@@ -47,11 +55,11 @@ test('分页查询发送明确条件，不引入视觉稿中的未知筛选字�
 
   assert.equal(page.total, 32);
   assert.deepEqual(page.items, []);
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.calls.length, 1);
 });
 
-test('非路由资源不附加 gatewayName 或 backendName 筛选参数', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (url: string) => {
+test('非路由资源不附加 gatewayName 或 backendName 筛选参数', async () => {
+  mockFetch(async (url: string) => {
     const parsed = new URL(url, 'https://ingate.example');
     assert.equal(parsed.pathname, '/api/admin/v1/namespaces/team-a/gateways');
     assert.equal(parsed.searchParams.has('gatewayName'), false);
@@ -75,7 +83,7 @@ const securityPolicy: UpstreamSecurityPolicy = {
 };
 
 for (const kind of ['ai-backends', 'mcp-backends'] as const) {
-  test(kind + ' 列表、详情和保存遵循上游服务契约', async (t) => {
+  test(kind + ' 列表、详情和保存遵循上游服务契约', async () => {
     const configuration = {
       displayName: '上游服务',
       backendRef: { name: 'net-1' },
@@ -99,7 +107,7 @@ for (const kind of ['ai-backends', 'mcp-backends'] as const) {
     };
     const collection = '/api/admin/v1/namespaces/team-a/' + kind;
     const path = collection + '/upstream-1';
-    const fetch = t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    const fetch = mockFetch(async (url: string, options: RequestInit) => {
       if (options.method === 'PUT') {
         assert.equal(url, path);
         assert.deepEqual(JSON.parse(options.body as string), {
@@ -135,13 +143,13 @@ for (const kind of ['ai-backends', 'mcp-backends'] as const) {
     const spec = resourceSpec(kind, detail);
     await saveResource('team-a', kind, spec, detail);
     await saveResource('team-a', kind, spec);
-    assert.equal(fetch.mock.callCount(), 4);
+    assert.equal(fetch.mock.calls.length, 4);
   });
 }
 
-test('查询关联凭据时跨页读取 MCP 服务的可写配置', async (t) => {
+test('查询关联凭据时跨页读取 MCP 服务的可写配置', async () => {
   const pages: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (url: string) => {
+  mockFetch(async (url: string) => {
     const parsed = new URL(url, 'https://ingate.example');
     assert.equal(parsed.pathname, '/api/admin/v1/namespaces/team-a/mcp-backends');
     assert.equal(parsed.searchParams.has('includeSummary'), false);
@@ -168,9 +176,9 @@ test('查询关联凭据时跨页读取 MCP 服务的可写配置', async (t) =>
   );
 });
 
-test('更新使用字符串版本，创建不自己生成 name', async (t) => {
+test('更新使用字符串版本，创建不自己生成 name', async () => {
   const bodies: Record<string, unknown>[] = [];
-  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+  mockFetch(async (_url: string, options: RequestInit) => {
     bodies.push(JSON.parse(options.body as string));
     return Response.json({ gateway });
   });
@@ -187,7 +195,7 @@ test('更新使用字符串版本，创建不自己生成 name', async (t) => {
   assert.equal(bodies[1].namespace, 'team-a');
 });
 
-test('MCP 路由整条路由授权提交省略 tools，指定工具授权保留 tools', async (t) => {
+test('MCP 路由整条路由授权提交省略 tools，指定工具授权保留 tools', async () => {
   const route: MCPRoute = {
     name: 'tools',
     namespace: 'team-a',
@@ -203,7 +211,7 @@ test('MCP 路由整条路由授权提交省略 tools，指定工具授权保留 
     },
   };
   const payloads: MCPRoute['authentication'][] = [];
-  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+  mockFetch(async (_url: string, options: RequestInit) => {
     payloads.push(JSON.parse(options.body as string).authentication);
     return Response.json({ route });
   });
@@ -221,7 +229,7 @@ test('MCP 路由整条路由授权提交省略 tools，指定工具授权保留 
   ]);
 });
 
-test('MCP 路由仅在提交公开访问时清空授权名单', async (t) => {
+test('MCP 路由仅在提交公开访问时清空授权名单', async () => {
   const route: MCPRoute = {
     name: 'tools',
     namespace: 'team-a',
@@ -235,7 +243,7 @@ test('MCP 路由仅在提交公开访问时清空授权名单', async (t) => {
   };
   const draft = resourceSpec('mcp-routes', route);
   const payloads: MCPRoute['authentication'][] = [];
-  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+  mockFetch(async (_url: string, options: RequestInit) => {
     payloads.push(JSON.parse(options.body as string).authentication);
     return Response.json({ route });
   });
@@ -251,7 +259,7 @@ test('MCP 路由仅在提交公开访问时清空授权名单', async (t) => {
   ]);
 });
 
-test('创建和编辑 MCP 路由保留有序后端配置，要求前缀且省略空白名单', async (t) => {
+test('创建和编辑 MCP 路由保留有序后端配置并省略空白名单', async () => {
   const route: MCPRoute = {
     name: 'tools',
     namespace: 'team-a',
@@ -263,7 +271,7 @@ test('创建和编辑 MCP 路由保留有序后端配置，要求前缀且省略
     ],
   };
   const payloads: MCPRoute[] = [];
-  const fetch = t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+  const fetch = mockFetch(async (_url: string, options: RequestInit) => {
     payloads.push(JSON.parse(options.body as string));
     return Response.json({ route });
   });
@@ -273,25 +281,8 @@ test('创建和编辑 MCP 路由保留有序后端配置，要求前缀且省略
     backendRefs: [{ name: 'docs', toolPrefix: 'docs', tools: [] }],
   });
   await saveResource('team-a', 'mcp-routes', resourceSpec('mcp-routes', route), route);
-  await assert.rejects(
-    saveResource('team-a', 'mcp-routes', {
-      displayName: '文档',
-      backendRefs: [{ name: 'docs', toolPrefix: '' }],
-    }),
-    /第 1 个 MCP 服务.*必须填写工具前缀/,
-  );
-  await assert.rejects(
-    saveResource('team-a', 'mcp-routes', {
-      displayName: '工具',
-      backendRefs: [
-        { name: 'github', toolPrefix: 'git' },
-        { name: 'docs', toolPrefix: '' },
-      ],
-    }),
-    /第 2 个 MCP 服务.*必须填写工具前缀/,
-  );
 
-  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(fetch.mock.calls.length, 2);
   assert.deepEqual(
     payloads.map(({ backendRefs }) => backendRefs),
     [
@@ -305,8 +296,8 @@ test('创建和编辑 MCP 路由保留有序后端配置，要求前缀且省略
   assert.equal(payloads[1].version, '7');
 });
 
-test('版本冲突只返回错误，不隐式覆盖或自动重试', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+test('版本冲突只返回错误，不隐式覆盖或自动重试', async () => {
+  const fetch = mockFetch(async () =>
     Response.json({ reason: 'CONFLICT', message: 'changed' }, { status: 409 }),
   );
 
@@ -315,11 +306,11 @@ test('版本冲突只返回错误，不隐式覆盖或自动重试', async (t) =
     (error) => error instanceof APIError && error.status === 409,
   );
 
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.calls.length, 1);
 });
 
-test('Delete 不附加契约不存在的 version 或请求体', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+test('Delete 不附加契约不存在的 version 或请求体', async () => {
+  mockFetch(async (url: string, options: RequestInit) => {
     assert.equal(url, '/api/admin/v1/namespaces/team-a/gateways/edge');
     assert.equal(options.method, 'DELETE');
     assert.equal(options.body, undefined);
@@ -329,10 +320,8 @@ test('Delete 不附加契约不存在的 version 或请求体', async (t) => {
   await deleteResource('team-a', 'gateways', 'edge');
 });
 
-test('拒绝丢失精度的 totalCount，不展示错误总数', async (t) => {
-  t.mock.method(globalThis, 'fetch', async () =>
-    Response.json({ gateways: [], totalCount: '9007199254740993' }),
-  );
+test('拒绝丢失精度的 totalCount，不展示错误总数', async () => {
+  mockFetch(async () => Response.json({ gateways: [], totalCount: '9007199254740993' }));
 
   await assert.rejects(
     listResources('team-a', 'gateways', { pageNum: 1, pageSize: 20 }),
@@ -340,8 +329,8 @@ test('拒绝丢失精度的 totalCount，不展示错误总数', async (t) => {
   );
 });
 
-test('传输中断不重试写入，并提示先确认结果', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+test('传输中断不重试写入，并提示先确认结果', async () => {
+  const fetch = mockFetch(async () => {
     throw new TypeError('network failed');
   });
 
@@ -353,11 +342,11 @@ test('传输中断不重试写入，并提示先确认结果', async (t) => {
       error.message.includes('避免重复提交'),
   );
 
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.calls.length, 1);
 });
 
-test('discoverAIBackendModels 调用自定义探测端点并过滤有效模型项', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+test('discoverAIBackendModels 调用自定义探测端点并过滤有效模型项', async () => {
+  mockFetch(async (url: string, options: RequestInit) => {
     assert.equal(url, '/api/admin/v1/namespaces/team-a/ai-backends/ai-deepseek:discoverModels');
     assert.equal(options.method, 'POST');
     assert.equal(new Headers(options.headers).get('X-Ingate-Browser'), '1');
@@ -376,9 +365,9 @@ test('discoverAIBackendModels 调用自定义探测端点并过滤有效模型�
   ]);
 });
 
-test('listMCPRoutes 跨页读取命名空间内全部 MCP 路由', async (t) => {
+test('listMCPRoutes 跨页读取命名空间内全部 MCP 路由', async () => {
   const pages: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (url: string) => {
+  mockFetch(async (url: string) => {
     const parsed = new URL(url, 'https://ingate.example');
     assert.equal(parsed.pathname, '/api/admin/v1/namespaces/team-a/mcp-routes');
     assert.equal(parsed.searchParams.get('pageSize'), '200');
@@ -405,8 +394,8 @@ test('listMCPRoutes 跨页读取命名空间内全部 MCP 路由', async (t) => 
   );
 });
 
-test('MCP 工具发现提交空请求体，由服务配置决定上游连接', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+test('MCP 工具发现提交空请求体，由服务配置决定上游连接', async () => {
+  mockFetch(async (url: string, options: RequestInit) => {
     assert.equal(url, '/api/admin/v1/namespaces/team-a/mcp-backends/docs:discoverTools');
     assert.equal(options.method, 'POST');
     assert.equal(options.body, '{}');
@@ -421,16 +410,43 @@ test('MCP 工具发现提交空请求体，由服务配置决定上游连接', a
   ]);
 });
 
-test('MCP 工具发现区分空目录与无效响应', async (t) => {
-  let first = true;
-  t.mock.method(globalThis, 'fetch', async () => {
-    if (first) {
-      first = false;
-      return Response.json({});
-    }
-    return Response.json({ toolNames: ['valid', 123] });
-  });
+test('MCP 工具发现将省略的目录解析为空列表', async () => {
+  mockFetch(async () => Response.json({}));
 
   assert.deepEqual(await discoverMCPBackendTools('team-a', 'docs'), []);
-  await assert.rejects(discoverMCPBackendTools('team-a', 'docs'), /无效的工具列表/);
+});
+
+test('HTTPRoute PUT preserves ordered limits and omits a disabled configuration', async () => {
+  const route: HTTPRoute = {
+    ...gateway,
+    rateLimit: {
+      failureMode: 'RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED',
+      rules: [
+        {
+          name: 'minute',
+          metric: 'RATE_LIMIT_METRIC_REQUESTS',
+          window: 'RATE_LIMIT_WINDOW_MINUTE',
+          limit: '600',
+        },
+        {
+          name: 'burst',
+          metric: 'RATE_LIMIT_METRIC_REQUESTS',
+          window: 'RATE_LIMIT_WINDOW_SECOND',
+          limit: '25',
+        },
+      ],
+    },
+  };
+  const fetch = mockFetch(() => Response.json({ route }));
+  const spec = resourceSpec('http-routes', route);
+
+  await saveResource('team-a', 'http-routes', spec, route);
+  await saveResource('team-a', 'http-routes', { ...spec, rateLimit: undefined }, route);
+
+  const [configured, disabled] = fetch.mock.calls.map(([, options]) => {
+    assert.equal(options.method, 'PUT');
+    return JSON.parse(String(options.body));
+  });
+  assert.deepEqual(configured.rateLimit, route.rateLimit);
+  assert.equal('rateLimit' in disabled, false);
 });

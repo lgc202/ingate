@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package policy.conf;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+import "pkg/conf/conf.proto";
+
+option go_package = "github.com/lgc202/ingate/internal/policy/conf;conf";
+
+// Bootstrap 配置 HTTP RLS 监听、Redis 和运行日志。
+message Bootstrap {
+  Server server = 1 [(buf.validate.field).required = true];
+  pkg.conf.Redis redis = 2 [(buf.validate.field).required = true];
+  pkg.conf.Log log = 3;
+}
+
+// Server 配置私有 Unix socket 和服务资源上限。
+message Server {
+  string rls_socket = 1 [(buf.validate.field).string.min_len = 1];
+  uint32 max_concurrent_rls = 2 [(buf.validate.field).uint32.gt = 0];
+  google.protobuf.Duration shutdown_timeout = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+}

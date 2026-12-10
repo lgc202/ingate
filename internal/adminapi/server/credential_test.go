@@ -122,6 +122,7 @@ func TestCreateTLSCredentialStoresKubernetesTLSSecret(t *testing.T) {
 	const missingEnd = "-----BEGIN CERTIFICATE-----\nAAAA\n"
 	for _, chain := range []string{
 		string(cert) + string(invalidDER),
+		string(cert) + string(key),
 		string(cert) + missingEnd,
 		string(cert) + missingEnd + string(cert),
 		string(cert) + invalidBegin + string(cert),
@@ -134,7 +135,7 @@ func TestCreateTLSCredentialStoresKubernetesTLSSecret(t *testing.T) {
 		t.Error("invalid certificate reached Secret storage")
 	}
 
-	response := requestResource(httpServer, http.MethodPost, endpoint, requestFor(string(cert)+string(key)))
+	response := requestResource(httpServer, http.MethodPost, endpoint, requestFor(string(cert)))
 	requireHTTPStatus(t, response, http.StatusOK)
 	var reply adminv1.CreateCredentialReply
 	decodeReply(t, response, &reply)

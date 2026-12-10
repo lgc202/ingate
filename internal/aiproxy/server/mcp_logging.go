@@ -6,10 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"google.golang.org/protobuf/types/known/timestamppb"
-
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
-	"github.com/lgc202/ingate/internal/aiproxy/errno"
 	"github.com/lgc202/ingate/internal/aiproxy/handler"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 )
@@ -22,33 +19,24 @@ func mcpRequestLogging(
 	report AccessLogReporter,
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		reporting := report != nil && report.Begin()
-		var event *alsv1.MCPLog
-		if reporting {
-			defer report.End()
-			event = newMCPAccessLog(r)
-		}
+		details := beginRequestLog(r, report)
+		defer details.end()
 
 		var record handler.MCPRequestLog
 		ctx := handler.WithMCPRequestLog(r.Context(), &record)
 		completed := false
 		defer func() {
 			if !completed {
-				record.Reason = "RESPONSE_INTERRUPTED"
-				if ctx.Err() != nil {
-					record.Reason = errno.ErrRequestCanceled.Reason
-				}
+				record.Reason = interruptionReason(ctx)
 			}
 
-			if event != nil && record.Namespace != "" {
+			if details.canReport(record.Namespace) {
+				event := &alsv1.MCPLog{RequestId: details.requestID, StartTime: details.startTime}
 				completeMCPAccessLog(event, record, !completed)
 				report.EnqueueMCP(event)
-			} else if reporting {
-				report.SkipMissingIdentity()
 			}
 
-			logMCPRequest(ctx, logger, r.URL.Path, start, record, !completed)
+			logMCPRequest(ctx, logger, r.URL.Path, details.started, record, !completed)
 		}()
 
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -70,18 +58,6 @@ func completeMCPAccessLog(event *alsv1.MCPLog, record handler.MCPRequestLog, int
 	}
 }
 
-func newMCPAccessLog(r *http.Request) *alsv1.MCPLog {
-	id, start, ok := parseAccessLogIdentity(r)
-	if !ok {
-		return nil
-	}
-
-	return &alsv1.MCPLog{
-		RequestId: id,
-		StartTime: timestamppb.New(start),
-	}
-}
-
 func logMCPRequest(
 	ctx context.Context,
 	logger *slog.Logger,
@@ -90,14 +66,7 @@ func logMCPRequest(
 	record handler.MCPRequestLog,
 	interrupted bool,
 ) {
-	level := slog.LevelDebug
-	if record.StatusCode >= http.StatusInternalServerError {
-		level = slog.LevelError
-	}
-
-	if interrupted && ctx.Err() == nil {
-		level = slog.LevelError
-	}
+	level := requestLogLevel(ctx, record.StatusCode, interrupted)
 
 	if !logger.Enabled(ctx, level) {
 		return

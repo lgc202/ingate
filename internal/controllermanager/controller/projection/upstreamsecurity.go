@@ -1,7 +1,7 @@
 package projection
 
 import (
-	"github.com/lgc202/ingate/internal/adminapi/repository/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 

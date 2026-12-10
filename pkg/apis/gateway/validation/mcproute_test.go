@@ -274,7 +274,7 @@ func TestValidateMCPPaths(t *testing.T) {
 		{name: "root", value: ptr.To("/")},
 		{name: "trailing slash", value: ptr.To("/tools/mcp/")},
 		{name: "encoded path", value: ptr.To("/tools/%E5%B7%A5%E5%85%B7")},
-		{name: "internal double slash", value: ptr.To("/tools//mcp")},
+		{name: "internal double slash", value: ptr.To("/tools//mcp"), wantType: field.ErrorTypeInvalid},
 		{name: "dot segment", value: ptr.To("/tools/../mcp")},
 		{name: "maximum ASCII length", value: ptr.To("/" + strings.Repeat("a", 1023))},
 		{name: "excess ASCII length", value: ptr.To("/" + strings.Repeat("a", 1024)), wantType: field.ErrorTypeTooLong},

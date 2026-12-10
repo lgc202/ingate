@@ -6,22 +6,28 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"runtime/debug"
 	"sync/atomic"
+	"time"
 
 	discoveryv3 "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
 	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
 	deltav3 "github.com/envoyproxy/go-control-plane/pkg/server/delta/v3"
 	"github.com/go-logr/logr"
+	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/recovery"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/keepalive"
+	"google.golang.org/grpc/status"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 )
 
 // Server 在 Manager 生命周期内提供 Delta ADS gRPC 服务。
 type Server struct {
-	address    string
-	publisher  *Publisher
-	grpcServer *grpc.Server
-	listening  atomic.Bool
+	address   string
+	publisher *Publisher
+	logger    logr.Logger
+	listening atomic.Bool
 }
 
 // adsServer 只实现 Delta ADS；不保留 SotW 兼容入口。
@@ -36,32 +42,9 @@ var (
 	_ discoveryv3.AggregatedDiscoveryServiceServer = (*adsServer)(nil)
 )
 
-// NewServer 注册 ADS 服务，但不监听端口或启动 goroutine。
-// 传输安全与凭据发布共用 Publisher 启动时冻结的 Security。
-func NewServer(
-	address string,
-	publisher *Publisher,
-	logger logr.Logger,
-) *Server {
-	security := publisher.security
-	var options []grpc.ServerOption
-	if security != nil {
-		options = append(options, grpc.Creds(security.credentials))
-	}
-
-	callbacks := newCallbacks(logger)
-	callbacks.security = security
-	grpcServer := grpc.NewServer(options...)
-	// gRPC Server 持有 ADS 流；Manager 取消时 Stop 会结束流及其内部 goroutine。
-	discoveryv3.RegisterAggregatedDiscoveryServiceServer(grpcServer, &adsServer{
-		server: deltav3.NewServer(context.Background(), publisher.cache, callbacks),
-	})
-
-	return &Server{
-		address:    address,
-		publisher:  publisher,
-		grpcServer: grpcServer,
-	}
+// NewServer 保存 ADS 服务的监听和发布配置。
+func NewServer(address string, publisher *Publisher, logger logr.Logger) *Server {
+	return &Server{address: address, publisher: publisher, logger: logger}
 }
 
 // Start 提供 ADS 服务，直至 Manager 取消或服务异常退出。
@@ -71,21 +54,22 @@ func (s *Server) Start(ctx context.Context) error {
 		return fmt.Errorf("listen for xDS on %q: %w", s.address, err)
 	}
 
+	grpcServer := s.newGRPCServer(ctx)
 	s.listening.Store(true)
 	defer s.listening.Store(false)
 
 	// gRPC Serve 阻塞；这一个 goroutine 由 Start 等待，取消时强制结束长连接。
 	serveErr := make(chan error, 1)
 	go func() {
-		serveErr <- s.grpcServer.Serve(listener)
+		serveErr <- grpcServer.Serve(listener)
 	}()
 
 	select {
 	case err := <-serveErr:
-		s.grpcServer.Stop()
+		grpcServer.Stop()
 		return serveError(err)
 	case <-ctx.Done():
-		s.grpcServer.Stop()
+		grpcServer.Stop()
 		return serveError(<-serveErr)
 	}
 }
@@ -102,6 +86,33 @@ func (s *Server) CheckReady(_ *http.Request) error {
 	}
 
 	return s.publisher.checkReady()
+}
+
+func (s *Server) newGRPCServer(ctx context.Context) *grpc.Server {
+	recoverPanic := recovery.WithRecoveryHandler(func(value any) error {
+		s.logger.Error(nil, "xDS RPC failed", "panic", value, "stack", string(debug.Stack()))
+
+		return status.Error(codes.Internal, "xDS request failed")
+	})
+	options := []grpc.ServerOption{
+		grpc.ChainStreamInterceptor(recovery.StreamServerInterceptor(recoverPanic)),
+		grpc.ChainUnaryInterceptor(recovery.UnaryServerInterceptor(recoverPanic)),
+		grpc.KeepaliveParams(keepalive.ServerParameters{Time: 2 * time.Minute, Timeout: 20 * time.Second}),
+		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 30 * time.Second}),
+		grpc.MaxConcurrentStreams(128),
+	}
+	callbacks := newCallbacks(s.logger)
+	callbacks.security = s.publisher.security
+	if callbacks.security != nil {
+		options = append(options, grpc.Creds(callbacks.security.credentials))
+	}
+
+	server := grpc.NewServer(options...)
+	discoveryv3.RegisterAggregatedDiscoveryServiceServer(server, &adsServer{
+		server: deltav3.NewServer(ctx, s.publisher.cache, callbacks),
+	})
+
+	return server
 }
 
 // DeltaAggregatedResources 把资源订阅、版本对账和差异发送交给 go-control-plane。

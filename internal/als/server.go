@@ -5,10 +5,13 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"runtime/debug"
 	"strings"
 	"time"
 
+	envoylogv3 "github.com/envoyproxy/go-control-plane/envoy/data/accesslog/v3"
 	envoyalsv3 "github.com/envoyproxy/go-control-plane/envoy/service/accesslog/v3"
+	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/recovery"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -30,7 +33,16 @@ type receiver struct {
 }
 
 func newServer(enqueue func([]*kgo.Record) bool, logger *slog.Logger) *grpc.Server {
-	server := grpc.NewServer(grpc.WaitForHandlers(true))
+	recoverPanic := recovery.WithRecoveryHandlerContext(func(ctx context.Context, value any) error {
+		logger.ErrorContext(ctx, "ALS handler panicked", "panic", value, "stack", string(debug.Stack()))
+
+		return status.Error(codes.Internal, "access log service internal error")
+	})
+
+	server := grpc.NewServer(
+		grpc.UnaryInterceptor(recovery.UnaryServerInterceptor(recoverPanic)),
+		grpc.StreamInterceptor(recovery.StreamServerInterceptor(recoverPanic)),
+	)
 	receiver := &receiver{enqueue: enqueue, logger: logger}
 	envoyalsv3.RegisterAccessLogServiceServer(server, receiver)
 	alsv1.RegisterModelLogServiceServer(server, receiver)
@@ -169,6 +181,7 @@ func (r *receiver) receiveHTTP(batch *envoyalsv3.StreamAccessLogsMessage) {
 
 			path, _, _ := strings.Cut(request.GetPath(), "?")
 			response := log.GetResponse()
+			detail := response.GetResponseCodeDetails()
 			event := &alsv1.AccessEvent{
 				Namespace: namespace,
 				RequestId: request.GetRequestId(),
@@ -179,7 +192,8 @@ func (r *receiver) receiveHTTP(batch *envoyalsv3.StreamAccessLogsMessage) {
 					RouteName:       accesslog.Truncate(common.GetRouteName(), 768),
 					UpstreamCluster: accesslog.Truncate(common.GetUpstreamCluster(), 768),
 					StatusCode:      response.GetResponseCode().GetValue(),
-					ResponseDetail:  accesslog.Truncate(response.GetResponseCodeDetails(), 255),
+					ResponseDetail:  accesslog.Truncate(detail, 255),
+					RateLimitRule:   httpRateLimitRule(log, detail),
 					DurationMs:      uint64(max(common.GetDuration().AsDuration().Milliseconds(), 0)),
 				}},
 			}
@@ -196,6 +210,17 @@ func (r *receiver) receiveHTTP(batch *envoyalsv3.StreamAccessLogsMessage) {
 			r.logger.Warn("drop Envoy access logs", "count", len(records), "reason", "queue_full")
 		}
 	}
+}
+
+func httpRateLimitRule(log *envoylogv3.HTTPAccessLogEntry, detail string) string {
+	// 本地响应原因区分网关限流、限流服务故障和上游响应。
+	if detail != "request_rate_limited" {
+		return ""
+	}
+
+	metadata := log.GetCommonProperties().GetMetadata().GetFilterMetadata()[accesslog.RateLimitMetadataNamespace]
+
+	return accesslog.Truncate(metadata.GetFields()["rule"].GetStringValue(), accesslog.MaxRateLimitRuleRunes)
 }
 
 func normalizedTime(timestamp *timestamppb.Timestamp) *timestamppb.Timestamp {

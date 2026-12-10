@@ -109,9 +109,9 @@ services:
     environment:
       CLICKHOUSE_DB: ingate
       CLICKHOUSE_USER: ingate_setup
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_SETUP_PASSWORD:-}
-      CLICKHOUSE_READER_PASSWORD: ${CLICKHOUSE_READER_PASSWORD:-}
-      CLICKHOUSE_WRITER_PASSWORD: ${CLICKHOUSE_WRITER_PASSWORD:-}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_SETUP_PASSWORD:?run make dev-init first}
+      CLICKHOUSE_READER_PASSWORD: ${CLICKHOUSE_READER_PASSWORD:?run make dev-init first}
+      CLICKHOUSE_WRITER_PASSWORD: ${CLICKHOUSE_WRITER_PASSWORD:?run make dev-init first}
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
       CLICKHOUSE_ALWAYS_RUN_INITDB_SCRIPTS: "1"
     ports:
@@ -137,12 +137,14 @@ services:
     build:
       context: ../../.dev/image
       dockerfile: ../../deploy/dev/aiproxy.Dockerfile
-    user: "0:0"
-    entrypoint: [/bin/sh, -c]
-    command: ['chmod 700 /run/ingate && exec /usr/local/bin/ingate-ai-proxy --conf /etc/ingate/ai-proxy.yaml']
+    restart: on-failure
+    entrypoint: [/usr/local/bin/ingate-ai-proxy]
+    command: [--conf, /etc/ingate/ai-proxy.yaml]
     extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      als: {condition: service_healthy}
     volumes:
-      - ai-sockets:/run/ingate
+      - ingate-run:/run/ingate
       - ./ai-proxy.yaml:/etc/ingate/ai-proxy.yaml:ro
       - type: bind
         source: ../../.dev/discovery/ai-proxy
@@ -150,7 +152,7 @@ services:
         read_only: true
         bind: {create_host_path: false}
     healthcheck:
-      test: [CMD-SHELL, "test -S /run/ingate/ingress.sock"]
+      test: [CMD, /usr/local/bin/socket-check, /run/ingate/ingress.sock]
       interval: 2s
       timeout: 2s
       retries: 30
@@ -161,20 +163,39 @@ services:
     image: ${COMPOSE_PROJECT_NAME}-ai-proxy
     pull_policy: never
     restart: on-failure
-    user: "0:0"
-    entrypoint: [/bin/sh, -c]
-    command:
-      - chmod 700 /run/ingate && exec /usr/local/bin/ingate-als --conf /etc/ingate/als.yaml
+    entrypoint: [/usr/local/bin/ingate-als]
+    command: [--conf, /etc/ingate/als.yaml]
+    depends_on:
+      kafka-init: {condition: service_completed_successfully}
     volumes:
-      - ai-sockets:/run/ingate
+      - ingate-run:/run/ingate
       - als-data:/var/lib/ingate/access-logs
       - ./als.yaml:/etc/ingate/als.yaml:ro
     healthcheck:
-      test: [CMD-SHELL, "test -S /run/ingate/als.sock"]
+      test: [CMD, /usr/local/bin/socket-check, /run/ingate/als.sock]
       interval: 2s
       timeout: 2s
       retries: 30
     stop_grace_period: 20s
+
+  policy:
+    profiles: [dataplane]
+    image: ${COMPOSE_PROJECT_NAME}-ai-proxy
+    pull_policy: never
+    restart: on-failure
+    entrypoint: [/usr/local/bin/ingate-policy]
+    command: [--conf, /etc/ingate/policy.yaml]
+    depends_on:
+      redis: {condition: service_healthy}
+    volumes:
+      - ingate-run:/run/ingate
+      - ./policy.yaml:/etc/ingate/policy.yaml:ro
+    healthcheck:
+      test: [CMD, /usr/local/bin/socket-check, /run/ingate/policy-rls.sock]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    stop_grace_period: 10s
 
   sink-worker:
     profiles: [dataplane]
@@ -195,18 +216,20 @@ services:
     profiles: [dataplane]
     image: envoyproxy/envoy:v1.39.1
     pull_policy: missing
-    user: "0:0"
+    restart: on-failure
     entrypoint: [/usr/local/bin/envoy]
     command: [-c, /etc/ingate/envoy.yaml, --log-level, info]
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
+      als: {condition: service_healthy}
       ai-proxy: {condition: service_healthy}
+      policy: {condition: service_healthy}
     ports:
       - "127.0.0.1:18088:8080"
       - "127.0.0.1:18444:8443"
       - "127.0.0.1:19000:19000"
     volumes:
-      - ai-sockets:/run/ingate
+      - ingate-run:/run/ingate
       - ./envoy.yaml:/etc/ingate/envoy.yaml:ro
       - type: bind
         source: ../../.dev/discovery/envoy
@@ -219,7 +242,7 @@ volumes:
   mysql-data:
   redis-data:
   etcd-data:
-  ai-sockets:
+  ingate-run:
   kafka-data:
   clickhouse-data:
   als-data:

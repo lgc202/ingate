@@ -135,7 +135,7 @@ Agent Router [MCPRouteSpec](https://github.com/theagentrouter/agent-router/blob/
 | HTTP Host 独立于 SNI | 同 Agent Router 提交 [generateHTTPRouteFilters](https://github.com/theagentrouter/agent-router/blob/daa9f891a8afcb18576d4593ad18870d1d18abac/internal/controller/ai_gateway_route.go#L118) 使用 EG BackendHTTPHostnameModifier | 继续保留普通 HTTP Host 透传及模型/MCP 按实际端点 Host 重写；新增 TLS 不改变 Host 或显式端口 |
 
 Ingate 直接复用锁定 `go-control-plane/envoy v1.39.0` 的 UpstreamTlsContext、CertificateValidationContext、
-DNS SubjectAltNameMatcher、TransportSocket 类型与 ValidateAll，以及 protobuf Any 编码。
+DNS SubjectAltNameMatcher、TransportSocket 类型和 protobuf Any 编码。转换结果在单元测试中使用 ValidateAll 检查。
 证书链、DNS SAN 与握手由官方 Envoy 实现；Kubernetes 既有 DNS 校验只校验配置身份，
 不重做证书验证。EG 与 Agent Router 的上述翻译器位于 internal 包且依赖各自 IR/控制面，
 不能在 Ingate 中直接导入；本轮没有丢弃已获得的官方解析结果再重新解析，也没有复制其控制器。

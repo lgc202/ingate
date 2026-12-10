@@ -1,9 +1,6 @@
 package validation
 
 import (
-	"net/url"
-	"strings"
-
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
@@ -18,6 +15,8 @@ func ValidateAIBackend(backend *gateway.AIBackend) field.ErrorList {
 		apivalidation.NameIsDNSSubdomain,
 		field.NewPath("metadata"),
 	)
+
+	errs = append(errs, validateDisplayName(backend.Spec.DisplayName, field.NewPath("spec", "displayName"))...)
 
 	return append(errs, validateAIBackendSpec(&backend.Spec, field.NewPath("spec"))...)
 }
@@ -41,7 +40,7 @@ func ValidateAIBackendStatusUpdate(next, previous *gateway.AIBackend) field.Erro
 		field.NewPath("metadata"),
 	)
 
-	return append(errs, validateConditions(next.Status.Conditions, next.Generation)...)
+	return append(errs, validateConditions(next.Status.Conditions, next.Generation, field.NewPath("status", "conditions"))...)
 }
 
 func validateAIBackendSpec(spec *gateway.AIBackendSpec, path *field.Path) field.ErrorList {
@@ -57,20 +56,7 @@ func validateAIBackendSpec(spec *gateway.AIBackendSpec, path *field.Path) field.
 		))
 	}
 
-	errs = append(errs, validateAPISchemaPrefix(spec.Schema.Prefix, schemaPath.Child("prefix"))...)
+	errs = append(errs, validateAbsolutePath(spec.Schema.Prefix, schemaPath.Child("prefix"))...)
 
 	return append(errs, ValidateUpstreamSecurityPolicy(spec.SecurityPolicy, path.Child("securityPolicy"))...)
-}
-
-func validateAPISchemaPrefix(prefix string, path *field.Path) field.ErrorList {
-	parsed, err := url.Parse(prefix)
-	if err != nil {
-		return field.ErrorList{field.Invalid(path, prefix, "must be a valid API path prefix")}
-	}
-
-	if parsed.IsAbs() || parsed.Host != "" || parsed.User != nil || strings.ContainsAny(prefix, "?#") {
-		return field.ErrorList{field.Invalid(path, prefix, "must be a path prefix without an authority, query or fragment")}
-	}
-
-	return nil
 }

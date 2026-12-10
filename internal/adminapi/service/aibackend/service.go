@@ -5,13 +5,12 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
-	"net/http"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/lgc202/ingate/internal/adminapi/repository"
+	"github.com/lgc202/ingate/internal/adminapi/service/resource"
 	"github.com/lgc202/ingate/internal/adminapi/service/upstream"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
@@ -34,6 +33,10 @@ var (
 	// ErrDiscoveryFailed 表示探测上游 /models 接口失败或返回了无法解析的响应。
 	ErrDiscoveryFailed = errors.New("AIBackend upstream model discovery failed")
 )
+
+var repositoryErrors = resource.Errors{
+	Invalid: ErrInvalidArgument, AlreadyExists: ErrAlreadyExists, NotFound: ErrNotFound, Conflict: ErrConflict,
+}
 
 // CreateParams 保存创建 AIBackend 所需的参数。
 type CreateParams struct {
@@ -69,7 +72,7 @@ type Service struct {
 	aiBackends  *repository.AIBackend
 	backends    *repository.Backend
 	credentials *repository.Credential
-	probeClient func(tlsServerName string) *http.Client
+	summaries   upstream.Summaries
 }
 
 // New 创建 AIBackend Service。
@@ -82,6 +85,7 @@ func New(
 		aiBackends:  aiBackends,
 		backends:    backends,
 		credentials: credentials,
+		summaries:   upstream.NewSummaries(backends, credentials),
 	}
 }
 
@@ -105,7 +109,7 @@ func (s *Service) Create(
 
 	created, err := s.aiBackends.Create(ctx, backend)
 	if err != nil {
-		return repository.AIBackendInfo{}, translateRepositoryError(err)
+		return repository.AIBackendInfo{}, repositoryErrors.Translate(err)
 	}
 
 	return created, nil
@@ -119,16 +123,13 @@ func (s *Service) Get(
 ) (repository.AIBackendInfo, error) {
 	backend, err := s.aiBackends.Get(ctx, namespace, name)
 	if err != nil {
-		return repository.AIBackendInfo{}, translateRepositoryError(err)
+		return repository.AIBackendInfo{}, repositoryErrors.Translate(err)
 	}
 
 	if includeSummary {
-		items := []repository.AIBackendInfo{backend}
-		if err := s.enrichSummaries(ctx, namespace, items); err != nil {
-			return repository.AIBackendInfo{}, translateRepositoryError(err)
+		if err := s.summaries.Get(ctx, namespace, &backend.UpstreamBackend, s.aiBackends.GetObservation); err != nil {
+			return repository.AIBackendInfo{}, repositoryErrors.Translate(err)
 		}
-
-		backend = items[0]
 	}
 
 	return backend, nil
@@ -154,12 +155,17 @@ func (s *Service) List(
 		DisplayName: params.DisplayName,
 	})
 	if err != nil {
-		return repository.AIBackendPage{}, translateRepositoryError(err)
+		return repository.AIBackendPage{}, repositoryErrors.Translate(err)
 	}
 
 	if params.IncludeSummary && len(page.Items) > 0 {
-		if err := s.enrichSummaries(ctx, params.Namespace, page.Items); err != nil {
-			return repository.AIBackendPage{}, translateRepositoryError(err)
+		items := make([]*repository.UpstreamBackend, len(page.Items))
+		for i := range page.Items {
+			items[i] = &page.Items[i].UpstreamBackend
+		}
+
+		if err := s.summaries.Batch(ctx, params.Namespace, items, s.aiBackends.ListObservations); err != nil {
+			return repository.AIBackendPage{}, repositoryErrors.Translate(err)
 		}
 	}
 
@@ -187,7 +193,7 @@ func (s *Service) Update(
 
 	updated, err := s.aiBackends.Update(ctx, backend)
 	if err != nil {
-		return repository.AIBackendInfo{}, translateRepositoryError(err)
+		return repository.AIBackendInfo{}, repositoryErrors.Translate(err)
 	}
 
 	return updated, nil
@@ -195,77 +201,5 @@ func (s *Service) Update(
 
 // Delete 删除指定 AIBackend。
 func (s *Service) Delete(ctx context.Context, namespace, name string) error {
-	return translateRepositoryError(s.aiBackends.Delete(ctx, namespace, name))
-}
-
-func (s *Service) enrichSummaries(
-	ctx context.Context,
-	namespace string,
-	items []repository.AIBackendInfo,
-) error {
-	refNames := make([]string, 0, len(items))
-	for _, item := range items {
-		if item.BackendRef.Name != "" {
-			refNames = append(refNames, item.BackendRef.Name)
-		}
-	}
-
-	loaded, err := s.backends.GetByNames(ctx, namespace, refNames)
-	if err != nil {
-		return err
-	}
-
-	for i := range items {
-		item := &items[i]
-		if found, ok := loaded[item.BackendRef.Name]; ok {
-			item.Backend = &found
-		}
-
-		if item.SecurityPolicy == nil {
-			continue
-		}
-
-		summary, err := s.credentialSummary(ctx, namespace, *item)
-		if err != nil {
-			return err
-		}
-
-		item.CredentialSummary = summary
-	}
-
-	return nil
-}
-
-func (s *Service) credentialSummary(
-	ctx context.Context,
-	namespace string,
-	item repository.AIBackendInfo,
-) (*repository.UpstreamCredentialSummary, error) {
-	current, err := s.aiBackends.GetFromAPI(ctx, namespace, item.Name)
-	if errors.Is(err, repository.ErrNotFound) {
-		// 对象已删除而投影尚未更新，保留投影配置并标记为待观测。
-		return upstream.CredentialSummary(ctx, s.credentials, namespace, item.SecurityPolicy, nil, 0, nil)
-	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	return upstream.CredentialSummary(ctx, s.credentials, namespace,
-		item.SecurityPolicy, current.Spec.SecurityPolicy, current.Generation, current.Status.Conditions)
-}
-
-func translateRepositoryError(err error) error {
-	switch {
-	case errors.Is(err, repository.ErrInvalid):
-		return fmt.Errorf("%w: %w", ErrInvalidArgument, err)
-	case errors.Is(err, repository.ErrAlreadyExists):
-		return fmt.Errorf("%w: %w", ErrAlreadyExists, err)
-	case errors.Is(err, repository.ErrNotFound):
-		return fmt.Errorf("%w: %w", ErrNotFound, err)
-	case errors.Is(err, repository.ErrConflict):
-		return fmt.Errorf("%w: %w", ErrConflict, err)
-	default:
-		return err
-	}
+	return repositoryErrors.Translate(s.aiBackends.Delete(ctx, namespace, name))
 }

@@ -1,8 +1,11 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+// @vitest-environment jsdom
+
+import { cleanup, screen, within } from '@testing-library/react';
+import { renderWithQueries } from '../test/renderWithQueries';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { MCPRoute } from '../domain/resources';
 import { ResourceCells } from './ResourceCells';
-import { ResourceDetailDrawer } from './ResourceDetailDrawer';
+import { ResourceDetailDrawer } from './detail/ResourceDetailDrawer';
 
 vi.mock('../components/ResourceName', () => ({
   ResourceName: ({ name }: { name: string }) => <span>{name}</span>,
@@ -23,7 +26,7 @@ const route: MCPRoute = {
 };
 
 it('路由列表按顺序展示全部关联服务及其前缀', () => {
-  render(
+  renderWithQueries(
     <table>
       <tbody>
         <tr>
@@ -57,7 +60,7 @@ it.each([
     [['documentation', 'doc', 'doc__<工具名>']],
   ],
 ] as const)('路由详情展示%s配置', (_mode, backendRefs, expected) => {
-  render(
+  renderWithQueries(
     <ResourceDetailDrawer
       namespace="team-a"
       kind="mcp-routes"

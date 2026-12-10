@@ -2,14 +2,13 @@ package server
 
 import (
 	"net"
-	"net/http"
 	"net/url"
 
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 )
 
-func newHTTP(listener *net.UnixListener) *kratoshttp.Server {
-	return kratoshttp.NewServer(
+func newHTTP(listener net.Listener, options ...kratoshttp.ServerOption) *kratoshttp.Server {
+	base := []kratoshttp.ServerOption{
 		kratoshttp.Network("unix"),
 		kratoshttp.Listener(listener),
 		// 显式提供真实 UDS endpoint，避免框架把 Unix 地址当作 TCP 主机解析。
@@ -19,8 +18,7 @@ func newHTTP(listener *net.UnixListener) *kratoshttp.Server {
 		// 普通 Web 的默认请求期限不适用于 SSE；暂不设置整次请求期限。
 		kratoshttp.Timeout(0),
 		kratoshttp.ErrorEncoder(encodeModelError),
-		// 业务入口只提供已注册的模型和 MCP 路由，不回退到全局诊断路由。
-		kratoshttp.NotFoundHandler(http.NotFoundHandler()),
-		kratoshttp.MethodNotAllowedHandler(http.NotFoundHandler()),
-	)
+	}
+
+	return kratoshttp.NewServer(append(base, options...)...)
 }

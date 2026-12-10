@@ -1,9 +1,9 @@
+import { useRowKeys } from './rowKeys';
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Field, Section } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
-import { ResourcePicker, type CreateResource } from '../../components/ResourcePicker';
-import type { AIBackend, Backend, Endpoint, Spec } from '../../domain/resources';
+import type { Backend, Endpoint, Spec } from '../../domain/resources';
 import {
   applyBaseURLToBackend,
   formatBaseURL,
@@ -18,12 +18,13 @@ export function BackendAdvancedFields({
   value: Spec<Backend>;
   onChange: (value: Spec<Backend>) => void;
 }) {
+  const { keyFor, replace } = useRowKeys();
   const endpoints = value.endpoints ?? [];
   const update = (index: number, changes: Partial<Endpoint>) =>
     onChange({
       ...value,
       endpoints: endpoints.map((item, current) =>
-        current === index ? { ...item, ...changes } : item,
+        current === index ? replace(item, { ...item, ...changes }) : item,
       ),
     });
 
@@ -103,7 +104,7 @@ export function BackendAdvancedFields({
         <span />
       </div>
       {endpoints.map((endpoint, index) => (
-        <div className="endpoint" key={index}>
+        <div className="endpoint" key={keyFor(endpoint)}>
           <input
             aria-label={`服务地址 ${index + 1}`}
             required
@@ -235,57 +236,5 @@ export function BackendFields({
         </div>
       )}
     </Section>
-  );
-}
-
-export function AIBackendFields({
-  namespace,
-  value,
-  onChange,
-  onCreate,
-}: {
-  namespace: string;
-  value: Spec<AIBackend>;
-  onChange: (value: Spec<AIBackend>) => void;
-  onCreate?: CreateResource;
-}) {
-  return (
-    <>
-      <Section title="模型接入">
-        <div className="grid-two">
-          <Field label="接口协议">
-            <div className="readonly-control">OpenAI 兼容</div>
-          </Field>
-          <Field
-            label="API 路径前缀"
-            help="上游接口的路径前缀，例如 /v1 或 /。留空使用 /v1，具体按厂商地址填写。"
-          >
-            <input
-              aria-label="API 路径前缀"
-              value={value.schema?.prefix ?? ''}
-              placeholder="/v1"
-              onChange={(event) =>
-                onChange({
-                  ...value,
-                  schema: { name: 'OpenAI', prefix: event.target.value },
-                })
-              }
-            />
-          </Field>
-        </div>
-      </Section>
-      <Section title="后端连接">
-        <Field label="后端服务" help="选择可复用的后端服务，或在此新建。每个资源独立保存。">
-          <ResourcePicker
-            onCreate={onCreate}
-            namespace={namespace}
-            kind="backends"
-            label="后端服务"
-            value={value.backendRef?.name ?? ''}
-            onChange={(name) => onChange({ ...value, backendRef: { name } })}
-          />
-        </Field>
-      </Section>
-    </>
   );
 }

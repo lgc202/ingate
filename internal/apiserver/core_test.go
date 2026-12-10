@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"k8s.io/apimachinery/pkg/runtime/serializer"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -24,7 +25,8 @@ func TestCoreAPIGroupInfo(t *testing.T) {
 		"configmaps":          &configmapstorage.REST{},
 		"secrets":             &secretstorage.REST{},
 	}
-	info := coreAPIGroupInfo(scheme, storage)
+	codecs := serializer.NewCodecFactory(scheme)
+	info := coreAPIGroupInfo(scheme, codecs, storage)
 	if info.Scheme != scheme {
 		t.Errorf("coreAPIGroupInfo() scheme = %p, want %p", info.Scheme, scheme)
 	}

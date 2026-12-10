@@ -61,7 +61,7 @@ func TestStrategy(t *testing.T) {
 	}
 
 	next := previous.DeepCopy()
-	next.Spec.Schema.Prefix = "compatibility/v1"
+	next.Spec.Schema.Prefix = "/compatibility/v1"
 	next.Status = gatewayapi.AIBackendStatus{}
 	strategy.PrepareForUpdate(ctx, next, previous)
 	if next.Generation != previous.Generation+1 {

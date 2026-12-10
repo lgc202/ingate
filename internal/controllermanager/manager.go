@@ -3,6 +3,7 @@ package controllermanager
 
 import (
 	"fmt"
+	"time"
 
 	"k8s.io/client-go/discovery"
 	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
@@ -11,29 +12,46 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 
-	mysqlstore "github.com/lgc202/ingate/internal/adminapi/repository/mysql"
 	gatewaycontroller "github.com/lgc202/ingate/internal/controllermanager/controller/gateway"
 	namespacecontroller "github.com/lgc202/ingate/internal/controllermanager/controller/namespace"
 	"github.com/lgc202/ingate/internal/controllermanager/controller/namespace/deletion"
 	"github.com/lgc202/ingate/internal/controllermanager/controller/projection"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/envoy"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/xds"
+	mysqlstore "github.com/lgc202/ingate/internal/pkg/projection/mysql"
 )
 
 // Config 保存 Controller Manager 的 API 连接和运行选项。
 type Config struct {
-	RESTConfig      *rest.Config
-	XDSBindAddress  string
-	XDSSecurity     *xds.Security
-	AIIngressSocket string
-	AIEgressSocket  string
-	AccessLogSocket string
-	ManagerOptions  ctrl.Options
+	RESTConfig                 *rest.Config
+	XDSBindAddress             string
+	XDSSecurity                *xds.Security
+	AIIngressSocket            string
+	AIEgressSocket             string
+	AccessLogSocket            string
+	PolicyRLSSocket            string
+	EnvoySystemCABundle        string
+	PolicyRLSConnectTimeout    time.Duration
+	PolicyRLSFailOpenTimeout   time.Duration
+	PolicyRLSFailClosedTimeout time.Duration
+	ManagerOptions             ctrl.Options
 }
 
 // New 创建并配置 Manager，但不启动 Controller 或网络监听。
 func (c *Config) New(store *mysqlstore.Store) (ctrl.Manager, error) {
 	if err := validateAISockets(c.AIIngressSocket, c.AIEgressSocket); err != nil {
+		return nil, err
+	}
+
+	if err := validatePolicyRLSSocket(c.PolicyRLSSocket, c.AIIngressSocket, c.AIEgressSocket, c.AccessLogSocket); err != nil {
+		return nil, err
+	}
+
+	if err := validateAccessLogSocket(c.AccessLogSocket, c.AIIngressSocket, c.AIEgressSocket); err != nil {
+		return nil, err
+	}
+
+	if err := validateEnvoyOptions(c.EnvoySystemCABundle, c.PolicyRLSConnectTimeout, c.PolicyRLSFailOpenTimeout, c.PolicyRLSFailClosedTimeout); err != nil {
 		return nil, err
 	}
 
@@ -46,7 +64,12 @@ func (c *Config) New(store *mysqlstore.Store) (ctrl.Manager, error) {
 		return nil, fmt.Errorf("add health check: %w", err)
 	}
 
-	publisher := xds.NewPublisher(c.AIIngressSocket, c.AIEgressSocket, c.XDSSecurity, envoy.WithAccessLogSocket(c.AccessLogSocket))
+	publisher := xds.NewPublisher(c.AIIngressSocket, c.AIEgressSocket, c.XDSSecurity,
+		envoy.WithAccessLogSocket(c.AccessLogSocket),
+		envoy.WithPolicyRLSSocket(c.PolicyRLSSocket),
+		envoy.WithSystemCABundle(c.EnvoySystemCABundle),
+		envoy.WithPolicyRLSTimeouts(c.PolicyRLSConnectTimeout, c.PolicyRLSFailOpenTimeout, c.PolicyRLSFailClosedTimeout),
+	)
 	xdsServer := xds.NewServer(c.XDSBindAddress, publisher, manager.GetLogger().WithName("xds"))
 	if err := manager.Add(xdsServer); err != nil {
 		return nil, fmt.Errorf("add xDS server: %w", err)

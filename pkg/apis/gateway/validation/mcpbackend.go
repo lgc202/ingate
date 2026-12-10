@@ -16,6 +16,8 @@ func ValidateMCPBackend(backend *gateway.MCPBackend) field.ErrorList {
 		field.NewPath("metadata"),
 	)
 
+	errs = append(errs, validateDisplayName(backend.Spec.DisplayName, field.NewPath("spec", "displayName"))...)
+
 	return append(errs, validateMCPBackendSpec(&backend.Spec, field.NewPath("spec"))...)
 }
 
@@ -38,7 +40,7 @@ func ValidateMCPBackendStatusUpdate(next, previous *gateway.MCPBackend) field.Er
 		field.NewPath("metadata"),
 	)
 
-	return append(errs, validateConditions(next.Status.Conditions, next.Generation)...)
+	return append(errs, validateConditions(next.Status.Conditions, next.Generation, field.NewPath("status", "conditions"))...)
 }
 
 func validateMCPBackendSpec(spec *gateway.MCPBackendSpec, path *field.Path) field.ErrorList {

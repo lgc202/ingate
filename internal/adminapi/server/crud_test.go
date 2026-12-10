@@ -9,13 +9,18 @@ import (
 
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
+	gatewayapi "github.com/lgc202/ingate/pkg/apis/gateway"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
+	"github.com/lgc202/ingate/pkg/apis/gateway/validation"
 	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	clienttesting "k8s.io/client-go/testing"
 )
 
 func TestGatewayCRUDHTTP(t *testing.T) {
@@ -114,7 +119,8 @@ func TestRemovedResourcePathsAreNotRegistered(t *testing.T) {
 	}
 
 	response := requestResource(httpServer, http.MethodPost, "/api/admin/v1/namespaces/team-a/backends/tools:discoverMCPTools", "{}")
-	requireHTTPStatus(t, response, http.StatusNotFound)
+	// The old action spelling matches the Backend item path, which does not accept POST.
+	requireHTTPStatus(t, response, http.StatusMethodNotAllowed)
 
 	if actions := client.Actions(); len(actions) != 0 {
 		t.Errorf("removed paths caused API actions: %v", actions)
@@ -219,9 +225,10 @@ func TestHTTPRouteCRUDHTTP(t *testing.T) {
 
 func TestHTTPRouteWriteRejectsUnsupportedAndConflictingInput(t *testing.T) {
 	for _, tt := range []struct {
-		name   string
-		body   string
-		status int
+		name       string
+		body       string
+		status     int
+		reachesAPI bool
 	}{
 		{
 			name:   "default match",
@@ -234,28 +241,49 @@ func TestHTTPRouteWriteRejectsUnsupportedAndConflictingInput(t *testing.T) {
 			status: http.StatusBadRequest,
 		},
 		{
-			name:   "overlapping parent",
-			body:   `{"displayName":"订单路由","parentRefs":[{"name":"edge"},{"name":"edge","sectionName":"http"}],"rules":[{"backendRefs":[{"name":"backend"}]}]}`,
-			status: http.StatusBadRequest,
+			name:       "overlapping parent",
+			body:       `{"displayName":"订单路由","parentRefs":[{"name":"edge"},{"name":"edge","sectionName":"http"}],"rules":[{"backendRefs":[{"name":"backend"}]}]}`,
+			status:     http.StatusBadRequest,
+			reachesAPI: true,
 		},
 		{
-			name:   "multiple targets",
-			body:   `{"displayName":"订单路由","parentRefs":[{"name":"edge"}],"rules":[{"backendRefs":[{"name":"backend"},{"name":"other"}]}]}`,
-			status: http.StatusBadRequest,
+			name:       "multiple targets",
+			body:       `{"displayName":"订单路由","parentRefs":[{"name":"edge"}],"rules":[{"backendRefs":[{"name":"backend"},{"name":"other"}]}]}`,
+			status:     http.StatusBadRequest,
+			reachesAPI: false,
 		},
 		{
-			name:   "invalid path",
-			body:   `{"displayName":"订单路由","parentRefs":[{"name":"edge"}],"rules":[{"matches":[{"path":{"value":"/api?q=1"}}],"backendRefs":[{"name":"backend"}]}]}`,
-			status: http.StatusBadRequest,
+			name:       "invalid path",
+			body:       `{"displayName":"订单路由","parentRefs":[{"name":"edge"}],"rules":[{"matches":[{"path":{"value":"/api?q=1"}}],"backendRefs":[{"name":"backend"}]}]}`,
+			status:     http.StatusBadRequest,
+			reachesAPI: true,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			httpServer, client := crudTestServer(t, nil)
+			client.PrependReactor("create", "httproutes", func(action clienttesting.Action) (bool, runtime.Object, error) {
+				route := action.(clienttesting.CreateAction).GetObject().(*gatewayv1alpha1.HTTPRoute)
+				gatewayv1alpha1.SetDefaultsHTTPRoute(route)
+
+				var internal gatewayapi.HTTPRoute
+				if err := gatewayv1alpha1.Convert_v1alpha1_HTTPRoute_To_gateway_HTTPRoute(route, &internal, nil); err != nil {
+					return true, nil, err
+				}
+
+				if errs := validation.ValidateHTTPRoute(&internal); len(errs) != 0 {
+					return true, nil, apierrors.NewInvalid(schema.GroupKind{Group: gatewayapi.GroupName, Kind: "HTTPRoute"}, route.Name, errs)
+				}
+
+				return false, nil, nil
+			})
+
 			response := requestResource(httpServer, http.MethodPost, "/api/admin/v1/namespaces/team-a/http-routes", tt.body)
 			requireHTTPStatus(t, response, tt.status)
 			if tt.status != http.StatusOK {
-				if actions := client.Actions(); len(actions) != 0 {
-					t.Errorf("invalid input caused API actions: %v", actions)
+				actions := client.Actions()
+				if (tt.reachesAPI && (len(actions) != 1 || !actions[0].Matches("create", "httproutes"))) ||
+					(!tt.reachesAPI && len(actions) != 0) {
+					t.Errorf("invalid input API actions = %v, want forwarded = %t", actions, tt.reachesAPI)
 				}
 
 				return

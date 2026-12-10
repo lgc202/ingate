@@ -1,6 +1,5 @@
-//go:build unix
+//go:build darwin || dragonfly || freebsd || illumos || linux || netbsd || openbsd
 
-// Package unixsocket 监听由部署侧提供的私有 Unix 域套接字。
 package unixsocket
 
 import (
@@ -9,69 +8,108 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
-// Listen 要求部署先提供运行用户独占的目录，避免 Listen 到 Chmod 之间暴露入口。
-// 不修改已有目录权限，不删除残留文件或 socket；占用时由原生 Bind 返回错误。
-// 部署侧还须保护祖先目录，避免其他用户替换目录；本检查不是文件系统隔离机制。
-func Listen(socket string) (*net.UnixListener, error) {
-	if err := checkDirectory(socket); err != nil {
+// Listen 在持有独占锁时恢复残留 socket 并监听，直到 Listener.Close 释放锁。
+// 部署侧须限制目录及其祖先目录的写权限，只允许受信任的进程替换套接字文件。
+func Listen(socket string) (*Listener, error) {
+	if !filepath.IsAbs(socket) {
+		return nil, errors.New("unix socket path must be absolute")
+	}
+
+	socket = filepath.Clean(socket)
+	if err := checkDirectory(filepath.Dir(socket)); err != nil {
 		return nil, err
 	}
 
-	return listen(socket)
-}
-
-// ListenRecovering 允许独占持有者恢复其私有目录中的残留 socket。
-// 调用方须先持有同一服务实例的锁，并持有该锁直至监听结束。
-func ListenRecovering(socket string) (*net.UnixListener, error) {
-	if err := checkDirectory(socket); err != nil {
+	lock, err := acquireLock(socket + ".lock")
+	if err != nil {
 		return nil, err
+	}
+
+	if err := recoverSocket(socket); err != nil {
+		return nil, errors.Join(err, lock.Close())
 	}
 
 	listener, err := listen(socket)
-	if !errors.Is(err, syscall.EADDRINUSE) {
-		return listener, err
+	if err != nil {
+		return nil, errors.Join(err, lock.Close())
 	}
 
-	info, statErr := os.Lstat(socket)
-	if statErr != nil || info.Mode()&os.ModeSocket == 0 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
-		return nil, err
-	}
-
-	conn, dialErr := net.DialTimeout("unix", socket, 200*time.Millisecond)
-	if dialErr == nil {
-		return nil, errors.Join(err, conn.Close())
-	}
-
-	if !errors.Is(dialErr, syscall.ECONNREFUSED) {
-		return nil, errors.Join(err, fmt.Errorf("inspect existing Unix listener: %w", dialErr))
-	}
-
-	current, statErr := os.Lstat(socket)
-	if statErr != nil || !os.SameFile(info, current) {
-		return nil, err
-	}
-
-	if err := os.Remove(socket); err != nil {
-		return nil, fmt.Errorf("remove stale Unix socket: %w", err)
-	}
-
-	return listen(socket)
+	return &Listener{listener: listener, lock: lock}, nil
 }
 
-func checkDirectory(socket string) error {
-	directory := filepath.Dir(socket)
-	info, err := os.Stat(directory)
+func checkDirectory(directory string) error {
+	info, err := os.Lstat(directory)
 	if err != nil {
 		return fmt.Errorf("inspect Unix socket directory %q: %w", directory, err)
 	}
 
-	stat := info.Sys().(*syscall.Stat_t)
-	if !info.IsDir() || info.Mode().Perm()&0o077 != 0 || int(stat.Uid) != os.Geteuid() {
-		return fmt.Errorf("socket directory %q must be private and owned by the runtime user", directory)
+	if !info.IsDir() {
+		return fmt.Errorf("unix socket parent %q is not a directory", directory)
+	}
+
+	return nil
+}
+
+func acquireLock(path string) (*os.File, error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o660)
+	if err != nil {
+		return nil, fmt.Errorf("open Unix socket instance lock: %w", err)
+	}
+
+	if err := lockFile(file); err != nil {
+		return nil, errors.Join(fmt.Errorf("acquire Unix socket instance lock: %w", err), file.Close())
+	}
+
+	return file, nil
+}
+
+func lockFile(file *os.File) error {
+	conn, err := file.SyscallConn()
+	if err != nil {
+		return err
+	}
+
+	var lockErr error
+	if err := conn.Control(func(fd uintptr) {
+		lockErr = unix.Flock(int(fd), unix.LOCK_EX|unix.LOCK_NB)
+	}); err != nil {
+		return err
+	}
+
+	return lockErr
+}
+
+func recoverSocket(socket string) error {
+	// 先检查路径。部分系统的 bind 会沿着悬空符号链接创建 socket。
+	info, err := os.Lstat(socket)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("inspect Unix socket: %w", err)
+	}
+
+	if info.Mode()&os.ModeSocket == 0 {
+		return fmt.Errorf("unix socket path is occupied: %w", unix.EADDRINUSE)
+	}
+
+	conn, err := net.DialTimeout("unix", socket, 200*time.Millisecond)
+	if err == nil {
+		return errors.Join(fmt.Errorf("unix socket is active: %w", unix.EADDRINUSE), conn.Close())
+	}
+
+	if !errors.Is(err, unix.ECONNREFUSED) {
+		return fmt.Errorf("inspect existing Unix listener: %w", err)
+	}
+
+	if err := os.Remove(socket); err != nil {
+		return fmt.Errorf("remove stale Unix socket: %w", err)
 	}
 
 	return nil
@@ -83,7 +121,7 @@ func listen(socket string) (*net.UnixListener, error) {
 		return nil, fmt.Errorf("listen on Unix socket: %w", err)
 	}
 
-	if err := os.Chmod(socket, 0o600); err != nil {
+	if err := os.Chmod(socket, 0o660); err != nil {
 		return nil, errors.Join(fmt.Errorf("protect Unix socket: %w", err), listener.Close())
 	}
 

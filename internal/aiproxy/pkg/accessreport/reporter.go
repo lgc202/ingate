@@ -34,7 +34,11 @@ type Reporter struct {
 	queue           chan reportEvent
 	stop            chan struct{}
 	done            chan struct{}
+	startOnce       sync.Once
+	closeOnce       sync.Once
 	cancel          context.CancelFunc
+	closeErr        error
+	stopped         atomic.Bool
 	mu              sync.Mutex
 	activeHandlers  int
 	closing         bool
@@ -76,8 +80,11 @@ func New(socket string, logger *slog.Logger) (*Reporter, error) {
 // Start 启动发送协程。HTTP 服务停止接收请求后由 Close 限时排空队列。
 func (r *Reporter) Start(ctx context.Context) {
 	// 组件 Context 取消时 HTTP 仍可能在结束请求，发送协程由 Close 单独取消。
-	ctx, r.cancel = context.WithCancel(context.WithoutCancel(ctx))
-	go r.run(ctx)
+	r.startOnce.Do(func() {
+		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		r.cancel = cancel
+		go r.run(runCtx)
+	})
 }
 
 // Begin 记录尚未生成最终日志的请求。调用方在提交日志后调用 End。
@@ -120,8 +127,16 @@ func (r *Reporter) SkipMissingIdentity() {
 	r.missingIdentity.Add(1)
 }
 
-// Close 在有界时间内排空剩余记录。由持有 Reporter 的组件调用一次。
+// Close stops accepting requests and gives active handlers and the queue separate time budgets.
 func (r *Reporter) Close() error {
+	r.closeOnce.Do(func() { r.closeErr = r.close() })
+
+	return r.closeErr
+}
+
+func (r *Reporter) close() error {
+	// A concurrent Start either publishes its cancel function or becomes a no-op.
+	r.startOnce.Do(func() {})
 	r.mu.Lock()
 	r.closing = true
 	if r.activeHandlers == 0 {
@@ -130,23 +145,29 @@ func (r *Reporter) Close() error {
 
 	r.mu.Unlock()
 
-	// 强制关闭 HTTP 连接时，处理器仍可能正在写入流中断的最终记录。
-	shutdown, cancel := context.WithTimeout(context.Background(), reportTimeout)
-	defer cancel()
+	handlers := time.NewTimer(reportTimeout)
+	defer handlers.Stop()
 	select {
 	case <-r.handlersDone:
-	case <-shutdown.Done():
+	case <-handlers.C:
 		r.logger.Warn("stop waiting for access logs from active requests")
 	}
 
-	r.mu.Lock()
-	close(r.stop)
-	r.mu.Unlock()
+	r.stopped.Store(true)
+	if r.cancel == nil {
+		r.dropped.Add(uint64(len(r.queue)))
+		r.logDropped()
 
+		return r.connection.Close()
+	}
+
+	close(r.stop)
+	drain := time.NewTimer(reportTimeout)
+	defer drain.Stop()
 	defer r.cancel()
 	select {
 	case <-r.done:
-	case <-shutdown.Done():
+	case <-drain.C:
 		r.cancel()
 		<-r.done
 	}
@@ -155,13 +176,9 @@ func (r *Reporter) Close() error {
 }
 
 func (r *Reporter) enqueue(event reportEvent) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	select {
-	case <-r.stop:
+	// The queue stays open so late handlers can safely return after forced shutdown.
+	if r.stopped.Load() {
 		return
-	default:
 	}
 
 	select {
@@ -184,8 +201,8 @@ func (r *Reporter) run(ctx context.Context) {
 		case event := <-r.queue:
 			modelBatch, mcpBatch = r.appendEvent(ctx, event, modelBatch, mcpBatch)
 		case <-ticker.C:
-			modelBatch = r.flushModels(ctx, modelBatch)
-			mcpBatch = r.flushMCP(ctx, mcpBatch)
+			modelBatch = flushBatch(ctx, r, "Model", r.sendModels, modelBatch)
+			mcpBatch = flushBatch(ctx, r, "MCP", r.sendMCP, mcpBatch)
 			r.logDropped()
 		case <-r.stop:
 			r.drain(ctx, modelBatch, mcpBatch)
@@ -203,8 +220,8 @@ func (r *Reporter) drain(ctx context.Context, modelBatch []*alsv1.ModelLog, mcpB
 		case event := <-r.queue:
 			modelBatch, mcpBatch = r.appendEvent(ctx, event, modelBatch, mcpBatch)
 		default:
-			r.flushModels(ctx, modelBatch)
-			r.flushMCP(ctx, mcpBatch)
+			flushBatch(ctx, r, "Model", r.sendModels, modelBatch)
+			flushBatch(ctx, r, "MCP", r.sendMCP, mcpBatch)
 
 			return
 		}
@@ -220,47 +237,42 @@ func (r *Reporter) appendEvent(
 	if event.model != nil {
 		modelBatch = append(modelBatch, event.model)
 		if len(modelBatch) == cap(modelBatch) {
-			modelBatch = r.flushModels(ctx, modelBatch)
+			modelBatch = flushBatch(ctx, r, "Model", r.sendModels, modelBatch)
 		}
 	}
 
 	if event.mcp != nil {
 		mcpBatch = append(mcpBatch, event.mcp)
 		if len(mcpBatch) == cap(mcpBatch) {
-			mcpBatch = r.flushMCP(ctx, mcpBatch)
+			mcpBatch = flushBatch(ctx, r, "MCP", r.sendMCP, mcpBatch)
 		}
 	}
 
 	return modelBatch, mcpBatch
 }
 
-func (r *Reporter) flushModels(ctx context.Context, batch []*alsv1.ModelLog) []*alsv1.ModelLog {
-	if len(batch) == 0 {
-		return batch
-	}
+func (r *Reporter) sendModels(ctx context.Context, batch []*alsv1.ModelLog) error {
+	_, err := r.client.ReportModelLogs(ctx, &alsv1.ReportModelLogsRequest{Logs: batch})
 
-	sendCtx, cancel := context.WithTimeout(ctx, reportTimeout)
-	defer cancel()
-	if _, err := r.client.ReportModelLogs(sendCtx, &alsv1.ReportModelLogsRequest{Logs: batch}); err != nil {
-		r.dropped.Add(uint64(len(batch)))
-		r.logger.Warn("send model access log batch", "code", status.Code(err).String(), "count", len(batch))
-	}
-
-	clear(batch)
-
-	return batch[:0]
+	return err
 }
 
-func (r *Reporter) flushMCP(ctx context.Context, batch []*alsv1.MCPLog) []*alsv1.MCPLog {
+func (r *Reporter) sendMCP(ctx context.Context, batch []*alsv1.MCPLog) error {
+	_, err := r.mcpClient.ReportMCPLogs(ctx, &alsv1.ReportMCPLogsRequest{Logs: batch})
+
+	return err
+}
+
+func flushBatch[T any](ctx context.Context, r *Reporter, kind string, send func(context.Context, []T) error, batch []T) []T {
 	if len(batch) == 0 {
 		return batch
 	}
 
 	sendCtx, cancel := context.WithTimeout(ctx, reportTimeout)
 	defer cancel()
-	if _, err := r.mcpClient.ReportMCPLogs(sendCtx, &alsv1.ReportMCPLogsRequest{Logs: batch}); err != nil {
+	if err := send(sendCtx, batch); err != nil {
 		r.dropped.Add(uint64(len(batch)))
-		r.logger.Warn("send MCP access log batch", "code", status.Code(err).String(), "count", len(batch))
+		r.logger.Warn("send access log batch", "kind", kind, "code", status.Code(err).String(), "count", len(batch))
 	}
 
 	clear(batch)

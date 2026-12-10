@@ -2,18 +2,14 @@
 init_discovery() (
     set -euo pipefail
     umask 077
-    local config_dir=$1 staging_dir=''
-    if ! mkdir "$config_dir/.discovery-init.lock" 2>/dev/null; then
-        echo '无法创建 ADS 初始化锁，请检查目录权限或正在运行的初始化命令。' >&2
-        return 1
-    fi
-    trap 'rm -rf "$staging_dir"; rmdir "$config_dir/.discovery-init.lock"' EXIT
+    local config_dir=$1 staging_dir
     staging_dir=$(mktemp -d "$config_dir/.discovery.XXXXXX")
+    trap 'rm -rf "$staging_dir"' EXIT
 
     # 整组证书成功后才安装；重复初始化保留已有证书，避免改变运行中组件的信任关系。
     if [[ ! -d "$config_dir/discovery" ]]; then
-        mkdir "$staging_dir/certs"
-        cat > "$staging_dir/certs/ca.cnf" <<'EOF'
+        mkdir "$staging_dir/discovery"
+        cat > "$staging_dir/discovery/ca.cnf" <<'EOF'
 [req]
 distinguished_name = subject
 x509_extensions = ca
@@ -26,18 +22,21 @@ keyUsage = critical,keyCertSign,cRLSign
 subjectKeyIdentifier = hash
 EOF
         openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
-            -config "$staging_dir/certs/ca.cnf" -keyout "$staging_dir/certs/ca.key" \
-            -out "$staging_dir/certs/ca.crt" >/dev/null 2>&1
-        issue_discovery_certificate "$staging_dir/certs" controller serverAuth
-        issue_discovery_certificate "$staging_dir/certs" envoy clientAuth
-        issue_discovery_certificate "$staging_dir/certs" ai-proxy clientAuth
-        rm "$staging_dir/certs/ca.cnf"
-        mv "$staging_dir/certs" "$config_dir/discovery"
+            -config "$staging_dir/discovery/ca.cnf" -keyout "$staging_dir/discovery/ca.key" \
+            -out "$staging_dir/discovery/ca.crt" >/dev/null
+        issue_discovery_certificate "$staging_dir/discovery" controller serverAuth
+        issue_discovery_certificate "$staging_dir/discovery" envoy clientAuth
+        issue_discovery_certificate "$staging_dir/discovery" ai-proxy clientAuth
+        rm "$staging_dir/discovery/ca.cnf"
+        # 以父目录为目标，mv 尝试替换同名目录。另一进程已安装时，非空目录不可替换。
+        if ! mv -f "$staging_dir/discovery" "$config_dir/"; then
+            [[ -f "$config_dir/discovery/ca.crt" ]] || return 1
+        fi
     fi
 
     # 只追加开发初始化器拥有的配置段；已有显式配置交给 Controller 严格加载。
-    if ! grep -q '^discovery_security:' "$config_dir/controller-manager.yaml"; then
-        cat "$config_dir/controller-manager.yaml" > "$staging_dir/controller-manager.yaml"
+    cp "$config_dir/controller-manager.yaml" "$staging_dir/controller-manager.yaml"
+    if ! grep -q '^discovery_security:' "$staging_dir/controller-manager.yaml"; then
         cat >> "$staging_dir/controller-manager.yaml" <<'EOF'
 
 discovery_security:
@@ -62,10 +61,10 @@ extendedKeyUsage = $purpose
 subjectAltName = DNS:$role.ingate.internal
 EOF
     openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$role.ingate.internal" \
-        -keyout "$cert_dir/$role/tls.key" -out "$cert_dir/$role/tls.csr" >/dev/null 2>&1
+        -keyout "$cert_dir/$role/tls.key" -out "$cert_dir/$role/tls.csr" >/dev/null
     openssl x509 -req -in "$cert_dir/$role/tls.csr" -CA "$cert_dir/ca.crt" \
         -CAkey "$cert_dir/ca.key" -set_serial "0x$(openssl rand -hex 16)" -days 365 \
-        -extfile "$cert_dir/$role/tls.ext" -out "$cert_dir/$role/tls.crt" >/dev/null 2>&1
+        -extfile "$cert_dir/$role/tls.ext" -out "$cert_dir/$role/tls.crt" >/dev/null
     cp "$cert_dir/ca.crt" "$cert_dir/$role/ca.crt"
     rm "$cert_dir/$role/tls.csr" "$cert_dir/$role/tls.ext"
 }

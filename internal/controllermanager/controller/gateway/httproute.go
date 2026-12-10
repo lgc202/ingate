@@ -48,13 +48,8 @@ func (r *resolution) selectHTTPRoutes(
 		backendsByKey[backend.key] = backend
 	}
 
-	ordered := slices.Clone(routes)
-	slices.SortFunc(ordered, func(a, b *httpRoute) int {
-		return compareMeta(a.ObjectMeta, b.ObjectMeta)
-	})
-
 	used := make(map[client.ObjectKey]bool)
-	for _, route := range ordered {
+	for _, route := range routes {
 		for _, parent := range route.parents {
 			key := client.ObjectKey{Namespace: route.Namespace, Name: parent.Name}
 			state := r.attachHTTPRouteParent(route, parent, gatewaysByKey[key], backendsByKey, used)

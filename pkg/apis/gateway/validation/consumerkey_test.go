@@ -59,6 +59,11 @@ func TestValidateConsumerKey(t *testing.T) {
 			mutate: func(k *gateway.ConsumerKey) { k.OwnerReferences = nil },
 		},
 		{
+			name:   "empty owner UID",
+			mutate: func(k *gateway.ConsumerKey) { k.OwnerReferences[0].UID = "" },
+			field:  "metadata.ownerReferences[0].uid",
+		},
+		{
 			name:   "cross namespace consumer reference",
 			mutate: func(k *gateway.ConsumerKey) { k.Spec.ConsumerName = "other/client-a" },
 			field:  "spec.consumerName",

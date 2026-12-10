@@ -1,26 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, RefreshCw } from 'lucide-react';
-import { errorMessage, request } from '../api/client';
+import { errorMessage } from '../api/client';
+import { getObservabilityStats, type Stats } from '../api/observability';
+import { safeFormatDate } from '../domain/datetime';
+import { formatCount, safeBigInt } from '../domain/numbers';
 import { StatePanel } from '../components/ui';
-import { MCPUsageBreakdown } from './MCPUsageBreakdown';
-import { ModelUsageBreakdown } from './ModelUsageBreakdown';
-
-type Stats = {
-  requestCount?: string;
-  response4xxCount?: string;
-  response5xxCount?: string;
-  averageDurationMs?: number;
-  inputTokens?: string;
-  outputTokens?: string;
-  errorCount?: string;
-  interruptedCount?: string;
-};
-
-type StatsReply = {
-  totals?: Stats;
-  buckets?: { startTime: string; stats?: Stats }[];
-};
+import { UsageBreakdown } from './UsageBreakdown';
 
 type Bucket = { start: number; end: number; stats?: Stats };
 type Overview = {
@@ -66,7 +52,7 @@ export function ObservabilityMetrics({ namespace, view }: { namespace: string; v
   const [failure, setFailure] = useState('');
 
   const daily = range > 1;
-  const endpoint = view === 'mcp' ? 'mcp-usage-stats' : 'access-log-stats';
+  const mcp = view === 'mcp';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -84,13 +70,11 @@ export function ObservabilityMetrics({ namespace, view }: { namespace: string; v
 
     setOverview(undefined);
     setFailure('');
-    void request<StatsReply>(`/namespaces/${encodeURIComponent(namespace)}/${endpoint}?${query}`, {
-      signal: controller.signal,
-    }).then(
+    void getObservabilityStats(namespace, mcp, query, controller.signal).then(
       (reply) => {
         if (controller.signal.aborted) return;
         const stats = new Map(
-          (reply.buckets ?? []).map((bucket) => [Date.parse(bucket.startTime), bucket.stats]),
+          (reply.buckets ?? []).map((bucket) => [Date.parse(bucket.startTime ?? ''), bucket.stats]),
         );
         const buckets: Bucket[] = [];
         let boundary = daily ? start : Math.floor(start / hour) * hour;
@@ -110,20 +94,19 @@ export function ObservabilityMetrics({ namespace, view }: { namespace: string; v
       },
     );
     return () => controller.abort();
-  }, [namespace, endpoint, range, daily, revision]);
+  }, [namespace, mcp, range, daily, revision]);
 
   const refresh = () => setRevision((value) => value + 1);
   const totals = overview?.totals;
-  const requests = BigInt(totals?.requestCount ?? '0');
-  const clientErrors = BigInt(totals?.response4xxCount ?? '0');
-  const serverErrors = BigInt(totals?.response5xxCount ?? '0');
-  const mcpErrors = BigInt(totals?.errorCount ?? '0');
-  const mcpInterrupted = BigInt(totals?.interruptedCount ?? '0');
+  const requests = safeBigInt(totals?.requestCount) ?? 0n;
+  const clientErrors = safeBigInt(totals?.response4xxCount) ?? 0n;
+  const serverErrors = safeBigInt(totals?.response5xxCount) ?? 0n;
+  const mcpErrors = safeBigInt(totals?.errorCount) ?? 0n;
+  const mcpInterrupted = safeBigInt(totals?.interruptedCount) ?? 0n;
   const input = totals?.inputTokens;
   const output = totals?.outputTokens;
   const hasUsage = input !== undefined || output !== undefined;
   const models = view === 'models';
-  const mcp = view === 'mcp';
   const title = models ? '模型用量' : mcp ? 'MCP 用量' : '网关流量';
   const period = overview?.period;
 
@@ -168,11 +151,13 @@ export function ObservabilityMetrics({ namespace, view }: { namespace: string; v
                 <Metric
                   label="总 Token"
                   value={
-                    hasUsage ? number.format(BigInt(input ?? '0') + BigInt(output ?? '0')) : '—'
+                    hasUsage
+                      ? number.format((safeBigInt(input) ?? 0n) + (safeBigInt(output) ?? 0n))
+                      : '—'
                   }
                 />
-                <Metric label="输入 Token" value={formatCount(input)} />
-                <Metric label="输出 Token" value={formatCount(output)} />
+                <Metric label="输入 Token" value={formatCount(number, input)} />
+                <Metric label="输出 Token" value={formatCount(number, output)} />
               </>
             ) : mcp ? (
               <>
@@ -197,11 +182,11 @@ export function ObservabilityMetrics({ namespace, view }: { namespace: string; v
                 <Metric
                   label="平均耗时"
                   value={
-                    totals?.averageDurationMs === undefined
+                    typeof totals?.averageDurationMs !== 'number'
                       ? '—'
                       : number.format(totals.averageDurationMs)
                   }
-                  unit={totals?.averageDurationMs === undefined ? undefined : 'ms'}
+                  unit={typeof totals?.averageDurationMs !== 'number' ? undefined : 'ms'}
                 />
               </>
             )}
@@ -305,15 +290,14 @@ export function ObservabilityMetrics({ namespace, view }: { namespace: string; v
               </aside>
             )}
           </div>
-          {models && (
-            <ModelUsageBreakdown
+          {(models || mcp) && (
+            <UsageBreakdown
+              key={view}
+              mode={mcp ? 'mcp' : 'model'}
               namespace={namespace}
               period={overview?.period}
               refresh={revision}
             />
-          )}
-          {mcp && (
-            <MCPUsageBreakdown namespace={namespace} period={overview?.period} refresh={revision} />
           )}
         </>
       )}
@@ -345,7 +329,7 @@ function Breakdown({ label, tone, value }: { label: string; tone: string; value:
   );
 }
 
-function RequestTrend({
+export function RequestTrend({
   buckets,
   logsStart,
   namespace,
@@ -358,24 +342,26 @@ function RequestTrend({
   view: View;
   daily: boolean;
 }) {
+  if (!buckets.length) return <StatePanel title="这段时间暂无趋势数据" />;
+
   const models = view === 'models';
   const mcp = view === 'mcp';
   const points = buckets.map((bucket) => {
     if (models) {
       return {
         ...bucket,
-        base: Number(bucket.stats?.inputTokens ?? 0),
-        stacked: Number(bucket.stats?.outputTokens ?? 0),
+        base: Number(safeBigInt(bucket.stats?.inputTokens) ?? 0n),
+        stacked: Number(safeBigInt(bucket.stats?.outputTokens) ?? 0n),
       };
     }
 
     if (mcp) {
-      const total = Number(bucket.stats?.requestCount ?? 0);
-      const errors = Number(bucket.stats?.errorCount ?? 0);
+      const total = Number(safeBigInt(bucket.stats?.requestCount) ?? 0n);
+      const errors = Number(safeBigInt(bucket.stats?.errorCount) ?? 0n);
       return { ...bucket, base: Math.max(0, total - errors), stacked: errors };
     }
 
-    return { ...bucket, base: Number(bucket.stats?.requestCount ?? 0), stacked: 0 };
+    return { ...bucket, base: Number(safeBigInt(bucket.stats?.requestCount) ?? 0n), stacked: 0 };
   });
   const peak = Math.max(1, ...points.map((point) => point.base + point.stacked));
   const magnitude = 10 ** Math.floor(Math.log10(peak));
@@ -395,10 +381,10 @@ function RequestTrend({
       <div className="traffic-bars" aria-label={daily ? '每日趋势' : '每小时趋势'}>
         {points.map((point) => {
           const period = daily
-            ? date.format(point.start)
-            : `${dateTime.format(point.start)}–${time.format(point.end)}`;
+            ? safeFormatDate(date, point.start)
+            : `${safeFormatDate(dateTime, point.start)}–${safeFormatDate(time, point.end)}`;
           const amount = models
-            ? `输入 Token ${formatCount(point.stats?.inputTokens, '未上报')}，输出 Token ${formatCount(point.stats?.outputTokens, '未上报')}`
+            ? `输入 Token ${formatCount(number, point.stats?.inputTokens, '未上报')}，输出 Token ${formatCount(number, point.stats?.outputTokens, '未上报')}`
             : mcp
               ? `总调用 ${number.format(point.base + point.stacked)} 次，异常 ${number.format(point.stacked)} 次`
               : `${number.format(point.base)} 次请求`;
@@ -464,11 +450,13 @@ function RequestTrend({
             const index = Math.round(position * (buckets.length - 1));
             return (
               <span key={position} style={{ gridColumn: index + 1 }}>
-                {date.format(buckets[index].start)}
+                {safeFormatDate(date, buckets[index].start)}
               </span>
             );
           }
-          return <span key={position}>{time.format(first + (last - first) * position)}</span>;
+          return (
+            <span key={position}>{safeFormatDate(time, first + (last - first) * position)}</span>
+          );
         })}
       </div>
     </div>
@@ -489,8 +477,4 @@ function requestLogSearch(namespace: string, start: number, end: number, view: V
 
 function calendarDay(now: Date, offset: number): number {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset).valueOf();
-}
-
-function formatCount(value: string | undefined, absent = '—'): string {
-  return value === undefined ? absent : number.format(BigInt(value));
 }

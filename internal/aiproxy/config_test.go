@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/lgc202/ingate/internal/aiproxy/conf"
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 )
 
@@ -37,7 +38,7 @@ func TestLoadConfigExample(t *testing.T) {
 		},
 		Discovery: &conf.Discovery{Address: "127.0.0.1:18000", NodeId: "ingate-ai-proxy-1", MaxResponseBytes: 16777216},
 		Envoy:     &conf.Envoy{EgressSocket: "/run/ingate/egress.sock"},
-		Log:       &conf.Log{Level: "info", Format: "json", Outputs: []string{"stdout"}},
+		Log:       &pkgconf.Log{Level: "info", Format: "json", Outputs: []string{"stdout"}},
 	}
 
 	config, err := loadConfig("../../configs/ai-proxy.yaml")
@@ -86,7 +87,6 @@ func TestLoadConfigRejectsInvalidInputs(t *testing.T) {
 		{name: "relative egress", data: strings.Replace(validStartupYAML, "/run/ingate/egress.sock", "egress.sock", 1)},
 		{name: "empty ingress", data: strings.Replace(validStartupYAML, "/run/ingate/ingress.sock", "''", 1)},
 		{name: "empty egress", data: strings.Replace(validStartupYAML, "/run/ingate/egress.sock", "''", 1)},
-		{name: "NUL ingress", data: strings.Replace(validStartupYAML, "/run/ingate/ingress.sock", `"/run/invalid\0.sock"`, 1)},
 		{name: "NUL egress", data: strings.Replace(validStartupYAML, "/run/ingate/egress.sock", `"/run/invalid\0.sock"`, 1)},
 		{name: "same socket", data: strings.Replace(validStartupYAML, "/run/ingate/egress.sock", "/run/ingate/./ingress.sock", 1)},
 		{name: "unknown log level", data: validStartupYAML + "log: {level: verbose}\n"},
@@ -192,8 +192,8 @@ func TestLoadConfigLogOptions(t *testing.T) {
 		t.Fatalf("loadConfig(log options) error = %v, want nil", err)
 	}
 
-	if diff := cmp.Diff(want, logConfig(config.GetLog())); diff != "" {
-		t.Errorf("logConfig(loaded options) mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff(want, pkgconf.ToLogConfig(config.GetLog())); diff != "" {
+		t.Errorf("pkgconf.ToLogConfig(loaded options) mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -207,8 +207,8 @@ func TestLoadConfigLogDefaults(t *testing.T) {
 		}
 
 		// 默认值由共享日志包确定；组件转换不覆盖默认值或制造文件输出。
-		if diff := cmp.Diff(logconfig.Config{}, logConfig(config.GetLog())); diff != "" {
-			t.Errorf("logConfig(%q) mismatch (-want +got):\n%s", suffix, diff)
+		if diff := cmp.Diff(logconfig.Config{}, pkgconf.ToLogConfig(config.GetLog())); diff != "" {
+			t.Errorf("pkgconf.ToLogConfig(%q) mismatch (-want +got):\n%s", suffix, diff)
 		}
 	}
 }

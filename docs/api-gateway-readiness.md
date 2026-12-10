@@ -31,7 +31,7 @@ Gateway 定义 HTTP Listener；HTTPRoute 通过 parentRefs 绑定入口，通过
 
 Admin API 按 Handler → Service → Repository 处理请求。创建、更新、删除写入 Ingate API Server；读取和列表来自 Controller 异步维护的 MySQL 查询模型。刚写入的资源可能暂时读不到，更新令牌可能滞后，不能据此认为写入失败；现有契约不承诺读后立即一致。
 
-Gateway Controller 从 krt 编译集合读取六类资源的派生结果；共享入口冲突集中裁决，三类 Route 按父引用和入口索引聚合，网络与匹配转换按对象复用。发布仍汇总完整候选并核对结果是否收敛，再更新 Gateway 的 `Accepted` 和 HTTPRoute 的逐父引用 Conditions。不同集合没有跨资源事务；后续事件驱动再次收敛。
+Gateway Controller 使用 Informer 投影的一致快照，集中裁决入口冲突和同空间引用。拓扑编译产出 Envoy 和 AI Proxy 的 IR。Backend 内容变化只更新已引用的 Cluster IR，ConsumerKey 变化只更新 AI 密钥资源。状态回写带 UID 和 generation 核对。缓存安装、代理 ACK 和实际转发分别验证。
 
 ADS 是 Envoy 接收多个 xDS 资源类型的 gRPC 服务。当前使用 Delta ADS，不保留 SotW RPC；按 Envoy 的 `node.cluster=ingate-shared-data-plane` 获取同一配置组。LDS 描述 Listener，RDS 描述路由，CDS 描述后端 Cluster，EDS 描述端点分配。发布 Cache、Envoy ACK 和请求成功需要分别验证。
 
@@ -78,7 +78,7 @@ RDS/EDS 沿用资源中的 ADS 引用，不另建发现流。协议依据：[Env
 - [资源类型](../pkg/apis/gateway/v1alpha1/types.go)、[HTTPRoute](../pkg/apis/gateway/v1alpha1/httproute.go)、[Backend](../pkg/apis/gateway/v1alpha1/backend.go)、[AIBackend](../pkg/apis/gateway/v1alpha1/aibackend.go)、[ModelRoute](../pkg/apis/gateway/v1alpha1/modelroute.go)、[MCPRoute](../pkg/apis/gateway/v1alpha1/mcproute.go)、[存储注册](../internal/apiserver/registry/gateway/storage.go)。注册映射包含这六类资源及其 Status，没有 Secret、Pod、Lease 或运行时快照。
 - [Gateway Reconciler](../internal/controllermanager/controller/gateway/controller.go) 的 `Reconcile` 与 `SetupWithManager`；[Gateway 裁决测试](../internal/controllermanager/controller/gateway/gateway_test.go)、[编译测试](../internal/controllermanager/controller/gateway/compile_test.go)、[HTTPRoute 裁决及状态测试](../internal/controllermanager/controller/gateway/httproute_test.go)。
 - [Envoy 资源构建](../internal/controllermanager/dataplane/envoy/resources.go)、[发布器](../internal/controllermanager/dataplane/envoy/publisher.go)、[服务](../internal/controllermanager/dataplane/xds/server.go)、[ADS 测试](../internal/controllermanager/dataplane/xds/server_test.go)、[反馈回调](../internal/controllermanager/dataplane/xds/callbacks.go)与[回调测试](../internal/controllermanager/dataplane/xds/callbacks_test.go)。
-- [投影测试](../internal/controllermanager/controller/projection/projection_test.go)、[MySQL 资源测试](../internal/adminapi/repository/mysql/resource_test.go)、[管理 HTTP 测试](../internal/adminapi/server/server_test.go)、[管理鉴权实现](../internal/adminapi/middleware/authentication.go)。
+- [投影测试](../internal/controllermanager/controller/projection/projection_test.go)、[MySQL 资源测试](../internal/pkg/projection/mysql/resource_test.go)、[管理 HTTP 测试](../internal/adminapi/server/server_test.go)、[管理鉴权实现](../internal/adminapi/middleware/authentication.go)。
 - [Makefile](../Makefile)、[CI](../.github/workflows/go.yml)、[历史审查记录](refactoring-review.md)。
 
 ## 开发与后续验收需要保留的边界
@@ -111,7 +111,7 @@ ModelRoute 只追加已确认的父引用、rules/matches/headers、单个 AIBac
 
 ### AIBackend 管理与查询投影的本轮证据
 
-[AIBackendService](../api/admin/v1/aibackend.proto) 接入现有 Admin HTTP/gRPC、Session 中间件及 Handler → Service → Repository；创建生成稳定 name，展示名称允许重复，PUT 按 version 替换 spec 并保留 metadata/status。[MySQL 查询模型](../internal/adminapi/repository/mysql/aibackend.go)使用单表 aibackends，仅主键及 name 唯一索引，没有外键、position 或展示名称前缀字段。写入返回 API Server 保存结果；Get/List 仅查询投影，保持异步一致性，不加 API Server 回退。
+[AIBackendService](../api/admin/v1/aibackend.proto) 接入现有 Admin HTTP/gRPC、Session 中间件及 Handler → Service → Repository；创建生成稳定 name，展示名称允许重复，PUT 按 version 替换 spec 并保留 metadata/status。[MySQL 查询模型](../internal/pkg/projection/mysql/aibackend.go)使用单表 aibackends，仅主键及 name 唯一索引，没有外键、position 或展示名称前缀字段。写入返回 API Server 保存结果；Get/List 仅查询投影，保持异步一致性，不加 API Server 回退。
 
 [管理接口测试](../internal/adminapi/server/aibackend_test.go)覆盖原生 HTTP 客户端的实际请求往返和 bufconn gRPC、默认值与保存版本返回、完整 PUT、陈旧版本拒绝、重复展示名称、非法参数、标准错误映射及内部错误脱敏。五个入口的拒绝中间件断言验证管理链路注册，不能代替真实 RequireSession；后者沿用已有独立回归测试。查询测试断言零 API Server 调用，验证读取来源。SQL 测试覆盖字段清空、引用变更、失败回滚、字面包含匹配、分页及不匹配结果；Count/Rows 在同一个只读 Repeatable Read 事务中。
 
@@ -123,7 +123,7 @@ ModelRoute 只追加已确认的父引用、rules/matches/headers、单个 AIBac
 
 ### ModelRoute 管理与查询投影的本轮证据
 
-[管理协议](../api/admin/v1/modelroute.proto)、现有认证链、Handler → Service → Repository、[单表查询模型](../internal/adminapi/repository/mysql/modelroute.go)与 [Manager 投影](../internal/controllermanager/controller/projection/modelroute.go)已接通。后台生成 name，展示名称可重复，完整 PUT 按 version 更新 spec 并保留 metadata/status。查询支持展示名称字面包含、Gateway 声明引用和分页，默认 50、上限 200；Get/List 仅使用异步 MySQL 模型。parents/rules JSON 保留规则顺序、Header 原值、模型覆盖和 catch-all；没有运行时模型匹配或 Header 提取。
+[管理协议](../api/admin/v1/modelroute.proto)、现有认证链、Handler → Service → Repository、[单表查询模型](../internal/pkg/projection/mysql/modelroute.go)与 [Manager 投影](../internal/controllermanager/controller/projection/modelroute.go)已接通。后台生成 name，展示名称可重复，完整 PUT 按 version 更新 spec 并保留 metadata/status。查询支持展示名称字面包含、Gateway 声明引用和分页，默认 50、上限 200；Get/List 仅使用异步 MySQL 模型。parents/rules JSON 保留规则顺序、Header 原值、模型覆盖和 catch-all；没有运行时模型匹配或 Header 提取。
 
 管理测试使用真实本地 HTTP 往返和 bufconn gRPC，后端为 fake Client/sqlmock：覆盖 API 保存后的默认值与版本、完整 PUT 清空配置、陈旧版本、重复展示名、非法 Header/正则/空模型、拒绝认证及错误脱敏。Repository 另验证预读之后的 API 更新竞争仍返回冲突并保留原因链，读取视图不与源对象共享切片。SQL 测试覆盖 JSON 顺序、坏 JSON 不返回部分结果、更新清空、失败回滚、组合筛选与不匹配结果；只读 Repeatable Read 事务选项有断言。五个入口的拒绝中间件测试只证明注册到管理链，真实 RequireSession 沿用已有独立回归测试。
 
@@ -133,7 +133,7 @@ ModelRoute 纳入既有投影恢复契约，覆盖创建/更新/删除、status-
 
 ### MCPRoute 管理与查询投影的本轮证据
 
-[管理协议](../api/admin/v1/mcproute.proto)、现有认证链、Handler → Service → Repository、[单表查询模型](../internal/adminapi/repository/mysql/mcproute.go)与 [Manager 投影](../internal/controllermanager/controller/projection/mcproute.go)已实现。后台生成 name，展示名称可重复；完整 PUT 按 version 替换 spec，保留 metadata/status。protobuf optional 保留路径省略与显式空值的区别，默认值来自 API Server；完整 PUT 省略两端路径会重置 /mcp。查询只有稳定 name、展示名称字面包含、Gateway 声明引用及分页，Get/List 不回退 API Server。mcproutes 仅父引用用 JSON，单后端标识与路径用普通列；00002 当前共八张资源查询表，尚未运行实库迁移。
+[管理协议](../api/admin/v1/mcproute.proto)、现有认证链、Handler → Service → Repository、[单表查询模型](../internal/pkg/projection/mysql/mcproute.go)与 [Manager 投影](../internal/controllermanager/controller/projection/mcproute.go)已实现。后台生成 name，展示名称可重复；完整 PUT 按 version 替换 spec，保留 metadata/status。protobuf optional 保留路径省略与显式空值的区别，默认值来自 API Server；完整 PUT 省略两端路径会重置 /mcp。查询只有稳定 name、展示名称字面包含、Gateway 声明引用及分页，Get/List 不回退 API Server。mcproutes 仅父引用用 JSON，单后端标识与路径用普通列；00002 当前共八张资源查询表，尚未运行实库迁移。
 
 [管理测试](../internal/adminapi/server/mcproute_test.go)使用本机 HTTP 往返及 bufconn gRPC，后端为 fake Client/sqlmock，覆盖两端独立默认、显式路径/编码/Unicode/尾斜杠、1024 字符上限及超限/显式空值、完整 PUT 重置、陈旧版本、重复展示名、参数拒绝、标准错误转换和内部错误脱敏。五个入口的拒绝中间件断言验证注册，真实 RequireSession 沿用既有独立回归测试。Repository 验证预读后的 API 更新竞争仍保留冲突原因链，返回数据不共享源对象的路径指针与引用切片。SQL 测试核对完整字段、坏 JSON 不返回部分结果、未找到原因、配置替换与清空、失败回滚、组合筛选 SQL 和不匹配分页；只读 Repeatable Read 事务选项有断言，但不证明实库筛选与隔离效果。
 

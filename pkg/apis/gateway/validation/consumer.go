@@ -2,15 +2,12 @@ package validation
 
 import (
 	"strings"
-	"unicode/utf8"
 
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
-
-const maxConsumerDisplayNameLen = 128
 
 // ValidateConsumer 校验调用方的资源标识和展示名称。
 func ValidateConsumer(consumer *gateway.Consumer) field.ErrorList {
@@ -21,8 +18,8 @@ func ValidateConsumer(consumer *gateway.Consumer) field.ErrorList {
 	path := field.NewPath("spec", "displayName")
 	if strings.TrimSpace(name) == "" {
 		errs = append(errs, field.Required(path, "a display name is required"))
-	} else if utf8.RuneCountInString(name) > maxConsumerDisplayNameLen {
-		errs = append(errs, field.TooLong(path, name, maxConsumerDisplayNameLen))
+	} else {
+		errs = append(errs, validateDisplayName(name, path)...)
 	}
 
 	return errs

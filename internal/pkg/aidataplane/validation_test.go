@@ -15,6 +15,24 @@ func TestValidateInvalidConfig(t *testing.T) {
 		change func(*Config)
 	}{
 		{
+			name:   "scoped IPv6 backend",
+			change: func(c *Config) { c.NetworkBackends[0].Endpoints[0].Address = "fe80::1%en0" },
+		},
+		{
+			name: "equivalent IPv6 backend addresses",
+			change: func(c *Config) {
+				backend := &c.NetworkBackends[0]
+				backend.Endpoints[0].Address = "2001:db8::1"
+				alias := backend.Endpoints[0]
+				alias.Address = "2001:0db8:0:0:0:0:0:1"
+				backend.Endpoints = append(backend.Endpoints, alias)
+			},
+		},
+		{
+			name:   "IPv4 host",
+			change: func(c *Config) { c.Listeners[0].Hosts[0].Hostname = new("192.0.2.1") },
+		},
+		{
 			name: "format",
 			change: func(c *Config) {
 				c.FormatVersion = "v2"

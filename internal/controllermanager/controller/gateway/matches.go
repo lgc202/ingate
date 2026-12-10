@@ -12,6 +12,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
+	gatewayapi "github.com/lgc202/ingate/pkg/apis/gateway"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -52,6 +53,24 @@ type mcpRoute struct {
 
 func compileHTTPRoute(route *gatewayv1alpha1.HTTPRoute) *httpRoute {
 	compiled := &httpRoute{ObjectMeta: projectResourceMeta(route), parents: slices.Clone(route.Spec.ParentRefs)}
+	var rateLimit *dataplane.RouteRateLimit
+	if config := route.Spec.RateLimit; config != nil {
+		rules := make([]gatewayapi.RateLimitRule, len(config.Rules))
+		for i, rule := range config.Rules {
+			rules[i] = gatewayapi.RateLimitRule{
+				Name: rule.Name, Metric: gatewayapi.RateLimitMetric(rule.Metric),
+				Window: gatewayapi.RateLimitWindow(rule.Window), Limit: rule.Limit,
+			}
+		}
+
+		rateLimit = &dataplane.RouteRateLimit{
+			Namespace: route.Namespace, Name: route.Name,
+			RouteRateLimitConfig: gatewayapi.RouteRateLimitConfig{
+				FailureMode: gatewayapi.RateLimitFailureMode(config.FailureMode), Rules: rules,
+			},
+		}
+	}
+
 	for i, rule := range route.Spec.Rules {
 		matches := rule.Matches
 		if len(matches) == 0 {
@@ -62,9 +81,10 @@ func compileHTTPRoute(route *gatewayv1alpha1.HTTPRoute) *httpRoute {
 		for j, match := range matches {
 			matched := defaultHTTPRoutePath(match.Path)
 			result.matches = append(result.matches, dataplane.Route{
-				Name:     fmt.Sprintf("%s/rule/%d/match/%d", path.Join(route.Namespace, route.Name), i, j),
-				PathType: dataplane.PathMatchType(matched.Type),
-				Path:     matched.Value,
+				Name:      fmt.Sprintf("%s/rule/%d/match/%d", path.Join(route.Namespace, route.Name), i, j),
+				PathType:  dataplane.PathMatchType(matched.Type),
+				Path:      matched.Value,
+				RateLimit: rateLimit,
 			})
 		}
 

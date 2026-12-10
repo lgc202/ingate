@@ -8,7 +8,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
-	"github.com/lgc202/ingate/internal/adminapi/repository/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -66,8 +66,17 @@ func TestMCPRouteToMySQLPreservesConfig(t *testing.T) {
 		t.Fatalf("mcpRouteToMySQL(config) mismatch (-want +got):\n%s", diff)
 	}
 
-	got.BackendRefs[0].Tools[0] = "other-tool"
 	if diff := cmp.Diff(unchanged, route); diff != "" {
-		t.Errorf("mcpRouteToMySQL or mutating the projection changed the API object (-want +got):\n%s", diff)
+		t.Errorf("mcpRouteToMySQL changed the API object (-want +got):\n%s", diff)
+	}
+}
+
+func TestMCPRouteProjectionDefaultsOmittedPath(t *testing.T) {
+	route := &gatewayv1alpha1.MCPRoute{}
+
+	got := mcpRouteToMySQL(route)
+
+	if got.Path != "/mcp" || route.Spec.Path != nil {
+		t.Errorf("mcpRouteToMySQL(omitted path) path = %q, input path = %v, want /mcp and nil", got.Path, route.Spec.Path)
 	}
 }

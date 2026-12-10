@@ -16,7 +16,7 @@ const defaultNamespacePageSize = 50
 
 // NamespaceHandler 适配原生 Namespace 的 HTTP 和 gRPC 协议入口。
 type NamespaceHandler struct {
-	adminv1.UnsafeNamespaceServiceServer
+	adminv1.UnimplementedNamespaceServiceServer
 	service *namespaceservice.Service
 }
 

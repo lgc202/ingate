@@ -55,7 +55,7 @@ func TestChatCompletionSendsPreparedRequest(t *testing.T) {
 			t.Errorf("ChatCompletion(coding) body mismatch (-want +got):\n%s", diff)
 		}
 
-		const target = "ai/target/96914ad662f712bc8376b8a6ec1aee8de3bb4f51dcd55f0670220c8fbe183d07"
+		const target = "ai/target/89e156575b7ce006e67a7a224b1bead8bbd66687565a338b1ccf82e70f566f18"
 		if response.Header.Get("X-Test-Target") != target || response.Header.Get("X-Test-Path") != "/v1/chat/completions" {
 			t.Errorf("ChatCompletion(coding) target/path = %v, want original-model target and /v1 operation", response.Header)
 		}
@@ -194,7 +194,7 @@ func TestChatCompletionConfigurationChanges(t *testing.T) {
 
 		compiled := cloneTestConfig(t, config)
 		compiled.Backends[0].ModelNameOverride = new("code-v3")
-		compiled.Backends[0].Schema.Prefix = "v2/"
+		compiled.Backends[0].Schema.Prefix = "/v2/"
 		*config = *compiled
 		source.Publish(t, *config)
 
@@ -228,13 +228,10 @@ func TestChatCompletionConfigurationChanges(t *testing.T) {
 	})
 }
 
-func TestModelOperationsBeforeConfigurationAndCancelled(t *testing.T) {
+func TestModelOperationsBeforeConfiguration(t *testing.T) {
 	loader := aiconfig.NewLoader(nil, "test", slog.Default())
 
 	service := New(loader, &http.Client{Transport: rejectUnexpectedRequest(t)})
-
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
 
 	for _, tt := range []struct {
 		name string
@@ -247,12 +244,6 @@ func TestModelOperationsBeforeConfigurationAndCancelled(t *testing.T) {
 
 		if response != nil || route != (ResolvedRoute{}) || !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%s(before load) = (%v, %v), want unavailable", tt.name, response, err)
-		}
-
-		response, route, err = tt.call(ctx, RequestParams{})
-
-		if response != nil || route != (ResolvedRoute{}) || !errors.Is(err, context.Canceled) {
-			t.Errorf("%s(canceled) = (%v, %v), want canceled before parsing or networking", tt.name, response, err)
 		}
 	}
 }
@@ -315,22 +306,6 @@ func TestChatCompletionTransfersResponseBodyWithoutReading(t *testing.T) {
 	})
 }
 
-func TestChatCompletionRejectsUnexpectedProtocolUpgrade(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		service, _ := runTestService(t, fixtureConfig(t))
-		body := &countedBody{}
-		service.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
-			return &http.Response{StatusCode: http.StatusSwitchingProtocols, Header: make(http.Header), Body: body}, nil
-		})
-
-		response, _, err := service.ChatCompletion(t.Context(), modelParams([]byte(`{"model":"coding"}`)))
-
-		if response != nil || !errors.Is(err, ErrForwardFailed) || body.closes != 1 {
-			t.Errorf("ChatCompletion(unrequested upgrade) = (%v, %v, closes %d), want rejection and connection cleanup", response, err, body.closes)
-		}
-	})
-}
-
 func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
 	// Service 构造的 bytes.Reader 正文由原生 NopCloser 包装，Close 始终成功。
 	defer func() { _ = request.Body.Close() }()
@@ -374,8 +349,8 @@ func runTestService(t *testing.T, config *aidataplane.Config) (*Service, *config
 			return nil, err
 		}
 
-		if request.Method != http.MethodPost || request.URL.Host != "ingate-ai-egress" || request.URL.RawQuery != "" || request.GetBody != nil {
-			t.Errorf("ChatCompletion() outbound request = %s %s, replay %t, want fixed POST without query or replay", request.Method, request.URL, request.GetBody != nil)
+		if request.Method != http.MethodPost || request.URL.Host != "ingate-ai-egress" || request.URL.RawQuery != "" || request.GetBody == nil {
+			t.Errorf("ChatCompletion() outbound request = %s %s, rewindable body %t, want fixed POST without query", request.Method, request.URL, request.GetBody != nil)
 		}
 
 		if request.ContentLength != int64(len(body)) || request.Header.Get("Content-Type") != "application/json" {

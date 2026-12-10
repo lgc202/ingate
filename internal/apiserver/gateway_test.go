@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"k8s.io/apimachinery/pkg/runtime/serializer"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -24,7 +25,8 @@ func TestGatewayAPIGroupInfo(t *testing.T) {
 		"gateways/status": statusREST,
 	}
 
-	info := gatewayAPIGroupInfo(scheme, storage)
+	codecs := serializer.NewCodecFactory(scheme)
+	info := gatewayAPIGroupInfo(scheme, codecs, storage)
 	mediaTypes := info.NegotiatedSerializer.SupportedMediaTypes()
 	if _, ok := runtime.SerializerInfoForMediaType(mediaTypes, runtime.ContentTypeProtobuf); ok {
 		t.Error("Gateway SupportedMediaTypes() contains Protobuf, want unsupported business encoding excluded")
@@ -36,7 +38,7 @@ func TestGatewayAPIGroupInfo(t *testing.T) {
 		}
 	}
 
-	coreMediaTypes := coreAPIGroupInfo(scheme, nil).NegotiatedSerializer.SupportedMediaTypes()
+	coreMediaTypes := coreAPIGroupInfo(scheme, codecs, nil).NegotiatedSerializer.SupportedMediaTypes()
 	if _, ok := runtime.SerializerInfoForMediaType(coreMediaTypes, runtime.ContentTypeProtobuf); !ok {
 		t.Error("core SupportedMediaTypes() lacks Protobuf, want native encoding retained")
 	}

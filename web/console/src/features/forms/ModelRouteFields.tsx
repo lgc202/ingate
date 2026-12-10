@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRowKeys } from './rowKeys';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import {
   discoverAIBackendModels,
@@ -37,11 +38,13 @@ export function ModelRouteFields({
   onChange: (value: Spec<ModelRoute>) => void;
   onCreate?: CreateResource;
 }) {
+  const { keyFor, replace } = useRowKeys();
   const [rows, setRows] = useState<FlatModelRow[]>(() => rulesToModelRows(value.rules ?? []));
   const [discoveries, setDiscoveries] = useState<Record<string, DiscoveryState>>({});
   const [routes, setRoutes] = useState<ModelRoute[]>([]);
   const [routeCheckFailed, setRouteCheckFailed] = useState(false);
   const requestedBackends = useRef(new Set<string>());
+  const discoveryRequests = useRef(new Map<string, AbortController>());
   const draft = { ...value, namespace, name: savedRoute?.name };
   const conflicts = findModelRouteConflicts(draft, routes);
 
@@ -68,23 +71,29 @@ export function ModelRouteFields({
   };
 
   const updateRow = (index: number, patch: Partial<FlatModelRow>) => {
-    commitRows(rows.map((row, current) => (current === index ? { ...row, ...patch } : row)));
+    commitRows(
+      rows.map((row, current) => (current === index ? replace(row, { ...row, ...patch }) : row)),
+    );
   };
 
   const discover = async (backendName: string) => {
-    if (!backendName) return;
+    if (!backendName || discoveryRequests.current.has(backendName)) return;
     requestedBackends.current.add(backendName);
+    const controller = new AbortController();
+    discoveryRequests.current.set(backendName, controller);
     setDiscoveries((prev) => ({
       ...prev,
       [backendName]: { ...prev[backendName], loading: true, error: undefined },
     }));
     try {
-      const models = await discoverAIBackendModels(namespace, backendName);
+      const models = await discoverAIBackendModels(namespace, backendName, controller.signal);
+      if (controller.signal.aborted) return;
       setDiscoveries((prev) => ({
         ...prev,
         [backendName]: { loading: false, models },
       }));
     } catch (cause) {
+      if (controller.signal.aborted) return;
       setDiscoveries((prev) => ({
         ...prev,
         [backendName]: {
@@ -93,17 +102,29 @@ export function ModelRouteFields({
           error: errorMessage(cause),
         },
       }));
+    } finally {
+      if (discoveryRequests.current.get(backendName) === controller) {
+        discoveryRequests.current.delete(backendName);
+      }
     }
   };
 
+  const discoverIfNew = useEffectEvent((name: string) => {
+    if (!requestedBackends.current.has(name)) void discover(name);
+  });
   const backendKey = [...new Set(rows.map((row) => row.backendName).filter(Boolean))].join(',');
   useEffect(() => {
-    for (const name of backendKey.split(',').filter(Boolean)) {
-      if (!requestedBackends.current.has(name)) {
-        void discover(name);
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setDiscoveries({});
+    const requests = discoveryRequests.current;
+    const requested = requestedBackends.current;
+    return () => {
+      for (const controller of requests.values()) controller.abort();
+      requests.clear();
+      requested.clear();
+    };
+  }, [namespace]);
+  useEffect(() => {
+    for (const name of backendKey.split(',').filter(Boolean)) discoverIfNew(name);
   }, [namespace, backendKey]);
 
   return (
@@ -170,7 +191,7 @@ export function ModelRouteFields({
             const discoveredModels = discovery?.models ?? [];
 
             return (
-              <div className="model-table-row" key={index}>
+              <div className="model-table-row" key={keyFor(row)}>
                 <ModelCombobox
                   label={`对外模型名 ${index + 1}`}
                   value={row.clientModel}

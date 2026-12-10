@@ -7,6 +7,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/structured-merge-diff/v6/fieldpath"
 
 	gatewayapi "github.com/lgc202/ingate/pkg/apis/gateway"
@@ -67,6 +68,46 @@ func TestStrategy(t *testing.T) {
 
 	if diff := cmp.Diff(previous.Status, next.Status); diff != "" {
 		t.Errorf("PrepareForUpdate(spec changed) status mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestRateLimitStrategy(t *testing.T) {
+	strategy := NewStrategy(runtime.NewScheme())
+	ctx := t.Context()
+	route := testHTTPRoute()
+	route.Spec.RateLimit = &gatewayapi.RouteRateLimitConfig{
+		FailureMode: gatewayapi.RateLimitFailureModeFailOpen,
+		Rules: []gatewayapi.RateLimitRule{
+			{Name: "rps", Metric: gatewayapi.RateLimitMetricRequests, Window: gatewayapi.RateLimitWindowSecond, Limit: 10},
+		},
+	}
+
+	strategy.PrepareForCreate(ctx, route)
+	if errs := strategy.Validate(ctx, route); len(errs) != 0 {
+		t.Fatalf("Validate(HTTPRoute with rate limit) errors = %v, want none", errs)
+	}
+
+	route.ResourceVersion = "1"
+	invalid := route.DeepCopy()
+	invalid.Spec.RateLimit.Rules[0].Metric = gatewayapi.RateLimitMetricTokens
+
+	strategy.PrepareForUpdate(ctx, invalid, route)
+	if errs := strategy.ValidateUpdate(ctx, invalid, route); len(errs) != 1 ||
+		errs[0].Field != "spec.rateLimit.rules[0].metric" || errs[0].Type != field.ErrorTypeNotSupported {
+		t.Errorf("ValidateUpdate(Tokens) errors = %v, want NotSupported at spec.rateLimit.rules[0].metric", errs)
+	}
+
+	cleared := route.DeepCopy()
+	cleared.Spec.RateLimit = nil
+
+	strategy.PrepareForUpdate(ctx, cleared, route)
+	if errs := strategy.ValidateUpdate(ctx, cleared, route); len(errs) != 0 {
+		t.Errorf("ValidateUpdate(cleared rate limit) errors = %v, want none", errs)
+	}
+
+	if cleared.Spec.RateLimit != nil || cleared.Generation != route.Generation+1 {
+		t.Errorf("PrepareForUpdate(cleared rate limit) = %+v, generation %d, want nil and %d",
+			cleared.Spec.RateLimit, cleared.Generation, route.Generation+1)
 	}
 }
 

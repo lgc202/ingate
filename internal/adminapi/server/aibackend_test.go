@@ -17,6 +17,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -77,6 +78,9 @@ func TestCreateAIBackendReturnsSavedState(t *testing.T) {
 		t.Errorf("CreateAIBackend().name = %q, want generated aibackend ID", name)
 	}
 
+	wantPolicy := proto.CloneOf(policy)
+	wantPolicy.ApiKey.Header = "Authorization"
+	wantPolicy.ApiKey.Prefix = new("Bearer ")
 	want := &adminv1.AIBackend{
 		Namespace:      "team-a",
 		Name:           name,
@@ -85,7 +89,7 @@ func TestCreateAIBackendReturnsSavedState(t *testing.T) {
 		Schema:         &adminv1.APISchema{Name: "OpenAI", Prefix: "/v1"},
 		CreateTime:     timestamppb.New(createdAt),
 		Version:        "9",
-		SecurityPolicy: policy,
+		SecurityPolicy: wantPolicy,
 	}
 	if diff := cmp.Diff(want, reply.GetBackend(), protocmp.Transform()); diff != "" {
 		t.Errorf("CreateAIBackend(saved state) mismatch (-want +got):\n%s", diff)
@@ -270,7 +274,8 @@ func TestAIBackendQueryHTTP(t *testing.T) {
 
 func TestAIBackendIncludeSummaryHTTP(t *testing.T) {
 	store, mock := newQueryTestStore(t)
-	credentials := repository.NewCredential(nil, summaryCredentialMetadata())
+	metadata := summaryCredentialMetadata()
+	credentials := repository.NewCredential(nil, metadata)
 	allow := func(next kratosmiddleware.Handler) kratosmiddleware.Handler { return next }
 	httpServer, _, client := newTestServersWithUpstreamCredentials(allow, store, handler.NewNamespace(nil), handler.NewCredential(nil), nil, credentials)
 
@@ -288,15 +293,18 @@ func TestAIBackendIncludeSummaryHTTP(t *testing.T) {
 		t.Fatalf("seed AIBackend: %v", err)
 	}
 
+	client.ClearActions()
+
 	aiColumns := []string{"namespace", "name", "display_name", "backend_name", "schema_name", "schema_prefix", "security_policy", "version", "created_at"}
 	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT count(*) FROM `aibackends` WHERE namespace = ?")).
-		WithArgs("team-a").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
+		WithArgs("team-a").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
 	mock.ExpectQuery("FROM `aibackends` WHERE namespace = \\? ORDER BY name LIMIT").
 		WithArgs("team-a", 50).
 		WillReturnRows(sqlmock.NewRows(aiColumns).
 			AddRow("team-a", "models-a", "DeepSeek", "net-a", "OpenAI", "/", `{"type":"APIKey","apiKey":{"secretName":"cred-1"}}`, "9", createdAt).
-			AddRow("team-a", "models-b", "无凭据服务", "missing-net", "OpenAI", "/v1", nil, "10", createdAt))
+			AddRow("team-a", "models-b", "无凭据服务", "missing-net", "OpenAI", "/v1", nil, "10", createdAt).
+			AddRow("team-a", "models-c", "待观测", "missing-net", "OpenAI", "/v1", `{"type":"APIKey","apiKey":{"secretName":"missing"}}`, "11", createdAt))
 	mock.ExpectCommit()
 
 	mock.ExpectBegin()
@@ -315,8 +323,8 @@ func TestAIBackendIncludeSummaryHTTP(t *testing.T) {
 
 	var listReply adminv1.ListAIBackendsReply
 	decodeReply(t, response, &listReply)
-	if len(listReply.GetBackends()) != 2 {
-		t.Fatalf("ListAIBackends(includeSummary) count = %d, want 2", len(listReply.GetBackends()))
+	if len(listReply.GetBackends()) != 3 {
+		t.Fatalf("ListAIBackends(includeSummary) count = %d, want 3", len(listReply.GetBackends()))
 	}
 
 	first := listReply.GetBackends()[0]
@@ -338,26 +346,44 @@ func TestAIBackendIncludeSummaryHTTP(t *testing.T) {
 	if second.GetBackend() != nil || second.GetCredentialSummary() != nil {
 		t.Errorf("ListAIBackends(models-b) = (backend=%v, summary=%v), want both nil", second.GetBackend(), second.GetCredentialSummary())
 	}
+
+	third := listReply.GetBackends()[2].GetCredentialSummary()
+	if third.GetCredentialName() != "missing" || third.GetCredentialDisplayName() != "" || third.GetStatus() != "PENDING" {
+		t.Errorf("ListAIBackends(models-c).credentialSummary = %v, want pending missing reference", third)
+	}
+
+	assertSingleNamespaceList(t, client.Actions(), "aibackends")
+	assertSingleNamespaceList(t, metadata.Actions(), "secrets")
 }
 
 func summaryCredentialMetadata() *metadatafake.FakeMetadataClient {
+	object := &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{
+		Namespace: "team-a", Name: "cred-1", ResourceVersion: "3",
+		Labels:      map[string]string{repository.CredentialTypeLabel: repository.CredentialTypeAPIKey},
+		Annotations: map[string]string{repository.CredentialDisplayNameAnnotation: "DeepSeek Key"},
+	}}
 	meta := metadatafake.NewSimpleMetadataClient(runtime.NewScheme())
 	meta.PrependReactor("get", "secrets", func(action clienttesting.Action) (bool, runtime.Object, error) {
 		get := action.(clienttesting.GetAction)
-		if get.GetNamespace() != "team-a" || get.GetName() != "cred-1" {
+		if get.GetNamespace() != object.Namespace || get.GetName() != object.Name {
 			return false, nil, nil
 		}
 
-		return true, &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{
-			Namespace:       "team-a",
-			Name:            "cred-1",
-			ResourceVersion: "3",
-			Labels:          map[string]string{repository.CredentialTypeLabel: repository.CredentialTypeAPIKey},
-			Annotations:     map[string]string{repository.CredentialDisplayNameAnnotation: "DeepSeek Key"},
-		}}, nil
+		return true, object.DeepCopy(), nil
+	})
+	meta.PrependReactor("list", "secrets", func(clienttesting.Action) (bool, runtime.Object, error) {
+		return true, &metav1.List{Items: []runtime.RawExtension{{Object: object.DeepCopy()}}}, nil
 	})
 
 	return meta
+}
+
+func assertSingleNamespaceList(t *testing.T, actions []clienttesting.Action, resource string) {
+	t.Helper()
+
+	if len(actions) != 1 || !actions[0].Matches("list", resource) || actions[0].GetNamespace() != "team-a" {
+		t.Errorf("API calls for %s = %v, want one namespace list and zero item reads", resource, actions)
+	}
 }
 
 func testSecurityPolicy(secretName string) *gatewayv1alpha1.UpstreamSecurityPolicy {

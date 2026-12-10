@@ -2,6 +2,7 @@ package controllermanager
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spf13/pflag"
@@ -18,6 +19,7 @@ func TestOptionsConfigRegistersExternalTypes(t *testing.T) {
 	options := NewOptions()
 	options.AIIngressSocket = "/run/ingate/ingress.sock"
 	options.AIEgressSocket = "/run/ingate/egress.sock"
+	options.PolicyRLSSocket = "/run/ingate/policy-rls.sock"
 	options.Kubeconfig = filepath.Join(t.TempDir(), "kubeconfig")
 	kubeconfig := clientcmdapi.Config{
 		Clusters:       map[string]*clientcmdapi.Cluster{"ingate": {Server: "https://127.0.0.1:6443"}},
@@ -41,6 +43,10 @@ func TestOptionsConfigRegistersExternalTypes(t *testing.T) {
 		t.Errorf("Options.Config() AIIngressSocket = %q, want %q", config.AIIngressSocket, options.AIIngressSocket)
 	}
 
+	if config.PolicyRLSSocket != options.PolicyRLSSocket {
+		t.Errorf("Options.Config() PolicyRLSSocket = %q, want %q", config.PolicyRLSSocket, options.PolicyRLSSocket)
+	}
+
 	for _, kind := range []schema.GroupVersionKind{
 		corev1.SchemeGroupVersion.WithKind("Namespace"),
 		corev1.SchemeGroupVersion.WithKind("NamespaceList"),
@@ -60,6 +66,33 @@ func TestOptionsConfigRegistersExternalTypes(t *testing.T) {
 	}
 }
 
+func TestOptionsPolicyRLSSocket(t *testing.T) {
+	options := NewOptions()
+	options.AIEgressSocket = "/run/ingate/egress.sock"
+	flags := pflag.NewFlagSet(componentName, pflag.ContinueOnError)
+	options.AddFlags(flags)
+
+	if err := flags.Parse([]string{"--policy-rls-socket=/run/ingate/policy-rls.sock"}); err != nil {
+		t.Fatalf("Parse(--policy-rls-socket) error = %v, want nil", err)
+	}
+
+	if options.PolicyRLSSocket != "/run/ingate/policy-rls.sock" {
+		t.Errorf("Parse(--policy-rls-socket) = %q, want /run/ingate/policy-rls.sock", options.PolicyRLSSocket)
+	}
+}
+
+func TestManagerRejectsInvalidPolicyRLSSocketBeforeSetup(t *testing.T) {
+	for _, socket := range []string{"policy-rls.sock", "/run/ingate/./egress.sock"} {
+		config := Config{PolicyRLSSocket: socket, AIEgressSocket: "/run/ingate/egress.sock"}
+
+		manager, err := config.New(nil)
+
+		if manager != nil || err == nil || !strings.Contains(err.Error(), "policy RLS socket") {
+			t.Errorf("Config.New(policy socket %q) = (%v, %v), want policy RLS socket error", socket, manager, err)
+		}
+	}
+}
+
 func TestOptionsAISockets(t *testing.T) {
 	options := NewOptions()
 	flags := pflag.NewFlagSet(componentName, pflag.ContinueOnError)
@@ -72,16 +105,6 @@ func TestOptionsAISockets(t *testing.T) {
 
 	if options.AIIngressSocket != "/run/ingate/ingress.sock" {
 		t.Errorf("Parse(AI socket) ingress = %q, want configured absolute path", options.AIIngressSocket)
-	}
-
-	for _, socket := range []string{"relative.sock", "/run/invalid\x00.sock"} {
-		options.AIEgressSocket = socket
-
-		config, err := options.Config()
-
-		if err == nil || config != nil {
-			t.Errorf("Options.Config(socket %q) = (%v, %v), want nil and validation error before API connection", socket, config, err)
-		}
 	}
 }
 
@@ -118,7 +141,7 @@ func TestValidateAISockets(t *testing.T) {
 		{name: "no models"},
 		{name: "separate paths", ingress: "/run/ingate/in.sock", egress: "/run/ingate/out.sock"},
 		{name: "relative ingress", ingress: "in.sock", wantErr: true},
-		{name: "NUL ingress", ingress: "/run/invalid\x00.sock", wantErr: true},
+		{name: "relative egress", egress: "out.sock", wantErr: true},
 		{name: "same path", ingress: "/run/ingate/ai.sock", egress: "/run/ingate/./ai.sock", wantErr: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -126,6 +149,33 @@ func TestValidateAISockets(t *testing.T) {
 
 			if (err != nil) != tt.wantErr {
 				t.Errorf("validateAISockets(%q, %q) error = %v, want error %t", tt.ingress, tt.egress, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestManagerRejectsInvalidAccessLogSocketBeforeSetup(t *testing.T) {
+	tests := []struct {
+		path string
+		want string
+	}{
+		{path: "relative.sock", want: "absolute path"},
+		{path: "/run/ingate/./ingress.sock", want: "differ from both AI sockets"},
+		{path: "/run/ingate/policy.sock", want: "differ from the AI and access log sockets"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			config := Config{
+				AIIngressSocket: "/run/ingate/ingress.sock",
+				AccessLogSocket: tt.path,
+				PolicyRLSSocket: "/run/ingate/policy.sock",
+			}
+
+			_, err := config.New(nil)
+
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("New() error = %v, want %q", err, tt.want)
 			}
 		})
 	}

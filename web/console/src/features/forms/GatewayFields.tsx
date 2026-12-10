@@ -1,3 +1,4 @@
+import { useRowKeys } from './rowKeys';
 import { Plus, Trash2 } from 'lucide-react';
 import { Field, Section } from '../../components/ui';
 import { CredentialPicker } from '../../components/CredentialPicker';
@@ -12,12 +13,13 @@ export function GatewayFields({
   value: Spec<Gateway>;
   onChange: (value: Spec<Gateway>) => void;
 }) {
+  const { keyFor, replace } = useRowKeys();
   const listeners = value.listeners ?? [];
   const update = (index: number, changes: Partial<Listener>) =>
     onChange({
       ...value,
       listeners: listeners.map((item, current) =>
-        current === index ? { ...item, ...changes } : item,
+        current === index ? replace(item, { ...item, ...changes }) : item,
       ),
     });
 
@@ -49,7 +51,7 @@ export function GatewayFields({
       }
     >
       {listeners.map((listener, index) => (
-        <section className="listener" key={index}>
+        <section className="listener" key={keyFor(listener)}>
           <header>
             <span>入口 {index + 1}</span>
             <button

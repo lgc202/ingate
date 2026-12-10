@@ -49,6 +49,7 @@ func (c completedConfig) New() (*Server, error) {
 	if err := installCoreAPIGroup(
 		server.GenericAPIServer,
 		c.scheme,
+		c.codecs,
 		c.genericConfig.RESTOptionsGetter,
 	); err != nil {
 		server.GenericAPIServer.Destroy()
@@ -58,6 +59,7 @@ func (c completedConfig) New() (*Server, error) {
 	if err := installGatewayAPIGroup(
 		server.GenericAPIServer,
 		c.scheme,
+		c.codecs,
 		c.genericConfig.RESTOptionsGetter,
 	); err != nil {
 		server.GenericAPIServer.Destroy()

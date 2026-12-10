@@ -1,9 +1,14 @@
 kafka:
-  brokers: ["127.0.0.1:19092"]
+  brokers: ["127.0.0.1:9092"]
 clickhouse:
-  addresses: ["127.0.0.1:19090"]
+  addresses: ["127.0.0.1:9000"]
   database: ingate
   username: ingate_writer
 redis:
-  addresses: ["127.0.0.1:16379"]
-dedup_ttl: 691500s
+  addrs: ["127.0.0.1:6379"]
+  is_cluster_mode: false
+  dial_timeout: 3s
+  read_timeout: 3s
+  write_timeout: 3s
+  ping_timeout: 3s
+dedup_ttl: 900s

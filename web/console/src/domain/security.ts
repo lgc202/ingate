@@ -1,9 +1,13 @@
+import type { AssertWire, WireContract } from '../api/wireContract';
+import type { ConsumerJson } from '../api/generated/admin/v1/consumer_pb';
+import type { ConsumerKeyJson } from '../api/generated/admin/v1/consumerkey_pb';
+import type { CredentialJson, TLSCertificateJson } from '../api/generated/admin/v1/credential_pb';
 import {
   type MCPRoute,
   type ModelRoute,
   type Resource,
   type UpstreamCredentialSummary,
-} from './resources.ts';
+} from './resources';
 
 // 凭据查询只包含元数据，原始密钥只作为写入参数传递。
 export type CredentialType = 'CREDENTIAL_TYPE_API_KEY' | 'CREDENTIAL_TYPE_TLS_CERTIFICATE';
@@ -25,6 +29,13 @@ export interface SecurityResources {
   consumers: Consumer;
   'consumer-keys': ConsumerKey;
 }
+
+export type SecurityWireContract = [
+  AssertWire<WireContract<Credential, CredentialJson>>,
+  AssertWire<WireContract<Consumer, ConsumerJson>>,
+  AssertWire<WireContract<ConsumerKey, ConsumerKeyJson>>,
+  AssertWire<WireContract<TLSCertificate, TLSCertificateJson>>,
+];
 
 export type SecurityKind = keyof SecurityResources;
 export type SecurityResource = SecurityResources[SecurityKind];

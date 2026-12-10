@@ -1,7 +1,6 @@
 package envoy
 
 import (
-	"cmp"
 	"encoding/binary"
 	"fmt"
 	"maps"
@@ -10,134 +9,110 @@ import (
 	cachetypes "github.com/envoyproxy/go-control-plane/pkg/cache/types"
 	cachev3 "github.com/envoyproxy/go-control-plane/pkg/cache/v3"
 	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/lgc202/ingate/internal/controllermanager/dataplane/ir"
 )
 
-// newSnapshot 在安装前建立名称唯一、引用闭合的候选，并生成原生 Delta 资源版本表。
-// 构造后不再修改消息和版本表，可以安全共享未变化的资源。
-func newSnapshot(resources resourceSet) (*cachev3.Snapshot, error) {
-	// go-control-plane 检查 LDS→RDS、CDS→EDS，但不检查 RDS→CDS。
-	if err := checkClusterReferences(resources); err != nil {
-		return nil, err
+// compileSnapshot 从上一个原生快照借用未变化的消息和版本，只编码订阅报告的键。
+func (p *Publisher) compileSnapshot(
+	current cachev3.ResourceSnapshot,
+	changes []ir.Update[resourceKey, resourceIR],
+) (*cachev3.Snapshot, error) {
+	updates := make(map[resourcev3.Type]map[string]cachetypes.Resource)
+	for _, change := range changes {
+		for _, key := range outputKeys(change.Key) {
+			addResourceUpdate(updates, key, nil)
+		}
 	}
 
-	groups := []struct {
-		typeURL resourcev3.Type
-		items   []cachetypes.Resource
-	}{
-		{typeURL: resourcev3.ClusterType, items: make([]cachetypes.Resource, 0, len(resources.clusters))},
-		{typeURL: resourcev3.EndpointType, items: make([]cachetypes.Resource, 0, len(resources.endpoints))},
-		{typeURL: resourcev3.ListenerType, items: make([]cachetypes.Resource, 0, len(resources.listeners))},
-		{typeURL: resourcev3.RouteType, items: make([]cachetypes.Resource, 0, len(resources.routes))},
-		{typeURL: resourcev3.SecretType, items: make([]cachetypes.Resource, 0, len(resources.secrets))},
-	}
-	for _, resource := range resources.clusters {
-		groups[0].items = append(groups[0].items, resource)
-	}
-
-	for _, resource := range resources.endpoints {
-		groups[1].items = append(groups[1].items, resource)
-	}
-
-	for _, resource := range resources.listeners {
-		groups[2].items = append(groups[2].items, resource)
-	}
-
-	for _, resource := range resources.routes {
-		groups[3].items = append(groups[3].items, resource)
-	}
-
-	for _, resource := range resources.secrets {
-		groups[4].items = append(groups[4].items, resource)
-	}
-
-	snapshot := &cachev3.Snapshot{}
-	for _, group := range groups {
-		// 只规范化独立资源的排列，不调整 VirtualHost、Route 等有优先级的列表。
-		slices.SortFunc(group.items, func(a, b cachetypes.Resource) int {
-			return cmp.Compare(cachev3.GetResourceName(a), cachev3.GetResourceName(b))
-		})
-		for i := 1; i < len(group.items); i++ {
-			name := cachev3.GetResourceName(group.items[i])
-			if name == cachev3.GetResourceName(group.items[i-1]) {
-				return nil, fmt.Errorf("duplicate %s resource %q", group.typeURL, name)
-			}
+	for _, change := range changes {
+		if change.Delete {
+			continue
 		}
 
-		index := cachev3.GetResponseType(group.typeURL)
-		snapshot.Resources[index] = cachev3.NewResources("", group.items)
+		resources, err := p.compile(change.Key, change.Value)
+		if err != nil {
+			return nil, fmt.Errorf("compile Envoy IR %q: %w", change.Key.name, err)
+		}
+
+		for _, resource := range resources {
+			typeURL := "type.googleapis.com/" + string(resource.ProtoReflect().Descriptor().FullName())
+			key := outputKey{typeURL: typeURL, name: cachev3.GetResourceName(resource)}
+			addResourceUpdate(updates, key, resource)
+		}
 	}
 
-	if err := snapshot.Consistent(); err != nil {
-		return nil, fmt.Errorf("check xDS references: %w", err)
+	next := &cachev3.Snapshot{VersionMap: make(map[string]map[string]string)}
+	for typ := range next.Resources {
+		typeURL, err := cachev3.GetResponseTypeURL(cachetypes.ResponseType(typ))
+		if err != nil {
+			return nil, err
+		}
+
+		var previous cachev3.Resources
+		var versions map[string]string
+		if current != nil {
+			previous = cachev3.Resources{
+				Items: current.GetResourcesAndTTL(typeURL), Version: current.GetVersion(typeURL),
+			}
+			versions = current.GetVersionMap(typeURL)
+		}
+
+		group, groupVersions, err := updateResourceGroup(previous, versions, updates[typeURL])
+		if err != nil {
+			return nil, err
+		}
+
+		next.Resources[typ] = group
+		next.VersionMap[typeURL] = groupVersions
 	}
 
-	// 复用 go-control-plane 的确定性序列化与内容哈希，不另定义资源版本协议。
-	// 在 SetSnapshot 前构造，避免读者可见后再惰性写入版本表。
-	if err := snapshot.ConstructVersionMap(); err != nil {
-		return nil, fmt.Errorf("version xDS resources: %w", err)
-	}
-
-	for _, group := range groups {
-		index := cachev3.GetResponseType(group.typeURL)
-		snapshot.Resources[index].Version = resourceVersion(snapshot.GetVersionMap(group.typeURL))
-	}
-
-	return snapshot, nil
+	return next, nil
 }
 
-// reuseSnapshotResources 只替换私有候选中的资源指针，不修改上一份已发布快照。
-// 名称属于类型内的标识；只有同类型、同名、同内容版本才可共享消息。
-func reuseSnapshotResources(current cachev3.ResourceSnapshot, next *cachev3.Snapshot) {
-	for _, typeURL := range []resourcev3.Type{
-		resourcev3.ClusterType, resourcev3.EndpointType, resourcev3.ListenerType, resourcev3.RouteType, resourcev3.SecretType,
-	} {
-		previous := current.GetResources(typeURL)
-		versions := current.GetVersionMap(typeURL)
-		group := &next.Resources[cachev3.GetResponseType(typeURL)]
-		for name, item := range group.Items {
-			if old := previous[name]; old != nil && versions[name] == next.GetVersionMap(typeURL)[name] {
-				item.Resource = old
-				group.Items[name] = item
-			}
-		}
+func addResourceUpdate(updates map[resourcev3.Type]map[string]cachetypes.Resource, key outputKey, item cachetypes.Resource) {
+	if updates[key.typeURL] == nil {
+		updates[key.typeURL] = make(map[string]cachetypes.Resource)
 	}
+
+	updates[key.typeURL][key.name] = item
 }
 
-func sameVersions(current cachev3.ResourceSnapshot, next *cachev3.Snapshot) bool {
-	for _, typeURL := range []resourcev3.Type{
-		resourcev3.ClusterType, resourcev3.EndpointType, resourcev3.ListenerType, resourcev3.RouteType, resourcev3.SecretType,
-	} {
-		if current.GetVersion(typeURL) != next.GetVersion(typeURL) {
-			return false
+func updateResourceGroup(
+	previous cachev3.Resources,
+	versions map[string]string,
+	updates map[string]cachetypes.Resource,
+) (cachev3.Resources, map[string]string, error) {
+	if len(updates) == 0 && versions != nil {
+		return previous, versions, nil
+	}
+
+	items := make(map[string]cachetypes.ResourceWithTTL, len(previous.Items))
+	maps.Copy(items, previous.Items)
+	next := make(map[string]string, len(versions))
+	maps.Copy(next, versions)
+	for name, resource := range updates {
+		if resource == nil {
+			delete(items, name)
+			delete(next, name)
+			continue
 		}
-	}
 
-	return true
-}
-
-func checkClusterReferences(resources resourceSet) error {
-	clusters := make(map[string]bool, len(resources.clusters))
-	for _, cluster := range resources.clusters {
-		clusters[cluster.Name] = true
-	}
-
-	for _, routeConfig := range resources.routes {
-		for _, host := range routeConfig.VirtualHosts {
-			for _, route := range host.Routes {
-				// 直返动作不引用 Cluster；只校验转发动作的后端。
-				if route.GetRoute() == nil {
-					continue
-				}
-
-				name := route.GetRoute().GetCluster()
-				if !clusters[name] {
-					return fmt.Errorf("route %q references missing cluster %q", route.Name, name)
-				}
-			}
+		if proto.Equal(items[name].Resource, resource) {
+			continue
 		}
+
+		encoded, err := cachev3.MarshalResource(resource)
+		if err != nil {
+			return cachev3.Resources{}, nil, fmt.Errorf("encode Envoy resource %q: %w", name, err)
+		}
+
+		next[name] = cachev3.HashResource(encoded)
+		items[name] = cachetypes.ResourceWithTTL{Resource: resource}
 	}
 
-	return nil
+	return cachev3.Resources{Items: items, Version: resourceVersion(next)}, next, nil
 }
 
 // resourceVersion 聚合类型级诊断版本；Delta 差异仍依据原生逐资源版本，不重复序列化消息。

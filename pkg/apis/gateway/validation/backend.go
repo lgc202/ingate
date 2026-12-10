@@ -20,6 +20,8 @@ func ValidateBackend(backend *gateway.Backend) field.ErrorList {
 		field.NewPath("metadata"),
 	)
 
+	errs = append(errs, validateDisplayName(backend.Spec.DisplayName, field.NewPath("spec", "displayName"))...)
+
 	return append(errs, validateBackendSpec(&backend.Spec, field.NewPath("spec"))...)
 }
 
@@ -42,7 +44,7 @@ func ValidateBackendStatusUpdate(next, previous *gateway.Backend) field.ErrorLis
 		field.NewPath("metadata"),
 	)
 
-	return append(errs, validateConditions(next.Status.Conditions, next.Generation)...)
+	return append(errs, validateConditions(next.Status.Conditions, next.Generation, field.NewPath("status", "conditions"))...)
 }
 
 func validateBackendSpec(spec *gateway.BackendSpec, path *field.Path) field.ErrorList {
@@ -60,19 +62,30 @@ func validateBackendSpec(spec *gateway.BackendSpec, path *field.Path) field.Erro
 	var errs field.ErrorList
 	for i, endpoint := range spec.Endpoints {
 		endpointPath := endpointsPath.Index(i)
-		key := endpointKey{address: endpoint.Address, port: endpoint.Port}
-		if seen[key] {
-			errs = append(errs, field.Duplicate(endpointPath, key))
+		address := endpoint.Address
+		addr, err := netip.ParseAddr(address)
+		switch {
+		case err == nil && addr.Zone() != "":
+			errs = append(errs, field.Invalid(endpointPath.Child("address"), address, "must not contain an IPv6 zone"))
+			address = ""
+		case err == nil:
+			address = addr.String()
+		default:
+			if messages := validation.IsDNS1123Subdomain(address); len(messages) > 0 {
+				errs = append(errs, field.Invalid(
+					endpointPath.Child("address"), address, strings.Join(messages, "; "),
+				))
+				address = ""
+			}
 		}
 
-		seen[key] = true
-
-		if _, err := netip.ParseAddr(endpoint.Address); err != nil {
-			if messages := validation.IsDNS1123Subdomain(endpoint.Address); len(messages) > 0 {
-				errs = append(errs, field.Invalid(
-					endpointPath.Child("address"), endpoint.Address, strings.Join(messages, "; "),
-				))
+		if address != "" {
+			key := endpointKey{address: address, port: endpoint.Port}
+			if seen[key] {
+				errs = append(errs, field.Duplicate(endpointPath, key))
 			}
+
+			seen[key] = true
 		}
 
 		if endpoint.Port < minPort || endpoint.Port > maxPort {

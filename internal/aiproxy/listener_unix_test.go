@@ -31,8 +31,8 @@ func TestListenUnixProtectsAndUnlinksOwnedSocket(t *testing.T) {
 		t.Fatalf("Stat(bound socket) error = %v", err)
 	}
 
-	if info.Mode()&os.ModeSocket == 0 || info.Mode().Perm() != 0o600 {
-		t.Errorf("listenUnix() socket mode = %v, want socket with 0600 permissions", info.Mode())
+	if info.Mode()&os.ModeSocket == 0 || info.Mode().Perm() != 0o660 {
+		t.Errorf("listenUnix() socket mode = %v, want socket with 0660 permissions", info.Mode())
 	}
 
 	if err := listener.Close(); err != nil {
@@ -65,29 +65,27 @@ func TestListenUnixDoesNotAlterOccupiedPath(t *testing.T) {
 	}
 }
 
-func TestListenUnixRejectsExposedDirectory(t *testing.T) {
+func TestListenUnixAllowsGroupSharedDirectory(t *testing.T) {
 	directory := unixSocketDirectory(t)
-	if err := os.Chmod(directory, 0o755); err != nil {
-		t.Fatalf("Chmod(exposed directory) error = %v", err)
+	if err := os.Chmod(directory, 0o770); err != nil {
+		t.Fatalf("Chmod(shared directory): %v", err)
 	}
 
-	socket := filepath.Join(directory, "ingress.sock")
-
-	listener, err := unixsocket.Listen(socket)
-	if err == nil || listener != nil {
-		t.Fatalf("listenUnix(exposed directory) = (%v, %v), want rejection before binding", listener, err)
+	listener, err := unixsocket.Listen(filepath.Join(directory, "ingress.sock"))
+	if err != nil {
+		t.Fatalf("listenUnix(shared directory): %v", err)
 	}
 
-	if _, err := os.Stat(socket); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("listenUnix(exposed directory) socket path error = %v, want no created socket", err)
+	if err := listener.Close(); err != nil {
+		t.Errorf("Close(shared directory listener): %v", err)
 	}
 
 	info, err := os.Stat(directory)
 	if err != nil {
-		t.Fatalf("Stat(exposed directory) error = %v", err)
+		t.Fatalf("Stat(shared directory): %v", err)
 	}
 
-	if info.Mode().Perm() != 0o755 {
-		t.Errorf("listenUnix(exposed directory) mode = %v, want unchanged directory", info.Mode())
+	if info.Mode().Perm() != 0o770 {
+		t.Errorf("listenUnix(shared directory) directory mode = %v, want 0770", info.Mode())
 	}
 }

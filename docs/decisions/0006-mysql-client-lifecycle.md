@@ -11,7 +11,7 @@
 
 本轮保留 Ingate 当前的 DSN 配置与初始化行为：驱动启用 `parseTime`、使用 UTC 并关闭 `multiStatements`；GORM 保留错误翻译、静默 SQL 日志和 UTC 微秒精度的时间函数。初始化仍由锁定版本的 MySQL Dialector 查询服务端版本，随后由 GORM 执行自动 Ping。版本查询或 Ping 失败时，GORM 负责关闭其创建的连接池；成功后连接池移交给组件运行入口。依据是 `gorm.io/gorm v1.31.2` 的 `Open` 与 `gorm.io/driver/mysql v1.6.0` 的 `Initialize`，两者版本由 `go.mod` 固定。
 
-GoCanon 的已接受 ADR 0048 提供职责分离依据，但其参考组件采用显式探测和完整连接池配置。Ingate 本轮仅迁移已有初始化逻辑，不改变启动探测、增加配置字段或调整驱动默认值。Controller Manager 对查询模型业务 Store 的复用继续保留。数据库迁移仍由独立的 migration 包及 `-migrate` 入口执行；公开协议、Schema、查询投影与事务边界均沿用当前实现。
+GoCanon 的已接受 ADR 0048 提供职责分离依据，但其参考组件采用显式探测和完整连接池配置。Ingate 本轮仅迁移已有初始化逻辑，不改变启动探测、增加配置字段或调整驱动默认值。Controller Manager 对查询模型业务 Store 的复用继续保留。数据库迁移仍由独立的 migration 包及 `migrate` 入口执行；公开协议、Schema、查询投影与事务边界均沿用当前实现。
 
 验证包括 DSN 规范化的输入输出、无效 DSN 的拒绝、受影响的账户与资源读取测试，以及阶段 1 的投影恢复测试。格式、静态检查和普通测试只能证明本次实际覆盖的部分，真实 MySQL 连接、事务和两个组件的运行退出仍需组件验证。
 

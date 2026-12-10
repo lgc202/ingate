@@ -3,7 +3,6 @@ package mcp
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"maps"
@@ -12,10 +11,14 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lgc202/ingate/internal/adminapi/repository/upstreamhttp"
 	"github.com/lgc202/ingate/internal/pkg/version"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	"github.com/lgc202/ingate/pkg/apis/gateway/validation"
@@ -30,12 +33,14 @@ const (
 )
 
 type catalogTransport struct {
-	*http.Transport
+	http.RoundTripper
 	authHeader string
 	authValue  string
+	// SDK 尝试旧版握手时，会用后一次错误覆盖 server/discover 的失败。
+	failure atomic.Pointer[string]
 }
 
-// DiscoverTools 从已选后端端点读取工具名称。endpoint 来自权威 Backend，path 由用例按 MCP 路径契约校验。
+// DiscoverTools 从已选后端端点读取工具名称。endpoint 来自权威 Backend，path 来自 API Server 已校验的 MCPBackend。
 func DiscoverTools(
 	ctx context.Context,
 	endpoint gatewayv1alpha1.Endpoint,
@@ -49,16 +54,17 @@ func DiscoverTools(
 
 	target.Host = net.JoinHostPort(endpoint.Address, strconv.Itoa(int(endpoint.Port)))
 	target.Scheme = "http"
-	transport := &catalogTransport{Transport: &http.Transport{}, authHeader: authHeader, authValue: authValue}
 	if tlsSettings != nil {
 		target.Scheme = "https"
-		transport.TLSClientConfig = &tls.Config{
-			ServerName: tlsSettings.SNI,
-			MinVersion: tls.VersionTLS12,
-		}
 	}
 
-	defer transport.CloseIdleConnections()
+	httpClient := upstreamhttp.NewClient(tlsSettings, maxResponseBytes)
+	transport := &catalogTransport{
+		RoundTripper: httpClient.Transport,
+		authHeader:   authHeader,
+		authValue:    authValue,
+	}
+	httpClient.Transport = transport
 	ctx, cancel := context.WithTimeout(ctx, discoveryTimeout)
 	defer cancel()
 
@@ -74,13 +80,10 @@ func DiscoverTools(
 		DisableStandaloneSSE: true,
 		MaxRetries:           -1,
 		MaxEventSize:         maxResponseBytes,
-		HTTPClient: &http.Client{
-			Transport:     transport,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
+		HTTPClient:           httpClient,
 	}, &mcpsdk.ClientSessionOptions{ProtocolVersion: protocolVersion})
 	if err != nil {
-		return nil, wrapDiscoveryError(ctx, "connect to MCP server", err)
+		return nil, wrapDiscoveryError(ctx, "connect to MCP server", err, transport.failure.Load())
 	}
 
 	defer func() { _ = session.Close() }()
@@ -89,14 +92,16 @@ func DiscoverTools(
 		return nil, nil
 	}
 
-	return listToolNames(ctx, session)
+	return listToolNames(ctx, session, transport)
 }
 
-// RoundTrip 限定管理端探测的出站操作，并限制 SDK 读取的响应体。
+// RoundTrip 限定管理端探测的出站操作，并为允许的操作注入认证请求头。
 func (t *catalogTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	method := req.Header.Get("Mcp-Method")
-	if req.Method != http.MethodPost || req.Header.Get("Mcp-Protocol-Version") != protocolVersion ||
-		(method != "server/discover" && method != "tools/list") {
+	postCatalog := req.Method == http.MethodPost && req.Header.Get("Mcp-Protocol-Version") == protocolVersion &&
+		(method == "server/discover" || method == "tools/list")
+	deleteSession := req.Method == http.MethodDelete && req.Header.Get("Mcp-Session-Id") != ""
+	if !postCatalog && !deleteSession {
 		return nil, errors.New("unsupported MCP catalog request")
 	}
 
@@ -105,23 +110,33 @@ func (t *catalogTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		req.Header.Set(t.authHeader, t.authValue)
 	}
 
-	response, err := t.Transport.RoundTrip(req)
+	response, err := t.RoundTripper.RoundTrip(req)
 	if err != nil {
+		t.failure.Store(new(upstreamhttp.ErrorDetail(err)))
+
 		return nil, err
 	}
 
-	response.Body = http.MaxBytesReader(nil, response.Body, maxResponseBytes)
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		_ = response.Body.Close()
+		detail := fmt.Sprintf("upstream returned HTTP status %d", response.StatusCode)
+		t.failure.Store(&detail)
+
+		return nil, errors.New(detail)
+	}
+
+	t.failure.Store(nil)
 
 	return response, nil
 }
 
-func listToolNames(ctx context.Context, session *mcpsdk.ClientSession) ([]string, error) {
+func listToolNames(ctx context.Context, session *mcpsdk.ClientSession, transport *catalogTransport) ([]string, error) {
 	var params mcpsdk.ListToolsParams
 	names := make(map[string]struct{})
 	for range maxPages {
 		page, err := session.ListTools(ctx, &params)
 		if err != nil {
-			return nil, wrapDiscoveryError(ctx, "read MCP tools", err)
+			return nil, wrapDiscoveryError(ctx, "read MCP tools", err, transport.failure.Load())
 		}
 
 		for _, tool := range page.Tools {
@@ -144,7 +159,7 @@ func listToolNames(ctx context.Context, session *mcpsdk.ClientSession) ([]string
 	return nil, errors.New("MCP tool catalog exceeds page limit")
 }
 
-func wrapDiscoveryError(ctx context.Context, stage string, err error) error {
+func wrapDiscoveryError(ctx context.Context, stage string, err error, transportFailure *string) error {
 	switch {
 	case errors.Is(err, context.Canceled):
 		return fmt.Errorf("%s: %w", stage, context.Canceled)
@@ -152,8 +167,20 @@ func wrapDiscoveryError(ctx context.Context, stage string, err error) error {
 		return fmt.Errorf("%s: %w", stage, context.DeadlineExceeded)
 	case ctx.Err() != nil:
 		return fmt.Errorf("%s: %w", stage, ctx.Err())
-	default:
-		// SDK 的错误可能包含上游响应原文，只保留探测阶段用于排查。
-		return errors.New(stage)
 	}
+
+	if transportFailure != nil {
+		return fmt.Errorf("%s: %s", stage, *transportFailure)
+	}
+
+	if rpcError, ok := errors.AsType[*jsonrpc.Error](err); ok {
+		return fmt.Errorf("%s: upstream returned JSON-RPC code %d", stage, rpcError.Code)
+	}
+
+	// SDK 展平了信封解码错误。只保留失败阶段，舍弃可能回显原文的细节。
+	if detail := err.Error(); strings.Contains(detail, ": failed to decode response:") || strings.Contains(detail, ": failed to decode event:") {
+		return fmt.Errorf("%s: decode upstream JSON-RPC message", stage)
+	}
+
+	return fmt.Errorf("%s: %s", stage, upstreamhttp.ErrorDetail(err))
 }

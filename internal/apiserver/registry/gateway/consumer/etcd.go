@@ -3,13 +3,10 @@ package consumer
 import (
 	"fmt"
 
-	"k8s.io/apimachinery/pkg/fields"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apiserver/pkg/registry/generic"
 	genericregistry "k8s.io/apiserver/pkg/registry/generic/registry"
 	"k8s.io/apiserver/pkg/registry/rest"
-	"k8s.io/apiserver/pkg/storage"
 
 	gatewayapi "github.com/lgc202/ingate/pkg/apis/gateway"
 )
@@ -34,7 +31,6 @@ func NewREST(
 		NewListFunc: func() runtime.Object {
 			return &gatewayapi.ConsumerList{}
 		},
-		PredicateFunc:             matcher,
 		DefaultQualifiedResource:  gatewayapi.Resource("consumers"),
 		SingularQualifiedResource: gatewayapi.Resource("consumer"),
 		CreateStrategy:            strategy,
@@ -43,30 +39,10 @@ func NewREST(
 		TableConvertor:            rest.NewDefaultTableConvertor(gatewayapi.Resource("consumers")),
 	}
 
-	options := &generic.StoreOptions{
-		RESTOptions: optionsGetter,
-		AttrFunc:    getAttrs,
-	}
+	options := &generic.StoreOptions{RESTOptions: optionsGetter}
 	if err := store.CompleteWithOptions(options); err != nil {
 		return nil, fmt.Errorf("complete Consumer REST storage: %w", err)
 	}
 
 	return &REST{Store: store}, nil
-}
-
-func matcher(label labels.Selector, field fields.Selector) storage.SelectionPredicate {
-	return storage.SelectionPredicate{
-		Label:    label,
-		Field:    field,
-		GetAttrs: getAttrs,
-	}
-}
-
-func getAttrs(obj runtime.Object) (labels.Set, fields.Set, error) {
-	consumer, ok := obj.(*gatewayapi.Consumer)
-	if !ok {
-		return nil, nil, fmt.Errorf("expected *gateway.Consumer, got %T", obj)
-	}
-
-	return labels.Set(consumer.Labels), generic.ObjectMetaFieldsSet(&consumer.ObjectMeta, true), nil
 }

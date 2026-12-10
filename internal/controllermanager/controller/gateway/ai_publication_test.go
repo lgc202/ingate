@@ -2,13 +2,9 @@ package gateway
 
 import (
 	"context"
-	"crypto/sha256"
-	"errors"
-	"fmt"
-	"io"
-	"log/slog"
 	"net"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,14 +18,21 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/testing/protocmp"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/wait"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
-	"github.com/lgc202/ingate/internal/aiproxy/pkg/aiconfig"
+	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/xds"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
+
+type countedTopologyPublisher struct {
+	*xds.Publisher
+	httpCalls int
+	aiCalls   int
+}
 
 func TestGatewayDeletionTransfersPublicAIEntries(t *testing.T) {
 	snapshot := aiResourceSnapshot()
@@ -105,7 +108,7 @@ func TestGatewayDeletionTransfersPublicAIEntries(t *testing.T) {
 				t.Fatalf("aiResources() error = %v", err)
 			}
 
-			if err := publisher.PublishAI(t.Context(), ai, resources); err != nil {
+			if err := publisher.PublishAIIR(t.Context(), ai, resources); err != nil {
 				t.Fatalf("PublishAI(AI compilation) error = %v", err)
 			}
 
@@ -126,8 +129,8 @@ func TestGatewayDeletionTransfersPublicAIEntries(t *testing.T) {
 
 			for i, entryPath := range phase.entryPaths {
 				entry := host.Routes[i]
-				if entry.GetMatch().GetPath() != entryPath || entry.GetRoute().GetCluster() != "ai/ingress" {
-					t.Errorf("published entry %d = %v, want exact %s to ai/ingress", i, entry, entryPath)
+				if entry.GetMatch().GetPath() != entryPath || entry.GetRoute().GetCluster() != "internal/ai-ingress" {
+					t.Errorf("published entry %d = %v, want exact %s to internal/ai-ingress", i, entry, entryPath)
 				}
 			}
 
@@ -142,6 +145,7 @@ func TestGatewayDeletionTransfersPublicAIEntries(t *testing.T) {
 
 func TestReconcilePublishesAIResourcesOverADS(t *testing.T) {
 	fixtures := aiResourceSnapshot()
+	fixtures.aiBackends.Items[0].Spec.Schema.Prefix = "v1"
 	apiClient := aiResourceClient(t, fixtures)
 	publisher := xds.NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock", nil)
 	reconciler := newTestReconciler(t, apiClient, publisher)
@@ -184,181 +188,107 @@ func TestReconcilePublishesAIResourcesOverADS(t *testing.T) {
 		got[resource.Name] = &decoded
 	}
 
+	if prefix := got["model/team-a/coding/rule/0"].GetModelRule().GetTarget().GetSchema().GetPrefix(); prefix != "/v1" {
+		t.Errorf("ADS model schema prefix = %q, want canonical /v1", prefix)
+	}
+
 	want := compiledAIResources(t, reconciler.sources.readPublication())
 	if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
 		t.Errorf("Reconcile → AI Proxy ADS mismatch (-want +got):\n%s", diff)
 	}
 }
 
-func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
+func TestConsumerKeyRotationPublishesOnlyAIKeyDelta(t *testing.T) {
 	fixtures := aiResourceSnapshot()
-	apiClient := aiResourceClient(t, fixtures)
-	publisher := xds.NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock", nil)
-	reconciler := newTestReconciler(t, apiClient, publisher)
-	connection := newPublicationADSClient(t, publisher)
-	loader := aiconfig.NewLoader(discoveryv3.NewAggregatedDiscoveryServiceClient(connection), "runtime-test", slog.New(slog.NewTextHandler(io.Discard, nil)))
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- loader.Run(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-done; !errors.Is(err, context.Canceled) {
-			t.Errorf("Run(native ADS loader) error = %v", err)
-		}
-	})
-	if _, err := reconciler.Reconcile(ctx, sharedRequest()); err != nil {
-		t.Fatalf("Reconcile(initial resources) error = %v", err)
-	}
-
-	const hostName = "gateway/team-a/public/listener/api"
-	var previous *aiconfig.Config
-	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-		view, loaded := loader.Capture()
-		if loaded {
-			previous = view
-		}
-
-		return loaded, nil
-	}); err != nil {
-		t.Fatalf("Capture(first native ADS configuration) error = %v", err)
-	}
-
-	model, err := previous.ResolveModel(8080, hostName, "coding")
-	if err != nil || model.ModelNameOverride != "code-v2" || model.Schema.Prefix != "/v1" || model.TargetName == "" {
-		t.Fatalf("ResolveModel(compiled native ADS) = (%+v, %v), want configured protocol and target", model, err)
-	}
-
-	mcp, err := previous.ResolveMCP(8080, hostName, "/mcp", nil, time.Now())
-	if err != nil || mcp.Targets[0].BackendPath != "/stream" || mcp.Targets[0].TargetName == "" {
-		t.Fatalf("ResolveMCP(compiled native ADS) = (%+v, %v), want configured MCP path and target", mcp, err)
-	}
-
-	const consumerName = "docs-reader"
-	const token = "ads-test-key"
-	owners := testConsumerKeyOwner(consumerName)
+	owner := testConsumerKeyOwner("client-a")[0]
 	fixtures.consumers.Items = []gatewayv1alpha1.Consumer{{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: consumerName, UID: owners[0].UID},
+		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: owner.Name, UID: owner.UID},
 	}}
-	fixtures.consumerKeys.Items = []gatewayv1alpha1.ConsumerKey{{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "docs-key", OwnerReferences: owners},
-		Spec: gatewayv1alpha1.ConsumerKeySpec{
-			ConsumerName: consumerName,
-			KeyHash:      fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(token))),
-			Enabled:      true,
+	first := gatewayv1alpha1.ConsumerKey{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "team-a", Name: "key-old", OwnerReferences: []metav1.OwnerReference{owner},
 		},
-	}}
-	authentication := &gatewayv1alpha1.MCPRouteAuthentication{
-		Mode:   gatewayv1alpha1.ClientAuthModeRequired,
-		Grants: []gatewayv1alpha1.MCPRouteGrant{{ConsumerName: consumerName, Tools: []string{"tools-service__search"}}},
+		Spec: gatewayv1alpha1.ConsumerKeySpec{
+			ConsumerName: owner.Name, Enabled: true, KeyHash: "sha256:" + strings.Repeat("a", 64),
+		},
 	}
-
-	fixtures.modelRoutes.Items[0].Spec.Rules[0].BackendRefs[0].ModelNameOverride = "code-v3"
-	fixtures.mcpRoutes.Items[0].Spec.Authentication = authentication
+	fixtures.consumerKeys.Items = []gatewayv1alpha1.ConsumerKey{first}
+	publisher := &countedTopologyPublisher{Publisher: xds.NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock", nil)}
+	reconciler := New(aiResourceClient(t, fixtures), publisher)
 	setTestResources(t, reconciler, fixtures)
-	if _, err := reconciler.Reconcile(ctx, sharedRequest()); err != nil {
-		t.Fatalf("Reconcile(updated model and MCP authorization) error = %v", err)
-	}
 
-	authorization := []string{"Bearer " + token}
-	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-		view, _ := loader.Capture()
-		now := time.Now()
-		current, modelErr := view.ResolveModel(8080, hostName, "coding")
-		_, noKeyErr := view.ResolveMCP(8080, hostName, "/mcp", nil, now)
-		withKey, keyErr := view.ResolveMCP(8080, hostName, "/mcp", authorization, now)
-
-		modelUpdated := modelErr == nil && current.ModelNameOverride == "code-v3" && current.TargetName != model.TargetName
-		grantApplied := errors.Is(noKeyErr, aiconfig.ErrConsumerUnauthorized) && keyErr == nil &&
-			withKey.Targets[0].TargetName == mcp.Targets[0].TargetName && withKey.RestrictsTools() && withKey.AllowsConsumerTool("tools-service__search") && !withKey.AllowsConsumerTool("tools-service__write")
-
-		return modelUpdated && grantApplied, nil
-	}); err != nil {
-		t.Fatalf("wait for native ADS update of model and MCP grant: %v", err)
-	}
-
-	if retained, err := previous.ResolveModel(8080, hostName, "coding"); err != nil || retained != model {
-		t.Errorf("ResolveModel(captured before update) = (%+v, %v), want unchanged %+v", retained, err, model)
-	}
-
-	if retained, err := previous.ResolveMCP(8080, hostName, "/mcp", nil, time.Now()); err != nil || retained.Targets[0].TargetName != mcp.Targets[0].TargetName {
-		t.Errorf("ResolveMCP(captured before update) = (%+v, %v), want unchanged %+v", retained, err, mcp)
-	}
-
-	docs := fixtures.mcpBackends.Items[0].DeepCopy()
-	docs.Name = "docs-service"
-	docs.Spec.Path = new("/docs")
-	fixtures.mcpBackends.Items = append(fixtures.mcpBackends.Items, *docs)
-	routeSpec := &fixtures.mcpRoutes.Items[0].Spec
-	routeSpec.BackendRefs = append(routeSpec.BackendRefs, gatewayv1alpha1.MCPBackendReference{Name: docs.Name, ToolPrefix: "docs"})
-	setTestResources(t, reconciler, fixtures)
-	if _, err := reconciler.Reconcile(ctx, sharedRequest()); err != nil {
-		t.Fatalf("Reconcile(add second MCP backend) error = %v", err)
-	}
-
-	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-		view, _ := loader.Capture()
-		expanded, err := view.ResolveMCP(8080, hostName, "/mcp", authorization, time.Now())
-		if err != nil || len(expanded.Targets) != 2 {
-			return false, nil
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	request := ctrl.Request{NamespacedName: client.ObjectKey{Name: consumerRequestName}}
+	for _, key := range []ctrl.Request{sharedRequest(), request} {
+		if _, err := reconciler.Reconcile(ctx, key); err != nil {
+			t.Fatalf("publish initial request %v: %v", key, err)
 		}
-
-		original, originalFound := expanded.TargetForPrefix("tools-service")
-		added, docsFound := expanded.TargetForPrefix("docs")
-
-		return originalFound && docsFound && original.TargetName == mcp.Targets[0].TargetName &&
-			added.BackendPath == "/docs" && expanded.AllowsConsumerTool("tools-service__search") &&
-			!expanded.AllowsConsumerTool("docs__search"), nil
-	}); err != nil {
-		t.Fatalf("adding a second MCP backend changed existing tool routing or authorization: %v", err)
 	}
 
-	authentication.Grants[0].Tools = []string{"tools-service__read"}
+	connection := newPublicationADSClient(t, publisher.Publisher)
+	stream, err := discoveryv3.NewAggregatedDiscoveryServiceClient(connection).DeltaAggregatedResources(ctx, grpc.WaitForReady(true))
+	if err != nil {
+		t.Fatalf("open AI Delta ADS: %v", err)
+	}
+
+	err = stream.Send(&discoveryv3.DeltaDiscoveryRequest{
+		Node:    &corev3.Node{Id: "key-rotation", Cluster: aidataplanev1.SharedDataPlaneCluster},
+		TypeUrl: aidataplanev1.ResourceType, ResourceNamesSubscribe: []string{"*"},
+	})
+	if err != nil {
+		t.Fatalf("subscribe AI Delta ADS: %v", err)
+	}
+
+	initial, err := stream.Recv()
+	if err != nil || len(initial.GetResources()) != 4 {
+		t.Fatalf("receive initial AI resources: %d, %v, want three topology resources and one key", len(initial.GetResources()), err)
+	}
+
+	if err := stream.Send(&discoveryv3.DeltaDiscoveryRequest{TypeUrl: aidataplanev1.ResourceType, ResponseNonce: initial.Nonce}); err != nil {
+		t.Fatalf("ack initial AI resources: %v", err)
+	}
+
+	rotated := first.DeepCopy()
+	rotated.Name = "key-new"
+	rotated.Spec.KeyHash = "sha256:" + strings.Repeat("b", 64)
+	fixtures.consumerKeys.Items = []gatewayv1alpha1.ConsumerKey{*rotated}
 	setTestResources(t, reconciler, fixtures)
-	if _, err := reconciler.Reconcile(ctx, sharedRequest()); err != nil {
-		t.Fatalf("Reconcile(change MCP tool scope) error = %v", err)
+	if _, err := reconciler.Reconcile(ctx, request); err != nil {
+		t.Fatalf("publish rotated key: %v", err)
 	}
 
-	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-		view, _ := loader.Capture()
-		resolved, err := view.ResolveMCP(8080, hostName, "/mcp", authorization, time.Now())
-
-		return err == nil && resolved.AllowsConsumerTool("tools-service__read") && !resolved.AllowsConsumerTool("tools-service__search"), nil
-	}); err != nil {
-		t.Fatalf("ResolveMCP(after native ADS scope change) did not apply the new tool list: %v", err)
+	response, err := stream.Recv()
+	if err != nil || len(response.GetResources()) != 1 || !slices.Equal(response.GetRemovedResources(), []string{"consumer-key/team-a/key-old"}) {
+		t.Fatalf("ConsumerKey rotation delta = %v, %v, want one changed key and removal of the old key", response, err)
 	}
 
-	authentication.Grants = nil
-	setTestResources(t, reconciler, fixtures)
-	if _, err := reconciler.Reconcile(ctx, sharedRequest()); err != nil {
-		t.Fatalf("Reconcile(revoke MCP grant) error = %v", err)
+	var resource aidataplanev1.Resource
+	if err := response.Resources[0].Resource.UnmarshalTo(&resource); err != nil {
+		t.Fatalf("decode rotated ConsumerKey: %v", err)
 	}
 
-	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-		view, _ := loader.Capture()
-		_, err := view.ResolveMCP(8080, hostName, "/mcp", authorization, time.Now())
-
-		return errors.Is(err, aiconfig.ErrConsumerForbidden), nil
-	}); err != nil {
-		t.Fatalf("ResolveMCP(after native ADS grant removal) did not return ErrConsumerForbidden: %v", err)
+	if resource.GetName() != "consumer-key/team-a/key-new" || resource.GetConsumerKey().GetKeyHash() != strings.Repeat("b", 64) {
+		t.Error("rotated delta did not carry the new key identity and hash")
 	}
 
-	fixtures.modelRoutes.Items = nil
-	fixtures.mcpRoutes.Items = nil
-	setTestResources(t, reconciler, fixtures)
-	if _, err := reconciler.Reconcile(ctx, sharedRequest()); err != nil {
-		t.Fatalf("Reconcile(remove all AI routes) error = %v", err)
+	if publisher.httpCalls != 1 || publisher.aiCalls != 1 {
+		t.Errorf("topology publish calls HTTP/AI = %d/%d, want only initial publication", publisher.httpCalls, publisher.aiCalls)
+	}
+}
+
+func (p *countedTopologyPublisher) PublishTopology(
+	ctx context.Context,
+	http dataplane.Config,
+	ai *aidataplane.Config,
+	resources map[string]dataplane.AIResource,
+) (error, error) {
+	p.httpCalls++
+	if ai != nil {
+		p.aiCalls++
 	}
 
-	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-		view, loaded := loader.Capture()
-		_, modelErr := view.ResolveModel(8080, hostName, "coding")
-		_, mcpErr := view.ResolveMCP(8080, hostName, "/mcp", nil, time.Now())
-
-		return loaded && errors.Is(modelErr, aiconfig.ErrModelRouteNotFound) && errors.Is(mcpErr, aiconfig.ErrMCPRouteNotFound), nil
-	}); err != nil {
-		t.Fatalf("Capture(valid empty native ADS configuration) error = %v", err)
-	}
+	return p.Publisher.PublishTopology(ctx, http, ai, resources)
 }
 
 // newPublicationADSClient 从公开 ADS 边界读取真实 Publisher，不暴露生产缓存给测试。

@@ -1,10 +1,13 @@
-import { test } from 'node:test';
+import { afterEach, test, vi } from 'vitest';
+import { mockFetch } from '../test/mockFetch';
 import assert from 'node:assert/strict';
-import { createNamespace, listNamespaces } from './namespaces.ts';
-import { APIError } from './client.ts';
+import { createNamespace, listNamespaces } from './namespaces';
+import { APIError } from './client';
 
-test('listNamespaces 发送游标分页参数并解析返回列表', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+afterEach(() => vi.unstubAllGlobals());
+
+test('listNamespaces 发送游标分页参数并解析返回列表', async () => {
+  const fetch = mockFetch(async (url: string, options: RequestInit) => {
     assert.equal(options.credentials, 'same-origin');
     const parsed = new URL(url, 'https://ingate.example');
     assert.equal(parsed.pathname, '/api/admin/v1/namespaces');
@@ -17,13 +20,13 @@ test('listNamespaces 发送游标分页参数并解析返回列表', async (t) =
   });
 
   const page = await listNamespaces(50, 'cursor-1');
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.calls.length, 1);
   assert.equal(page.nextPageToken, 'cursor-2');
   assert.deepEqual(page.items, [{ name: 'dev', phase: 'Active', version: '7' }]);
 });
 
-test('createNamespace 提交 POST 并透传冲突错误', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+test('createNamespace 提交 POST 并透传冲突错误', async () => {
+  mockFetch(async (url: string, options: RequestInit) => {
     assert.equal(url, '/api/admin/v1/namespaces');
     assert.equal(options.method, 'POST');
     const body = JSON.parse(options.body as string);

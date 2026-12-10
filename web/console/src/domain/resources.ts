@@ -1,3 +1,42 @@
+import { safeFormatDate } from './datetime';
+
+import type { AssertWire, WireContract } from '../api/wireContract';
+import type {
+  GatewayJson,
+  CreateGatewayRequestJson,
+  UpdateGatewayRequestJson,
+} from '../api/generated/admin/v1/gateway_pb';
+import type {
+  BackendJson,
+  CreateBackendRequestJson,
+  UpdateBackendRequestJson,
+} from '../api/generated/admin/v1/backend_pb';
+import type {
+  AIBackendJson,
+  CreateAIBackendRequestJson,
+  UpdateAIBackendRequestJson,
+} from '../api/generated/admin/v1/aibackend_pb';
+import type {
+  MCPBackendJson,
+  CreateMCPBackendRequestJson,
+  UpdateMCPBackendRequestJson,
+} from '../api/generated/admin/v1/mcpbackend_pb';
+import type {
+  HTTPRouteJson,
+  CreateHTTPRouteRequestJson,
+  UpdateHTTPRouteRequestJson,
+} from '../api/generated/admin/v1/httproute_pb';
+import type {
+  ModelRouteJson,
+  CreateModelRouteRequestJson,
+  UpdateModelRouteRequestJson,
+} from '../api/generated/admin/v1/modelroute_pb';
+import type {
+  MCPRouteJson,
+  CreateMCPRouteRequestJson,
+  UpdateMCPRouteRequestJson,
+} from '../api/generated/admin/v1/mcproute_pb';
+
 // 对应 api/admin/v1 的 ProtoJSON 契约；版本、int64 和稳定名称不转为数字。
 export interface Resource {
   name: string;
@@ -96,9 +135,32 @@ export interface HTTPRule {
   matches?: HTTPMatch[];
   backendRefs?: BackendRef[];
 }
+export type RateLimitFailureMode =
+  | 'RATE_LIMIT_FAILURE_MODE_FAIL_OPEN'
+  | 'RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED';
+export type RateLimitWindow = 'RATE_LIMIT_WINDOW_SECOND' | 'RATE_LIMIT_WINDOW_MINUTE';
+export interface HTTPRateLimitRule {
+  name: string;
+  metric: 'RATE_LIMIT_METRIC_REQUESTS';
+  window: RateLimitWindow;
+  limit: string;
+}
+export interface HTTPRouteRateLimit {
+  failureMode?: RateLimitFailureMode;
+  rules: HTTPRateLimitRule[];
+}
+export const rateLimitFailureModes: Record<RateLimitFailureMode, string> = {
+  RATE_LIMIT_FAILURE_MODE_FAIL_OPEN: 'FailOpen · 放行',
+  RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED: 'FailClosed · 拒绝',
+};
+export const rateLimitWindows: Record<RateLimitWindow, string> = {
+  RATE_LIMIT_WINDOW_SECOND: '秒',
+  RATE_LIMIT_WINDOW_MINUTE: '分钟',
+};
 export interface HTTPRoute extends Resource {
   parentRefs?: ParentRef[];
   rules?: HTTPRule[];
+  rateLimit?: HTTPRouteRateLimit | null;
 }
 export interface ModelMatch {
   headers?: { name: string; type?: string; value: string }[];
@@ -221,6 +283,16 @@ export interface Resources {
   'model-routes': ModelRoute;
   'mcp-routes': MCPRoute;
 }
+export type ResourceWireContract = [
+  AssertWire<WireContract<Gateway, GatewayJson>>,
+  AssertWire<WireContract<Backend, BackendJson>>,
+  AssertWire<WireContract<AIBackend, AIBackendJson>>,
+  AssertWire<WireContract<MCPBackend, MCPBackendJson>>,
+  AssertWire<WireContract<HTTPRoute, HTTPRouteJson>>,
+  AssertWire<WireContract<ModelRoute, ModelRouteJson>>,
+  AssertWire<WireContract<MCPRoute, MCPRouteJson>>,
+];
+
 export type Kind = keyof Resources;
 export type AnyResource = Resources[Kind];
 export type RouteKind = 'http-routes' | 'model-routes' | 'mcp-routes';
@@ -229,6 +301,25 @@ export type UpstreamServiceKind = 'ai-backends' | 'mcp-backends';
 export type Spec<T extends Resource> = T extends Resource
   ? Omit<T, keyof Resource | 'backend' | 'credentialSummary'> & { displayName: string }
   : never;
+// Resource edits must account for every mutable field in both write requests.
+type WriteWireKeys<ResourceType extends Resource, Create, Update> =
+  WireContract<Spec<ResourceType> & { namespace: string }, Create> extends true
+    ? WireContract<
+        Spec<ResourceType> & { namespace: string; name: string; version: string },
+        Update
+      >
+    : false;
+
+export type ResourceWriteWireContract = [
+  AssertWire<WriteWireKeys<Gateway, CreateGatewayRequestJson, UpdateGatewayRequestJson>>,
+  AssertWire<WriteWireKeys<Backend, CreateBackendRequestJson, UpdateBackendRequestJson>>,
+  AssertWire<WriteWireKeys<AIBackend, CreateAIBackendRequestJson, UpdateAIBackendRequestJson>>,
+  AssertWire<WriteWireKeys<MCPBackend, CreateMCPBackendRequestJson, UpdateMCPBackendRequestJson>>,
+  AssertWire<WriteWireKeys<HTTPRoute, CreateHTTPRouteRequestJson, UpdateHTTPRouteRequestJson>>,
+  AssertWire<WriteWireKeys<ModelRoute, CreateModelRouteRequestJson, UpdateModelRouteRequestJson>>,
+  AssertWire<WriteWireKeys<MCPRoute, CreateMCPRouteRequestJson, UpdateMCPRouteRequestJson>>,
+];
+
 export type ResourceSpec = Spec<AnyResource>;
 
 export const labels: Record<Kind, string> = {
@@ -279,40 +370,18 @@ export function namespaceSearch(namespace: string, extra?: Record<string, string
   return query ? '?' + query : '';
 }
 
-export function collectionRoute(namespace: string, kind: Kind): string {
-  if (kind === 'gateways') return '/gateways' + namespaceSearch(namespace);
-  if (isRouteKind(kind)) return '/routes' + namespaceSearch(namespace, { kind });
-  return '/services' + namespaceSearch(namespace, { kind });
-}
-
-export function detailRoute(namespace: string, kind: Kind, name: string): string {
-  const encoded = encodeURIComponent(name);
-  if (kind === 'gateways') return `/gateways/${encoded}` + namespaceSearch(namespace);
-  if (isRouteKind(kind)) return `/routes/${kind}/${encoded}` + namespaceSearch(namespace);
-  return `/services/${kind}/${encoded}` + namespaceSearch(namespace);
-}
-
-export function editRoute(namespace: string, kind: Kind, name?: string): string {
-  const suffix = name ? `${encodeURIComponent(name)}/edit` : 'new';
-  if (kind === 'gateways') return `/gateways/${suffix}` + namespaceSearch(namespace);
-  if (isRouteKind(kind)) return `/routes/${kind}/${suffix}` + namespaceSearch(namespace);
-  return `/services/${kind}/${suffix}` + namespaceSearch(namespace);
-}
-
 export function title(resource: Resource): string {
   return resource.displayName || resource.name;
 }
 
-export function timestamp(value?: string): string {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
+const resourceTime = new Intl.DateTimeFormat('zh-CN', {
+  dateStyle: 'short',
+  timeStyle: 'short',
+  hour12: false,
+});
 
-  return new Intl.DateTimeFormat('zh-CN', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-    hour12: false,
-  }).format(date);
+export function timestamp(value?: string): string {
+  return safeFormatDate(resourceTime, value);
 }
 
 // 完整 PUT 只提交协议允许的配置，保留所有规则、匹配及引用，绝不降为列表摘要。
@@ -361,6 +430,12 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
         displayName,
         parentRefs: route.parentRefs ?? [],
         rules: route.rules ?? [],
+        rateLimit: route.rateLimit
+          ? {
+              failureMode: route.rateLimit.failureMode || 'RATE_LIMIT_FAILURE_MODE_FAIL_OPEN',
+              rules: route.rateLimit.rules,
+            }
+          : undefined,
       };
       break;
     }

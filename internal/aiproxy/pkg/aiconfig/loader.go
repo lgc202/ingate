@@ -36,6 +36,12 @@ type Loader struct {
 	config *Config
 }
 
+type resourceRejection struct {
+	name  string
+	kind  string
+	cause error
+}
+
 // NewLoader 保存组合根已构造的发现客户端与已校验的实例标识，不发起请求。
 func NewLoader(client discoveryv3.AggregatedDiscoveryServiceClient, nodeID string, logger *slog.Logger) *Loader {
 	return &Loader{client: client, nodeID: nodeID, logger: logger}
@@ -115,14 +121,13 @@ func (l *Loader) runStream(ctx context.Context) (bool, error) {
 
 		feedback := &discoveryv3.DeltaDiscoveryRequest{TypeUrl: aidataplanev1.ResourceType, ResponseNonce: response.Nonce}
 		if err := l.apply(response); err != nil {
-			// 不把资源正文或内部校验内容发回日志与反馈。NACK 后换新流，避免错误版本参与后续增量。
-			feedback.ErrorDetail = &rpcstatus.Status{Code: int32(codes.InvalidArgument), Message: "AI configuration batch rejected"}
+			// NACK 后换新流，避免错误版本参与后续增量。
+			feedback.ErrorDetail = &rpcstatus.Status{Code: int32(codes.InvalidArgument), Message: err.Error()}
 			if sendErr := stream.Send(feedback); sendErr != nil {
-				return accepted, fmt.Errorf("send AI configuration NACK: %w", sendErr)
+				return accepted, errors.Join(err, fmt.Errorf("send AI configuration NACK: %w", sendErr))
 			}
 
-			// 原始校验错误可能携带配置字段值；订阅日志只保留失败类别。
-			return accepted, errors.New("AI configuration batch rejected")
+			return accepted, fmt.Errorf("apply AI configuration batch: %w", err)
 		}
 
 		accepted = true
@@ -156,4 +161,21 @@ func (l *Loader) clear() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.config = nil
+}
+
+func (e *resourceRejection) Error() string {
+	detail := e.kind
+	if e.name != "" {
+		detail = fmt.Sprintf("%s: resource %q", detail, e.name)
+	}
+
+	if e.cause != nil {
+		return fmt.Sprintf("%s: %v", detail, e.cause)
+	}
+
+	return detail
+}
+
+func (e *resourceRejection) Unwrap() error {
+	return e.cause
 }

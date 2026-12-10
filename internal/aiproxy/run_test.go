@@ -78,10 +78,7 @@ func TestRunStartsUnixServerAndStopsConfigWatch(t *testing.T) {
 		t.Fatal("Run(runtime config) did not start the configuration Watch")
 	}
 
-	client, err := envoyclient.New(socket)
-	if err != nil {
-		t.Fatalf("New(Unix ingress client) error = %v", err)
-	}
+	client := envoyclient.New(socket)
 
 	t.Cleanup(client.CloseIdleConnections)
 	request, err := http.NewRequestWithContext(deadline, http.MethodPost, "http://ingate-ai-ingress/v1/chat/completions", strings.NewReader(`{"model":"coding"}`))
@@ -228,16 +225,15 @@ func TestAppStopTimeoutCancelsOpenStream(t *testing.T) {
 		t.Fatalf("Capture(shutdown test fixture) did not become available: %v", err)
 	}
 
-	client, err := envoyclient.New(ingress.Addr().String())
-	if err != nil {
-		t.Fatalf("New(shutdown test client) error = %v", err)
-	}
+	client := envoyclient.New(ingress.Addr().String())
 
 	t.Cleanup(client.CloseIdleConnections)
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://ingate-ai-ingress/v1/chat/completions", strings.NewReader(`{"model":"coding","stream":true}`))
 	if err != nil {
 		t.Fatalf("NewRequestWithContext(shutdown test) error = %v", err)
 	}
+
+	request.Header.Set(aidataplane.EntryProtocolHeader, "model")
 
 	request.Header.Set(aidataplane.ListenerPortHeader, "8080")
 	request.Header.Set(aidataplane.HostNameHeader, "gateway/team-a/public/listener/api")

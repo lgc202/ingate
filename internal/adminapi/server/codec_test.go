@@ -1,10 +1,13 @@
 package server_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	kratosmiddleware "github.com/go-kratos/kratos/v3/middleware"
 )
 
 func TestJSONContractsRejectUnknownConstraints(t *testing.T) {
@@ -61,5 +64,36 @@ func TestJSONContractsRejectUnknownConstraints(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestOversizedJSONIsRejectedBeforeAuthentication(t *testing.T) {
+	authCalls := 0
+	authenticate := func(next kratosmiddleware.Handler) kratosmiddleware.Handler {
+		return func(ctx context.Context, request any) (any, error) {
+			authCalls++
+
+			return next(ctx, request)
+		}
+	}
+	httpServer, _, client := newTestServersWithAuthentication(authenticate)
+	body := `{"displayName":"` + strings.Repeat("x", 2<<20) + `"}`
+
+	for _, mediaType := range []string{"application/json", "application/protojson"} {
+		t.Run(mediaType, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "/api/admin/v1/namespaces/team-a/http-routes", strings.NewReader(body))
+			request.Header.Set("Content-Type", mediaType)
+			request.ContentLength = -1
+			response := httptest.NewRecorder()
+
+			httpServer.ServeHTTP(response, request)
+
+			requireHTTPStatus(t, response, http.StatusRequestEntityTooLarge)
+			assertErrorReason(t, response, "INVALID_ARGUMENT")
+		})
+	}
+
+	if got := client.Actions(); authCalls != 0 || len(got) != 0 {
+		t.Errorf("oversized requests caused %d authentication calls and API actions %v, want none", authCalls, got)
 	}
 }

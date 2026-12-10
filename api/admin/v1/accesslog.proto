@@ -28,6 +28,12 @@ service AccessLogService {
 }
 
 message ListAccessLogsRequest {
+  option (buf.validate.message).cel = {
+    id: "list_access_logs_request.exclusive_detail_filters"
+    message: "model and MCP filters are mutually exclusive"
+    expression: "!(this.model_only || this.requested_model != \"\" || this.upstream_model != \"\") || !(this.mcp_only || this.mcp_method != \"\" || this.mcp_name != \"\")"
+  };
+
   string namespace = 1 [(buf.validate.field).string.pattern = "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"];
   string request_id = 2 [(buf.validate.field).string.max_len = 36];
   string consumer_name = 3 [(buf.validate.field).string.max_len = 253];
@@ -39,8 +45,8 @@ message ListAccessLogsRequest {
   google.protobuf.Timestamp end_time = 6;
   int32 page_size = 7 [(buf.validate.field).int32 = {gte: 0, lte: 100}];
   string page_token = 8 [(buf.validate.field).string.max_len = 32];
-  string requested_model = 9;
-  string upstream_model = 10;
+  string requested_model = 9 [(buf.validate.field).string.max_len = 255];
+  string upstream_model = 10 [(buf.validate.field).string.max_len = 255];
   // model_only 只返回已经收到模型详情的公网请求。
   bool model_only = 11;
   // mcp_only 只返回已经收到 MCP 详情的公网请求。
@@ -66,6 +72,8 @@ message AccessLog {
   string response_detail = 9;
   ModelAccessDetail model = 10;
   MCPAccessDetail mcp = 11;
+  // rate_limit_rule 仅记录网关本地限流命中的规则。
+  string rate_limit_rule = 12;
 }
 
 message ModelAccessDetail {

@@ -5,6 +5,7 @@ import "bytes"
 // usageEventStream 保留一个待分派的 SSE 事件。超过限制的事件丢弃到下一个空行。
 type usageEventStream struct {
 	event       []byte
+	started     bool
 	hasLineData bool
 	skipLF      bool
 	beyondLimit bool
@@ -59,19 +60,24 @@ func (s *usageEventStream) appendEvent(chunk []byte) {
 
 func (s *usageEventStream) finishEvent(decode func([]byte) *TokenUsage) {
 	if !s.beyondLimit {
-		if data := eventData(s.event); len(data) > 0 {
+		event := s.event
+		if !s.started {
+			event = bytes.TrimPrefix(event, []byte("\uFEFF"))
+		}
+
+		if data := eventData(event); bytes.Contains(data, []byte(`"usage"`)) {
 			if usage := decode(data); usage != nil {
 				s.usage = usage
 			}
 		}
 	}
 
+	s.started = true
 	s.event = s.event[:0]
 	s.beyondLimit = false
 }
 
 func eventData(event []byte) []byte {
-	event = bytes.TrimPrefix(event, []byte("\uFEFF"))
 	var data []byte
 	for line := range bytes.SplitSeq(event, []byte{'\n'}) {
 		field, value, _ := bytes.Cut(line, []byte{':'})

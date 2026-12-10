@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 	goredis "github.com/redis/go-redis/v9"
+	"golang.org/x/crypto/bcrypt"
 	gormmysql "gorm.io/driver/mysql"
 	"gorm.io/gorm"
 
@@ -101,7 +103,8 @@ func TestRequireSession(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			sessions := repository.NewSession(redisstore.New(client))
+			cache := redisstore.New(client)
+			sessions := repository.NewSession(cache)
 			if tt.createSession {
 				if err := sessions.Create(t.Context(), id, domain.Session{
 					AccountID:      1,
@@ -113,8 +116,7 @@ func TestRequireSession(t *testing.T) {
 				if tt.expired {
 					redisServer.FastForward(2 * time.Hour)
 				} else {
-					mock.ExpectQuery("SELECT .* FROM `accounts`").WithArgs(uint64(1), 1).
-						WillReturnRows(sqlmock.NewRows([]string{"id", "session_version"}).AddRow(1, tt.accountVersion))
+					expectSessionVersionLoad(mock, tt.accountVersion)
 				}
 			}
 
@@ -122,7 +124,7 @@ func TestRequireSession(t *testing.T) {
 				redisServer.SetError("test Redis failure")
 			}
 
-			service := accountservice.New(repository.NewAccount(mysqlstore.New(gormDB)), sessions)
+			service := accountservice.New(repository.NewAccount(mysqlstore.New(gormDB), cache), sessions)
 			server := kratoshttp.NewServer(kratoshttp.Middleware(RequireSession(service)))
 			calls := 0
 			server.Route("/").GET("/session", func(ctx kratoshttp.Context) error {
@@ -158,6 +160,10 @@ func TestRequireSession(t *testing.T) {
 			if calls != wantCalls {
 				t.Errorf("downstream calls = %d, want %d", calls, wantCalls)
 			}
+
+			if tt.name == "valid" {
+				checkSessionVersionRevocation(t, mock, cache, service, token)
+			}
 		})
 	}
 }
@@ -184,4 +190,55 @@ func TestBearerToken(t *testing.T) {
 			}
 		})
 	}
+}
+
+func checkSessionVersionRevocation(
+	t *testing.T,
+	mock sqlmock.Sqlmock,
+	cache *redisstore.Store,
+	service *accountservice.Service,
+	token string,
+) {
+	t.Helper()
+
+	// There are no outstanding SQL expectations. A cache hit must authenticate without MySQL.
+	if _, err := service.Authenticate(t.Context(), token); err != nil {
+		t.Fatalf("Authenticate(cached session version) error = %v, want nil without SQL", err)
+	}
+
+	oldHash, err := bcrypt.GenerateFromPassword([]byte("current-password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatalf("generate test password hash: %v", err)
+	}
+
+	mock.ExpectQuery("SELECT .* FROM `accounts`").WithArgs(uint64(1), 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "password_hash", "session_version"}).AddRow(1, string(oldHash), 7))
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `accounts` SET .*session_version").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	if err := service.ChangePassword(t.Context(), 1, "current-password", "new-password"); err != nil {
+		t.Fatalf("ChangePassword() error = %v, want nil", err)
+	}
+
+	if _, err := cache.GetSessionVersion(t.Context(), 1); !errors.Is(err, redisstore.ErrNotFound) {
+		t.Errorf("GetSessionVersion(after password change) error = %v, want cache miss", err)
+	}
+
+	expectSessionVersionLoad(mock, 8)
+	if _, err := service.Authenticate(t.Context(), token); !errors.Is(err, accountservice.ErrSessionRequired) {
+		t.Errorf("Authenticate(old token after password change) error = %v, want ErrSessionRequired", err)
+	}
+
+	version, err := cache.GetSessionVersion(t.Context(), 1)
+	if err != nil || version != 8 {
+		t.Errorf("GetSessionVersion(after cache refill) = %v, %v, want 8, nil", version, err)
+	}
+}
+
+func expectSessionVersionLoad(mock sqlmock.Sqlmock, version uint64) {
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT `session_version` FROM `accounts` .*FOR UPDATE").WithArgs(uint64(1), 1).
+		WillReturnRows(sqlmock.NewRows([]string{"session_version"}).AddRow(version))
+	mock.ExpectCommit()
 }

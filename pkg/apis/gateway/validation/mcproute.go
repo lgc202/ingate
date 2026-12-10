@@ -1,21 +1,16 @@
 package validation
 
 import (
-	"net/url"
 	"regexp"
-	"strings"
-	"unicode/utf8"
 
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
 
-var (
-	mcpToolNamePattern   = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
-	mcpToolPrefixPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
-)
+var mcpToolPrefixPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
 // ValidateMCPRoute 校验资源身份、父引用、路径和授权，不解析跨资源引用。
 func ValidateMCPRoute(route *gateway.MCPRoute) field.ErrorList {
@@ -53,7 +48,7 @@ func ValidateMCPRouteStatusUpdate(next, previous *gateway.MCPRoute) field.ErrorL
 
 // ValidMCPToolName 报告工具名是否符合 MCP 路由白名单和授权的格式。
 func ValidMCPToolName(name string) bool {
-	return mcpToolNamePattern.MatchString(name)
+	return aidataplane.ValidMCPToolName(name)
 }
 
 // ValidateMCPPath 校验可选的 MCP 绝对路径，供路由和目录探测复用。
@@ -62,33 +57,13 @@ func ValidateMCPPath(value *string, path *field.Path) field.ErrorList {
 		return nil
 	}
 
-	if *value == "" {
-		return field.ErrorList{field.Required(path, "an absolute path is required")}
-	}
-
-	var errs field.ErrorList
-	if utf8.RuneCountInString(*value) > 1024 {
-		errs = append(errs, field.TooLongCharacters(path, *value, 1024))
-	}
-
-	parsed, err := url.Parse(*value)
-	if err != nil {
-		return append(errs, field.Invalid(path, *value, "must be a valid absolute path"))
-	}
-
-	if !strings.HasPrefix(*value, "/") || parsed.IsAbs() || parsed.Host != "" || parsed.User != nil || strings.ContainsAny(*value, "?#") {
-		errs = append(errs, field.Invalid(path, *value, "must be an absolute path without authority, query or fragment"))
-	}
-
-	return errs
+	return validateAbsolutePath(*value, path)
 }
 
 func validateMCPRouteSpec(spec *gateway.MCPRouteSpec, path *field.Path) field.ErrorList {
 	parentsPath := path.Child("parentRefs")
 	errs := validateParentRefs(spec.ParentRefs, parentsPath)
-	if len(spec.ParentRefs) > 16 {
-		errs = append(errs, field.TooMany(parentsPath, len(spec.ParentRefs), 16))
-	}
+	errs = append(errs, validateDisplayName(spec.DisplayName, path.Child("displayName"))...)
 
 	errs = append(errs, ValidateMCPPath(spec.Path, path.Child("path"))...)
 	errs = append(errs, validateMCPBackendRefs(spec.BackendRefs, path.Child("backendRefs"))...)

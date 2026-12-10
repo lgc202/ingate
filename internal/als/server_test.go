@@ -1,12 +1,15 @@
 package als
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"net"
+	"strings"
 	"testing"
+	"time"
 
 	envoytypev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	envoylogv3 "github.com/envoyproxy/go-control-plane/envoy/data/accesslog/v3"
@@ -18,7 +21,9 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
@@ -30,29 +35,7 @@ func TestReceiveAccessLogs(t *testing.T) {
 		batches <- records
 		return true
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	listener := bufconn.Listen(128 * 1024)
-	t.Cleanup(server.Stop)
-	go func() {
-		if err := server.Serve(listener); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
-			t.Error(err)
-		}
-	}()
-
-	connection, err := grpc.NewClient("passthrough:///test-als",
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
-			return listener.DialContext(ctx)
-		}),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		if err := connection.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	connection := dialALS(t, server)
 	const id = "7ca97027-e152-4e6c-8522-154bb4ad3467"
 	start := timestamppb.Now()
 
@@ -151,6 +134,61 @@ func TestReceiveAccessLogs(t *testing.T) {
 	}
 }
 
+func TestReceiveHTTPRateLimitAttribution(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		status   uint32
+		detail   string
+		rule     string
+		wantRule string
+	}{
+		{name: "gateway limit", status: 429, detail: "request_rate_limited", rule: "burst-rps", wantRule: "burst-rps"},
+		{name: "gateway limit without metadata", status: 429, detail: "request_rate_limited"},
+		{name: "bounded rule", status: 429, detail: "request_rate_limited", rule: strings.Repeat("界", 160), wantRule: strings.Repeat("界", 128)},
+		{name: "fail closed", status: 503, detail: "rate_limiter_error", rule: "ignored"},
+		{name: "upstream limit", status: 429, detail: "via_upstream", rule: "ignored"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			batches := make(chan []*kgo.Record, 1)
+			r := receiver{enqueue: func(records []*kgo.Record) bool {
+				batches <- records
+				return true
+			}, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+			log := &envoylogv3.HTTPAccessLogEntry{
+				CommonProperties: &envoylogv3.AccessLogCommon{
+					StartTime: timestamppb.Now(), RouteName: "team-a/orders/rule/0/match/0",
+				},
+				Request: &envoylogv3.HTTPRequestProperties{
+					RequestId: "7ca97027-e152-4e6c-8522-154bb4ad3467", RequestMethod: envoytypev3.RequestMethod_GET, Path: "/orders",
+				},
+				Response: &envoylogv3.HTTPResponseProperties{
+					ResponseCode: wrapperspb.UInt32(tt.status), ResponseCodeDetails: tt.detail,
+				},
+			}
+			if tt.rule != "" {
+				log.CommonProperties.Metadata = &envoytypev3.Metadata{FilterMetadata: map[string]*structpb.Struct{
+					"ingate.ratelimit": {Fields: map[string]*structpb.Value{
+						"decision": structpb.NewStringValue("over_limit"),
+						"rule":     structpb.NewStringValue(tt.rule),
+						"route":    structpb.NewStringValue("team-a/orders"),
+					}},
+				}}
+			}
+
+			r.receiveHTTP(&envoyalsv3.StreamAccessLogsMessage{LogEntries: &envoyalsv3.StreamAccessLogsMessage_HttpLogs{
+				HttpLogs: &envoyalsv3.StreamAccessLogsMessage_HTTPAccessLogEntries{LogEntry: []*envoylogv3.HTTPAccessLogEntry{log}},
+			}})
+
+			event, _ := receivedEvent(t, batches)
+			got := event.GetAccessLog()
+			if got.GetStatusCode() != tt.status || got.GetResponseDetail() != tt.detail || got.GetRateLimitRule() != tt.wantRule {
+				t.Errorf("receiveHTTP(%d, %q) = (%d, %q, %q), want (%d, %q, %q)", tt.status, tt.detail,
+					got.GetStatusCode(), got.GetResponseDetail(), got.GetRateLimitRule(), tt.status, tt.detail, tt.wantRule)
+			}
+		})
+	}
+}
+
 func receivedEvent(t *testing.T, batches <-chan []*kgo.Record) (*alsv1.AccessEvent, string) {
 	t.Helper()
 
@@ -170,4 +208,146 @@ func receivedEvent(t *testing.T, batches <-chan []*kgo.Record) (*alsv1.AccessEve
 		t.Fatal("RPC completed before queuing the event")
 		return nil, ""
 	}
+}
+
+func TestALSPanicRecovery(t *testing.T) {
+	const id = "7ca97027-e152-4e6c-8522-154bb4ad3467"
+	start := timestamppb.Now()
+	const panicValue = "test ALS panic"
+	var logs bytes.Buffer
+	server := newServer(func([]*kgo.Record) bool {
+		panic(panicValue)
+	}, slog.New(slog.NewJSONHandler(&logs, nil)))
+	connection := dialALS(t, server)
+
+	model := alsv1.NewModelLogServiceClient(connection)
+	_, err := model.ReportModelLogs(t.Context(), &alsv1.ReportModelLogsRequest{
+		Logs: []*alsv1.ModelLog{{RequestId: id, Namespace: "team-a", StartTime: start}},
+	})
+	assertRecoveredPanic(t, err)
+
+	mcp := alsv1.NewMCPLogServiceClient(connection)
+	_, err = mcp.ReportMCPLogs(t.Context(), &alsv1.ReportMCPLogsRequest{
+		Logs: []*alsv1.MCPLog{{RequestId: id, Namespace: "team-a", StartTime: start}},
+	})
+	assertRecoveredPanic(t, err)
+
+	stream, err := envoyalsv3.NewAccessLogServiceClient(connection).StreamAccessLogs(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := stream.Send(&envoyalsv3.StreamAccessLogsMessage{
+		Identifier: &envoyalsv3.StreamAccessLogsMessage_Identifier{LogName: accesslog.PublicLogName},
+		LogEntries: &envoyalsv3.StreamAccessLogsMessage_HttpLogs{
+			HttpLogs: &envoyalsv3.StreamAccessLogsMessage_HTTPAccessLogEntries{
+				LogEntry: []*envoylogv3.HTTPAccessLogEntry{{
+					CommonProperties: &envoylogv3.AccessLogCommon{
+						StartTime: start, RouteName: "ai/ingress/gateway/team-a/public/listener/api/v1/responses",
+					},
+					Request: &envoylogv3.HTTPRequestProperties{RequestId: id},
+				}},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = stream.CloseAndRecv()
+	assertRecoveredPanic(t, err)
+
+	server.Stop()
+	if output := logs.String(); strings.Count(output, `"panic":"`+panicValue+`"`) != 3 ||
+		strings.Count(output, `"stack":"goroutine`) != 3 {
+		t.Errorf("panic logs = %q, want a panic value and stack for each RPC", output)
+	}
+}
+
+func TestALSGracefulStopDeadline(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	server := newServer(func([]*kgo.Record) bool {
+		close(entered)
+		<-release
+
+		return true
+	}, slog.New(slog.DiscardHandler))
+	connection := dialALS(t, server)
+	defer close(release)
+
+	model := alsv1.NewModelLogServiceClient(connection)
+	rpcDone := make(chan error, 1)
+	go func() {
+		_, err := model.ReportModelLogs(t.Context(), &alsv1.ReportModelLogsRequest{
+			Logs: []*alsv1.ModelLog{{
+				RequestId: "7ca97027-e152-4e6c-8522-154bb4ad3467", Namespace: "team-a", StartTime: timestamppb.Now(),
+			}},
+		})
+		rpcDone <- err
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("RPC did not reach the handler")
+	}
+
+	const timeout = 25 * time.Millisecond
+	stopped := make(chan bool, 1)
+	go func() { stopped <- stopServer(t.Context(), server, timeout, slog.New(slog.DiscardHandler)) }()
+
+	select {
+	case graceful := <-stopped:
+		if graceful {
+			t.Error("blocked handler reported a graceful stop")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("forced stop blocked on the handler")
+	}
+
+	select {
+	case err := <-rpcDone:
+		if status.Code(err) != codes.Unavailable {
+			t.Errorf("RPC after forced stop = %v, want Unavailable", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("forced stop did not close the connection")
+	}
+}
+
+func assertRecoveredPanic(t *testing.T, err error) {
+	t.Helper()
+
+	if status.Code(err) != codes.Internal || status.Convert(err).Message() != "access log service internal error" {
+		t.Errorf("recovered panic = %v, want generic Internal status", err)
+	}
+}
+
+func dialALS(t *testing.T, server *grpc.Server) *grpc.ClientConn {
+	t.Helper()
+
+	listener := bufconn.Listen(128 * 1024)
+	t.Cleanup(server.Stop)
+	go func() {
+		if err := server.Serve(listener); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Error(err)
+		}
+	}()
+
+	connection, err := grpc.NewClient("passthrough:///test-als",
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			return listener.DialContext(ctx)
+		}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := connection.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	return connection
 }

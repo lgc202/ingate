@@ -1,5 +1,5 @@
 import type { Client } from '@modelcontextprotocol/client';
-import { developmentGateway, type GatewayEndpoint } from '../domain/curl.ts';
+import { developmentGateway, type GatewayEndpoint } from '../domain/curl';
 
 export type MCPTool = Awaited<ReturnType<Client['listTools']>>['tools'][number];
 

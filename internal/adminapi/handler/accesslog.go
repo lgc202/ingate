@@ -17,9 +17,14 @@ const defaultAccessLogPageSize = 20
 
 // AccessLogHandler 适配访问记录的管理 HTTP 和 gRPC 接口。
 type AccessLogHandler struct {
-	adminv1.UnsafeAccessLogServiceServer
+	adminv1.UnimplementedAccessLogServiceServer
 	service *accesslogservice.Service
 }
+
+var (
+	_ adminv1.AccessLogServiceServer     = (*AccessLogHandler)(nil)
+	_ adminv1.AccessLogServiceHTTPServer = (*AccessLogHandler)(nil)
+)
 
 // NewAccessLog 装配访问记录查询入口。
 func NewAccessLog(service *accesslogservice.Service) *AccessLogHandler {
@@ -206,7 +211,7 @@ func accessLogToProto(record accesslog.Record) *adminv1.AccessLog {
 		RequestId: entry.RequestID, StartTime: timestamppb.New(entry.StartTime),
 		DurationMs: entry.DurationMS, Method: entry.Method, Path: entry.Path,
 		RouteName: entry.RouteName, UpstreamCluster: entry.UpstreamCluster,
-		StatusCode: entry.StatusCode, ResponseDetail: entry.ResponseDetail,
+		StatusCode: entry.StatusCode, ResponseDetail: entry.ResponseDetail, RateLimitRule: entry.RateLimitRule,
 	}
 	model := record.Model
 	if model != nil {

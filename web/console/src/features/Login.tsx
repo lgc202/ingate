@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowRight } from 'lucide-react';
-import { request, errorMessage } from '../api/client';
+import { errorMessage } from '../api/client';
+import { login } from '../api/auth';
 
 export function Login({ onLogin }: { onLogin: (username: string) => void }) {
   const [username, setUsername] = useState('');
@@ -13,12 +14,9 @@ export function Login({ onLogin }: { onLogin: (username: string) => void }) {
     setBusy(true);
     setError('');
     try {
-      const reply = await request<{ account: { username: string } }>('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ username, password }),
-      });
+      const account = await login(username, password);
       setPassword('');
-      onLogin(reply.account.username);
+      onLogin(account);
     } catch (cause) {
       setPassword('');
       setError(errorMessage(cause));

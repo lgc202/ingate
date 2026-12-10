@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/lgc202/ingate/internal/adminapi/domain"
@@ -22,6 +23,9 @@ const (
 	initialAdminPassword = "admin"
 	sessionDuration      = 24 * time.Hour
 	sessionTokenSize     = 32
+	initialPasswordEnv   = "INGATE_INITIAL_ADMIN_PASSWORD"
+	// dummyPasswordHash 使用默认成本，使不存在的账户也执行一次 bcrypt。
+	dummyPasswordHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
 )
 
 var (
@@ -58,6 +62,7 @@ type accountRepository interface {
 	Create(context.Context, domain.Account) error
 	Get(context.Context, uint64) (domain.Account, error)
 	GetByUsername(context.Context, string) (domain.Account, error)
+	SessionVersion(context.Context, uint64) (uint64, error)
 	UpdatePassword(context.Context, uint64, string, string) error
 }
 
@@ -75,21 +80,30 @@ func New(accounts accountRepository, sessions sessionRepository) *Service {
 // Bootstrap 在首次启动时创建默认管理员。
 // 已存在的管理员不会被覆盖；并发启动时只有一个实例能够插入账户。
 func (s *Service) Bootstrap(ctx context.Context) error {
-	account, err := s.accounts.Get(ctx, initialAdminID)
+	_, err := s.accounts.Get(ctx, initialAdminID)
 	if err == nil {
-		return requireInitialAdmin(account)
+		return nil
 	}
 
 	if !errors.Is(err, repository.ErrAccountNotFound) {
 		return fmt.Errorf("read initial admin: %w", err)
 	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte(initialAdminPassword), bcrypt.DefaultCost)
+	password, configured := os.LookupEnv(initialPasswordEnv)
+	if !configured {
+		password = initialAdminPassword
+	}
+
+	if password == "" {
+		return fmt.Errorf("%s must not be empty", initialPasswordEnv)
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return fmt.Errorf("hash initial admin password: %w", err)
 	}
 
-	account = domain.Account{
+	account := domain.Account{
 		ID:             initialAdminID,
 		Username:       initialAdminUsername,
 		PasswordHash:   string(hash),
@@ -100,13 +114,10 @@ func (s *Service) Bootstrap(ctx context.Context) error {
 			return fmt.Errorf("create initial admin: %w", err)
 		}
 
-		// 另一个实例可能刚完成创建；只接受预期的初始管理员。
-		account, err = s.accounts.Get(ctx, initialAdminID)
-		if err != nil {
+		// 另一个实例可能刚完成创建；确认冲突来自已存在的初始账户 ID。
+		if _, err := s.accounts.Get(ctx, initialAdminID); err != nil {
 			return fmt.Errorf("read initial admin after conflict: %w", err)
 		}
-
-		return requireInitialAdmin(account)
 	}
 
 	return nil
@@ -117,6 +128,8 @@ func (s *Service) Login(ctx context.Context, username, password string) (LoginRe
 	account, err := s.accounts.GetByUsername(ctx, username)
 	if err != nil {
 		if errors.Is(err, repository.ErrAccountNotFound) {
+			_ = verifyPassword(dummyPasswordHash, password)
+
 			return LoginResult{}, fmt.Errorf("%w: %w", ErrInvalidCredentials, err)
 		}
 
@@ -165,20 +178,20 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Authenticated
 		return AuthenticatedSession{}, fmt.Errorf("%w: read session: %w", ErrUnavailable, err)
 	}
 
-	account, err := s.accounts.Get(ctx, session.AccountID)
+	version, err := s.accounts.SessionVersion(ctx, session.AccountID)
 	if err != nil {
 		if errors.Is(err, repository.ErrAccountNotFound) {
 			return AuthenticatedSession{}, fmt.Errorf("%w: %w", ErrSessionRequired, err)
 		}
 
-		return AuthenticatedSession{}, fmt.Errorf("%w: read account: %w", ErrUnavailable, err)
+		return AuthenticatedSession{}, fmt.Errorf("%w: read account session version: %w", ErrUnavailable, err)
 	}
 
-	if account.SessionVersion != session.AccountVersion {
+	if version != session.AccountVersion {
 		return AuthenticatedSession{}, ErrSessionRequired
 	}
 
-	return AuthenticatedSession{ID: id, AccountID: account.ID}, nil
+	return AuthenticatedSession{ID: id, AccountID: session.AccountID}, nil
 }
 
 // Logout 撤销当前登录态。
@@ -234,14 +247,6 @@ func (s *Service) ChangePassword(ctx context.Context, accountID uint64, currentP
 		}
 
 		return fmt.Errorf("%w: update password: %w", ErrUnavailable, err)
-	}
-
-	return nil
-}
-
-func requireInitialAdmin(account domain.Account) error {
-	if account.Username != initialAdminUsername {
-		return fmt.Errorf("account %d is not the initial admin", initialAdminID)
 	}
 
 	return nil

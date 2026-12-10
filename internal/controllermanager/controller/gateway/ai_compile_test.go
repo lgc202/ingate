@@ -148,7 +148,7 @@ func TestCompileAIDefaults(t *testing.T) {
 
 	got = compiledAIConfig(t, snapshot)
 
-	if got.Backends[0].Schema.Prefix != "v2/" || got.Listeners[0].Hosts[0].MCPRoutes[0].Path != "/entry/" || got.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendPath != "/stream/" {
+	if got.Backends[0].Schema.Prefix != "/v2/" || got.Listeners[0].Hosts[0].MCPRoutes[0].Path != "/entry/" || got.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendPath != "/stream/" {
 		t.Errorf("encodeTestAI(explicit paths) = %+v, want original prefixes and trailing slashes", got)
 	}
 }
@@ -453,7 +453,7 @@ func TestCompileAISharedDataPlaneAndDeterminism(t *testing.T) {
 		}
 	}
 
-	if got.Backends[1].Schema.Prefix != "v2/" || got.NetworkBackends[2].Endpoints[0].Address != "b-model.internal.example" {
+	if got.Backends[1].Schema.Prefix != "/v2/" || got.NetworkBackends[2].Endpoints[0].Address != "b-model.internal.example" {
 		t.Errorf("encodeTestAI(team-b) selected another namespace's schema or endpoints: %+v", got)
 	}
 
@@ -597,7 +597,7 @@ func TestCompileAIInvalidInputs(t *testing.T) {
 
 func TestCompileAIPathError(t *testing.T) {
 	snapshot := aiResourceSnapshot()
-	snapshot.aiBackends.Items[0].Spec.Schema.Prefix = "%zz"
+	snapshot.aiBackends.Items[0].Spec.Schema.Prefix = "/%zz"
 
 	_, err := compileAI(snapshot.compiled())
 

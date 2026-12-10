@@ -57,8 +57,8 @@ func TestModelProxyHandlerChatCompletion(t *testing.T) {
 				}
 			}
 
-			if r.URL.Host != "ingate-ai-egress" || r.URL.RawQuery != "" || r.GetBody != nil || len(r.TransferEncoding) != 0 || len(r.Trailer) != 0 {
-				t.Errorf("ChatCompletion() outbound request = %s, want fixed fresh request without replay or framing inheritance", r.URL)
+			if r.URL.Host != "ingate-ai-egress" || r.URL.RawQuery != "" || r.GetBody == nil || len(r.TransferEncoding) != 0 || len(r.Trailer) != 0 {
+				t.Errorf("ChatCompletion() outbound request = %s, want fixed fresh request with rewindable body and without framing inheritance", r.URL)
 			}
 
 			if r.Header.Get("Accept") != "text/event-stream" || r.Header.Get("User-Agent") != "" {
@@ -243,7 +243,7 @@ func TestModelProxyHandlerReadFailures(t *testing.T) {
 					ctx, cancel := context.WithCancel(request.Context())
 					cancel()
 					request = request.WithContext(ctx)
-					wantStatus, wantReads = 499, 0
+					wantStatus = 499
 				}
 
 				response := httptest.NewRecorder()

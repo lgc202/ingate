@@ -107,10 +107,10 @@ func TestValidateAIBackendPrefix(t *testing.T) {
 		prefix string
 		valid  bool
 	}{
-		{prefix: "", valid: true},
+		{prefix: "", valid: false},
 		{prefix: "/", valid: true},
 		{prefix: "/v1", valid: true},
-		{prefix: "v1beta/openai", valid: true},
+		{prefix: "v1beta/openai", valid: false},
 		{prefix: "/compatibility/v1/", valid: true},
 		{prefix: "https://api.example.com/v1"},
 		{prefix: "//api.example.com/v1"},
@@ -136,8 +136,13 @@ func TestValidateAIBackendPrefix(t *testing.T) {
 				return
 			}
 
-			if len(errs) != 1 || errs[0].Field != "spec.schema.prefix" || errs[0].Type != field.ErrorTypeInvalid {
-				t.Errorf("ValidateAIBackend(prefix %q) = %v, want one Invalid error at spec.schema.prefix", tt.prefix, errs)
+			wantType := field.ErrorTypeInvalid
+			if tt.prefix == "" {
+				wantType = field.ErrorTypeRequired
+			}
+
+			if len(errs) != 1 || errs[0].Field != "spec.schema.prefix" || errs[0].Type != wantType {
+				t.Errorf("ValidateAIBackend(prefix %q) = %v, want one %s error at spec.schema.prefix", tt.prefix, errs, wantType)
 			}
 		})
 	}

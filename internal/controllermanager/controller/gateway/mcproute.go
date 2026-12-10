@@ -48,7 +48,7 @@ func (c *aiCompilation) compileMCPRoutes(routes []*mcpRoute) error {
 		for i, ref := range route.refs {
 			key := client.ObjectKey{Namespace: route.Namespace, Name: ref.Name}
 			binding := c.mcpBackends[key]
-			if binding == nil || binding.forwarding() == (backendForwarding{}) {
+			if binding == nil || binding.network == nil || binding.backend.securityPolicy.policyInvalid {
 				continue
 			}
 

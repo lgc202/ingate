@@ -1,7 +1,7 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { buildModelCurlCommand, gatewayOrigin, resolveGatewayAddress } from './curl.ts';
-import { extractRouteModels, type Listener, type ModelRoute } from './resources.ts';
+import { buildModelCurlCommand, gatewayOrigin, resolveGatewayAddress } from './curl';
+import { extractRouteModels, type Listener, type ModelRoute } from './resources';
 
 test('extractRouteModels 提取去重后的模型名称', () => {
   const route: ModelRoute = {

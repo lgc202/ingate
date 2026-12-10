@@ -7,7 +7,7 @@
 ## 准备
 
 需要 Go 1.27、Docker Engine 与支持 `up --wait` 的 Compose、tmux 3.2+、OpenSSL、curl、kubectl、lsof；
-前端需要 Node.js 24、npm 11/12 和 shasum。macOS 可以使用已有的 Docker Desktop 或 OrbStack，
+前端启动脚本要求 Node.js 22+、npm 10+ 和 shasum。macOS 可以使用已有的 Docker Desktop 或 OrbStack，
 先启动其 Docker daemon。脚本不会自动启动或切换 Docker Context。
 
 在仓库根目录执行：
@@ -45,7 +45,8 @@ make dev-down                       # 停止托管组件及依赖，保留数据
 不使用个人默认 tmux 服务，不保存 PID，不按端口或进程名执行 kill。
 进程退出会保留会话和退出码，`dev-status` 不把进程存活等同于业务就绪。
 停止时发送终端 Ctrl+C，等待组件退出后才移除会话；普通组件等待 30 秒，API Server 等待
-90 秒，以容纳其默认最长 60 秒的 HTTP 关闭过程及活跃 Watch。超时会报错，保留会话和依赖。
+90 秒，以容纳默认最长 60 秒的 HTTP 关闭过程及活跃 Watch。单个组件停止超时会保留会话并报错。
+`dev-down` 继续尝试停止其他组件和容器，结束时汇总退出状态。
 
 ## 单组件调试
 
@@ -155,7 +156,8 @@ npm run dev
 手工调试时可从仓库根目录执行 `make dev-web`。访问
 `http://127.0.0.1:5173/gateways?namespace=dev`，Vite 将管理请求代理到本机 Admin API。
 
-浏览器通过登录页使用已有账户，初始账户为 `admin/admin`；已有数据库的账户不会被重置。
+浏览器通过登录页使用已有账户。开发环境默认用 `admin/admin` 登录。首次启动前可在
+Admin API 进程中设置 `INGATE_INITIAL_ADMIN_PASSWORD`，已有账户的密码保持不变。
 复用 Redis Session，凭据保存在 HttpOnly、Secure、SameSite=Strict Cookie，JavaScript
 不接收或存储 Token。写操作要求自定义头与同源 Origin，不开放跨源 CORS。
 Vite 代理显式保留 Host，部署代理也须保留公开 Host，不能改写为内部服务地址。
@@ -169,12 +171,16 @@ Controller 使用 `--config .dev/controller-manager.yaml` 和显式 kubeconfig�
 
 ## 数据面边界
 
-默认启动 Envoy、AI Proxy 和 ALS 容器，使用独立命名卷在 `/run/ingate` 下共享
-`ingress.sock`、`egress.sock` 和 `als.sock`。三者使用开发用户 root，Socket 目录权限为 0700，
-避免跨 macOS 与 Linux 共享 UDS。AI Proxy、ALS 和 Sink Worker 在本机交叉编译，镜像构建上下文只包含二进制，
+默认启动 Envoy、AI Proxy、Policy 和 ALS 容器，使用独立命名卷在 `/run/ingate` 下共享
+`ingress.sock`、`egress.sock`、`policy-rls.sock` 和 `als.sock`，避免跨 macOS 与 Linux 共享 UDS。
+容器按镜像配置的用户直接启动。Socket 的权限为 `0660`。使用不同用户部署时，共享目录须赋予受信任的工作组
+所需的访问权限，并让新建 Socket 继承该组。AI Proxy、Policy、ALS 和 Sink Worker 在本机交叉编译，镜像构建上下文只包含二进制，
 不包含 `.dev/` 的证书或口令；运行镜像复用缓存的 `envoyproxy/envoy:v1.39.1` 及其系统 CA。
 
-Controller 默认下发上述 Socket 路径。Envoy 和 AI Proxy 通过 `host.docker.internal:18000`
+ALS 等待 Kafka 主题初始化。Envoy 等待 ALS、AI Proxy 和 Policy 的 Socket 接受连接后再启动。
+开发启动脚本为 Controller 配置上述 Socket 路径。配置了 `spec.rateLimit` 的 HTTPRoute 需要
+`--policy-rls-socket /run/ingate/policy-rls.sock`。Policy 连接 Compose 内的 `redis:6379`。
+Envoy 和 AI Proxy 通过 `host.docker.internal:18000`
 连接宿主的 mTLS Delta ADS；该接线已在 macOS/OrbStack 验证。其他容器运行时仍需确认能访问
 宿主回环监听，不因容器内 `127.0.0.1` 与宿主相同而假设可用，脚本不把 ADS 暴露到所有网卡。
 
@@ -190,7 +196,7 @@ make dev-logs COMPONENT=data-plane
 make dev-up EXCLUDE=data-plane
 ```
 
-数据面作为一个容器组操作，`dev-start` 重新编译 AI Proxy、ALS 和 Sink Worker 并启动容器。本机 IDE 不能直接
+数据面作为一个容器组操作，`dev-start` 重新编译 AI Proxy、Policy、ALS 和 Sink Worker 并启动容器。本机 IDE 不能直接
 代替 Linux 容器中的 UDS 服务；远程调试需在同一 Linux 环境配置。
 
 验证 HTTPS 时，在「凭据 → TLS 证书」导入 PEM 证书链和私钥。在同一命名空间的网关监听器中选择 HTTPS，填写证书覆盖的精确域名和端口 8443，然后选中该证书。证书配置与轮换约定见 [网关入口 HTTPS](decisions/0020-gateway-https.md)。
@@ -199,7 +205,7 @@ make dev-up EXCLUDE=data-plane
 
 访问日志由 ALS 投递 Kafka，Sink Worker 去重后写入 ClickHouse。开发 Compose 预建 Kafka Topic。ClickHouse 启动时补齐日志表、物化视图和读取权限。已有卷的保留期调整和历史分组补算按设计文档执行。控制台在「可观测性」下分别展示网关流量、模型用量和请求日志。趋势支持今天、近 7 天、近 15 天和近 30 天，明细保留 8 个 UTC 自然日。
 
-新的 `make dev-init` 为 ClickHouse 初始化、读取和写入分别生成口令，Admin API 使用只读凭据，Sink Worker 使用只写凭据。ClickHouse 的 `19090` 发布到宿主回环，Kafka 只监听 Compose 内网。已有开发目录可以保留证书和数据，启用日志查询前在 `.dev/compose.env` 配置 `CLICKHOUSE_SETUP_PASSWORD`、`CLICKHOUSE_READER_PASSWORD` 和 `CLICKHOUSE_WRITER_PASSWORD`，各自取一次 `openssl rand -hex 24` 的结果。然后在 `.dev/admin-api.yaml` 配置只读账号。
+新的 `make dev-init` 为 ClickHouse 初始化、读取和写入分别生成口令，Admin API 使用只读凭据，Sink Worker 使用只写凭据。ClickHouse 的 `19090` 发布到宿主回环，Kafka 只监听 Compose 内网。已有开发目录可以保留证书和数据，启用日志查询前在 `.dev/compose.env` 配置 `CLICKHOUSE_SETUP_PASSWORD`、`CLICKHOUSE_READER_PASSWORD` 和 `CLICKHOUSE_WRITER_PASSWORD`，各自取一次 `openssl rand -hex 24` 的结果。然后在 `.dev/admin-api.yaml` 配置只读账号，并将 `server.http.timeout` 设为 `15s`。
 
 ```yaml
 clickhouse:
@@ -231,7 +237,7 @@ make dev-start COMPONENT=controller
 make dev-start COMPONENT=data-plane
 ```
 
-证书在启动时读取，更新后需重启对应组件。模拟模型服务已验证密钥注入、轮转、删除及恢复，
+ADS 服务端证书和 Client CA 在每次新握手时重读。启动时加载的数据面客户端证书更新后需重启对应组件。模拟模型服务已验证密钥注入、轮转、删除及恢复，
 包含两个模型创建接口的普通响应和 SSE；真实厂商调用仍待验收。
 
 ## DeepSeek 控制台联调
@@ -287,14 +293,15 @@ Responses 创建接口使用相同配置，客户端路径为 `/v1/responses`，
 
 ## 停止、恢复与数据保留
 
-托管运行执行 `make dev-down`。手工前台运行则先 Ctrl+C 停止各进程，再执行：
+托管运行执行 `make dev-down`，停止数据面和宿主托管进程，并移除所有 Compose profile 下的容器，包括 Kafka 和 ClickHouse。
+手工前台运行则先 Ctrl+C 停止各进程，再执行：
 
 ```sh
 make dev-deps-status
 make dev-deps-down
 ```
 
-停止依赖保留三个数据卷，重新 `dev-deps-up` 后复用数据。没有自动删卷或全局 prune
+停止依赖保留数据卷，重新启动对应服务后复用数据。没有自动删卷或全局 prune
 命令。不要单独删除 `.dev/` 后重新初始化：已有 MySQL 卷不会自动更新随机口令，新的 CA
 也会使旧 kubeconfig 失效。重置需先确认本套卷可丢弃，再协调清理配置和数据。
 

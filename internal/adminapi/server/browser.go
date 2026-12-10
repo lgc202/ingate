@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"time"
 
+	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"google.golang.org/protobuf/proto"
@@ -48,6 +49,12 @@ func browserSession(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, forwarded)
 	})
+}
+
+func encodeBrowserResponse(next kratoshttp.EncodeResponseFunc) kratoshttp.EncodeResponseFunc {
+	return func(w http.ResponseWriter, r *http.Request, value any) error {
+		return next(w, r, browserReply(w, r, value))
+	}
 }
 
 // browserReply 将已有 Session 放入 HttpOnly Cookie，返回副本避免修改业务返回值。

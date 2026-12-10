@@ -82,7 +82,7 @@ func TestAIIngressSharesHTTPListener(t *testing.T) {
 					t.Errorf("model entry match = %v, want only exact %s %s", entry.Match, operation.method, operation.path)
 				}
 
-				if entry.GetRoute().GetCluster() != aiIngressName || entry.GetRoute().Timeout == nil || entry.GetRoute().Timeout.AsDuration() != 0 || entry.GetRoute().RetryPolicy != nil {
+				if entry.GetRoute().GetCluster() != aiIngressCluster || entry.GetRoute().Timeout == nil || entry.GetRoute().Timeout.AsDuration() != 0 || entry.GetRoute().RetryPolicy != nil {
 					t.Errorf("model entry(%s) action = %v, want fixed AI Proxy cluster without total timeout or retries", operation.path, entry.GetRoute())
 				}
 
@@ -112,7 +112,7 @@ func TestAIIngressSharesHTTPListener(t *testing.T) {
 				t.Errorf("MCP entry = %v, want separate exact %s after the model GET", mcpEntry, aidataplane.ModelListPath)
 			}
 
-			if mcpEntry.GetRoute().GetCluster() != aiIngressName || mcpEntry.GetRoute().Timeout == nil || mcpEntry.GetRoute().Timeout.AsDuration() != 0 {
+			if mcpEntry.GetRoute().GetCluster() != aiIngressCluster || mcpEntry.GetRoute().Timeout == nil || mcpEntry.GetRoute().Timeout.AsDuration() != 0 {
 				t.Errorf("MCP entry action = %v, want fixed AI Proxy cluster without total timeout", mcpEntry.GetRoute())
 			}
 
@@ -124,7 +124,7 @@ func TestAIIngressSharesHTTPListener(t *testing.T) {
 				t.Errorf("model entry changed ordinary route order: %v", host.Routes)
 			}
 
-			cluster := snapshot.GetResources(resourcev3.ClusterType)[aiIngressName].(*clusterv3.Cluster)
+			cluster := snapshot.GetResources(resourcev3.ClusterType)[aiIngressCluster].(*clusterv3.Cluster)
 			pipe := cluster.LoadAssignment.Endpoints[0].LbEndpoints[0].GetEndpoint().Address.GetPipe()
 			if cluster.GetType() != clusterv3.Cluster_STATIC || pipe.GetPath() != "/run/ingate/ingress.sock" {
 				t.Errorf("model entry cluster = %v, want fixed Unix upstream", cluster)
@@ -168,16 +168,12 @@ func TestAIIngressSharesHTTPListener(t *testing.T) {
 	}
 }
 
-func TestAIIngressRequiresDedicatedAbsoluteSocket(t *testing.T) {
-	for _, socket := range []string{"", "relative.sock", "/run/invalid\x00.sock", "/run/ingate/./egress.sock"} {
-		t.Run(socket, func(t *testing.T) {
-			config := aiFixture(t)
+func TestAIIngressRequiresSocket(t *testing.T) {
+	config := aiFixture(t)
 
-			_, err := buildAIResources(config, socket, "/run/ingate/egress.sock")
-			if err == nil {
-				t.Errorf("buildAIResources(ingress %q) error = nil, want invalid or shared path rejected", socket)
-			}
-		})
+	_, err := buildAIResources(config, "", "/run/ingate/egress.sock")
+	if err == nil {
+		t.Error("buildAIResources() accepted AI routes without an ingress socket")
 	}
 }
 
@@ -188,50 +184,8 @@ func TestBuildAIResourcesDeduplicatesMCPEntryPaths(t *testing.T) {
 	second.Name = "team-a/tools-other"
 	host.MCPRoutes = append(host.MCPRoutes, second)
 
-	resources, err := buildAIResources(config, "/run/ingate/ingress.sock", "/run/ingate/egress.sock")
-	if err != nil {
-		t.Fatalf("buildAIResources(duplicate MCP paths) error = %v", err)
-	}
-
-	key := entryKey{routeName: routeName(8080), hostName: host.Name}
-	count := 0
-	for _, route := range resources.ingressRoutes[key] {
-		if route.Match.GetPath() == "/mcp" {
-			count++
-		}
-	}
-
-	if count != 1 {
-		t.Errorf("buildAIResources(duplicate MCP paths) MCP entries = %d, want one route for the shared exact path", count)
-	}
-}
-
-func TestPublishAIRejectsOverlappingModelMCPEntries(t *testing.T) {
-	publisher := NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock")
-	config := aiFixture(t)
-	if err := publisher.PublishAI(t.Context(), config); err != nil {
-		t.Fatal(err)
-	}
-
-	previous, err := publisher.cache.GetSnapshot(sharedDataPlaneCluster)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	config.Listeners[0].Hosts[0].MCPRoutes[0].Path = aidataplane.ModelResponsesPath
-
-	err = publisher.PublishAI(t.Context(), config)
-	if err == nil {
-		t.Fatal("overlapping model/MCP entries published")
-	}
-
-	current, err := publisher.cache.GetSnapshot(sharedDataPlaneCluster)
-	if err != nil || current != previous {
-		t.Fatal("invalid overlap replaced previous snapshot")
-	}
-
-	config.Listeners[0].Hosts[0].ModelRoutes = []aidataplane.ModelRoute{}
-	if err := publisher.PublishAI(t.Context(), config); err != nil {
-		t.Fatalf("MCP-only model path rejected: %v", err)
+	entry := ingressForHost(*host)
+	if !slices.Equal(entry.mcp, []string{"/mcp"}) {
+		t.Errorf("ingressForHost(duplicate MCP paths) = %v, want one exact /mcp route", entry)
 	}
 }

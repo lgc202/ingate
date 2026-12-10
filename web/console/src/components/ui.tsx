@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { ModalDialog } from './ModalDialog';
+import { useId, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Inbox, X } from 'lucide-react';
 import { Tooltip } from './Tooltip';
@@ -99,61 +100,31 @@ export function Section({
 }
 
 export function EditorSurface({
-  mode = 'drawer',
   title,
   subtitle,
-  namespace,
   breadcrumbs,
-  onClose,
-  footer,
   children,
-  size = 'standard',
-  active = true,
 }: {
-  mode?: 'page' | 'drawer';
   title: string;
   subtitle?: string;
-  namespace: string;
   breadcrumbs?: BreadcrumbItem[];
-  onClose: () => void;
-  footer?: ReactNode;
   children: ReactNode;
-  size?: 'compact' | 'standard';
-  active?: boolean;
 }) {
-  if (mode === 'page') {
-    if (!active) return null;
-    return (
-      <div className="editor-page">
-        <header className="editor-page-head">
-          <div className="head-stack">
-            {breadcrumbs && breadcrumbs.length > 0 && <Breadcrumb items={breadcrumbs} />}
-            <div className="page-heading">
-              <div>
-                <h1>{title}</h1>
-                {subtitle && <p className="page-subtitle">{subtitle}</p>}
-              </div>
-              {footer && <div className="page-actions">{footer}</div>}
+  return (
+    <div className="editor-page">
+      <header className="editor-page-head">
+        <div className="head-stack">
+          {breadcrumbs && breadcrumbs.length > 0 && <Breadcrumb items={breadcrumbs} />}
+          <div className="page-heading">
+            <div>
+              <h1>{title}</h1>
+              {subtitle && <p className="page-subtitle">{subtitle}</p>}
             </div>
           </div>
-        </header>
-        <div className="editor-page-body">{children}</div>
-        {footer && <footer className="editor-page-footer">{footer}</footer>}
-      </div>
-    );
-  }
-
-  return (
-    <Drawer
-      title={title}
-      namespace={namespace}
-      onClose={onClose}
-      footer={footer}
-      size={size}
-      active={active}
-    >
-      {children}
-    </Drawer>
+        </div>
+      </header>
+      <div className="editor-page-body">{children}</div>
+    </div>
   );
 }
 
@@ -174,27 +145,15 @@ export function Drawer({
   size?: 'compact' | 'standard';
   active?: boolean;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const titleID = useId();
 
-  useEffect(() => {
-    const element = dialog.current!;
-    if (active) element.showModal();
-    else element.close();
-
-    return () => element.close();
-  }, [active]);
-
   return (
-    <dialog
-      ref={dialog}
+    <ModalDialog
       className={'drawer ' + size}
-      aria-labelledby={titleID}
-      closedby="any"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
+      labelledBy={titleID}
+      active={active}
+      dismissOnBackdrop
+      onClose={onClose}
     >
       <div className="drawer-layout">
         <header className="drawer-heading">
@@ -209,7 +168,7 @@ export function Drawer({
         <div className="drawer-body">{children}</div>
         {footer && <footer className="drawer-footer">{footer}</footer>}
       </div>
-    </dialog>
+    </ModalDialog>
   );
 }
 
@@ -228,25 +187,10 @@ export function Confirm({
   onClose: () => void;
   onConfirm: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
 
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-
   return (
-    <dialog
-      ref={dialog}
-      className="confirm-dialog"
-      aria-labelledby={id}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) onClose();
-      }}
-    >
+    <ModalDialog className="confirm-dialog" labelledBy={id} dismissible={!busy} onClose={onClose}>
       <header>
         <h2 id={id}>{title}</h2>
       </header>
@@ -266,7 +210,7 @@ export function Confirm({
           {busy ? '删除中…' : '确认删除'}
         </button>
       </footer>
-    </dialog>
+    </ModalDialog>
   );
 }
 

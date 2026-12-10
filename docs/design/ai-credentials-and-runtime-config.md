@@ -49,7 +49,7 @@ spec:
 
 ## 引用状态
 
-Controller 使用已有 Manager 缓存和 krt 计算每个策略的引用状态。
+Controller 使用 Manager 的 Informer 快照计算每个策略的引用状态。
 
 ```text
 BackendSecurityPolicy
@@ -128,7 +128,7 @@ resources:
 
 ## 编译、分发和界面
 
-Controller 通过 krt 解析策略引用与冲突，编译独立认证资源，模型目标保存认证引用。
+Controller 从同一份快照解析策略引用与冲突，编译独立认证资源，模型目标保存认证引用。
 密钥轮转只更新相关认证资源。Delta ADS 已支持 mTLS 和证书 SAN 订阅授权，
 配置方式见[初始化说明](../control-plane-initialization.md#ads-mtls)。未启用 mTLS 的开发通道过滤凭据资源，
 保留认证引用并拒绝依赖凭据的请求。

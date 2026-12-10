@@ -8,11 +8,13 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"google.golang.org/protobuf/types/known/durationpb"
+
 	"github.com/lgc202/ingate/internal/adminapi/conf"
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 	mysqlclient "github.com/lgc202/ingate/internal/pkg/mysql"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func TestExampleConfig(t *testing.T) {
@@ -32,7 +34,7 @@ func TestExampleConfig(t *testing.T) {
 		ConnectionMaxLifetime: 30 * time.Minute,
 		ConnectionMaxIdleTime: 5 * time.Minute,
 	}
-	if diff := cmp.Diff(wantMySQL, mysqlConfig(config.GetMysql())); diff != "" {
+	if diff := cmp.Diff(wantMySQL, pkgconf.ToMySQLConfig(config.GetMysql())); diff != "" {
 		t.Errorf("example MySQL client config mismatch (-want +got):\n%s", diff)
 	}
 
@@ -41,7 +43,7 @@ func TestExampleConfig(t *testing.T) {
 	}
 
 	wantLog := logconfig.Config{Level: "info", Format: logconfig.FormatJSON, Outputs: []logconfig.Output{logconfig.OutputStdout}}
-	if diff := cmp.Diff(wantLog, logConfig(config.GetLog())); diff != "" {
+	if diff := cmp.Diff(wantLog, pkgconf.ToLogConfig(config.GetLog())); diff != "" {
 		t.Errorf("example log config mismatch (-want +got):\n%s", diff)
 	}
 }
@@ -164,20 +166,20 @@ func TestLoadConfigLogModesAndInvalidInputs(t *testing.T) {
 }
 
 func TestLogConfigPreservesFieldsAndDefaults(t *testing.T) {
-	input := &conf.Log{
+	input := &pkgconf.Log{
 		Level: "warn", Format: "text", Outputs: []string{"stderr", "stdout", "file"}, AddSource: true,
-		File: &conf.Log_File{Path: "app.log", MaxSizeMb: 11, MaxBackups: 3, MaxAgeDays: 4, Compress: true},
+		File: &pkgconf.LogFile{Path: "app.log", MaxSizeMb: 11, MaxBackups: 3, MaxAgeDays: 4, Compress: true},
 	}
 	want := logconfig.Config{
 		Level: "warn", Format: logconfig.FormatText, Outputs: []logconfig.Output{logconfig.OutputStderr, logconfig.OutputStdout, logconfig.OutputFile}, AddSource: true,
 		File: logconfig.FileConfig{Path: "app.log", MaxSizeMB: 11, MaxBackups: 3, MaxAgeDays: 4, Compress: true},
 	}
-	if diff := cmp.Diff(want, logConfig(input)); diff != "" {
-		t.Errorf("logConfig(configured) mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff(want, pkgconf.ToLogConfig(input)); diff != "" {
+		t.Errorf("pkgconf.ToLogConfig(configured) mismatch (-want +got):\n%s", diff)
 	}
 
-	if diff := cmp.Diff(logconfig.Config{}, logConfig(nil)); diff != "" {
-		t.Errorf("logConfig(nil) mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff(logconfig.Config{}, pkgconf.ToLogConfig(nil)); diff != "" {
+		t.Errorf("pkgconf.ToLogConfig(nil) mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -216,7 +218,7 @@ func TestLoadConfigRedisModesAndInvalidInputs(t *testing.T) {
 }
 
 func TestRedisConfigPreservesStructuredFields(t *testing.T) {
-	input := &conf.Redis{
+	input := &pkgconf.Redis{
 		Addrs:    []string{"sentinel-1:26379", "sentinel-2:26379"},
 		Username: "data-user", Password: "data-password", SentinelUsername: "sentinel-user", SentinelPassword: "sentinel-password",
 		Db: 3, MasterName: "ingate", IsClusterMode: true,
@@ -233,8 +235,8 @@ func TestRedisConfigPreservesStructuredFields(t *testing.T) {
 		DialTimeout: 3 * time.Second, ReadTimeout: 4 * time.Second, WriteTimeout: 5 * time.Second, PoolTimeout: 6 * time.Second,
 		TLS: true, TLSServerName: "redis.example.com",
 	}
-	if diff := cmp.Diff(want, redisConfig(input)); diff != "" {
-		t.Errorf("redisConfig() mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff(want, pkgconf.ToRedisConfig(input)); diff != "" {
+		t.Errorf("pkgconf.ToRedisConfig() mismatch (-want +got):\n%s", diff)
 	}
 }
 

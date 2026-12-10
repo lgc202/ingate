@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
+	listenerv3 "github.com/envoyproxy/go-control-plane/envoy/config/listener/v3"
+	routev3 "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
 	hcmv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/network/http_connection_manager/v3"
 	earlymutationv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/http/early_header_mutation/header_mutation/v3"
 	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
@@ -30,11 +32,8 @@ func TestAccessLogEnabledOnlyOnPublicListener(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(publisher.http.resources.listeners) != 1 || len(publisher.ai.resources.listeners) != 1 {
-		t.Fatal("expected a public listener and an internal AI egress listener")
-	}
-
-	public, internal := publisher.http.resources.listeners[0], publisher.ai.resources.listeners[0]
+	public := getTestResource(t, publisher, resourcev3.ListenerType, "listener/8080").(*listenerv3.Listener)
+	internal := getTestResource(t, publisher, resourcev3.ListenerType, aiEgressName).(*listenerv3.Listener)
 	publicHCM, internalHCM := new(hcmv3.HttpConnectionManager), new(hcmv3.HttpConnectionManager)
 	if err := public.FilterChains[0].Filters[0].GetTypedConfig().UnmarshalTo(publicHCM); err != nil {
 		t.Fatal(err)
@@ -61,7 +60,7 @@ func TestAccessLogEnabledOnlyOnPublicListener(t *testing.T) {
 		t.Error("internal egress would report a second Envoy access log")
 	}
 
-	entry := publisher.ai.entries[entryKey{routeName: routeName(8080), hostName: host.Name}]
+	routes := getTestResource(t, publisher, resourcev3.RouteType, "route/8080").(*routev3.RouteConfiguration).VirtualHosts[0].Routes
 	hasStartTime := func(headers []*corev3.HeaderValueOption) bool {
 		return slices.ContainsFunc(headers, func(header *corev3.HeaderValueOption) bool {
 			return header.GetHeader().GetKey() == accesslog.StartTimeHeader &&
@@ -69,21 +68,21 @@ func TestAccessLogEnabledOnlyOnPublicListener(t *testing.T) {
 				header.GetAppendAction() == corev3.HeaderValueOption_OVERWRITE_IF_EXISTS_OR_ADD
 		})
 	}
-	for _, route := range entry.routes[:2] {
+	for _, route := range routes[:2] {
 		if !hasStartTime(route.GetRequestHeadersToAdd()) {
 			t.Errorf("model route %q does not replace the client-supplied log time", route.GetName())
 		}
 	}
 
-	if hasStartTime(entry.routes[2].GetRequestHeadersToAdd()) {
-		t.Errorf("model list route %q should not inject access log start time", entry.routes[2].GetName())
+	if hasStartTime(routes[2].GetRequestHeadersToAdd()) {
+		t.Errorf("model list route %q should not inject access log start time", routes[2].GetName())
 	}
 
-	if len(entry.routes) <= 3 {
+	if len(routes) <= 3 {
 		t.Fatal("expected at least one MCP route in AI fixture")
 	}
 
-	for _, route := range entry.routes[3:] {
+	for _, route := range routes[3:] {
 		if !hasStartTime(route.GetRequestHeadersToAdd()) {
 			t.Errorf("MCP route %q does not replace the client-supplied log time", route.GetName())
 		}

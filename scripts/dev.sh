@@ -13,12 +13,12 @@ source "$repo_dir/scripts/dev/discovery.sh"
 require_config() {
     if [[ ! -f "$dev_dir/compose.env" || ! -f "$dev_dir/ingate.kubeconfig" ]]; then
         echo '开发配置未就绪，请先执行 make dev-init。' >&2
-        exit 1
+        return 1
     fi
 }
 
 compose() {
-    require_config
+    require_config || return
     # 同名仓库的不同检出目录不复用网络和数据卷；固定宿主端口只支持同时运行一套。
     local checkout_id
     checkout_id=$(printf '%s' "$repo_dir" | cksum | awk '{print $1}')
@@ -113,7 +113,7 @@ CLICKHOUSE_WRITER_PASSWORD=$clickhouse_writer_password
 EOF
     cat > "$config_dir/admin-api.yaml" <<EOF
 server:
-  http: {network: tcp, addr: '127.0.0.1:8000', timeout: 5s}
+  http: {network: tcp, addr: '127.0.0.1:8000', timeout: 15s}
   grpc: {network: tcp, addr: '127.0.0.1:9000', timeout: 5s}
 api_server:
   kubeconfig: .dev/ingate.kubeconfig
@@ -144,8 +144,13 @@ clickhouse:
   username: ingate_writer
   password: '$clickhouse_writer_password'
 redis:
-  addresses: ['redis:6379']
-dedup_ttl: 691500s
+  addrs: ['redis:6379']
+  is_cluster_mode: false
+  dial_timeout: 3s
+  read_timeout: 3s
+  write_timeout: 3s
+  ping_timeout: 3s
+dedup_ttl: 900s
 EOF
     cat > "$config_dir/controller-manager.yaml" <<EOF
 mysql:
@@ -175,9 +180,16 @@ case "${1:-help}" in
         require_config
         require_component "${COMPONENT:-}"
         if [[ "$COMPONENT" == data-plane ]]; then
+            require_tools docker go curl tmux
             start_dataplane
             exit
         fi
+        require_tools tmux lsof curl
+        case "$COMPONENT" in
+            apiserver) require_tools make go kubectl ;;
+            controller|admin-api) require_tools make go ;;
+            web) require_web_tools ;;
+        esac
         prepare_component "$COMPONENT"
         start_component "$COMPONENT"
         wait_component "$COMPONENT"
@@ -186,12 +198,13 @@ case "${1:-help}" in
         fi
         ;;
     stop)
-        require_config
         require_component "${COMPONENT:-}"
         if [[ "$COMPONENT" == data-plane ]]; then
+            require_tools docker
             stop_dataplane
             exit
         fi
+        require_tools tmux
         stop_component "$COMPONENT"
         ;;
     status)
@@ -212,7 +225,7 @@ case "${1:-help}" in
         compose up -d --wait --wait-timeout 180
         ;;
     deps-down)
-        compose down
+        compose --profile '*' down
         ;;
     deps-status)
         compose ps
@@ -253,6 +266,7 @@ case "${1:-help}" in
             --config .dev/controller-manager.yaml --xds-bind-address 127.0.0.1:18000 \
             --ai-ingress-socket /run/ingate/ingress.sock --ai-egress-socket /run/ingate/egress.sock \
             --access-log-socket /run/ingate/als.sock \
+            --policy-rls-socket /run/ingate/policy-rls.sock \
             --metrics-bind-address 127.0.0.1:18080 --health-probe-bind-address 127.0.0.1:18081
         ;;
     admin)

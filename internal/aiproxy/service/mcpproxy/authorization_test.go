@@ -60,6 +60,13 @@ func TestForwardScopesCatalogAndCallsByConsumer(t *testing.T) {
 				return nil, err
 			}
 
+			var rpc struct {
+				ID json.RawMessage `json:"id"`
+			}
+			if err := json.Unmarshal(body, &rpc); err != nil {
+				return nil, err
+			}
+
 			var result string
 			switch request.Header.Get("Mcp-Method") {
 			case "tools/call":
@@ -74,7 +81,7 @@ func TestForwardScopesCatalogAndCallsByConsumer(t *testing.T) {
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Header:     http.Header{"Content-Type": {"application/json"}, "Cache-Control": {"public"}},
-				Body:       io.NopCloser(strings.NewReader(`{"jsonrpc":"2.0","id":1,"result":` + result + `}`)),
+				Body:       io.NopCloser(strings.NewReader(`{"jsonrpc":"2.0","id":` + string(rpc.ID) + `,"result":` + result + `}`)),
 			}, nil
 		})
 

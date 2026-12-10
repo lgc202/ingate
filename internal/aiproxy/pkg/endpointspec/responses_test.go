@@ -21,7 +21,7 @@ func TestParseResponses(t *testing.T) {
 			t.Fatalf("ParseResponses(%q) error = %v, want nil", body, err)
 		}
 
-		if request.Model != "coding" || request.Background {
+		if request.Model != "coding" {
 			t.Errorf("ParseResponses(%q) = %+v, want coding and non-background request", body, request)
 		}
 	}

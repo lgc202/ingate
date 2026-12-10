@@ -27,10 +27,7 @@ func TestClientPinsUnixSocketAndDoesNotRedirect(t *testing.T) {
 			t.Errorf("WriteString(redirect body) error = %v", err)
 		}
 	}))
-	client, err := New(socket)
-	if err != nil {
-		t.Fatalf("New(valid Unix socket) error = %v", err)
-	}
+	client := New(socket)
 
 	t.Cleanup(client.CloseIdleConnections)
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://not-a-network-destination.invalid/operation", strings.NewReader("prepared"))
@@ -61,10 +58,7 @@ func TestClientPinsUnixSocketAndDoesNotRedirect(t *testing.T) {
 }
 
 func TestClientSocketFailureHasNoTCPFallback(t *testing.T) {
-	client, err := New("/does-not-exist/egress.sock")
-	if err != nil {
-		t.Fatalf("New(missing socket) error = %v", err)
-	}
+	client := New("/does-not-exist/egress.sock")
 
 	t.Cleanup(client.CloseIdleConnections)
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://untrusted.invalid/", nil)
@@ -76,16 +70,6 @@ func TestClientSocketFailureHasNoTCPFallback(t *testing.T) {
 
 	if networkError, ok := errors.AsType[*net.OpError](err); !ok || networkError.Net != "unix" {
 		t.Errorf("Do(missing socket) error = %v, want Unix dial failure without TCP fallback", err)
-	}
-}
-
-func TestNewRejectsInvalidSocket(t *testing.T) {
-	for _, socket := range []string{"", "relative.sock", "/run/invalid\x00.sock"} {
-		client, err := New(socket)
-
-		if client != nil || err == nil {
-			t.Errorf("New(socket %q) = (%v, %v), want nil and configuration error", socket, client, err)
-		}
 	}
 }
 

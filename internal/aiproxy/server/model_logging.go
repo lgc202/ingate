@@ -6,10 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"google.golang.org/protobuf/types/known/timestamppb"
-
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
-	"github.com/lgc202/ingate/internal/aiproxy/errno"
 	"github.com/lgc202/ingate/internal/aiproxy/handler"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 )
@@ -23,33 +20,24 @@ func modelRequestLogging(
 	report AccessLogReporter,
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		reporting := report != nil && report.Begin()
-		var event *alsv1.ModelLog
-		if reporting {
-			defer report.End()
-			event = newModelAccessLog(r)
-		}
+		details := beginRequestLog(r, report)
+		defer details.end()
 
-		record := handler.ModelRequestLog{CaptureUsage: event != nil || logger.Enabled(r.Context(), slog.LevelDebug)}
+		record := handler.ModelRequestLog{CaptureUsage: details.startTime != nil || logger.Enabled(r.Context(), slog.LevelDebug)}
 		ctx := handler.WithModelRequestLog(r.Context(), &record)
 		completed := false
 		defer func() {
 			if !completed {
-				record.Reason = "RESPONSE_INTERRUPTED"
-				if ctx.Err() != nil {
-					record.Reason = errno.ErrRequestCanceled.Reason
-				}
+				record.Reason = interruptionReason(ctx)
 			}
 
-			if event != nil && record.Namespace != "" {
+			if details.canReport(record.Namespace) {
+				event := &alsv1.ModelLog{RequestId: details.requestID, StartTime: details.startTime}
 				completeModelAccessLog(event, record, !completed)
 				report.Enqueue(event)
-			} else if reporting {
-				report.SkipMissingIdentity()
 			}
 
-			logModelRequest(ctx, logger, operation, start, record, !completed)
+			logModelRequest(ctx, logger, operation, details.started, record, !completed)
 		}()
 
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -72,32 +60,6 @@ func completeModelAccessLog(event *alsv1.ModelLog, record handler.ModelRequestLo
 	}
 }
 
-func newModelAccessLog(r *http.Request) *alsv1.ModelLog {
-	id, start, ok := parseAccessLogIdentity(r)
-	if !ok {
-		return nil
-	}
-
-	return &alsv1.ModelLog{
-		RequestId: id,
-		StartTime: timestamppb.New(start),
-	}
-}
-
-func parseAccessLogIdentity(r *http.Request) (string, time.Time, bool) {
-	id := r.Header.Get("X-Request-ID")
-	if !accesslog.ValidRequestID(id) {
-		return "", time.Time{}, false
-	}
-
-	start, err := time.Parse(time.RFC3339Nano, r.Header.Get(accesslog.StartTimeHeader))
-	if err != nil {
-		return "", time.Time{}, false
-	}
-
-	return id, start.Truncate(time.Millisecond), true
-}
-
 func logModelRequest(
 	ctx context.Context,
 	logger *slog.Logger,
@@ -106,14 +68,7 @@ func logModelRequest(
 	record handler.ModelRequestLog,
 	interrupted bool,
 ) {
-	level := slog.LevelDebug
-	if record.StatusCode >= http.StatusInternalServerError {
-		level = slog.LevelError
-	}
-
-	if interrupted && ctx.Err() == nil {
-		level = slog.LevelError
-	}
+	level := requestLogLevel(ctx, record.StatusCode, interrupted)
 
 	if !logger.Enabled(ctx, level) {
 		return

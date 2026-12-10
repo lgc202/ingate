@@ -2,10 +2,10 @@ package envoy
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	clusterv3 "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
+	endpointv3 "github.com/envoyproxy/go-control-plane/envoy/config/endpoint/v3"
 	routev3 "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
 	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
 	"github.com/google/go-cmp/cmp"
@@ -17,18 +17,11 @@ func TestNewClusterEndpointAssignment(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
 		endpoints []dataplane.Endpoint
-		want      []dataplane.Endpoint
 		wantType  clusterv3.Cluster_DiscoveryType
 	}{
 		{
 			name: "IP",
 			endpoints: []dataplane.Endpoint{
-				{Address: "2001:db8::1", Port: 9000, Weight: 1},
-				{Address: "192.0.2.1", Port: 9001, Weight: 3},
-				{Address: "192.0.2.1", Port: 9000, Weight: 2},
-				{Address: "192.0.2.1", Port: 9000, Weight: 1},
-			},
-			want: []dataplane.Endpoint{
 				{Address: "192.0.2.1", Port: 9000, Weight: 1},
 				{Address: "192.0.2.1", Port: 9000, Weight: 2},
 				{Address: "192.0.2.1", Port: 9001, Weight: 3},
@@ -39,10 +32,6 @@ func TestNewClusterEndpointAssignment(t *testing.T) {
 		{
 			name: "mixed IP and DNS",
 			endpoints: []dataplane.Endpoint{
-				{Address: "backend.example.com", Port: 9000, Weight: 2},
-				{Address: "192.0.2.1", Port: 9001, Weight: 1},
-			},
-			want: []dataplane.Endpoint{
 				{Address: "192.0.2.1", Port: 9001, Weight: 1},
 				{Address: "backend.example.com", Port: 9000, Weight: 2},
 			},
@@ -51,7 +40,7 @@ func TestNewClusterEndpointAssignment(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			before := slices.Clone(tt.endpoints)
-			cluster, assignment, err := newCluster(dataplane.Backend{Name: "backend", Endpoints: tt.endpoints})
+			cluster, assignment, err := newCluster(dataplane.Backend{Name: "backend", Endpoints: tt.endpoints}, defaultSystemCABundle)
 			if err != nil {
 				t.Fatalf("newCluster(%v) error = %v, want nil", tt.endpoints, err)
 			}
@@ -77,7 +66,7 @@ func TestNewClusterEndpointAssignment(t *testing.T) {
 				})
 			}
 
-			if diff := cmp.Diff(tt.want, got); diff != "" {
+			if diff := cmp.Diff(tt.endpoints, got); diff != "" {
 				t.Errorf("newCluster(%v) endpoints mismatch (-want +got):\n%s", tt.endpoints, diff)
 			}
 
@@ -100,27 +89,23 @@ func TestNewClusterEndpointAssignment(t *testing.T) {
 	}
 }
 
-func TestNewClusterRejectsInvalidEndpoint(t *testing.T) {
-	for _, tt := range []struct {
-		name       string
-		endpoint   dataplane.Endpoint
-		wantPrefix string
-	}{
-		{name: "IP weight", endpoint: dataplane.Endpoint{Address: "192.0.2.1", Port: 9000}, wantPrefix: "validate endpoints for \"backend/backend\": "},
-		{name: "DNS weight", endpoint: dataplane.Endpoint{Address: "backend.example.com", Port: 9000}, wantPrefix: "validate cluster \"backend/backend\": "},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			cluster, assignment, err := newCluster(dataplane.Backend{Name: "backend", Endpoints: []dataplane.Endpoint{tt.endpoint}})
+func TestClusterValidationRejectsInvalidEndpointWeight(t *testing.T) {
+	for _, address := range []string{"192.0.2.1", "backend.example.com"} {
+		t.Run(address, func(t *testing.T) {
+			backend := dataplane.Backend{Name: "backend", Endpoints: []dataplane.Endpoint{{Address: address, Port: 9000}}}
+			cluster, assignment, err := newCluster(backend, defaultSystemCABundle)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			resources := resourceSet{clusters: []*clusterv3.Cluster{cluster}}
+			if cluster.GetType() == clusterv3.Cluster_EDS {
+				resources.endpoints = []*endpointv3.ClusterLoadAssignment{assignment}
+			}
+
+			_, err = newSnapshot(resources)
 			if err == nil {
-				t.Fatalf("newCluster(%+v) error = nil, want validation error", tt.endpoint)
-			}
-
-			if cluster != nil || assignment != nil {
-				t.Errorf("newCluster(%+v) = (%v, %v), want nil results on error", tt.endpoint, cluster, assignment)
-			}
-
-			if !strings.HasPrefix(err.Error(), tt.wantPrefix) {
-				t.Errorf("newCluster(%+v) error = %v, want prefix %q", tt.endpoint, err, tt.wantPrefix)
+				t.Error("snapshot validation accepted an endpoint with zero weight")
 			}
 		})
 	}
@@ -278,9 +263,9 @@ func TestBuildResources(t *testing.T) {
 func TestNewSnapshotRejectsMissingEDSAssignment(t *testing.T) {
 	cluster, _, err := newCluster(dataplane.Backend{
 		Name: "backend", Endpoints: []dataplane.Endpoint{{Address: "192.0.2.1", Port: 9000, Weight: 1}},
-	})
+	}, defaultSystemCABundle)
 	if err != nil {
-		t.Fatalf("newCluster(backend) error = %v, want nil", err)
+		t.Fatalf("newCluster(backend, defaultSystemCABundle) error = %v, want nil", err)
 	}
 
 	_, err = newSnapshot(resourceSet{clusters: []*clusterv3.Cluster{cluster}})
@@ -317,7 +302,7 @@ func buildResources(config dataplane.Config) (resourceSet, error) {
 
 		resources.routes = append(resources.routes, routeConfig)
 
-		xdsListener, err := newListener(listener.Port, false)
+		xdsListener, err := newListener(listener.Port, publicHTTPOptions{})
 		if err != nil {
 			return resourceSet{}, err
 		}
@@ -326,7 +311,7 @@ func buildResources(config dataplane.Config) (resourceSet, error) {
 	}
 
 	for _, backend := range config.Backends {
-		cluster, assignment, err := newCluster(backend)
+		cluster, assignment, err := newCluster(backend, defaultSystemCABundle)
 		if err != nil {
 			return resourceSet{}, err
 		}

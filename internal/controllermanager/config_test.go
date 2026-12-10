@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	mysqlclient "github.com/lgc202/ingate/internal/pkg/mysql"
 )
 
@@ -28,7 +30,7 @@ func TestExampleConfig(t *testing.T) {
 		ConnectionMaxLifetime: 30 * time.Minute,
 		ConnectionMaxIdleTime: 5 * time.Minute,
 	}
-	if diff := cmp.Diff(want, mysqlConfig(config.GetMysql())); diff != "" {
+	if diff := cmp.Diff(want, pkgconf.ToMySQLConfig(config.GetMysql())); diff != "" {
 		t.Errorf("example MySQL client config mismatch (-want +got):\n%s", diff)
 	}
 }

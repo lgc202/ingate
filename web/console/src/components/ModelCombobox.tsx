@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useAnchoredPopover } from './useAnchoredPopover';
+import { useId, useRef, useState } from 'react';
 import { Check, ChevronDown, LoaderCircle, RefreshCw } from 'lucide-react';
 import type { DiscoveredModel } from '../api/resources';
 
@@ -52,41 +53,11 @@ export function ModelCombobox({
   ];
   const activeIndex = Math.min(active, Math.max(0, options.length - 1));
 
-  useLayoutEffect(() => {
-    if (!open) return;
-    const element = panel.current!;
-    if (!element.matches(':popover-open')) element.showPopover();
-    const anchor = control.current!.getBoundingClientRect();
-    const below = innerHeight - anchor.bottom - 12;
-    const above = anchor.top - 12;
-    const placeBelow = below >= 180 || below >= above;
-    const width = Math.max(anchor.width, 220);
-    element.style.width = Math.min(width, innerWidth - 24) + 'px';
-    element.style.maxHeight = Math.min(300, Math.max(100, placeBelow ? below : above)) + 'px';
-    element.style.left = Math.max(12, Math.min(anchor.left, innerWidth - width - 12)) + 'px';
-    element.style.top =
-      (placeBelow ? anchor.bottom + 6 : Math.max(12, anchor.top - element.offsetHeight - 6)) + 'px';
-  }, [open, options.length, loading, error]);
-
-  useEffect(() => {
-    if (!open) return;
-    const dismiss = (event: Event) => {
-      if (event.target instanceof Node && panel.current?.contains(event.target)) return;
-      setOpen(false);
-    };
-    const outside = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (!control.current?.contains(target) && !panel.current?.contains(target)) setOpen(false);
-    };
-    addEventListener('pointerdown', outside, true);
-    addEventListener('scroll', dismiss, true);
-    addEventListener('resize', dismiss);
-    return () => {
-      removeEventListener('pointerdown', outside, true);
-      removeEventListener('scroll', dismiss, true);
-      removeEventListener('resize', dismiss);
-    };
-  }, [open]);
+  useAnchoredPopover(open, control, panel, setOpen, {
+    minWidth: 220,
+    maxHeight: 300,
+    spaceBelow: 180,
+  });
 
   const choose = (nextValue: string) => {
     if (onSelect) onSelect(nextValue);
@@ -133,12 +104,6 @@ export function ModelCombobox({
             setOpen(false);
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Escape' && open) {
-              event.preventDefault();
-              event.stopPropagation();
-              setOpen(false);
-              return;
-            }
             if (event.key === 'ArrowDown') {
               event.preventDefault();
               setOpen(true);

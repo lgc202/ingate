@@ -3,6 +3,7 @@ package gateway
 import (
 	"fmt"
 	"path"
+	"slices"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -10,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
+	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
@@ -19,54 +21,66 @@ type aiResourceCompilation struct {
 	authentications    map[string]*backendAuthentication
 	mcpAuthentications map[string]*backendAuthentication
 	sources            map[string]aiResourceSource
-	modelTargets       map[string]aiModelTargetTranslation
-	mcpTargets         map[string]aiMCPTargetTranslation
+	modelTargets       map[string]*aidataplanev1.ModelTarget
+	mcpTargets         map[string]string
 }
 
-func newAIResourceCompilation(
-	snapshot publication,
-	config aidataplane.Config,
-	previous *aiResourceTranslation,
-) (*aiResourceCompilation, error) {
+func (p publication) aiResources() (map[string]dataplane.AIResource, error) {
+	if p.aiErr != nil {
+		return nil, p.aiErr
+	}
+
+	compilation, err := newAIResourceCompilation(p)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, table := range p.tables {
+		if table.ai.Name == "" {
+			continue
+		}
+
+		if err := compilation.addEntry(table); err != nil {
+			return nil, err
+		}
+	}
+
+	result := make(map[string]dataplane.AIResource, len(compilation.sources))
+	for name, source := range compilation.sources {
+		slices.SortFunc(source.refs, compareAIEntryReferences)
+		result[name] = source
+	}
+
+	return result, nil
+}
+
+func newAIResourceCompilation(snapshot publication) (*aiResourceCompilation, error) {
+	config := snapshot.ai
 	c := &aiResourceCompilation{
 		authentications:    snapshot.authentications,
 		mcpAuthentications: snapshot.mcpAuthentications,
 		sources:            make(map[string]aiResourceSource),
-		modelTargets:       make(map[string]aiModelTargetTranslation, len(config.Backends)),
-		mcpTargets:         make(map[string]aiMCPTargetTranslation, len(config.NetworkBackends)),
+		modelTargets:       make(map[string]*aidataplanev1.ModelTarget, len(config.Backends)),
+		mcpTargets:         make(map[string]string, len(config.NetworkBackends)),
 	}
 	networks := make(map[string]aidataplane.NetworkBackend, len(config.NetworkBackends))
 	for _, network := range config.NetworkBackends {
-		networks[network.Name] = network
-		current := snapshot.networks[network.Name]
-		if target := previous.mcpTargets[network.Name]; target.name != "" && target.network == current {
-			c.mcpTargets[network.Name] = target
-			continue
-		}
-
 		name, err := aidataplane.MCPTargetName(network)
 		if err != nil {
 			return nil, err
 		}
 
-		c.mcpTargets[network.Name] = aiMCPTargetTranslation{network: current, name: name}
+		networks[network.Name] = network
+		c.mcpTargets[network.Name] = name
 	}
 
 	for _, backend := range config.Backends {
-		current := snapshot.networks[backend.NetworkBackendName]
-		target := previous.modelTargets[backend.Name]
-		if target.resource != nil && target.network == current && target.schema == backend.Schema &&
-			target.modelNameOverride == *backend.ModelNameOverride {
-			c.modelTargets[backend.Name] = target
-			continue
-		}
-
 		name, err := aidataplane.ModelTargetName(backend, networks[backend.NetworkBackendName])
 		if err != nil {
 			return nil, err
 		}
 
-		resource := &aidataplanev1.ModelTarget{
+		c.modelTargets[backend.Name] = &aidataplanev1.ModelTarget{
 			BindingName: backend.Name,
 			Schema: &aidataplanev1.APISchema{
 				Name:   aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI,
@@ -75,12 +89,6 @@ func newAIResourceCompilation(
 			ModelNameOverride:  *backend.ModelNameOverride,
 			NetworkBackendName: backend.NetworkBackendName,
 			TargetName:         name,
-		}
-		c.modelTargets[backend.Name] = aiModelTargetTranslation{
-			schema:            backend.Schema,
-			modelNameOverride: *backend.ModelNameOverride,
-			network:           current,
-			resource:          resource,
 		}
 	}
 
@@ -97,29 +105,24 @@ func (c *aiResourceCompilation) addEntry(table *entryTable) error {
 		models[match.Name] = match
 	}
 
-	for _, version := range table.versions {
-		if version.model == nil {
-			continue
+	for _, route := range table.models {
+		if len(route.grants) > 0 {
+			name := "model-authorization/" + route.ResourceName()
+			c.sources[name] = aiResourceSource{modelAuthorization: route}
 		}
 
-		if len(version.model.grants) > 0 {
-			name := "model-authorization/" + version.model.ResourceName()
-			c.sources[name] = aiResourceSource{modelAuthorization: version.model}
-		}
-
-		for i, rule := range version.model.rules {
+		for i, rule := range route.rules {
 			match, ok := models[rule.matches[0].Name]
 			if !ok {
-				return fmt.Errorf("ModelRoute %q rule %d is missing from entry %q", version.model.ResourceName(), i, hostName)
+				return fmt.Errorf("ModelRoute %q rule %d is missing from entry %q", route.ResourceName(), i, hostName)
 			}
 
-			c.addModelRule(version.model, i, *match.BackendName, table.entry)
+			c.addModelRule(route, i, *match.BackendName, table.entry)
 		}
 	}
 
 	for _, match := range table.ai.MCPRoutes {
-		version := table.versions["mcp/"+match.Name]
-		c.addMCPRoute(version.mcp, match, table.entry)
+		c.addMCPRoute(table.mcps[match.Name], match, table.entry)
 	}
 
 	return nil
@@ -135,7 +138,7 @@ func (c *aiResourceCompilation) addModelRule(
 	source := c.sources[name]
 	source.model = route
 	source.ruleIndex = index
-	source.modelTarget = c.modelTargets[backendName].resource
+	source.modelTarget = c.modelTargets[backendName]
 	if source.modelTarget != nil {
 		ref := route.rules[index].refs[0]
 		authentication := c.authentications[path.Join(route.Namespace, ref.Name)]
@@ -173,7 +176,7 @@ func (c *aiResourceCompilation) addMCPRoute(route *mcpRoute, match aidataplane.M
 				target.Resolution = &aidataplanev1.MCPTarget_Endpoint{Endpoint: &aidataplanev1.MCPTargetEndpoint{
 					NetworkBackendName:   network.BackendName,
 					BackendPath:          network.BackendPath,
-					TargetName:           c.mcpTargets[network.BackendName].name,
+					TargetName:           c.mcpTargets[network.BackendName],
 					AuthenticationRef:    policy.authRef,
 					AuthenticationHeader: policy.authHeader,
 					AuthenticationPrefix: policy.authPrefix,

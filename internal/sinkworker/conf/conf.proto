@@ -5,6 +5,7 @@ package sinkworker.conf;
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 import "pkg/accesslog/conf/connections.proto";
+import "pkg/conf/conf.proto";
 
 option go_package = "github.com/lgc202/ingate/internal/sinkworker/conf;conf";
 
@@ -12,21 +13,10 @@ option go_package = "github.com/lgc202/ingate/internal/sinkworker/conf;conf";
 message Bootstrap {
   pkg.accesslog.conf.Kafka kafka = 1 [(buf.validate.field).required = true];
   pkg.accesslog.conf.ClickHouse clickhouse = 2 [(buf.validate.field).required = true];
-  Redis redis = 3 [(buf.validate.field).required = true];
+  pkg.conf.Redis redis = 3 [(buf.validate.field).required = true];
   google.protobuf.Duration dedup_ttl = 4 [
     (buf.validate.field).required = true,
-    (buf.validate.field).duration.gte = {seconds: 1}
+    (buf.validate.field).duration.gte = {seconds: 60}
   ];
-}
-
-message Redis {
-  repeated string addresses = 1 [(buf.validate.field).repeated.min_items = 1];
-  string username = 2;
-  string password = 3;
-  string master_name = 4;
-  bool cluster_mode = 5;
-  bool tls = 6;
-  string tls_server_name = 7;
-  string sentinel_username = 8;
-  string sentinel_password = 9;
+  pkg.conf.Log log = 5;
 }

@@ -8,7 +8,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [架构与流程图](diagrams/ai-gateway.html) | 当前配置流、资源关系、请求链和 Delta 同步，可离线打开 |
-| [控制面增量编译与配置分发](design/control-plane-incremental-design.md) | krt 依赖图、转换缓存、两路 Delta ADS，以及仍需完整遍历的步骤 |
+| [控制面增量编译与配置分发](design/control-plane-incremental-design.md) | Informer 快照、分层 IR、两路 Delta ADS 与增量范围 |
 | [网关资源契约](design/ai-gateway-resource-contract.md) | 六种资源、Namespace、同空间引用、匹配与后端连接语义 |
 | [AI 编译配置契约](design/ai-compiled-config-contract.md) | 独立 protobuf 资源、命名、版本、批次应用、删除和重连 |
 | [AI Proxy 操作与部署](design/ai-model-operations-and-deployment.md) | 两个模型创建接口、MCP、UDS、错误、SSE、TLS 与未实现范围 |
@@ -33,6 +33,7 @@ Envoy 与 AI Proxy 分别确认资源，不提供跨进程原子切换。
 - [上游模型凭据与运行配置](design/ai-credentials-and-runtime-config.md)：早期模型凭据设计记录；资源绑定已演进为下述统一上游服务与认证设计。
 - [统一上游服务抽象与上游认证设计](design/upstream-service-and-authentication.md)：引入 `MCPBackend`、统一 `AIBackend`/`MCPBackend` 内联 `UpstreamSecurityPolicy`、移除独立 `BackendSecurityPolicy` 及全链路契约。
 - [MCP 路由工具聚合与授权设计](design/mcp-route-aggregation.md)：`MCPRoute` 工具前缀、路由白名单、调用方授权和后端故障处理。
+- [全链路分布式限流与 Token 配额设计](design/rate-limiting-and-quota.md)：数据面策略边车 `ingate-policy`、Redis 固定窗口引擎、`HTTPRoute`/`ModelRoute`/`MCPRoute`/`Consumer` 分期限流与配额契约。
 - [HTTP 主链路隔离验证方案](design/http-gateway-validation-plan.md)：验证计划；本轮已执行范围见上述功能记录，未覆盖项继续保留。
 - [重构审查记录](refactoring-review.md)：各轮范围、修复和实际检查；带日期的历史结果不推定为当前结果。
 - [API 网关完成度快照](api-gateway-readiness.md)：2026-10-10 的历史评估，不描述当前 AI/MCP 完成度。
@@ -61,5 +62,6 @@ Envoy 与 AI Proxy 分别确认资源，不提供跨进程原子切换。
 | [0017](decisions/0017-client-startup-probes.md) | 客户端启动探测 |
 | [0018](decisions/0018-upstream-api-key.md) | 上游 Secret、认证策略与分阶段接入 |
 | [0020](decisions/0020-gateway-https.md) | 网关入口 HTTPS、TLS Secret 与 Envoy SDS 热更新 |
+| [0021](decisions/0021-dataplane-policy-and-rate-limiting.md) | 数据面策略边车 `ingate-policy` 边界与全链路限流配额决策 |
 
 开发和代码评审以 [AGENTS.md](../AGENTS.md) 为入口。

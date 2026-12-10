@@ -36,6 +36,17 @@ func TestValidateModelRoute(t *testing.T) {
 			mutate: func(r *gateway.ModelRoute) { r.Spec.Rules[0].Matches[0].Headers[0].Value = " Coding " },
 		},
 		{
+			name: "grants with no authentication",
+			mutate: func(r *gateway.ModelRoute) {
+				r.Spec.Authentication = &gateway.ModelRouteAuthentication{
+					Mode:   gateway.ClientAuthModeNone,
+					Grants: []gateway.ModelRouteGrant{{ConsumerName: "client-a"}},
+				}
+			},
+			wantField: "spec.authentication.grants",
+			wantType:  field.ErrorTypeForbidden,
+		},
+		{
 			name:      "missing namespace",
 			mutate:    func(r *gateway.ModelRoute) { r.Namespace = "" },
 			wantField: "metadata.namespace",

@@ -67,6 +67,10 @@ func (c Config) Validate() error {
 		return errors.New("sentinel credentials require master_name")
 	}
 
+	if c.PoolSize > 0 && c.MinIdleConns > c.PoolSize {
+		return errors.New("redis min idle connections must not exceed pool size")
+	}
+
 	if c.PoolSize < 0 || c.MinIdleConns < 0 {
 		return errors.New("pool sizes must be non-negative")
 	}

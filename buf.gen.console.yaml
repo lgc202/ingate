@@ -1,0 +1,14 @@
+version: v2
+clean: true
+
+inputs:
+  - directory: api
+    paths:
+      - api/admin/v1
+
+plugins:
+  - local: web/console/node_modules/.bin/protoc-gen-es
+    out: web/console/src/api/generated
+    opt:
+      - target=dts
+      - json_types=true

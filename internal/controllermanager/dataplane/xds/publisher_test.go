@@ -8,6 +8,7 @@ import (
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
 func TestPlaintextADSOmitsHTTPSAndSecrets(t *testing.T) {
@@ -36,11 +37,13 @@ func TestPlaintextADSOmitsHTTPSAndSecrets(t *testing.T) {
 func TestPublishAIAttemptsAIProxyWhenEnvoyBuildFails(t *testing.T) {
 	publisher := NewPublisher("", "", nil)
 	config := emptyAIConfig()
-	config.FormatVersion = "invalid"
+	config.Listeners = []aidataplane.Listener{{Port: 8080, Hosts: []aidataplane.Host{{
+		Name: "gateway/team-a/public/listener/api", MCPRoutes: []aidataplane.MCPRoute{{Path: "/mcp"}},
+	}}}}
 
 	err := publisher.PublishAI(t.Context(), config, nil)
 	if err == nil {
-		t.Error("PublishAI(invalid Envoy candidate) error = nil, want build error")
+		t.Error("PublishAI(missing ingress socket) error = nil, want build error")
 	}
 
 	if !publisher.aiResources.initialized.Load() {
@@ -54,11 +57,12 @@ func TestPublishAIAttemptsAIProxyWhenEnvoyBuildFails(t *testing.T) {
 
 func TestPublishAIDoesNotRollBackEnvoyOnAIProxyBuildFailure(t *testing.T) {
 	publisher := NewPublisher("", "", nil)
-	resources := []*aidataplanev1.Resource{{Name: "\xff"}}
+	resource := aiTestResources()[0]
+	resources := []*aidataplanev1.Resource{resource, resource}
 
 	err := publisher.PublishAI(t.Context(), emptyAIConfig(), resources)
 	if err == nil {
-		t.Error("PublishAI(invalid AI Proxy candidate) error = nil, want encoding error")
+		t.Error("PublishAI(duplicate AI Proxy resource) error = nil, want duplicate resource error")
 	}
 
 	if err := publisher.envoy.CheckReady(); err != nil {

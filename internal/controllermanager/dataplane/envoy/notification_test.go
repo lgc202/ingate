@@ -8,6 +8,7 @@ import (
 	"time"
 
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
+	endpointv3 "github.com/envoyproxy/go-control-plane/envoy/config/endpoint/v3"
 	cachev3 "github.com/envoyproxy/go-control-plane/pkg/cache/v3"
 	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
 	streamv3 "github.com/envoyproxy/go-control-plane/pkg/server/stream/v3"
@@ -39,9 +40,10 @@ func TestDeltaNotificationFailureRetainsDesiredAndRetries(t *testing.T) {
 		t.Fatalf("Publish(cancelled Delta notification) error = %v, want context.Canceled", err)
 	}
 
-	desired := publisher.http.backends["orders"]
-	if desired.source.Endpoints[0].Address != "192.0.2.3" {
-		t.Fatal("Publish(cancelled Delta notification) rolled back the new desired translation")
+	desired := getTestResource(t, publisher, resourcev3.EndpointType, "backend/orders").(*endpointv3.ClusterLoadAssignment)
+	address := desired.Endpoints[0].LbEndpoints[0].GetEndpoint().GetAddress().GetSocketAddress().GetAddress()
+	if address != "192.0.2.3" {
+		t.Fatalf("published endpoint after canceled notification = %q, want 192.0.2.3", address)
 	}
 
 	retryCtx, retryCancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -69,7 +71,7 @@ func TestDeltaNotificationFailureRetainsDesiredAndRetries(t *testing.T) {
 		t.Fatalf("Publish(Delta retry) error = %v", err)
 	}
 
-	if publisher.http.backends["orders"].cluster != desired.cluster || publisher.http.backends["orders"].endpoints != desired.endpoints {
-		t.Error("Publish(Delta retry) rebuilt unchanged Backend translation")
+	if getTestResource(t, publisher, resourcev3.EndpointType, "backend/orders") != desired {
+		t.Error("Publish(Delta retry) rebuilt the unchanged endpoint assignment")
 	}
 }

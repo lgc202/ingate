@@ -54,7 +54,7 @@ func TestResponsesPipelinePreservesUpstreamMessages(t *testing.T) {
 					t.Errorf("Responses upstream body mismatch (-want +got):\n%s", diff)
 				}
 
-				const target = "ai/target/96914ad662f712bc8376b8a6ec1aee8de3bb4f51dcd55f0670220c8fbe183d07"
+				const target = "ai/target/89e156575b7ce006e67a7a224b1bead8bbd66687565a338b1ccf82e70f566f18"
 				if r.Method != http.MethodPost || r.URL.Path != "/v1/responses" || r.URL.RawQuery != "" || r.Header.Get(aidataplane.TargetHeader) != target {
 					t.Errorf("Responses upstream method/path/target = %s/%s/%q, want POST /v1/responses and selected target", r.Method, r.URL.Path, r.Header.Get(aidataplane.TargetHeader))
 				}
@@ -84,6 +84,7 @@ func TestResponsesPipelinePreservesUpstreamMessages(t *testing.T) {
 				t.Cleanup(closeIdle)
 				body := `{"model":"coding","input":[{"role":"user","content":"hello"}],"stream":true,"previous_response_id":"resp_previous","vendor":{"large":9007199254740993}}`
 				request := httptest.NewRequest(http.MethodPost, "/v1/responses?ignored=client", strings.NewReader(body))
+				request.Header.Set(aidataplane.EntryProtocolHeader, "model")
 				request.Header.Set(aidataplane.ListenerPortHeader, "8080")
 				request.Header.Set(aidataplane.HostNameHeader, "gateway/team-a/public/listener/api")
 				request.Header.Set(aidataplane.TargetHeader, "spoofed")
@@ -116,22 +117,24 @@ func TestResponsesPipelineDoesNotExposeOtherOperations(t *testing.T) {
 		for _, tt := range []struct {
 			method string
 			path   string
+			status int
 		}{
-			{method: http.MethodGet, path: "/v1/responses"},
-			{method: http.MethodGet, path: "/v1/responses/resp_1"},
-			{method: http.MethodDelete, path: "/v1/responses/resp_1"},
-			{method: http.MethodPost, path: "/v1/responses/resp_1/cancel"},
-			{method: http.MethodPost, path: "/v1/responses/input_tokens"},
+			{method: http.MethodGet, path: "/v1/responses", status: http.StatusMethodNotAllowed},
+			{method: http.MethodGet, path: "/v1/responses/resp_1", status: http.StatusNotFound},
+			{method: http.MethodDelete, path: "/v1/responses/resp_1", status: http.StatusNotFound},
+			{method: http.MethodPost, path: "/v1/responses/resp_1/cancel", status: http.StatusNotFound},
+			{method: http.MethodPost, path: "/v1/responses/input_tokens", status: http.StatusNotFound},
 		} {
 			request := httptest.NewRequest(tt.method, tt.path, strings.NewReader(`{"model":"coding"}`))
+			request.Header.Set(aidataplane.EntryProtocolHeader, "model")
 			request.Header.Set(aidataplane.ListenerPortHeader, "8080")
 			request.Header.Set(aidataplane.HostNameHeader, "gateway/team-a/public/listener/api")
 			response := httptest.NewRecorder()
 
 			httpServer.ServeHTTP(response, request)
 
-			if response.Code != http.StatusNotFound {
-				t.Errorf("Responses(%s %s) status = %d, want 404 without forwarding", tt.method, tt.path, response.Code)
+			if response.Code != tt.status {
+				t.Errorf("Responses(%s %s) status = %d, want %d without forwarding", tt.method, tt.path, response.Code, tt.status)
 			}
 		}
 	})
@@ -159,6 +162,7 @@ func TestResponsesPipelineRejectsInvalidRequests(t *testing.T) {
 			{name: "body limit", body: strings.Repeat("x", 129), code: "MODEL_REQUEST_TOO_LARGE", status: 413},
 		} {
 			request := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(tt.body))
+			request.Header.Set(aidataplane.EntryProtocolHeader, "model")
 			request.Header.Set(aidataplane.ListenerPortHeader, "8080")
 			request.Header.Set(aidataplane.HostNameHeader, "gateway/team-a/public/listener/api")
 			response := httptest.NewRecorder()

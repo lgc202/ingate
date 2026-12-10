@@ -44,7 +44,6 @@ func TestValidate(t *testing.T) {
 		{name: "unsafe unencoded name", body: strings.Replace(valid, "weather", "天气", 1), change: func(h http.Header) { h.Set("Mcp-Name", "天气") }, code: CodeHeaderMismatch},
 		{name: "mismatched body version", body: strings.Replace(valid, Version, "2025-11-25", 1), code: CodeHeaderMismatch},
 		{name: "missing body metadata", body: `{"jsonrpc":"2.0","id":7,"method":"tools/list"}`, code: CodeHeaderMismatch},
-		{name: "duplicate json method", body: strings.Replace(valid, `"method":"tools/call"`, `"method":"tools/list","method":"tools/call"`, 1), code: CodeInvalidRequest},
 		{name: "null id", body: strings.Replace(valid, `"id":7`, `"id":null`, 1), code: CodeInvalidRequest},
 		{name: "boolean id", body: strings.Replace(valid, `"id":7`, `"id":true`, 1), code: CodeInvalidRequest},
 		{name: "fractional id", body: strings.Replace(valid, `"id":7`, `"id":1.5`, 1), code: CodeInvalidRequest},

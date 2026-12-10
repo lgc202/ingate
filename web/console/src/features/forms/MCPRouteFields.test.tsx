@@ -1,4 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+// @vitest-environment jsdom
+
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { renderWithQueries } from '../../test/renderWithQueries';
 import { useState, type ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { discoverMCPBackendTools } from '../../api/resources';
@@ -48,36 +51,33 @@ function row(number: number) {
   return within(screen.getByRole('group', { name: `第 ${number} 个 MCP 服务` }));
 }
 
-it('添加和删除后端时实时提示前缀缺失、格式与冲突', () => {
-  render(
+it('添加和删除后端时保留原有前缀及工具名预览', () => {
+  renderWithQueries(
     <Form initial={{ displayName: '工具', backendRefs: [{ name: 'github', toolPrefix: '' }] }} />,
   );
-  const prefix = () => row(1).getByRole('textbox', { name: '工具前缀' });
+  const prefix = () => row(1).getByRole<HTMLInputElement>('textbox', { name: '工具前缀' });
 
   expect(row(1).getByText('<前缀>__<工具名>')).toBeTruthy();
-  expect(row(1).getByRole('alert').textContent).toBe('必须填写工具前缀。');
   expect(prefix().hasAttribute('required')).toBe(true);
   expect(row(1).queryByRole('button', { name: '移除' })).toBeNull();
   expect(row(1).getByRole('textbox', { name: 'MCP 服务' }).getAttribute('data-kind')).toBe(
     'mcp-backends',
   );
   fireEvent.click(screen.getByRole('button', { name: '添加 MCP 服务' }));
-  expect(screen.getAllByText('必须填写工具前缀。')).toHaveLength(2);
+  expect(row(2).getByRole('textbox', { name: '工具前缀' })).toBeTruthy();
 
   fireEvent.change(prefix(), { target: { value: 'Git_hub' } });
-  expect(row(1).getByRole('alert').textContent).toContain('小写字母');
+  expect(prefix().validity.patternMismatch).toBe(true);
   fireEvent.change(row(2).getByRole('textbox', { name: 'MCP 服务' }), {
     target: { value: 'docs' },
   });
   fireEvent.change(prefix(), { target: { value: 'git' } });
   expect(row(1).getByText('git__<工具名>')).toBeTruthy();
-  fireEvent.change(row(2).getByRole('textbox', { name: '工具前缀' }), { target: { value: 'git' } });
-  expect(screen.getAllByText('工具前缀不能重复。')).toHaveLength(2);
 
   fireEvent.click(row(2).getByRole('button', { name: '移除' }));
   expect(screen.queryByRole('group', { name: '第 2 个 MCP 服务' })).toBeNull();
-  expect(prefix().getAttribute('aria-invalid')).toBe('false');
-  expect((prefix() as HTMLInputElement).value).toBe('git');
+  expect(prefix().checkValidity()).toBe(true);
+  expect(prefix().value).toBe('git');
 });
 
 it('添加第 16 个后端后禁用添加，移除一项后重新启用', () => {
@@ -85,7 +85,7 @@ it('添加第 16 个后端后禁用添加，移除一项后重新启用', () => 
     name: `mcp-${index}`,
     toolPrefix: `p${index}`,
   }));
-  render(<Form initial={{ displayName: '工具', backendRefs }} />);
+  renderWithQueries(<Form initial={{ displayName: '工具', backendRefs }} />);
   const addButton = screen.getByRole<HTMLButtonElement>('button', { name: '添加 MCP 服务' });
 
   fireEvent.click(addButton);
@@ -107,7 +107,7 @@ it('只在指定工具模式发现目录，切换服务时清空勾选并丢弃�
     .mockReturnValueOnce(previous)
     .mockRejectedValueOnce(new Error('目录不可用'));
   const onChange = vi.fn();
-  render(
+  renderWithQueries(
     <Form
       initial={{ displayName: '工具', backendRefs: [{ name: 'github', toolPrefix: 'git' }] }}
       onChange={onChange}

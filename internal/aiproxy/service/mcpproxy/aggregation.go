@@ -5,13 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/aiconfig"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/mcpprotocol"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	"github.com/lgc202/ingate/internal/pkg/version"
 )
 
@@ -23,6 +28,23 @@ const (
 	targetCatalogTimeout = 10 * time.Second
 )
 
+type completeResult struct {
+	ResultType string `json:"resultType"`
+	mcpsdk.Cacheable
+}
+
+type discoverResult struct {
+	completeResult
+	SupportedVersions []string                         `json:"supportedVersions"`
+	Capabilities      mcpsdk.ServerCapabilities        `json:"capabilities"`
+	Meta              map[string]mcpsdk.Implementation `json:"_meta"`
+}
+
+type toolsResult struct {
+	completeResult
+	Tools []json.RawMessage `json:"tools"`
+}
+
 func (s *Service) handleMessage(
 	ctx context.Context,
 	params RequestParams,
@@ -31,25 +53,19 @@ func (s *Service) handleMessage(
 	route ResolvedRoute,
 ) (*http.Response, ResolvedRoute, error) {
 	if len(message.ID) == 0 {
-		return nil, route, &mcpprotocol.Error{
-			Code: mcpprotocol.CodeMethodNotFound, Message: "method not supported on MCP route",
-		}
+		return &http.Response{StatusCode: http.StatusAccepted, Body: http.NoBody}, route, nil
 	}
 
+	complete := completeResult{ResultType: "complete", Cacheable: mcpsdk.Cacheable{CacheScope: "private"}}
 	var result any
 	switch message.Method {
 	case mcpprotocol.MethodDiscover:
-		result = map[string]any{
-			"resultType":        "complete",
-			"supportedVersions": []string{mcpprotocol.Version},
-			"capabilities":      map[string]any{"tools": struct{}{}},
-			"cacheScope":        "private",
-			"ttlMs":             0,
-			"_meta": map[string]any{
-				"io.modelcontextprotocol/serverInfo": map[string]string{
-					"name":    view.RouteName,
-					"version": version.Get().String(),
-				},
+		result = discoverResult{
+			completeResult:    complete,
+			SupportedVersions: []string{mcpprotocol.Version},
+			Capabilities:      mcpsdk.ServerCapabilities{Tools: &mcpsdk.ToolCapabilities{}},
+			Meta: map[string]mcpsdk.Implementation{
+				mcpsdk.MetaKeyServerInfo: {Name: view.RouteName, Version: version.Get().String()},
 			},
 		}
 	case "ping":
@@ -66,12 +82,7 @@ func (s *Service) handleMessage(
 			return nil, route, err
 		}
 
-		result = map[string]any{
-			"resultType": "complete",
-			"cacheScope": "private",
-			"ttlMs":      0,
-			"tools":      tools,
-		}
+		result = toolsResult{completeResult: complete, Tools: tools}
 	case mcpprotocol.MethodCallTool:
 		return s.callTool(ctx, params, view, message, route)
 	default:
@@ -114,7 +125,7 @@ func (s *Service) callTool(
 		return nil, route, ErrUnavailable
 	}
 
-	body, err := mcpprotocol.RewriteToolCallRequest(params.Body, upstreamTool)
+	body, err := message.RewriteToolCall(upstreamTool)
 	if err != nil {
 		return nil, route, fmt.Errorf("%w: %w", ErrForwardFailed, err)
 	}
@@ -159,9 +170,12 @@ func (s *Service) aggregateTools(ctx context.Context, view aiconfig.MCPRouteView
 		group.Go(func() {
 			tools, err := s.listTargetTools(ctx, view, target)
 			if err != nil {
-				// 上游响应和错误原因可能包含上游回显的凭据。
-				s.logger.WarnContext(ctx, "MCP target catalog request failed",
-					"route", view.RouteName, "backend", target.NetworkBackendName, "tool_prefix", target.ToolPrefix)
+				attrs := []slog.Attr{
+					slog.String("route", view.RouteName),
+					slog.String("backend", target.NetworkBackendName),
+					slog.String("tool_prefix", target.ToolPrefix),
+				}
+				s.logger.LogAttrs(ctx, slog.LevelWarn, "MCP target catalog request failed", append(attrs, catalogDiagnostics(ctx, err)...)...)
 
 				return
 			}
@@ -203,19 +217,32 @@ func (s *Service) listTargetTools(ctx context.Context, view aiconfig.MCPRouteVie
 	ctx, cancel := context.WithTimeout(ctx, targetCatalogTimeout)
 	defer cancel()
 
+	conn, err := s.connectCatalog(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() {
+		// The catalog transport is stateless and has no remote session to close.
+		if err := conn.Close(); err != nil {
+			attrs := []slog.Attr{slog.String("route", view.RouteName), slog.String("backend", target.NetworkBackendName)}
+			s.logger.LogAttrs(ctx, slog.LevelWarn, "MCP catalog transport close failed", append(attrs, catalogDiagnostics(ctx, err)...)...)
+		}
+	}()
+
 	result := make([]json.RawMessage, 0)
 	seen := make(map[string]bool)
 	var cursor string
 	count := 0
 	for page := 1; page <= maxToolsPages; page++ {
-		tools, next, err := s.requestToolsPage(ctx, target, page, cursor)
+		tools, next, err := requestToolsPage(ctx, conn, page, cursor)
 		if err != nil {
 			return nil, err
 		}
 
 		count += len(tools)
 		if count > maxTargetTools {
-			return nil, errors.New("MCP target catalog exceeds tool limit")
+			return nil, &catalogFailure{kind: "tool_limit"}
 		}
 
 		for _, tool := range tools {
@@ -236,19 +263,21 @@ func (s *Service) listTargetTools(ctx context.Context, view aiconfig.MCPRouteVie
 		cursor = next
 	}
 
-	return nil, errors.New("MCP target catalog exceeds page limit")
+	return nil, &catalogFailure{kind: "page_limit"}
 }
 
 func (s *Service) exposeTool(
 	ctx context.Context,
 	view aiconfig.MCPRouteView,
 	target aiconfig.MCPTarget,
-	tool json.RawMessage,
+	tool catalogTool,
 	seen map[string]bool,
 ) (json.RawMessage, error) {
-	name, err := mcpprotocol.ToolName(tool)
-	if err != nil {
-		return nil, err
+	name := tool.name
+	if !aidataplane.ValidMCPToolName(name) {
+		s.logger.WarnContext(ctx, "skipping MCP tool with an invalid name", "route", view.RouteName, "tool_prefix", target.ToolPrefix)
+
+		return nil, nil
 	}
 
 	if !target.AllowsUpstreamTool(name) {
@@ -273,51 +302,45 @@ func (s *Service) exposeTool(
 		return nil, nil
 	}
 
-	return mcpprotocol.RewriteToolName(tool, exposed)
+	return tool.encodeWithName(exposed)
 }
 
-func (s *Service) requestToolsPage(
-	ctx context.Context,
-	target aiconfig.MCPTarget,
-	page int,
-	cursor string,
-) ([]json.RawMessage, string, error) {
-	params := map[string]any{"_meta": map[string]any{
-		"io.modelcontextprotocol/protocolVersion":    mcpprotocol.Version,
-		"io.modelcontextprotocol/clientCapabilities": struct{}{},
-	}}
-	if cursor != "" {
-		params["cursor"] = cursor
+// catalogDiagnostics 只提取已知安全字段，避免 SDK 错误文本回显上游载荷。
+func catalogDiagnostics(ctx context.Context, err error) []slog.Attr {
+	attrs := []slog.Attr{slog.String("failure_kind", catalogFailureKind(ctx, err))}
+	if failure, ok := errors.AsType[*catalogFailure](err); ok {
+		if failure.statusCode != 0 {
+			attrs = append(attrs, slog.Int("status_code", failure.statusCode))
+		}
+
+		if failure.rpcCode != nil {
+			attrs = append(attrs, slog.Int64("rpc_code", *failure.rpcCode))
+		}
+
+		if failure.cause != nil {
+			err = failure.cause
+		}
 	}
 
-	body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": page, "method": mcpprotocol.MethodListTools, "params": params})
-	if err != nil {
-		return nil, "", err
+	switch {
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		attrs = append(attrs, slog.String("error", catalogFailureKind(ctx, err)))
+	case strings.Contains(err.Error(), ": failed to decode response:"), strings.Contains(err.Error(), ": failed to decode event:"):
+		// SDK 展平错误，完整文本可能包含上游返回值。
+		attrs = append(attrs, slog.String("error", "decode upstream JSON-RPC message"))
+	default:
+		if networkError, ok := errors.AsType[*net.OpError](err); ok {
+			attrs = append(attrs, slog.String("network_error", networkError.Error()))
+		} else if syntaxError, ok := errors.AsType[*json.SyntaxError](err); ok {
+			attrs = append(attrs, slog.Int64("json_error_offset", syntaxError.Offset))
+		} else if typeError, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
+			attrs = append(attrs, slog.Int64("json_error_offset", typeError.Offset), slog.String("json_expected_type", typeError.Type.String()))
+		} else {
+			attrs = append(attrs, slog.String("error_type", fmt.Sprintf("%T", err)))
+		}
 	}
 
-	headers := make(http.Header)
-	headers.Set("Content-Type", "application/json")
-	headers.Set("Accept", "application/json, text/event-stream")
-	headers.Set("Accept-Encoding", "identity")
-	headers.Set("Cache-Control", "no-store")
-	headers.Set("Mcp-Method", mcpprotocol.MethodListTools)
-	headers.Set("MCP-Protocol-Version", mcpprotocol.Version)
-	request, err := newMCPRequest(ctx, RequestParams{Method: http.MethodPost, Header: headers, Body: body}, target)
-	if err != nil {
-		return nil, "", err
-	}
-
-	response, err := s.forwardRequest(request)
-	if err != nil {
-		return nil, "", err
-	}
-
-	tools, next, err := mcpprotocol.ExtractToolsPage(response)
-	if err := errors.Join(err, response.Body.Close()); err != nil {
-		return nil, "", err
-	}
-
-	return tools, next, nil
+	return attrs
 }
 
 func unknownToolError(id json.RawMessage) *mcpprotocol.Error {

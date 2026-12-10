@@ -267,15 +267,15 @@ func startSecureTestADS(t *testing.T, security *Security) *bufconn.Listener {
 	}
 
 	listener := bufconn.Listen(1 << 20)
-	server := NewServer("", publisher, logr.Discard())
+	server := NewServer("", publisher, logr.Discard()).newGRPCServer(t.Context())
 	var worker sync.WaitGroup
 	worker.Go(func() {
-		if err := server.grpcServer.Serve(listener); err != nil {
+		if err := server.Serve(listener); err != nil {
 			t.Errorf("serve secure test ADS: %v", err)
 		}
 	})
 	t.Cleanup(func() {
-		server.grpcServer.Stop()
+		server.Stop()
 		worker.Wait()
 	})
 
@@ -341,4 +341,74 @@ func testRoots(t *testing.T, path string) *x509.CertPool {
 	}
 
 	return roots
+}
+
+func TestServerReloadsCertificateAndClientCA(t *testing.T) {
+	const serverName = "controller.ingate.internal"
+	const clientName = "envoy.ingate.internal"
+	serverTemplate := x509.Certificate{
+		DNSNames: []string{serverName}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	clientTemplate := x509.Certificate{
+		DNSNames: []string{clientName}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	first, second := testcert.NewAuthority(t), testcert.NewAuthority(t)
+	serverPair := first.Issue(t, serverTemplate)
+	rotatedPair := second.Issue(t, serverTemplate)
+	security, err := LoadSecurity(SecurityConfig{
+		CertificateFile: serverPair.CertificateFile, PrivateKeyFile: serverPair.PrivateKeyFile,
+		ClientCAFile: first.File, Clients: map[string]string{clientName: "envoy"},
+	})
+	if err != nil {
+		t.Fatalf("load initial ADS TLS settings: %v", err)
+	}
+
+	listener := startSecureTestADS(t, security)
+	request := func(issuer *testcert.Authority, roots *x509.CertPool) error {
+		t.Helper()
+
+		pair := issuer.Issue(t, clientTemplate)
+		cert, err := tls.LoadX509KeyPair(pair.CertificateFile, pair.PrivateKeyFile)
+		if err != nil {
+			t.Fatalf("load ADS test identity: %v", err)
+		}
+
+		_, err = secureTestRequest(t, listener, &tls.Config{
+			MinVersion: tls.VersionTLS12, ServerName: serverName, RootCAs: roots,
+			Certificates: []tls.Certificate{cert},
+		}, &discoveryv3.DeltaDiscoveryRequest{
+			Node: &corev3.Node{Id: "certificate-rotation", Cluster: sharedDataPlaneCluster}, TypeUrl: resourcev3.ClusterType,
+		})
+
+		return err
+	}
+
+	if err := request(first, testRoots(t, first.File)); err != nil {
+		t.Fatalf("initial TLS handshake: %v", err)
+	}
+
+	replaceTestPEM(t, serverPair.CertificateFile, rotatedPair.CertificateFile)
+	replaceTestPEM(t, serverPair.PrivateKeyFile, rotatedPair.PrivateKeyFile)
+	replaceTestPEM(t, first.File, second.File)
+	roots := testRoots(t, second.File)
+	if err := request(second, roots); err != nil {
+		t.Errorf("new ADS handshake after rotation: %v, want acceptance with rotated cert and CA", err)
+	}
+
+	if err := request(first, roots); status.Code(err) != codes.Unavailable {
+		t.Errorf("new ADS handshake with previous client CA: %v, want rejection", err)
+	}
+}
+
+func replaceTestPEM(t *testing.T, destination, source string) {
+	t.Helper()
+
+	data, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatalf("read new PEM file: %v", err)
+	}
+
+	if err := os.WriteFile(destination, data, 0600); err != nil {
+		t.Fatalf("replace PEM file: %v", err)
+	}
 }

@@ -219,15 +219,15 @@ func TestADSStreamsPublishedResources(t *testing.T) {
 			}
 
 			feedback.ResponseNonce = rejected.Nonce
-			feedback.ErrorDetail = &statuspb.Status{Code: 3, Message: "secret configuration"}
+			feedback.ErrorDetail = &statuspb.Status{Code: 3, Message: "invalid route configuration"}
 			if err := stream.Send(feedback); err != nil {
 				t.Fatalf("ADS Send(NACK) = %v", err)
 			}
 
 			record := receiveCallbackLog(t, ctx, logs)
 			if record["result"] != "nack" || record["system_version"] != rejected.SystemVersionInfo ||
-				record["error_code"] != float64(3) {
-				t.Errorf("ADS NACK log = %v, want rejected response and error code", record)
+				record["error_code"] != float64(3) || record["error_message"] != "invalid route configuration" {
+				t.Errorf("ADS NACK log = %v, want rejected response, error code and message", record)
 			}
 
 			config.Listeners[0].Hosts[0].Routes[0].Path = "/v3/api"
@@ -248,11 +248,11 @@ func TestADSStreamsPublishedResources(t *testing.T) {
 func newTestADSClient(t *testing.T, publisher *Publisher, logger logr.Logger) discoveryv3.AggregatedDiscoveryServiceClient {
 	t.Helper()
 	listener := bufconn.Listen(1 << 20)
-	server := NewServer("", publisher, logger)
+	server := NewServer("", publisher, logger).newGRPCServer(t.Context())
 	finished := make(chan error, 1)
-	go func() { finished <- server.grpcServer.Serve(listener) }()
+	go func() { finished <- server.Serve(listener) }()
 	t.Cleanup(func() {
-		server.grpcServer.Stop()
+		server.Stop()
 		_ = listener.Close()
 		if err := <-finished; err != nil {
 			t.Errorf("gRPC Serve() after Stop = %v, want nil", err)

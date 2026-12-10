@@ -73,15 +73,15 @@ ALS 从 Envoy 和模型载荷提取明细表所需字段。请求路径去掉查
 ## 4. ALS 投递与磁盘队列
 
 1. ALS 校验并把记录交给有界队列。模型 RPC 成功表示整批被接收，队列无法为整批预留空间时返回可重试错误。AI Proxy 继续使用异步上报及有限重试。Envoy ALS 流没有逐批持久化确认，队列用尽时新到事件计数后丢弃。 [Envoy ALS v3 协议](https://www.envoyproxy.io/docs/envoy/latest/api-v3/service/accesslog/v3/als.proto)
-2. ALS 一次向 `franz-go` 提交一个有界批次。Kafka 客户端按分区组批，使用幂等生产并逐条返回投递结果。按生产基线配置 `acks=all`、三副本、`min.insync.replicas=2`。Kafka 确认后释放内存中的对应事件。队列预算包含已接收、在途、待写盘事件及客户端缓冲。 [Kafka 生产者配置](https://kafka.apache.org/41/configuration/producer-configs/) · [Kafka Topic 配置](https://kafka.apache.org/41/configuration/topic-configs/)
-3. 退避重试、已有磁盘积压或内存达到高水位时，待投递事件写入 ALS 独占持久卷上的 bbolt 队列。等待正常确认期间，低水位的新批次仍留在内存。发送端优先按磁盘序号读取，积压清空且内存低于高水位后返回直发。 [bbolt 事务实现](https://github.com/etcd-io/bbolt/blob/v1.5.0/tx.go) · [仓库依赖](../../go.mod)
-4. bbolt 按递增序号保存编码后的消息键和值。同步提交写事务后释放内存副本。ALS 同时只发送一批，Kafka 异步回调与磁盘入队各自推进。发送前用短读事务复制一批记录，Kafka 确认后才删除对应条目。写盘失败时保留待发记录，磁盘没有更早的积压时可以直接重试 Kafka。ALS 和 Sink Worker 的死信生产均允许取消在途确认。Kafka 已接收但调用方未收到确认，或确认后在删盘前退出，恢复时可能再次发布同一事件。 [franz-go 投递取消](https://github.com/twmb/franz-go/blob/v1.22.4/pkg/kgo/config.go#L1240-L1268)
+2. ALS 通过 `franz-go` 异步提交记录，最多同时等待 512 条 Kafka 投递结果，相当于四个满批次。客户端按分区组批、压缩和流水线发送，逐条确认后释放内存。生产配置使用 `acks=all`、三副本和 `min.insync.replicas=2`。 [Kafka 生产者配置](https://kafka.apache.org/41/configuration/producer-configs/) · [Kafka Topic 配置](https://kafka.apache.org/41/configuration/topic-configs/)
+3. 投递失败、在途预算用完或磁盘积压占住投递窗口时，待发记录进入 ALS 独占卷上的 `go-diskqueue`。每条记录按 4 字节键长度、键、值编码，键和值都可以包含零字节。磁盘批次保存每条记录的长度，最多包含 128 条。分段上限从 `queue_bytes` 推导且最多为 8 MiB。容量按分段文件长度检查，包含消息帧和库隔离为 `.bad` 的分段。可轮转的分段至少能容纳两个磁盘批次，避免单批分段被预读后在轮转时留下已消费文件。 [go-diskqueue 固定版本](https://github.com/nsqio/go-diskqueue/tree/ff2a02e5299f130a68a7ffa6d200b9bb55671b73)
+4. ALS 通过 `PeekChan` 读出一批并异步回放，等整批得到 Kafka 确认才推进磁盘队列。进程内只重试出错的记录，等待间隔从 200 毫秒增至最多 5 秒。进程在确认前退出时，整批仍可重新投递，已被 Kafka 接收的部分可能重复。库自动删除已消费的封闭分段，空队列再次写入时回收末段。仍只在内存的直发记录可能在强杀时丢失。
 
-磁盘满或写盘失败时优先保留已有磁盘积压，新事件使用剩余内存额度，耗尽后按协议拒收或丢弃。删除 bbolt 条目可复用页，告警依据卷的可写空间与文件物理占用。开发环境按 Envoy、AI Proxy、ALS、Sink Worker 的顺序停止。ALS 持有本地队列的独占锁后，检查私有目录中同用户且已无法连接的残留 socket，再重新绑定。正常停止先停止接收，再收集在途投递结果并尝试落盘。突然退出可能丢失仍仅存在于内存中的记录。
+`queue_path` 指向由 ALS 独占的目录，新建目录时使用 `0700`，配置示例为 `/var/lib/ingate/access-logs/queue`。升级前用旧版 ALS 将 `queue.db` 中的积压投递完，再切换到新目录。磁盘满或写盘失败后继续使用有界内存，内存耗尽时按上报协议拒收或丢弃。停止接收时给在途 RPC 最多 5 秒退出，随后强制关闭 gRPC 连接。ALS 再收集 Kafka 投递结果并落盘剩余记录。磁盘容量不足时，停机会报告写回失败。
 
 ## 5. Kafka 消费与写入确认
 
-### 5.1 按分区串行消费
+### 5.1 分区内串行，分区间并行
 
 `ingate-sink-worker` 直接使用 `franz-go` 管理批次和位点，使用 `clickhouse-go/v2` 批量写入。Redis 复用项目的 `UniversalClient`，Redis Cluster 下以每条 key 一个命令的 pipeline 执行批查和批写，并按命令结果区分不存在、成功和错误。组合根负责连接探测与关闭。 [franz-go 消费组](https://pkg.go.dev/github.com/twmb/franz-go/pkg/kgo) · [ClickHouse Go 驱动](https://clickhouse.com/integrations/go) · [项目 Redis 客户端](../../internal/pkg/redis/redis.go) · [Redis 接入决策](../decisions/0007-redis-client-lifecycle.md)
 
@@ -89,10 +89,10 @@ ALS 从 Envoy 和模型载荷提取明细表所需字段。请求路径去掉查
 
 ### 5.2 批次处理
 
-1. 拉取有界批次，关闭自动提交。同一分区按位点校验，以完整事件身份在批内去重，再从 Redis 查已写入标记。可以确定为永久无效的记录发到 `ingate.access-logs.dlq.v1`，保存源 Topic、分区、位点和错误类别，等待 Kafka 确认。Redis 读取失败时该批暂不落库，等待有界重试或让进程退出后重新消费。
-2. 将新事件批量写入明细表。使用 `async_insert=0` 同步 INSERT，并设置 `materialized_views_ignore_errors=0` 保留视图写入错误。使用复制表时按配置等待写入确认，相同逻辑分片的 worker 使用同一组表。ClickHouse 拒绝写入、响应超时或成功状态无法确认时，保留原 Redis 状态和受影响位点，等待重试。
-3. ClickHouse 确认后，写入 Redis 标记 `ingate:access-log:v1:<namespace>/<request_id>/<event_type>` 并设置 TTL。标记表示事件已写入。Redis 批写失败时，已完成 ClickHouse 写入及死信确认的批次仍尝试同步提交 Kafka 位点，并记录失败的标记范围。这样可以保住正常消费组进度。缺标记的事件若随后由上报端重新发布，仍有重复风险。
-4. 只提交该分区已处理的连续前缀。若位点 410 已处理、411 未确认，即使 412 已写入，Kafka 的下一读取位置最多是 411。带 `BlockRebalanceOnPoll` 的拉取、写入和同步提交使用同一个有界处理预算，处理完成或放弃后释放重平衡阻塞。失败退出后的接任实例从 Kafka 已提交位点恢复。保留期导致位点越界时停止并告警。
+1. 拉取有界批次并关闭自动提交。同一分区按位点校验和去重，不同分区分别处理和提交。每个分区的单次处理最多 25 秒。发生短暂错误时保留该分区的当前批次，以 200 毫秒起步、最高 5 秒的指数退避原地重试。当前拉取返回的各分区处理完再进行下一次拉取。
+2. 用 Redis `GETEX` 批查已入库标记并刷新命中键的 TTL。将未命中事件同步 INSERT 到 ClickHouse，设置 `async_insert=0` 和 `materialized_views_ignore_errors=0`。收到 ClickHouse 确认后，再用带 TTL 的标记记录新事件已入库。Redis 批写失败时从标记阶段重试，避免重复发出已确认的 INSERT。
+3. 将永久无效记录发送到 `ingate.access-logs.dlq.v1`，消息只包含源 Topic、分区、位点和错误类别。等待 Kafka 确认后再提交该分区最后一个位点。部分死信投递失败时只重试未确认的消息，提交位点失败时只重试提交。
+4. 重试过程中阻止当前拉取批次被重平衡打断。消费会话失去提交资格时重新入组，从 Kafka 已提交位点恢复。位点因保留期越界时停止并报错。
 
 ```mermaid
 sequenceDiagram
@@ -100,33 +100,34 @@ sequenceDiagram
     participant W as Sink Worker
     participant R as Redis
     participant C as ClickHouse
-    W->>K: 拉取同一分区的一批事件
+    K-->>W: 返回一个或多个分区的记录
+    Note over W: 以下步骤在每个分区独立执行
     W->>W: 校验并按事件身份去重
-    W->>R: 批查已入库标记
+    W->>R: 批查标记并刷新命中的 TTL
     R-->>W: 返回命中结果
     W->>C: 同步写入未命中的事件
-    Note right of C: 插入块增量聚合到分钟表
     C-->>W: 确认写入
     W->>R: 写入带 TTL 的标记
-    R-->>W: 返回各标记的结果
+    R-->>W: 确认标记
+    W->>K: 发送本批死信并等待确认
     W->>K: 提交已完成的连续位点
 ```
 
-Worker 只接受保留期内及最多快于当前时钟 5 分钟的事件。Redis 去重 TTL 至少为 8 天 5 分钟，覆盖这些事件可能自动重放的完整窗口。上线前按实测每天的事件量估算标记容量。历史回放超过该窗口时按维护作业处理。Redis 淘汰和故障切换可能使标记消失，生产为去重数据预留独立容量并配置 `noeviction`。 [OpenMeter 批次确认与异常处理](https://github.com/openmeterio/openmeter/blob/f4015e466d486b41285a8e247d80a09664fcb756/openmeter/sink/sink.go#L319-L369)
+Worker 只接受保留期内及最多快于当前时钟 5 分钟的事件。去重采用三层处理。Redis 默认使用 `dedup_ttl: 900s` 的滑动窗口，通过已入库标记拦截近期重试和重放，最低可配置为 60 秒，Redis 需支持 `GETEX`（6.2 起）。ClickHouse 的 `ReplacingMergeTree` 明细按事件身份归并超出窗口的重复写入。增量物化视图可能已将重复写入计入分钟表，少数需要修正的日期可用单日对账 SQL 从去重明细重算。 [OpenMeter 批次确认与异常处理](https://github.com/openmeterio/openmeter/blob/f4015e466d486b41285a8e247d80a09664fcb756/openmeter/sink/sink.go#L319-L369) · [单日对账 SQL](../../deploy/clickhouse/reconcile-access-log-day.sql)
 
 ### 5.3 失败后的可见结果
 
 | 故障位置 | 恢复与影响 |
 | --- | --- |
-| ClickHouse 写入前失败或不可达 | Redis 和位点保持原状。Kafka 保存积压，恢复后重新消费。 |
+| ClickHouse 写入前失败或不可达 | 新事件未写入 Redis 标记，位点保持原状。Worker 原地重试该批次。 |
 | ClickHouse 已接收，INSERT 响应丢失或明细与视图写入结果不一致 | 重试已提交状态不明的批次，明细或统计可能发生部分写入。记录批次并核对受影响的时间范围。 |
-| ClickHouse 成功，Redis 标记成功，Kafka 提交失败 | 重读时命中 Redis，标记在有效期内可跳过已入库事件。 |
+| ClickHouse 成功，Redis 标记成功，Kafka 提交失败 | 原地重试提交。重新入组后若重读，仍有效的 Redis 标记可以跳过已入库事件。 |
 | ClickHouse 成功，Redis 标记与 Kafka 位点都未保存 | 重读时可能写入第二次。明细列表仍按请求归并，增量统计可能多计。已知故障记录批次，突然退出由进程重启和消费组恢复线索排查。 |
-| Redis 标记失败，Kafka 提交成功 | 原位点通常无需重读。随后重新发布到另一位点的同一事件，可能再次入库。 |
+| ClickHouse 成功，Redis 标记失败 | 重试标记阶段，等写入确认后再发送死信及提交位点。 |
 | ALS 或 AI Proxy 突然退出 | 仍在内存且尚未落盘或投递的记录可能缺失。已到达的入口事件照常展示，缺少模型详情时留空。 |
-| ALS 确认 Kafka 写入后暂时无法删除磁盘条目 | 当前进程保留已确认的磁盘序号并重试删除。处理到该位置时会等待磁盘恢复。 |
+| ALS 回放批次已部分送达 Kafka，然后在整批确认前被强杀 | 重启后从仍留在磁盘的批次重新发送，可能重复投递已经到达 Kafka 的记录。 |
 
-正常停机停止拉取后，已拉取的批次仍可在 25 秒处理预算内完成确认。这条链路按至少一次交付处理已进入 Kafka 的有效事件，重复由分区内串行和 Redis 标记控制。ClickHouse INSERT 与依赖视图的超时可能留下不确定结果，后台合并明细也不会撤销已经写入分钟表的计数。 [ClickHouse INSERT 重试限制](https://clickhouse.com/docs/concepts/features/operations/insert/deduplicating-inserts-on-retries#limitations)
+正常停机取消当前拉取与重试。下一实例从已提交位点恢复尚未确认的批次。这条链路按至少一次交付处理已进入 Kafka 的有效事件，重复由分区内串行和 Redis 标记控制。ClickHouse INSERT 与依赖视图的超时可能留下不确定结果，后台合并明细也不会撤销已经写入分钟表的计数。 [ClickHouse INSERT 重试限制](https://clickhouse.com/docs/concepts/features/operations/insert/deduplicating-inserts-on-retries#limitations)
 
 ## 6. ClickHouse 存储与查询
 
@@ -275,7 +276,10 @@ ALS 可随数据面独立启动。Kafka 暂不可用时，ALS 仍可以接收日
 | Kafka 与 Worker | 分区 lag、最老未提交消息年龄、批写耗时、Redis 读写错误和去重命中数、位点提交错误、进程重启、死信数。 |
 | ClickHouse 与查询 | 明细和分钟表写入错误、按日分区大小、查询扫描量和延迟、日志与请求的可见时差、已知模型请求的详情缺失率。 |
 
-磁盘缓冲秒数按可写物理字节数除以断连时磁盘实际净增长字节每秒估算。恢复时间按积压记录数除以「成功提交记录每秒减去新到记录每秒」估算，净速率必须为正。Kafka 保留时长覆盖故障加追赶的时间。Redis 活跃键数约为每秒新事件数乘 TTL 秒数，模型请求通常贡献两个键，容量还要乘实测单键占用及副本系数。例如每秒 3,000 个事件、TTL 一小时，稳态约有 1,080 万键。一小时只是容量示例。以实际保留窗口和峰值负载定值。
+磁盘缓冲秒数按可写物理字节数除以断连时磁盘实际净增长字节每秒估算。恢复时间按积压记录数除以「成功提交记录每秒减去新到记录每秒」估算，净速率必须为正。Kafka 保留时长覆盖故障加追赶的时间。Redis 活跃键数约为每秒新事件数乘 TTL 秒数，模型请求通常贡献两个键，容量还要乘实测单键占用及副本系数。例如每秒 3,000 个新事件、TTL 15 分钟、没有重复命中时，稳态约有 270 万键。反复命中的键会延长驻留时间，按负载实测调整容量。
+
+Sink Worker 的 `redis` 配置使用 `addrs` 指定地址，单种子 Redis Cluster 设置
+`is_cluster_mode: true`。启动探测期限单独指定，例如 `ping_timeout: 3s`。
 
 ## 9. 实现与验收
 
@@ -288,7 +292,7 @@ ALS 可随数据面独立启动。Kafka 暂不可用时，ALS 仍可以接收日
 
 已在单节点 ClickHouse 验证 DDL、增量聚合与按日替换。Go 集成测试使用真实 Kafka、Redis 和 ClickHouse，从本地 ALS 的两种 RPC 入口检查关联查询、跨批重发去重、迟到用量和自然日汇总。测试要求用独立 Kafka 消费组环境和可丢弃的存储实例。
 
-另在独立环境停止 Kafka 后向 ALS 上报两条模型事件。强制终止 ALS 后，bbolt 中仍有两条记录。恢复 Kafka 并启动同一 ALS 实例后，残留套接字正常恢复，两条事件均从磁盘重放。
+旧版 bbolt 路径曾在独立环境验证 Kafka 不可达时的落盘和重启回放。当前分段队列用本地测试覆盖二进制帧、未确认批次在重开后可重放、磁盘上限和回收，真实 Kafka 断连重启仍需按新版路径验证。
 
 使用独立开发容器暂停 Redis 写命令，在 ClickHouse 统计出现 120 Token 后终止 Sink Worker，确认 Redis 标记尚未建立。解除暂停并启动同一消费组后观察到重放，统计变为 240，执行单日对账和分区替换后恢复到 120。这个实验覆盖单节点的崩溃窗口，复制与目标吞吐另按部署环境验收。
 
@@ -298,5 +302,5 @@ INGATE_LOG_TEST_CLICKHOUSE="$test_clickhouse_addr" \
 INGATE_LOG_TEST_READER_PASSWORD="$test_reader_password" \
 INGATE_LOG_TEST_WRITER_PASSWORD="$test_writer_password" \
 INGATE_LOG_TEST_REDIS="$test_redis_addr" \
-go test -tags=integration ./internal/als -run '^TestLogDelivery$' -count=1
+go test -tags=integration ./internal/integration -run '^TestLogDelivery$' -count=1
 ```

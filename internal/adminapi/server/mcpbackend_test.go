@@ -107,7 +107,8 @@ func TestMCPBackendWritesSaveInlinePolicyAndEnforceVersion(t *testing.T) {
 func TestMCPBackendGetAndListWithSummary(t *testing.T) {
 	const root = "/api/admin/v1/namespaces/team-a/mcp-backends"
 	store, mock := newQueryTestStore(t)
-	credentials := repository.NewCredential(nil, summaryCredentialMetadata())
+	metadata := summaryCredentialMetadata()
+	credentials := repository.NewCredential(nil, metadata)
 	allow := func(next kratosmiddleware.Handler) kratosmiddleware.Handler { return next }
 	httpServer, _, client := newTestServersWithUpstreamCredentials(allow, store, handler.NewNamespace(nil), handler.NewCredential(nil), nil, credentials)
 
@@ -148,10 +149,11 @@ func TestMCPBackendGetAndListWithSummary(t *testing.T) {
 	const filter = "display_name LIKE ? ESCAPE '!'"
 	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT count(*) FROM `mcpbackends` WHERE namespace = ? AND "+filter)).
-		WithArgs("team-a", "%工具%").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+		WithArgs("team-a", "%工具%").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT * FROM `mcpbackends` WHERE namespace = ? AND "+filter+" ORDER BY name LIMIT ?")).
 		WithArgs("team-a", "%工具%", 50).WillReturnRows(sqlmock.NewRows(columns).
-		AddRow("team-a", "docs", "工具服务", "network", "/mcp/", policy, "10", createdAt))
+		AddRow("team-a", "docs", "工具服务", "network", "/mcp/", policy, "10", createdAt).
+		AddRow("team-a", "other", "工具服务", "network", "/mcp/", policy, "11", createdAt))
 	mock.ExpectCommit()
 
 	mock.ExpectBegin()
@@ -167,8 +169,8 @@ func TestMCPBackendGetAndListWithSummary(t *testing.T) {
 	requireHTTPStatus(t, response, http.StatusOK)
 	var listReply adminv1.ListMCPBackendsReply
 	decodeReply(t, response, &listReply)
-	if listReply.GetTotalCount() != 1 || len(listReply.GetBackends()) != 1 {
-		t.Fatalf("list response = %v, want exactly one filtered MCPBackend", &listReply)
+	if listReply.GetTotalCount() != 2 || len(listReply.GetBackends()) != 2 {
+		t.Fatalf("list response = %v, want two filtered MCPBackends", &listReply)
 	}
 
 	first := listReply.GetBackends()[0]
@@ -181,4 +183,12 @@ func TestMCPBackendGetAndListWithSummary(t *testing.T) {
 		network.GetEndpoints()[0].GetAddress() != "mcp.example.test" {
 		t.Errorf("network summary = %v, want network with configured endpoint", network)
 	}
+
+	second := listReply.GetBackends()[1].GetCredentialSummary()
+	if second.GetCredentialName() != "cred-1" || second.GetCredentialDisplayName() != "DeepSeek Key" || second.GetStatus() != "PENDING" {
+		t.Errorf("ListMCPBackends(other).credentialSummary = %v, want pending DeepSeek Key", second)
+	}
+
+	assertSingleNamespaceList(t, client.Actions(), "mcpbackends")
+	assertSingleNamespaceList(t, metadata.Actions(), "secrets")
 }

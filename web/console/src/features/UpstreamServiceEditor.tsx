@@ -1,3 +1,6 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { resourceKey } from '../api/resourceQueries';
+import { securityKey } from '../api/securityQueries';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { APIError, errorMessage } from '../api/client';
 import { saveResource } from '../api/resources';
@@ -30,7 +33,7 @@ import {
   UpstreamAuthFields,
 } from './UpstreamAuthFields';
 
-export interface UpstreamEditorProps<T extends AIBackend | MCPBackend> {
+interface UpstreamEditorProps<T extends AIBackend | MCPBackend> {
   namespace: string;
   observed?: T;
   active?: boolean;
@@ -49,6 +52,7 @@ const presetURLs: Record<string, string> = {
 };
 
 export function UpstreamServiceEditor(props: ServiceEditorProps) {
+  const queryClient = useQueryClient();
   const { kind, namespace, observed, active, returnLabel, onClose } = props;
   const isModel = kind === 'ai-backends';
   const label = labels[kind];
@@ -157,6 +161,7 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
           ...nextBackend,
           displayName: displayName ? displayName + ' 连接' : label + '连接',
         });
+        void queryClient.invalidateQueries({ queryKey: resourceKey(namespace, 'backends') });
         if (!mounted.current) return;
         setSavedBackend(created);
         target = created.name;
@@ -170,6 +175,7 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
           auth.newCredentialName.trim() || (displayName || label) + ' 凭据',
           auth.apiKey,
         );
+        void queryClient.invalidateQueries({ queryKey: securityKey(namespace, 'credentials') });
         if (!mounted.current) return;
         setSavedCredential(created);
         setAuth({ ...auth, apiKey: '' });

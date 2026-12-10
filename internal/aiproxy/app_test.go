@@ -55,7 +55,7 @@ func TestNewHTTPServerConnectsModelPipeline(t *testing.T) {
 			t.Errorf("model pipeline body mismatch (-want +got):\n%s", diff)
 		}
 
-		const target = "ai/target/96914ad662f712bc8376b8a6ec1aee8de3bb4f51dcd55f0670220c8fbe183d07"
+		const target = "ai/target/89e156575b7ce006e67a7a224b1bead8bbd66687565a338b1ccf82e70f566f18"
 		if r.Header.Get(aidataplane.TargetHeader) != target || r.URL.Path != "/v1/chat/completions" {
 			t.Errorf("model pipeline target/path = %q/%q, want selected target and Chat Completions", r.Header.Get(aidataplane.TargetHeader), r.URL.Path)
 		}
@@ -83,6 +83,7 @@ func TestNewHTTPServerConnectsModelPipeline(t *testing.T) {
 
 		t.Cleanup(closeIdle)
 		request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"coding","messages":[]}`))
+		request.Header.Set(aidataplane.EntryProtocolHeader, "model")
 		request.Header.Set(aidataplane.ListenerPortHeader, "8080")
 		request.Header.Set(aidataplane.HostNameHeader, "gateway/team-a/public/listener/api")
 		response := httptest.NewRecorder()
@@ -113,10 +114,11 @@ func TestNewHTTPServerConnectsModelPipeline(t *testing.T) {
 			{name: "oversized body", path: "/v1/chat/completions", body: strings.Repeat("x", 1025), trusted: true, wantStatus: http.StatusRequestEntityTooLarge, wantCode: "MODEL_REQUEST_TOO_LARGE"},
 			{name: "invalid JSON", path: "/v1/chat/completions", body: `{"model":`, trusted: true, wantStatus: http.StatusBadRequest, wantCode: "MODEL_INVALID_ARGUMENT"},
 			{name: "unimplemented operation", path: "/v1/responses/resp_1", body: `{}`, trusted: true, wantStatus: http.StatusNotFound},
-			// 路径与全局诊断 mux 的注册项相同，仍须由 MCP 入口拒绝而不是回退到诊断 handler。
+			// 路径与全局诊断 mux 的注册项相同，仍由模型入口返回协议错误。
 			{name: "global diagnostic mux", path: "/unintended-debug/", body: `{}`, trusted: true, wantStatus: http.StatusNotFound},
 		} {
 			request := httptest.NewRequest(http.MethodPost, tt.path, strings.NewReader(tt.body))
+			request.Header.Set(aidataplane.EntryProtocolHeader, "model")
 			request.Header.Set("x-ai-eg-model", "coding")
 			request.Header.Set(aidataplane.TargetHeader, "spoofed")
 			if tt.trusted {
@@ -177,6 +179,7 @@ func TestNewHTTPServerLocalUnavailableErrors(t *testing.T) {
 
 				t.Cleanup(closeIdle)
 				request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"coding"}`))
+				request.Header.Set(aidataplane.EntryProtocolHeader, "model")
 				request.Header.Set(aidataplane.ListenerPortHeader, "8080")
 				request.Header.Set(aidataplane.HostNameHeader, "gateway/team-a/public/listener/api")
 				response := httptest.NewRecorder()
@@ -291,16 +294,15 @@ func testModelPipelineStream(t *testing.T, operationPath, event string) {
 		entry := &httptest.Server{Listener: ingress, Config: &http.Server{Handler: httpServer}}
 		entry.Start()
 		t.Cleanup(entry.Close)
-		client, err := envoyclient.New(ingress.Addr().String())
-		if err != nil {
-			t.Fatalf("New(Unix ingress client) error = %v", err)
-		}
+		client := envoyclient.New(ingress.Addr().String())
 
 		t.Cleanup(client.CloseIdleConnections)
 		request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://ingate-ai-ingress"+operationPath, strings.NewReader(`{"model":"coding","stream":true}`))
 		if err != nil {
 			t.Fatalf("NewRequestWithContext(stream) error = %v", err)
 		}
+
+		request.Header.Set(aidataplane.EntryProtocolHeader, "model")
 
 		request.Header.Set(aidataplane.ListenerPortHeader, "8080")
 		request.Header.Set(aidataplane.HostNameHeader, "gateway/team-a/public/listener/api")

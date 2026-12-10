@@ -194,7 +194,12 @@ func TestModelRequestLogging(t *testing.T) {
 				request := httptest.NewRequest(http.MethodPost, tt.operation+"?token=private-query", strings.NewReader(`{"model":"coding","private":"private-client-body"}`))
 				request.Header.Set(aidataplane.ListenerPortHeader, tt.port)
 				request.Header.Set(aidataplane.HostNameHeader, entry)
-				request.Header.Set(aidataplane.EntryProtocolHeader, tt.protocol)
+				protocol := tt.protocol
+				if protocol == "" {
+					protocol = "model"
+				}
+
+				request.Header.Set(aidataplane.EntryProtocolHeader, protocol)
 				request.Header.Set("Authorization", "Bearer private-client-key")
 				request.Header.Set("Content-Encoding", tt.encoding)
 				request.Header.Set(accesslog.StartTimeHeader, "2026-12-06T06:00:00Z")

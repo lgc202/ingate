@@ -1,17 +1,15 @@
 package validation
 
 import (
-	"regexp"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
 
 const upstreamAuthorizationHeader = "Authorization"
-
-var upstreamAPIKeyHeaderPattern = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]{1,128}$")
 
 // ValidateUpstreamSecurityPolicy 校验上游认证配置。凭据是否可用由引用解析方判断。
 func ValidateUpstreamSecurityPolicy(policy *gateway.UpstreamSecurityPolicy, path *field.Path) field.ErrorList {
@@ -62,9 +60,9 @@ func validateUpstreamAPIKeyAuth(auth *gateway.UpstreamAPIKeyAuth, path *field.Pa
 	if auth.Header != "" {
 		headerPath := path.Child("header")
 		switch {
-		case !upstreamAPIKeyHeaderPattern.MatchString(auth.Header):
+		case !aidataplane.ValidUpstreamAPIKeyHeader(auth.Header):
 			errs = append(errs, field.Invalid(headerPath, auth.Header, "must be an HTTP header token of at most 128 bytes"))
-		case isReservedUpstreamAPIKeyHeader(auth.Header):
+		case aidataplane.ReservedUpstreamAPIKeyHeader(auth.Header):
 			errs = append(errs, field.Forbidden(headerPath, "must not be a reserved HTTP or gateway header"))
 		}
 	}
@@ -76,33 +74,14 @@ func validateUpstreamAPIKeyAuth(auth *gateway.UpstreamAPIKeyAuth, path *field.Pa
 	return errs
 }
 
-func isReservedUpstreamAPIKeyHeader(header string) bool {
-	header = strings.ToLower(header)
-	switch header {
-	case "connection", "content-length", "cookie", "forwarded", "host", "keep-alive", "origin",
-		"proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade":
-		return true
-	}
-
-	for _, prefix := range [...]string{"mcp-", "x-ai-eg-", "x-envoy-", "x-forwarded-", "x-ingate-"} {
-		if strings.HasPrefix(header, prefix) {
-			return true
-		}
-	}
-
-	return false
-}
-
 func validateUpstreamAPIKeyPrefix(prefix string, path *field.Path) field.ErrorList {
 	const maxPrefixBytes = 64
 	if len(prefix) > maxPrefixBytes {
 		return field.ErrorList{field.TooLong(path, prefix, maxPrefixBytes)}
 	}
 
-	for i := range len(prefix) {
-		if prefix[i] < 0x20 || prefix[i] > 0x7e {
-			return field.ErrorList{field.Invalid(path, prefix, "must contain only printable ASCII characters")}
-		}
+	if !aidataplane.ValidUpstreamAPIKeyPrefix(prefix) {
+		return field.ErrorList{field.Invalid(path, prefix, "must contain only printable ASCII characters")}
 	}
 
 	return nil

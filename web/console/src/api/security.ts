@@ -1,4 +1,4 @@
-import { request } from './client.ts';
+import { request } from './client';
 import {
   type Consumer,
   type ConsumerKey,
@@ -7,7 +7,74 @@ import {
   type TLSCertificate,
   type SecurityKind,
   type SecurityResources,
-} from '../domain/security.ts';
+} from '../domain/security';
+
+import type {
+  CreateConsumerReplyJson,
+  CreateConsumerRequestJson,
+  GetConsumerReplyJson,
+  ListConsumersReplyJson,
+  ListConsumersRequestJson,
+  UpdateConsumerReplyJson,
+  UpdateConsumerRequestJson,
+} from './generated/admin/v1/consumer_pb';
+import type {
+  CreateConsumerKeyReplyJson,
+  CreateConsumerKeyRequestJson,
+  GetConsumerKeyReplyJson,
+  ListConsumerKeysReplyJson,
+  ListConsumerKeysRequestJson,
+  UpdateConsumerKeyReplyJson,
+  UpdateConsumerKeyRequestJson,
+} from './generated/admin/v1/consumerkey_pb';
+import type {
+  CreateCredentialReplyJson,
+  CreateCredentialRequestJson,
+  GetCredentialReplyJson,
+  ListCredentialsReplyJson,
+  ListCredentialsRequestJson,
+  UpdateCredentialReplyJson,
+  UpdateCredentialRequestJson,
+} from './generated/admin/v1/credential_pb';
+
+import type { AssertWire, WireKeys } from './wireContract';
+
+export type SecurityWireContract = [
+  AssertWire<WireKeys<ListConsumersRequestJson, 'namespace' | 'pageSize' | 'pageToken'>>,
+  AssertWire<
+    WireKeys<ListConsumerKeysRequestJson, 'namespace' | 'pageSize' | 'pageToken' | 'consumerName'>
+  >,
+  AssertWire<WireKeys<ListCredentialsRequestJson, 'namespace' | 'pageSize' | 'pageToken' | 'type'>>,
+  AssertWire<WireKeys<CreateConsumerReplyJson, 'consumer'>>,
+  AssertWire<WireKeys<GetConsumerReplyJson, 'consumer'>>,
+  AssertWire<WireKeys<UpdateConsumerReplyJson, 'consumer'>>,
+  AssertWire<WireKeys<ListConsumersReplyJson, 'consumers' | 'nextPageToken'>>,
+  AssertWire<WireKeys<CreateConsumerKeyReplyJson, 'consumerKey' | 'plaintextKey'>>,
+  AssertWire<WireKeys<GetConsumerKeyReplyJson, 'consumerKey'>>,
+  AssertWire<WireKeys<UpdateConsumerKeyReplyJson, 'consumerKey'>>,
+  AssertWire<WireKeys<ListConsumerKeysReplyJson, 'consumerKeys' | 'nextPageToken'>>,
+  AssertWire<WireKeys<CreateCredentialReplyJson, 'credential'>>,
+  AssertWire<WireKeys<GetCredentialReplyJson, 'credential'>>,
+  AssertWire<WireKeys<UpdateCredentialReplyJson, 'credential'>>,
+  AssertWire<WireKeys<ListCredentialsReplyJson, 'credentials' | 'nextPageToken'>>,
+  AssertWire<
+    WireKeys<CreateCredentialRequestJson, 'namespace' | 'displayName' | 'apiKey' | 'tlsCertificate'>
+  >,
+  AssertWire<
+    WireKeys<
+      UpdateCredentialRequestJson,
+      'namespace' | 'name' | 'version' | 'displayName' | 'apiKey' | 'tlsCertificate'
+    >
+  >,
+];
+
+type SecurityReply = GetCredentialReplyJson & GetConsumerReplyJson & GetConsumerKeyReplyJson;
+type SecurityListReply = ListCredentialsReplyJson &
+  ListConsumersReplyJson &
+  ListConsumerKeysReplyJson;
+type ConsumerKeyWrite<T extends { expiresAt?: string }> = Omit<T, 'expiresAt'> & {
+  expiresAt: T['expiresAt'] | null;
+};
 
 export interface CursorPage<T> {
   items: T[];
@@ -25,7 +92,10 @@ export interface CreatedConsumerKey {
   plaintextKey: string;
 }
 
-const replyKeys: Record<SecurityKind, { item: string; list: string }> = {
+const replyKeys: Record<
+  SecurityKind,
+  { item: keyof SecurityReply; list: Exclude<keyof SecurityListReply, 'nextPageToken'> }
+> = {
   credentials: { item: 'credential', list: 'credentials' },
   consumers: { item: 'consumer', list: 'consumers' },
   'consumer-keys': { item: 'consumerKey', list: 'consumerKeys' },
@@ -37,16 +107,8 @@ function collectionPath(namespace: string, kind: SecurityKind): string {
   return `/namespaces/${encodeURIComponent(namespace)}/${kind}`;
 }
 
-function unwrap<K extends SecurityKind>(
-  kind: K,
-  reply: Record<string, unknown>,
-): SecurityResources[K] {
-  const resource = reply[replyKeys[kind].item] as SecurityResources[K] | undefined;
-  if (!resource?.namespace || !resource.name || !resource.version) {
-    throw new Error('管理 API 返回的资源缺少身份或版本。');
-  }
-
-  return resource;
+function unwrap<K extends SecurityKind>(kind: K, reply: SecurityReply): SecurityResources[K] {
+  return reply[replyKeys[kind].item] as SecurityResources[K];
 }
 
 export async function listSecurityResources<K extends SecurityKind>(
@@ -62,17 +124,11 @@ export async function listSecurityResources<K extends SecurityKind>(
   if (pageToken) params.set('pageToken', pageToken);
   if (kind === 'consumer-keys' && consumerName) params.set('consumerName', consumerName);
   if (kind === 'credentials' && credentialType) params.set('type', credentialType);
-  const reply = await request<Record<string, unknown>>(
-    `${collectionPath(namespace, kind)}?${params}`,
-    {
-      signal,
-    },
-  );
+  const reply = await request<SecurityListReply>(`${collectionPath(namespace, kind)}?${params}`, {
+    signal,
+  });
   const items = reply[replyKeys[kind].list] ?? [];
   const nextPageToken = reply.nextPageToken ?? '';
-  if (!Array.isArray(items) || typeof nextPageToken !== 'string') {
-    throw new Error('管理 API 返回了无效的游标分页数据。');
-  }
 
   return { items: items as SecurityResources[K][], nextPageToken };
 }
@@ -95,12 +151,14 @@ export async function saveConsumer(
   observed?: Consumer,
 ): Promise<Consumer> {
   const path = collectionPath(namespace, 'consumers');
-  const reply = await request<Record<string, unknown>>(
+  const body = observed
+    ? ({ displayName, version: observed.version } satisfies Required<
+        Omit<UpdateConsumerRequestJson, 'namespace' | 'name'>
+      >)
+    : ({ displayName } satisfies Required<Omit<CreateConsumerRequestJson, 'namespace'>>);
+  const reply = await request<CreateConsumerReplyJson | UpdateConsumerReplyJson>(
     observed ? path + '/' + encodeURIComponent(observed.name) : path,
-    {
-      method: observed ? 'PUT' : 'POST',
-      body: JSON.stringify({ displayName, ...(observed ? { version: observed.version } : {}) }),
-    },
+    { method: observed ? 'PUT' : 'POST', body: JSON.stringify(body) },
   );
 
   return unwrap('consumers', reply);
@@ -112,7 +170,7 @@ export async function getSecurityResource<K extends SecurityKind>(
   name: string,
   signal?: AbortSignal,
 ): Promise<SecurityResources[K]> {
-  const reply = await request<Record<string, unknown>>(
+  const reply = await request<SecurityReply>(
     `${collectionPath(namespace, kind)}/${encodeURIComponent(name)}`,
     { signal },
   );
@@ -127,16 +185,19 @@ export async function saveCredential(
   observed?: Credential,
 ): Promise<Credential> {
   const path = collectionPath(namespace, 'credentials');
-  const reply = await request<Record<string, unknown>>(
+  const fields = {
+    displayName,
+    ...(typeof material === 'string' ? { apiKey: material } : { tlsCertificate: material }),
+  };
+  const body = observed
+    ? ({ ...fields, version: observed.version } satisfies Omit<
+        UpdateCredentialRequestJson,
+        'namespace' | 'name'
+      >)
+    : (fields satisfies Omit<CreateCredentialRequestJson, 'namespace'>);
+  const reply = await request<CreateCredentialReplyJson | UpdateCredentialReplyJson>(
     path + (observed ? '/' + encodeURIComponent(observed.name) : ''),
-    {
-      method: observed ? 'PUT' : 'POST',
-      body: JSON.stringify({
-        displayName,
-        ...(typeof material === 'string' ? { apiKey: material } : { tlsCertificate: material }),
-        ...(observed ? { version: observed.version } : {}),
-      }),
-    },
+    { method: observed ? 'PUT' : 'POST', body: JSON.stringify(body) },
   );
 
   return unwrap('credentials', reply);
@@ -148,22 +209,16 @@ export async function createConsumerKey(
   spec: ConsumerKeySpec,
 ): Promise<CreatedConsumerKey> {
   const path = collectionPath(namespace, 'consumer-keys');
-  const reply = await request<Record<string, unknown>>(path, {
+  const reply = await request<CreateConsumerKeyReplyJson>(path, {
     method: 'POST',
     body: JSON.stringify({
       displayName: spec.displayName,
       disabled: spec.disabled,
       consumerName,
       expiresAt: spec.expiresAt,
-    }),
+    } satisfies ConsumerKeyWrite<Required<Omit<CreateConsumerKeyRequestJson, 'namespace'>>>),
   });
-  const consumerKey = unwrap('consumer-keys', reply);
-  const plaintextKey = reply.plaintextKey;
-  if (typeof plaintextKey !== 'string' || !plaintextKey) {
-    throw new Error('管理 API 未返回一次性调用密钥明文。');
-  }
-
-  return { consumerKey, plaintextKey };
+  return { consumerKey: unwrap('consumer-keys', reply), plaintextKey: reply.plaintextKey! };
 }
 
 export async function updateConsumerKey(
@@ -172,7 +227,7 @@ export async function updateConsumerKey(
   spec: ConsumerKeySpec,
 ): Promise<ConsumerKey> {
   const path = collectionPath(namespace, 'consumer-keys');
-  const reply = await request<Record<string, unknown>>(
+  const reply = await request<UpdateConsumerKeyReplyJson>(
     `${path}/${encodeURIComponent(observed.name)}`,
     {
       method: 'PUT',
@@ -181,7 +236,9 @@ export async function updateConsumerKey(
         displayName: spec.displayName,
         disabled: spec.disabled,
         expiresAt: spec.expiresAt,
-      }),
+      } satisfies ConsumerKeyWrite<
+        Required<Omit<UpdateConsumerKeyRequestJson, 'namespace' | 'name'>>
+      >),
     },
   );
 

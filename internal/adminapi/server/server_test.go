@@ -15,12 +15,19 @@ import (
 	kratosmiddleware "github.com/go-kratos/kratos/v3/middleware"
 	kratosgrpc "github.com/go-kratos/kratos/v3/transport/grpc"
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"k8s.io/apimachinery/pkg/runtime"
+	corefake "k8s.io/client-go/kubernetes/fake"
+	metadatafake "k8s.io/client-go/metadata/fake"
+	k8stesting "k8s.io/client-go/testing"
+
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/conf"
 	"github.com/lgc202/ingate/internal/adminapi/handler"
 	"github.com/lgc202/ingate/internal/adminapi/repository"
-	mysqlstore "github.com/lgc202/ingate/internal/adminapi/repository/mysql"
 	"github.com/lgc202/ingate/internal/adminapi/server"
+	accesslogservice "github.com/lgc202/ingate/internal/adminapi/service/accesslog"
 	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
 	backendservice "github.com/lgc202/ingate/internal/adminapi/service/backend"
 	consumerservice "github.com/lgc202/ingate/internal/adminapi/service/consumer"
@@ -30,13 +37,8 @@ import (
 	mcpbackendservice "github.com/lgc202/ingate/internal/adminapi/service/mcpbackend"
 	mcprouteservice "github.com/lgc202/ingate/internal/adminapi/service/mcproute"
 	modelrouteservice "github.com/lgc202/ingate/internal/adminapi/service/modelroute"
+	mysqlstore "github.com/lgc202/ingate/internal/pkg/projection/mysql"
 	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/types/known/durationpb"
-	"k8s.io/apimachinery/pkg/runtime"
-	corefake "k8s.io/client-go/kubernetes/fake"
-	metadatafake "k8s.io/client-go/metadata/fake"
-	k8stesting "k8s.io/client-go/testing"
 )
 
 const createGatewayBody = `{"displayName":"订单网关","listeners":[{"name":"http","protocol":"LISTENER_PROTOCOL_HTTP","port":8080}]}`
@@ -268,6 +270,10 @@ func newTestServersWithUpstreamCredentials(
 	accessLog *handler.AccessLogHandler,
 	credentials *repository.Credential,
 ) (*kratoshttp.Server, *kratosgrpc.Server, *clientfake.Clientset) {
+	if accessLog == nil {
+		accessLog = handler.NewAccessLog(accesslogservice.New(repository.NewAccessLog(nil)))
+	}
+
 	client := clientfake.NewSimpleClientset()
 	gateways := repository.NewGateway(client.GatewayV1alpha1(), store)
 	routes := repository.NewHTTPRoute(client.GatewayV1alpha1(), store)

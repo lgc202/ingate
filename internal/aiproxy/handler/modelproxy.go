@@ -7,14 +7,12 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 
 	"github.com/lgc202/ingate/internal/aiproxy/errno"
 	"github.com/lgc202/ingate/internal/aiproxy/pkg/apischema/openai"
 	"github.com/lgc202/ingate/internal/aiproxy/service/modelproxy"
-	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
 // modelOperation 是模型创建操作共用的 Service 方法签名。
@@ -43,12 +41,12 @@ func NewModelProxy(
 // 入站适配层须先设置可信入口；失败返回安全的协议错误，由 Server 编码，不在此写错误响应。
 // 请求体只做有界读取，具体 JSON 校验和配置捕获由 Service 完成。
 func (h *ModelProxyHandler) ChatCompletion(ctx kratoshttp.Context) error {
-	return h.proxy(ctx, h.service.ChatCompletion)
+	return h.proxy(ctx, h.service.ChatCompletion, openai.ChatCompletionUsage)
 }
 
 // CreateResponse 使用相同的可信入口、中间件与有界读取，响应保持 Responses 的原始格式。
 func (h *ModelProxyHandler) CreateResponse(ctx kratoshttp.Context) error {
-	return h.proxy(ctx, h.service.CreateResponse)
+	return h.proxy(ctx, h.service.CreateResponse, openai.ResponsesUsage)
 }
 
 // ListModels 通过同一可信入口和中间件返回调用方可访问的对外模型。
@@ -92,11 +90,10 @@ func (h *ModelProxyHandler) ListModels(ctx kratoshttp.Context) error {
 	return err
 }
 
-func (h *ModelProxyHandler) proxy(ctx kratoshttp.Context, operation modelOperation) error {
-	// 原生 HTTP 消息不绑定 protobuf；整个读取与转发阶段仍须经过中间件，
-	// 保证鉴权先于正文读取，并将中间件派生的上下文传到 Service 和后续阶段。
+func (h *ModelProxyHandler) proxy(ctx kratoshttp.Context, operation modelOperation, usageOperation openai.UsageOperation) error {
+	// Pass the context from the Kratos middleware chain through to the service.
 	process := ctx.Middleware(func(requestContext context.Context, _ any) (any, error) {
-		return nil, h.proxyRequest(requestContext, ctx.Response(), ctx.Request(), operation)
+		return nil, h.proxyRequest(requestContext, ctx.Response(), ctx.Request(), operation, usageOperation)
 	})
 	_, err := process(ctx, nil)
 
@@ -108,20 +105,15 @@ func (h *ModelProxyHandler) proxyRequest(
 	response http.ResponseWriter,
 	request *http.Request,
 	operation modelOperation,
+	usageOperation openai.UsageOperation,
 ) error {
-	if err := ctx.Err(); err != nil {
-		return toModelTransportError(err)
-	}
-
 	entry, ok := entryFromContext(ctx)
 	if !ok {
 		return errno.ErrModelEntryUnavailable
 	}
 
-	for _, encoding := range request.Header.Values("Content-Encoding") {
-		if value := strings.TrimSpace(encoding); value != "" && !strings.EqualFold(value, "identity") {
-			return errno.ErrModelEncodingUnsupported
-		}
+	if !identityEncoding(request.Header) {
+		return errno.ErrModelEncodingUnsupported
 	}
 
 	body, err := io.ReadAll(http.MaxBytesReader(response, request.Body, h.maxRequestBodyBytes))
@@ -162,8 +154,7 @@ func (h *ModelProxyHandler) proxyRequest(
 
 	// 采集服务与 debug 日志共享同一次用量读取。
 	if record != nil && record.CaptureUsage {
-		chatCompletion := request.URL.Path == aidataplane.ModelChatCompletionsPath
-		if usageReader := openai.NewUsageReader(upstream, chatCompletion); usageReader != nil {
+		if usageReader := openai.NewUsageReader(upstream, usageOperation); usageReader != nil {
 			upstream.Body = usageReader
 			defer func() { record.Usage = usageReader.Usage() }()
 		}

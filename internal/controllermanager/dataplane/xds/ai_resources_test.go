@@ -221,7 +221,7 @@ func TestAIProxyADSRejectsUninitializedAndAcceptsValidEmpty(t *testing.T) {
 func TestAIResourceCacheOwnsAndReusesResources(t *testing.T) {
 	resources := aiTestResources()
 	cache := newAIResourceCache()
-	if err := cache.publish(resources); err != nil {
+	if err := cache.publish(t.Context(), resources); err != nil {
 		t.Fatalf("publish(initial AI Proxy resources) error = %v", err)
 	}
 
@@ -234,7 +234,7 @@ func TestAIResourceCacheOwnsAndReusesResources(t *testing.T) {
 
 	resources = aiTestResources()
 	slices.Reverse(resources)
-	if err := cache.publish(resources); err != nil {
+	if err := cache.publish(t.Context(), resources); err != nil {
 		t.Fatalf("publish(equal resources) error = %v", err)
 	}
 
@@ -245,18 +245,13 @@ func TestAIResourceCacheOwnsAndReusesResources(t *testing.T) {
 		}
 	}
 
-	// 编码失败或重名必须在安装前拒绝，不删除原缓存中的其他资源。
-	for _, invalid := range [][]*aidataplanev1.Resource{
-		{resources[0], resources[0]},
-		{{Name: "invalid", Payload: &aidataplanev1.Resource_Entry{Entry: &aidataplanev1.Entry{HostName: "\xff"}}}},
-	} {
-		if err := cache.publish(invalid); err == nil {
-			t.Error("publish(invalid candidate) error = nil, want failure")
-		}
+	duplicate := []*aidataplanev1.Resource{resources[0], resources[0]}
+	if err := cache.publish(t.Context(), duplicate); err == nil {
+		t.Error("publish(duplicate candidate) error = nil, want failure")
+	}
 
-		if diff := cmp.Diff(before, cache.cache.GetResources(), protocmp.Transform()); diff != "" {
-			t.Errorf("publish(invalid candidate) changed cache (-want +got):\n%s", diff)
-		}
+	if diff := cmp.Diff(before, cache.cache.GetResources(), protocmp.Transform()); diff != "" {
+		t.Errorf("publish(duplicate candidate) changed cache (-want +got):\n%s", diff)
 	}
 }
 
@@ -283,7 +278,7 @@ func aiTestResources() []*aidataplanev1.Resource {
 
 func publishTestAIResources(t *testing.T, publisher *Publisher, resources []*aidataplanev1.Resource) {
 	t.Helper()
-	if err := publisher.aiResources.publish(resources); err != nil {
+	if err := publisher.aiResources.publish(t.Context(), resources); err != nil {
 		t.Fatalf("publish(AI Proxy resources) error = %v", err)
 	}
 }

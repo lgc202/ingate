@@ -77,7 +77,7 @@ payload 使用 oneof，必须且只能包含以下一种内容。
 ```
 
 rule_index 在这个示例中为零，按 ProtoJSON 缺省规则省略。完整字段约束以 protobuf 和
-[接收校验](../../internal/aiproxy/pkg/aiconfig/resource_validation.go)为准。
+[资源接收状态](../../internal/aiproxy/pkg/aiconfig/state.go)为准。
 
 ## 匹配、引用和拒绝
 
@@ -90,30 +90,26 @@ MCP 使用精确路径并保留尾斜杠；同路径候选按来源排序。缺�
 真正删除路由则撤销匹配，公开入口可能重新落到已有普通 HTTP 路由。
 
 非空 entry_refs 必须唯一，候选中每个被引用入口恰有一个 Entry。Loader 合并整批更新和删除后
-检查这些约束，不接受悬空 Entry 引用或重复规则身份。当前不支持 TTL、别名或部分资源 payload。
+重建受影响入口与授权表，不接受悬空 Entry 引用或重复规则身份。
 
 ## 目标关联
 
 ModelTarget 保存协议绑定、OpenAI schema/prefix、模型名覆盖、网络后端标识、target_name 与 authentication_ref；
 MCPTarget 保存固定上游路径、网络后端标识与 target_name。两者都不包含端点、CA 或密钥。
 
-target_name 由 [aidataplane](../../internal/pkg/aidataplane/target.go) 按协议参数和网络内容生成，
-Controller 将同一个目标同时用于 Proxy 规则与 Envoy 静态出口。网络端点、TLS 或模型协议参数改变
-会产生新的目标名；客户端不能据任意 Header 选择 Cluster。
+target_name 由 [aidataplane](../../internal/pkg/aidataplane/target.go) 按模型协议参数与 Backend 身份生成，
+MCP 只使用 Backend 身份。AI Proxy 规则和 Envoy 出口共享这个名称。端点或 TLS 更新由 Envoy 在相同 Cluster
+名称下应用，模型协议参数或后端绑定变化会生成新的模型目标名。
 
-目标名不是凭据，也不冻结 DNS。两路配置独立传播时，旧目标可能暂时不可用，但不能因复用逻辑
-Backend 名称而改投新目标。不保留双版本出口，也不承诺在途流永不中断或撤销立即完成。
+目标 Header 由 AI Proxy 写入。两路配置独立传播时，旧目标可能暂时不可用。Envoy 按接收请求时生效的 Cluster
+配置转发，已捕获规则的请求可能使用之后更新的网络端点。
 
 ## 编译与缓存所有权
 
-[Controller](../../internal/controllermanager/controller/gateway/controller.go) 从已收敛的 krt 集合
-组装候选；[转换缓存](../../internal/controllermanager/controller/gateway/ai_resource_translation.go)
-复用未变化的 Entry、ModelRule、MCPRoute、Authentication 及目标。只保留当前有效键，不保存历史代次；
-重启从领域资源重建，不依赖这份缓存恢复事实。
-
-构建、引用或协议校验失败不登记半份候选。发布失败则重试最新期望，不能假定已经安装的缓存会回滚。
-HTTP 与 AI 输出分别尝试，错误返回 controller-runtime；配置组装、边界比较及部分版本计算仍遍历完整状态，
-不将缓存复用描述为所有步骤均为 O(变化量)。
+[Controller](../../internal/controllermanager/controller/gateway/controller.go) 从 Informer 快照构建命名 IR。
+分层 IR 状态表识别发生变化的键，AI 发布端只编译这些键并交给原生 LinearCache。
+重启时从声明式资源重新构建。构建失败保留之前有效的发布结果，缓存已安装后的通知失败可以重试。
+各阶段的完整遍历和增量边界见[控制面增量设计](control-plane-incremental-design.md)。
 
 内部 `aidataplane.Config` 是 Controller/Envoy 的中间表示，不是 ADS 消息。
 现有 JSON Encode/Decode 和 `testdata/v1.json` 用于该表示的校验与测试夹具，
@@ -157,7 +153,7 @@ ADS 不提供 SotW 兼容入口，Envoy bootstrap 必须使用 DELTA_GRPC。
 Authentication 使用同空间 Secret 的稳定名称。模型目标的 authentication_ref 为空时匿名，
 非空时按名称读取对应认证资源。独立认证资源携带敏感 api_key，路由中保留引用。
 同一 Secret 被多个规则或 Policy 使用时只生成一个认证资源，密钥轮转只更新该资源。
-target_name 的网络与协议内容寻址计算保持独立，Envoy 接收的配置不含上游 API Key。
+target_name 绑定协议参数和网络身份。Envoy 出口仅接收转发配置，上游 API Key 由 AI Proxy 读取。
 
 缺失、删除或无效 Secret 会撤销对应 Authentication，同时保留模型规则中的引用。
 Proxy 接受这一缺失状态，并将依赖它的候选标记为不可用，首个命中时拒绝请求。

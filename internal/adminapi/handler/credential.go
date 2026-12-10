@@ -16,7 +16,7 @@ const defaultCredentialPageSize = 50
 
 // CredentialHandler 适配凭据元数据与密钥写入的 HTTP/gRPC 协议。
 type CredentialHandler struct {
-	adminv1.UnsafeCredentialServiceServer
+	adminv1.UnimplementedCredentialServiceServer
 	service *credentialservice.Service
 }
 
@@ -67,12 +67,10 @@ func (h *CredentialHandler) ListCredentials(
 	req *adminv1.ListCredentialsRequest,
 ) (*adminv1.ListCredentialsReply, error) {
 	params := credentialservice.ListParams{
+		Type:      credentialTypeFromProto(req.GetType()),
 		Namespace: req.GetNamespace(),
 		PageSize:  req.GetPageSize(),
 		PageToken: req.GetPageToken(),
-	}
-	if req.GetType() == adminv1.CredentialType_CREDENTIAL_TYPE_TLS_CERTIFICATE {
-		params.Type = repository.CredentialTypeTLS
 	}
 
 	if params.PageSize == 0 {
@@ -122,6 +120,14 @@ func (h *CredentialHandler) DeleteCredential(
 	}
 
 	return &adminv1.DeleteCredentialReply{}, nil
+}
+
+func credentialTypeFromProto(kind adminv1.CredentialType) string {
+	if kind == adminv1.CredentialType_CREDENTIAL_TYPE_TLS_CERTIFICATE {
+		return repository.CredentialTypeTLS
+	}
+
+	return repository.CredentialTypeAPIKey
 }
 
 func credentialToProto(credential repository.CredentialInfo) *adminv1.Credential {

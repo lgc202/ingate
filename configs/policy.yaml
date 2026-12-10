@@ -1,0 +1,12 @@
+server:
+  rls_socket: /run/ingate/policy-rls.sock
+  max_concurrent_rls: 256
+  shutdown_timeout: 5s
+redis:
+  addrs:
+    - 127.0.0.1:6379
+  dial_timeout: 0.04s
+  read_timeout: 0.04s
+  write_timeout: 0.04s
+  pool_timeout: 0.04s
+  ping_timeout: 3s

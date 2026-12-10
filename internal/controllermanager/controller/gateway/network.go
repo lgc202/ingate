@@ -5,6 +5,7 @@ import (
 	"path"
 	"slices"
 
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
@@ -16,6 +17,7 @@ import (
 // 保留删除标记，让 HTTP 与 AI 继续分别执行已有的后端删除语义。
 type networkBackend struct {
 	key       client.ObjectKey
+	uid       types.UID
 	endpoints []dataplane.Endpoint
 	tls       *gatewayv1alpha1.BackendTLSSettings
 	deleting  bool
@@ -42,25 +44,26 @@ func compileNetworkBackend(backend *gatewayv1alpha1.Backend) *networkBackend {
 
 	return &networkBackend{
 		key:       client.ObjectKeyFromObject(backend),
+		uid:       backend.UID,
 		endpoints: endpoints,
 		tls:       backend.Spec.TLS.DeepCopy(),
 		deleting:  !backend.DeletionTimestamp.IsZero(),
 	}
 }
 
-// ResourceName 以 Namespace 和名称标识 krt 对象，与两路输出的网络引用保持一致。
+// ResourceName 以 Namespace 和名称标识网络后端，与两路输出的网络引用保持一致。
 func (b *networkBackend) ResourceName() string {
 	return path.Join(b.key.Namespace, b.key.Name)
 }
 
-// httpBackend 返回归本次发布所有的副本，发布器不能修改集合中的缓存结果。
+// httpBackend 借用按规范顺序排列的只读端点。发布器在保留端点前复制。
 func (b *networkBackend) httpBackend() dataplane.Backend {
 	var tls *dataplane.BackendTLSSettings
 	if b.tls != nil {
 		tls = &dataplane.BackendTLSSettings{SNI: b.tls.SNI}
 	}
 
-	return dataplane.Backend{Name: b.ResourceName(), Endpoints: slices.Clone(b.endpoints), TLS: tls}
+	return dataplane.Backend{Name: b.ResourceName(), Endpoints: b.endpoints, TLS: tls}
 }
 
 func (b *networkBackend) aiBackend() aidataplane.NetworkBackend {

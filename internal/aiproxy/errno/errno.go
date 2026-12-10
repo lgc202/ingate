@@ -9,6 +9,14 @@ import (
 )
 
 var (
+	// ErrInvalidEntryProtocol indicates a missing or invalid proxy protocol selector.
+	ErrInvalidEntryProtocol = kratoserrors.BadRequest("INVALID_ENTRY_PROTOCOL", "invalid AI proxy entry protocol")
+	// ErrModelOperationNotFound indicates that the OpenAI path is unregistered.
+	ErrModelOperationNotFound = kratoserrors.NotFound("MODEL_OPERATION_NOT_FOUND", "model operation is not available at this path")
+	// ErrModelMethodNotAllowed indicates that the path does not accept the HTTP method.
+	ErrModelMethodNotAllowed = kratoserrors.New(http.StatusMethodNotAllowed, "MODEL_METHOD_NOT_ALLOWED", "HTTP method is not allowed for this model operation")
+	// ErrMCPEncodingUnsupported indicates an MCP POST body that is not identity encoded.
+	ErrMCPEncodingUnsupported = kratoserrors.BadRequest("MCP_ENCODING_UNSUPPORTED", "compressed MCP requests are not supported")
 	// ErrInvalidModelEntry 表示模型可信入口 Header 缺失或无效。
 	ErrInvalidModelEntry = kratoserrors.BadRequest("INVALID_MODEL_ENTRY", "invalid model entry")
 	// ErrModelEntryUnavailable 表示请求 Context 中没有已验证的模型入口。

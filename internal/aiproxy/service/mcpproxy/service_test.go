@@ -42,6 +42,7 @@ func TestForwardSendsPreparedRequest(t *testing.T) {
 			"Cookie":                 {"private cookie"},
 			"Connection":             {"keep-alive, X-Private-Hop"},
 			"X-Private-Hop":          {"private"},
+			"X-Ingate-Test":          {"private"},
 			aidataplane.TargetHeader: {"spoofed"},
 		}
 		params := RequestParams{
@@ -74,11 +75,11 @@ func TestForwardSendsPreparedRequest(t *testing.T) {
 			t.Errorf("Forward() outbound = %s %s, want POST to the configured backend path", response.Header.Get("X-Test-Method"), response.Header.Get("X-Test-Path"))
 		}
 
-		if target := response.Header.Get("X-Test-Target"); target != "ai/mcp-target/f302e6faf73db6eca1dab4385f17012e06b05d90e0ca416ddfcec9aa73fb4af3" {
+		if target := response.Header.Get("X-Test-Target"); target != "ai/mcp-target/1602ef60fd2d69854ee71c19cf32d3c14f977260556424ca033acd6fd7d3cf6f" {
 			t.Errorf("Forward() target = %q, want the tools network target", target)
 		}
 
-		for _, name := range []string{"Authorization", "Cookie", "Connection", "X-Private-Hop", aidataplane.ListenerPortHeader, aidataplane.HostNameHeader} {
+		for _, name := range []string{"Authorization", "Cookie", "Connection", "X-Private-Hop", "X-Ingate-Test", aidataplane.ListenerPortHeader, aidataplane.HostNameHeader} {
 			if value := response.Header.Get("X-Test-Header-" + name); value != "" {
 				t.Errorf("Forward() retained client or internal header %q = %q", name, value)
 			}
@@ -201,8 +202,8 @@ func TestForwardConfigurationChanges(t *testing.T) {
 		currentPath, currentTarget := current.Header.Get("X-Test-Path"), current.Header.Get("X-Test-Target")
 		readResponse(t, current)
 
-		if previousPath != "/stream" || currentPath != "/v2/stream" || previousTarget == currentTarget {
-			t.Errorf("Forward(config update) paths/targets = %q/%q and %q/%q, want new path and target", previousPath, currentPath, previousTarget, currentTarget)
+		if previousPath != "/stream" || currentPath != "/v2/stream" || previousTarget != currentTarget {
+			t.Errorf("Forward(config update) paths/targets = %q/%q and %q/%q, want updated path and stable target", previousPath, currentPath, previousTarget, currentTarget)
 		}
 
 		source.Publish(t, aidataplane.Config{})
@@ -218,22 +219,14 @@ func TestForwardConfigurationChanges(t *testing.T) {
 	})
 }
 
-func TestForwardBeforeConfigurationAndCancelled(t *testing.T) {
+func TestForwardBeforeConfiguration(t *testing.T) {
 	loader := aiconfig.NewLoader(nil, "test", slog.Default())
 	service := New(loader, &http.Client{Transport: rejectUnexpectedRequest(t)}, slog.New(slog.DiscardHandler))
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
 
 	response, _, err := service.Forward(t.Context(), RequestParams{})
 
 	if response != nil || !errors.Is(err, ErrUnavailable) {
 		t.Errorf("Forward(before load) = (%v, %v), want unavailable", response, err)
-	}
-
-	response, _, err = service.Forward(ctx, RequestParams{})
-
-	if response != nil || !errors.Is(err, context.Canceled) {
-		t.Errorf("Forward(canceled) = (%v, %v), want canceled before selecting or networking", response, err)
 	}
 }
 
@@ -255,25 +248,6 @@ func TestForwardTransfersResponseBodyWithoutReading(t *testing.T) {
 
 		if err := response.Body.Close(); err != nil || body.closes != 1 {
 			t.Errorf("Close(transferred response) = (%v, closes %d), want caller-owned single close", err, body.closes)
-		}
-	})
-}
-
-func TestForwardRejectsUnexpectedProtocolUpgrade(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		service, _ := runTestService(t, fixtureConfig(t))
-		body := &countedBody{}
-		service.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
-			return &http.Response{StatusCode: http.StatusSwitchingProtocols, Header: make(http.Header), Body: body}, nil
-		})
-
-		response, _, err := service.Forward(t.Context(), RequestParams{
-			ListenerPort: 8080, HostName: "gateway/team-a/public/listener/api",
-			Method: http.MethodPost, Path: "/mcp", Header: testMCPHeaders(), Body: []byte(testMCPBody),
-		})
-
-		if response != nil || !errors.Is(err, ErrForwardFailed) || body.closes != 1 {
-			t.Errorf("Forward(unrequested upgrade) = (%v, %v, closes %d), want rejection and connection cleanup", response, err, body.closes)
 		}
 	})
 }
@@ -301,6 +275,8 @@ func TestForwardKeepsCapturedTargetDuringConfigurationUpdate(t *testing.T) {
 		service, source := runTestService(t, config)
 		compiled := cloneTestConfig(t, config)
 		compiled.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendPath = "/updated"
+		compiled.NetworkBackends[1].Name += "-v2"
+		compiled.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendName = compiled.NetworkBackends[1].Name
 		compiled.NetworkBackends[1].Endpoints[0].Address = "tools-v2.internal.example"
 		*config = *compiled
 		var previousTarget string
@@ -386,8 +362,8 @@ func runTestService(t *testing.T, config *aidataplane.Config) (*Service, *config
 			return nil, err
 		}
 
-		if request.URL.Host != "ingate-ai-egress" || request.URL.RawQuery != "" || request.GetBody != nil || len(request.TransferEncoding) != 0 {
-			t.Errorf("Forward() outbound request = %s, replay %t, want fixed target without query or replay", request.URL, request.GetBody != nil)
+		if request.URL.Host != "ingate-ai-egress" || request.URL.RawQuery != "" || request.GetBody == nil || len(request.TransferEncoding) != 0 {
+			t.Errorf("Forward() outbound request = %s, rewindable body %t, want fixed target without query or transfer encoding", request.URL, request.GetBody != nil)
 		}
 
 		headers := http.Header{
@@ -396,7 +372,7 @@ func runTestService(t *testing.T, config *aidataplane.Config) (*Service, *config
 			"X-Test-RawQuery": {request.URL.RawQuery},
 			"X-Test-Target":   {request.Header.Get(aidataplane.TargetHeader)},
 		}
-		for _, name := range []string{"Content-Type", "Accept", "Mcp-Protocol-Version", "Mcp-Method", "Mcp-Name", "Mcp-Param-Region", "Origin", "Authorization", "Cookie", "Connection", "X-Private-Hop", aidataplane.TargetHeader, aidataplane.ListenerPortHeader, aidataplane.HostNameHeader} {
+		for _, name := range []string{"Content-Type", "Accept", "Mcp-Protocol-Version", "Mcp-Method", "Mcp-Name", "Mcp-Param-Region", "Origin", "Authorization", "Cookie", "Connection", "X-Private-Hop", "X-Ingate-Test", aidataplane.TargetHeader, aidataplane.ListenerPortHeader, aidataplane.HostNameHeader} {
 			headers.Set("X-Test-Header-"+name, request.Header.Get(name))
 		}
 

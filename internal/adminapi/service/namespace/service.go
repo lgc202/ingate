@@ -4,12 +4,12 @@ package namespace
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/lgc202/ingate/internal/adminapi/repository"
+	"github.com/lgc202/ingate/internal/adminapi/service/resource"
 )
 
 var (
@@ -18,6 +18,10 @@ var (
 	// ErrAlreadyExists 表示同名命名空间已存在。
 	ErrAlreadyExists = errors.New("namespace already exists")
 )
+
+var repositoryErrors = resource.Errors{
+	Invalid: ErrInvalidArgument, AlreadyExists: ErrAlreadyExists,
+}
 
 // CreateParams 保存创建 Namespace 所需的参数，结构约束由协议入口校验。
 type CreateParams struct {
@@ -50,7 +54,7 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (repository.N
 
 	created, err := s.namespaces.Create(ctx, namespace)
 	if err != nil {
-		return repository.NamespaceInfo{}, translateRepositoryError(err)
+		return repository.NamespaceInfo{}, repositoryErrors.Translate(err)
 	}
 
 	return created, nil
@@ -63,19 +67,8 @@ func (s *Service) List(ctx context.Context, params ListParams) (repository.Names
 		PageToken: params.PageToken,
 	})
 	if err != nil {
-		return repository.NamespacePage{}, translateRepositoryError(err)
+		return repository.NamespacePage{}, repositoryErrors.Translate(err)
 	}
 
 	return page, nil
-}
-
-func translateRepositoryError(err error) error {
-	switch {
-	case errors.Is(err, repository.ErrInvalid):
-		return fmt.Errorf("%w: %w", ErrInvalidArgument, err)
-	case errors.Is(err, repository.ErrAlreadyExists):
-		return fmt.Errorf("%w: %w", ErrAlreadyExists, err)
-	default:
-		return err
-	}
 }

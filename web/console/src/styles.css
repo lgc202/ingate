@@ -2049,16 +2049,6 @@ td:last-child {
   gap: 16px;
 }
 
-.editor-page-footer {
-  max-width: 920px;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
-
 .form-card {
   padding: 16px 18px;
   border: 1px solid var(--line);

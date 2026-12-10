@@ -22,12 +22,13 @@ import (
 
 func TestCallbacksFeedback(t *testing.T) {
 	tests := []struct {
-		name          string
-		streamID      int64
-		request       *discoveryv3.DeltaDiscoveryRequest
-		wantResult    string
-		wantVersion   string
-		wantErrorCode int32
+		name             string
+		streamID         int64
+		request          *discoveryv3.DeltaDiscoveryRequest
+		wantResult       string
+		wantVersion      string
+		wantErrorCode    int32
+		wantErrorMessage string
 	}{
 		{
 			name:     "ACK",
@@ -45,11 +46,21 @@ func TestCallbacksFeedback(t *testing.T) {
 			request: &discoveryv3.DeltaDiscoveryRequest{
 				TypeUrl:       resourcev3.ListenerType,
 				ResponseNonce: "1",
-				ErrorDetail:   &statuspb.Status{Code: 3, Message: "secret configuration"},
+				ErrorDetail:   &statuspb.Status{Code: 3, Message: "invalid listener configuration"},
 			},
-			wantResult:    "nack",
-			wantVersion:   "v2",
-			wantErrorCode: 3,
+			wantResult:       "nack",
+			wantVersion:      "v2",
+			wantErrorCode:    3,
+			wantErrorMessage: "invalid listener configuration",
+		},
+		{
+			name:     "Secret NACK omits error message",
+			streamID: 1,
+			request: &discoveryv3.DeltaDiscoveryRequest{
+				TypeUrl: resourcev3.SecretType, ResponseNonce: "secret",
+				ErrorDetail: &statuspb.Status{Code: 3, Message: "private key content"},
+			},
+			wantResult: "nack", wantVersion: "v3", wantErrorCode: 3,
 		},
 		{
 			name:     "present error detail is NACK even with zero code",
@@ -137,6 +148,15 @@ func TestCallbacksFeedback(t *testing.T) {
 				Nonce:             "1",
 				SystemVersionInfo: "v2",
 			})
+			callback.OnStreamDeltaResponse(1, nil, &discoveryv3.DeltaDiscoveryResponse{
+				TypeUrl: resourcev3.SecretType, Nonce: "secret", SystemVersionInfo: "v3",
+			})
+			if tt.request.GetTypeUrl() == resourcev3.SecretType {
+				// 模拟已经通过 mTLS 认证的 Envoy 流，测试收到反馈后的日志。
+				callback.security = &Security{}
+				callback.streams[1].roles = map[string]bool{"envoy": true}
+			}
+
 			if err := callback.OnStreamDeltaRequest(tt.streamID, tt.request); err != nil {
 				t.Fatalf("OnStreamDeltaRequest(feedback) = %v, want nil", err)
 			}
@@ -170,8 +190,12 @@ func TestCallbacksFeedback(t *testing.T) {
 				t.Errorf("error_code = %v, want %d", record["error_code"], tt.wantErrorCode)
 			}
 
-			if strings.Contains(logs.String(), "secret configuration") {
-				t.Error("log exposes ErrorDetail.Message")
+			if tt.wantResult == "nack" && tt.request.GetTypeUrl() != resourcev3.SecretType {
+				if got := record["error_message"]; got != tt.wantErrorMessage {
+					t.Errorf("error_message = %v, want %q", got, tt.wantErrorMessage)
+				}
+			} else if _, exists := record["error_message"]; exists {
+				t.Error("error_message present without a non-Secret NACK")
 			}
 		})
 	}

@@ -1,9 +1,12 @@
-import { test } from 'node:test';
+import { afterEach, test, vi } from 'vitest';
+import { mockFetch } from '../test/mockFetch';
 import assert from 'node:assert/strict';
-import { testModelRoute } from './model-test.ts';
+import { testModelRoute } from './model-test';
 
-test('本地调用使用固定 Envoy 代理，携带选中入口和调用方密钥', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async (path: string, options: RequestInit) => {
+afterEach(() => vi.unstubAllGlobals());
+
+test('本地调用使用固定 Envoy 代理，携带选中入口和调用方密钥', async () => {
+  const fetch = mockFetch(async (path: string, options: RequestInit) => {
     assert.equal(path, '/__ingate/model-test/v1/chat/completions');
     assert.equal(options.method, 'POST');
     assert.equal(options.credentials, 'omit');
@@ -33,15 +36,15 @@ test('本地调用使用固定 Envoy 代理，携带选中入口和调用方密�
     signal: new AbortController().signal,
   });
 
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.calls.length, 1);
   assert.equal(result.status, 200);
   assert.equal(result.message, 'OK');
   assert.equal(result.inputTokens, 8);
   assert.equal(result.outputTokens, 0);
 });
 
-test('部署环境的 Responses 测试直连所选网关并展示回答', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (path: string, options: RequestInit) => {
+test('部署环境的 Responses 测试直连所选网关并展示回答', async () => {
+  mockFetch(async (path: string, options: RequestInit) => {
     assert.equal(path, 'https://api.example.test/v1/responses');
     assert.equal(new Headers(options.headers).get('X-Ingate-Model-Test-Host'), null);
     assert.deepEqual(JSON.parse(String(options.body)), { model: 'demo-chat', input: 'Hi' });
@@ -67,8 +70,8 @@ test('部署环境的 Responses 测试直连所选网关并展示回答', async 
   assert.equal(result.outputTokens, 3);
 });
 
-test('鉴权失败展示网关状态和错误内容', async (t) => {
-  t.mock.method(globalThis, 'fetch', async () =>
+test('鉴权失败展示网关状态和错误内容', async () => {
+  mockFetch(async () =>
     Response.json(
       { error: { message: 'API key is not authorized for this model' } },
       { status: 403 },

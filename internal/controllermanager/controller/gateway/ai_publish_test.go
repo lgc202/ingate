@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
@@ -51,6 +50,16 @@ func TestReconcilePublishesTypedAIConfiguration(t *testing.T) {
 	}
 }
 
-func (p aiPublisherStub) PublishAI(ctx context.Context, config aidataplane.Config, _ []*aidataplanev1.Resource) error {
-	return p.publishAI(ctx, config)
+func (p aiPublisherStub) PublishTopology(
+	ctx context.Context,
+	http dataplane.Config,
+	ai *aidataplane.Config,
+	_ map[string]dataplane.AIResource,
+) (error, error) {
+	httpErr := p.publisherFunc(ctx, http)
+	if ai == nil {
+		return httpErr, nil
+	}
+
+	return httpErr, p.publishAI(ctx, *ai)
 }

@@ -1,4 +1,4 @@
-import { request } from './client.ts';
+import { request } from './client';
 
 export interface NamespaceItem {
   name: string;
@@ -25,7 +25,6 @@ export async function listNamespaces(
     { signal },
   );
   const items = reply.namespaces ?? [];
-  if (!Array.isArray(items)) throw new Error('管理 API 返回了无效的命名空间列表。');
 
   return { items, nextPageToken: reply.nextPageToken ?? '' };
 }
@@ -34,11 +33,10 @@ export async function createNamespace(name: string): Promise<NamespaceItem> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('请输入命名空间名称。');
 
-  const reply = await request<{ namespace?: NamespaceItem }>('/namespaces', {
+  const reply = await request<{ namespace: NamespaceItem }>('/namespaces', {
     method: 'POST',
     body: JSON.stringify({ name: trimmed }),
   });
-  if (!reply.namespace?.name) throw new Error('管理 API 返回的命名空间缺少名称。');
 
   return reply.namespace;
 }

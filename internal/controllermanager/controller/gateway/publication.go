@@ -2,15 +2,12 @@ package gateway
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"maps"
 	"path"
-	"reflect"
 	"slices"
 	"time"
 
-	"istio.io/istio/pkg/kube/krt"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
@@ -18,10 +15,10 @@ import (
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-// publication 是一次发布捕获的只读结果；校验中间集合的收敛后才允许发布和确认状态。
-// 读取不构成跨资源事务；校验排除已观察到的不匹配，后续变化仍由事件驱动协调。
+// publication 保存由同一份 Informer 事件快照得到的编译结果与状态。
 type publication struct {
-	selection            *gatewaySelection
+	gateways             []gatewayv1alpha1.Gateway
+	http                 resolution
 	tables               []*entryTable
 	statuses             []*httpRouteStatus
 	networks             map[string]*networkBackend
@@ -30,259 +27,145 @@ type publication struct {
 	modelStatuses        []backendStatus
 	mcpStatuses          []backendStatus
 	mcpRoutes            []*mcpRoute
-	authenticationErr    error
-	consumerKeys         []*compiledConsumerKey
 	certificates         map[string]*dataplane.ListenerTLSSettings
 	nextCertificateCheck time.Time
-	err                  error
+	ai                   aidataplane.Config
+	aiErr                error
 }
 
-var errCompilationPending = errors.New("entry compilation is still converging")
+type httpRouteStatus struct {
+	route   *httpRoute
+	parents []httpRouteParentResolution
+}
 
-func (s *compilationSource) readPublication() publication {
+func compilePublication(snapshot topologySnapshot, now time.Time) publication {
 	p := publication{
-		selection: s.selection.Get(),
-		tables:    s.tables.List(),
-		statuses:  s.httpStatuses.List(),
-		mcpRoutes: s.mcpRoutes.projected.List(),
-		networks:  make(map[string]*networkBackend),
+		networks:           snapshot.backends,
+		mcpRoutes:          snapshot.mcpRoutes,
+		authentications:    make(map[string]*backendAuthentication, len(snapshot.aiBackends)),
+		mcpAuthentications: make(map[string]*backendAuthentication, len(snapshot.mcpBackends)),
 	}
-	for _, backend := range s.backends.projected.List() {
-		p.networks[backend.ResourceName()] = backend
+	for _, gateway := range snapshot.gateways {
+		p.gateways = append(p.gateways, *gateway)
 	}
 
-	if s.consumerKeys != nil {
-		for _, key := range s.consumerKeys.projected.List() {
-			if !key.valid {
-				continue
-			}
+	networks := slices.Collect(maps.Values(snapshot.backends))
+	p.http = resolve(p.gateways, snapshot.httpRoutes, networks)
+	offset := 0
+	for _, route := range snapshot.httpRoutes {
+		count := len(route.parents)
+		p.statuses = append(p.statuses, &httpRouteStatus{route: route, parents: p.http.parents[offset : offset+count]})
+		offset += count
+	}
 
-			consumer := s.consumers.projected.GetKey(path.Join(key.key.Namespace, key.consumerName))
-			if consumer != nil && (*consumer).DeletionTimestamp.IsZero() && (*consumer).UID == key.consumerUID {
-				p.consumerKeys = append(p.consumerKeys, key)
-			}
+	entries := make(map[listenerRef]*entryTable)
+	for _, gateway := range p.http.gateways {
+		key := client.ObjectKeyFromObject(gateway)
+		for _, listener := range gateway.Spec.Listeners {
+			ref := listenerRef{gatewayKey: key, listenerName: listener.Name}
+			table := &entryTable{entry: &listenerEntry{origin: gateway.ObjectMeta, listener: listener}}
+			entries[ref] = table
+			p.tables = append(p.tables, table)
 		}
 	}
 
-	slices.SortFunc(p.tables, func(a, b *entryTable) int {
-		if order := compareMeta(a.entry.origin, b.entry.origin); order != 0 {
-			return order
-		}
-
-		return cmp.Compare(a.entry.index, b.entry.index)
-	})
-
-	p.err = s.checkEntryVersions(p)
-	p.certificates, p.nextCertificateCheck = s.readListenerCertificates(p.tables, time.Now())
-	p.authenticationErr = s.readBackendDependencies(&p)
+	p.certificates, p.nextCertificateCheck = listenerCertificates(p.tables, snapshot.secrets, now)
+	bindings := p.bindBackends(snapshot, networks)
+	p.ai, p.aiErr = compileAIConfiguration(bindings, p.http.gateways, entries)
 
 	return p
 }
 
-// readBackendDependencies 校验认证与入口表各自使用的 AI 服务依赖，不影响普通 HTTP 发布。
-func (s *compilationSource) readBackendDependencies(p *publication) error {
-	p.authentications = make(map[string]*backendAuthentication)
-	p.mcpAuthentications = make(map[string]*backendAuthentication)
-	forwarding := make(map[string]backendForwarding)
-	secrets := make(map[string]*credentialSecret)
-	for _, backend := range s.aiBackends.projected.List() {
+func compileAIConfiguration(
+	bindings resources,
+	gateways []*gatewayv1alpha1.Gateway,
+	entries map[listenerRef]*entryTable,
+) (aidataplane.Config, error) {
+	compiled, err := resolveAIForGateways(bindings, gateways)
+	if err != nil {
+		return aidataplane.Config{}, err
+	}
+
+	config := compiled.buildConfig()
+	for _, backend := range bindings.backends {
+		if compiled.networkBackends[backend.ResourceName()] {
+			config.NetworkBackends = append(config.NetworkBackends, backend.aiBackend())
+		}
+	}
+
+	slices.SortFunc(config.NetworkBackends, func(a, b aidataplane.NetworkBackend) int {
+		return cmp.Compare(a.Name, b.Name)
+	})
+	if err := aidataplane.Validate(config); err != nil {
+		return aidataplane.Config{}, fmt.Errorf("validate compiled AI configuration: %w", err)
+	}
+
+	byName := make(map[string]*entryTable, len(entries))
+	for _, table := range entries {
+		byName[table.entry.ResourceName()] = table
+	}
+
+	for _, listener := range config.Listeners {
+		for _, host := range listener.Hosts {
+			byName[host.Name].ai = host
+		}
+	}
+
+	for _, route := range bindings.modelRoutes {
+		if route.DeletionTimestamp.IsZero() {
+			for _, ref := range compiled.matchingListeners(route.Namespace, route.parents) {
+				entries[ref].models = append(entries[ref].models, route)
+			}
+		}
+	}
+
+	for _, route := range bindings.mcpRoutes {
+		if route.DeletionTimestamp.IsZero() {
+			for _, ref := range compiled.matchingListeners(route.Namespace, route.parents) {
+				entry := entries[ref]
+				if entry.mcps == nil {
+					entry.mcps = make(map[string]*mcpRoute)
+				}
+
+				entry.mcps[route.ResourceName()] = route
+			}
+		}
+	}
+
+	return config, nil
+}
+
+func (p *publication) bindBackends(snapshot topologySnapshot, networks []*networkBackend) resources {
+	result := resources{backends: networks, modelRoutes: snapshot.modelRoutes, mcpRoutes: snapshot.mcpRoutes}
+	for _, backend := range snapshot.aiBackends {
 		if backend.deleting {
 			continue
 		}
 
-		name := backend.ResourceName()
-		auth, err := s.currentAuthentication(s.authentications.GetKey(name), backend.securityPolicy, secrets)
-		if err != nil {
-			return err
-		}
-
 		network := p.activeNetwork(backend.networkKey)
-		p.authentications[name] = auth
-		binding := modelBackendBinding{backend: backend, network: network}
-		forwarding["model/"+name] = binding.forwarding()
+		auth := &backendAuthentication{policy: backend.securityPolicy, secret: snapshot.secrets[backend.securityPolicy.secretKey]}
+		p.authentications[backend.ResourceName()] = auth
 		p.modelStatuses = append(p.modelStatuses, backendStatus{
 			key: backend.key, uid: backend.uid, condition: resolvedBackendRefs(backend.generation, network, auth),
 		})
+		result.aiBackends = append(result.aiBackends, &modelBackendBinding{backend: backend, network: network})
 	}
 
-	for _, backend := range s.mcpBackends.projected.List() {
+	for _, backend := range snapshot.mcpBackends {
 		if backend.deleting {
 			continue
 		}
 
-		name := backend.ResourceName()
-		auth, err := s.currentAuthentication(s.mcpAuthentications.GetKey(name), backend.securityPolicy, secrets)
-		if err != nil {
-			return err
-		}
-
 		network := p.activeNetwork(backend.networkKey)
-		p.mcpAuthentications[name] = auth
-		binding := mcpBackendBinding{backend: backend, network: network}
-		forwarding["mcp/"+name] = binding.forwarding()
+		auth := &backendAuthentication{policy: backend.securityPolicy, secret: snapshot.secrets[backend.securityPolicy.secretKey]}
+		p.mcpAuthentications[backend.ResourceName()] = auth
 		p.mcpStatuses = append(p.mcpStatuses, backendStatus{
 			key: backend.key, uid: backend.uid, condition: resolvedBackendRefs(backend.generation, network, auth),
 		})
+		result.mcpBackends = append(result.mcpBackends, &mcpBackendBinding{backend: backend, network: network})
 	}
 
-	// 路由表与认证组合发布。配置变更时，不能把新凭据配给旧网络目标。
-	for _, table := range p.tables {
-		for name, compiled := range table.aiBackendVersions {
-			if compiled != forwarding[name] {
-				return errCompilationPending
-			}
-		}
-	}
-
-	return nil
-}
-
-// checkEntryVersions 防止异步的裁决、附着和聚合混成半新半旧的候选。
-// 不等待或锁住计算图；返回可重试错误，保留已发布配置，后续集合事件会再次入队。
-func (s *compilationSource) checkEntryVersions(p publication) error {
-	expectedEntries := make(map[string]*listenerEntry)
-	byGateway := make(map[string][]*listenerEntry)
-	for _, gateway := range p.selection.accepted {
-		for i, listener := range gateway.Spec.Listeners {
-			entry := &listenerEntry{origin: projectForwardingMeta(gateway), listener: listener, index: i}
-			expectedEntries[entry.ResourceName()] = entry
-			key := path.Join(entry.origin.Namespace, entry.origin.Name)
-			byGateway[key] = append(byGateway[key], entry)
-		}
-	}
-
-	if len(expectedEntries) != len(p.tables) {
-		return errCompilationPending
-	}
-
-	versions := make(map[string]compiledVersion)
-	httpRoutes := s.httpRoutes.projected.List()
-	if len(httpRoutes) != len(p.statuses) {
-		return errCompilationPending
-	}
-
-	for _, route := range httpRoutes {
-		versions["http/"+route.ResourceName()] = compiledVersion{http: route}
-	}
-
-	for _, route := range s.modelRoutes.projected.List() {
-		versions["model/"+route.ResourceName()] = compiledVersion{model: route}
-	}
-
-	for _, route := range p.mcpRoutes {
-		versions["mcp/"+route.ResourceName()] = compiledVersion{mcp: route}
-	}
-
-	attached := make(map[string]map[string]compiledVersion)
-	seen := make(map[string]bool)
-	for prefix, collection := range map[string]krt.Collection[*routeAttachment]{
-		"http/": s.httpAttachments, "model/": s.modelAttachments, "mcp/": s.mcpAttachments,
-	} {
-		for _, route := range collection.List() {
-			key := prefix + route.ResourceName()
-			version := versions[key]
-			if version == (compiledVersion{}) {
-				return errCompilationPending
-			}
-
-			parents := version.parentRefs()
-			if parents.deleting != route.route.deleting || !slices.Equal(parents.parents, route.route.parents) ||
-				!parents.attachmentsCurrent(route.entries, byGateway) {
-				return errCompilationPending
-			}
-
-			seen[key] = true
-			for _, entry := range route.entries {
-				if attached[entry] == nil {
-					attached[entry] = make(map[string]compiledVersion)
-				}
-
-				attached[entry][key] = version
-			}
-		}
-	}
-
-	if len(seen) != len(versions) {
-		return errCompilationPending
-	}
-
-	for _, table := range p.tables {
-		key := table.ResourceName()
-		expected := expectedEntries[key]
-		if expected == nil || !reflect.DeepEqual(expected.listener, table.entry.listener) || expected.index != table.entry.index ||
-			compareMeta(expected.origin, table.entry.origin) != 0 {
-			return errCompilationPending
-		}
-
-		if len(table.versions) != len(attached[key]) {
-			return errCompilationPending
-		}
-
-		for route, version := range table.versions {
-			if version != attached[key][route] {
-				return errCompilationPending
-			}
-		}
-	}
-
-	for _, status := range p.statuses {
-		if versions["http/"+status.route.ResourceName()].http != status.route {
-			return errCompilationPending
-		}
-
-		parents := (compiledVersion{http: status.route}).parentRefs()
-		if !parents.entriesCurrent(status.entries, byGateway) {
-			return errCompilationPending
-		}
-	}
-
-	return nil
-}
-
-func (s *compilationSource) readListenerCertificates(
-	tables []*entryTable,
-	now time.Time,
-) (map[string]*dataplane.ListenerTLSSettings, time.Time) {
-	certificates := make(map[string]*dataplane.ListenerTLSSettings)
-	secrets := make(map[string]*credentialSecret)
-	var nextCheck time.Time
-	for _, table := range tables {
-		listener := table.entry.listener
-		if listener.TLS == nil || len(listener.TLS.CertificateRefs) != 1 {
-			continue
-		}
-
-		name := path.Join(table.entry.origin.Namespace, listener.TLS.CertificateRefs[0].Name)
-		secret, found := secrets[name]
-		if !found {
-			if current := s.secrets.projected.GetKey(name); current != nil {
-				secret = *current
-			}
-
-			secrets[name] = secret
-		}
-
-		if secret == nil || secret.leaf == nil {
-			continue
-		}
-
-		if !now.Before(secret.notAfter) || secret.leaf.VerifyHostname(listener.Hostname) != nil {
-			continue
-		}
-
-		checkAt := secret.notAfter
-		if now.Before(secret.notBefore) {
-			checkAt = secret.notBefore
-		} else {
-			certificates[table.ResourceName()] = secret.tls
-		}
-
-		if nextCheck.IsZero() || checkAt.Before(nextCheck) {
-			nextCheck = checkAt
-		}
-	}
-
-	return certificates, nextCheck
+	return result
 }
 
 func (p publication) activeNetwork(key client.ObjectKey) *networkBackend {
@@ -294,132 +177,77 @@ func (p publication) activeNetwork(key client.ObjectKey) *networkBackend {
 	return backend
 }
 
-func (p publication) httpConfig() (dataplane.Config, error) {
-	if p.err != nil {
-		return dataplane.Config{}, p.err
+func (p publication) httpConfig() dataplane.Config {
+	var config dataplane.Config
+	secure := make(map[string]bool)
+	for _, table := range p.tables {
+		if table.entry.listener.Protocol == gatewayv1alpha1.ProtocolHTTPS {
+			secure[table.entry.ResourceName()] = true
+		}
 	}
 
-	var config dataplane.Config
-	listeners := make(map[int32]*dataplane.Listener)
 	used := make(map[string]bool)
-	for _, table := range p.tables {
-		port := table.entry.listener.Port
-		host := table.http
-		if table.entry.listener.Protocol == gatewayv1alpha1.ProtocolHTTPS {
-			host.TLS = p.certificates[table.ResourceName()]
-			if host.TLS == nil {
+	for _, listener := range compileHTTPListeners(p.http) {
+		hosts := listener.Hosts[:0]
+		for _, host := range listener.Hosts {
+			host.TLS = p.certificates[host.Name]
+			if host.TLS == nil && secure[host.Name] {
 				continue
+			}
+
+			hosts = append(hosts, host)
+			for _, route := range host.Routes {
+				used[route.BackendName] = true
 			}
 		}
 
-		if listeners[port] == nil {
-			listeners[port] = &dataplane.Listener{Port: port}
+		if len(hosts) != 0 {
+			listener.Hosts = hosts
+			config.Listeners = append(config.Listeners, listener)
 		}
-
-		host.Routes = slices.Clone(host.Routes)
-		listeners[port].Hosts = append(listeners[port].Hosts, host)
-		for _, name := range table.httpNetworks {
-			used[name] = true
-		}
-	}
-
-	for _, port := range slices.Sorted(maps.Keys(listeners)) {
-		config.Listeners = append(config.Listeners, *listeners[port])
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(used)) {
-		backend := p.networks[name]
-		if backend == nil {
-			return dataplane.Config{}, errCompilationPending
+		if backend := p.networks[name]; backend != nil {
+			config.Backends = append(config.Backends, backend.httpBackend())
 		}
-
-		config.Backends = append(config.Backends, backend.httpBackend())
 	}
 
-	return config, nil
+	return config
 }
 
-func (p publication) aiConfig() (aidataplane.Config, error) {
-	if p.err != nil {
-		return aidataplane.Config{}, p.err
-	}
-
-	if p.authenticationErr != nil {
-		return aidataplane.Config{}, p.authenticationErr
-	}
-
-	config := aidataplane.Config{
-		FormatVersion:   aidataplane.FormatVersionV1,
-		Listeners:       []aidataplane.Listener{},
-		Backends:        []aidataplane.Backend{},
-		NetworkBackends: []aidataplane.NetworkBackend{},
-	}
-	listeners := make(map[int32]*aidataplane.Listener)
-	protocols := make(map[string]aidataplane.Backend)
-	used := make(map[string]bool)
-	for _, table := range p.tables {
-		if table.aiErr != nil {
-			return aidataplane.Config{}, table.aiErr
-		}
-
-		if table.ai.Name == "" {
+func listenerCertificates(
+	tables []*entryTable,
+	secrets map[string]*credentialSecret,
+	now time.Time,
+) (map[string]*dataplane.ListenerTLSSettings, time.Time) {
+	certificates := make(map[string]*dataplane.ListenerTLSSettings)
+	var nextCheck time.Time
+	for _, table := range tables {
+		entry := table.entry
+		listener := entry.listener
+		if listener.TLS == nil || len(listener.TLS.CertificateRefs) != 1 {
 			continue
 		}
 
-		port := table.entry.listener.Port
-		if listeners[port] == nil {
-			listeners[port] = &aidataplane.Listener{Port: port, Hosts: []aidataplane.Host{}}
+		name := path.Join(entry.origin.Namespace, listener.TLS.CertificateRefs[0].Name)
+		secret := secrets[name]
+		if secret == nil || secret.leaf == nil || !now.Before(secret.notAfter) ||
+			secret.leaf.VerifyHostname(listener.Hostname) != nil {
+			continue
 		}
 
-		listeners[port].Hosts = append(listeners[port].Hosts, table.aiHost())
-		for _, backend := range table.protocols {
-			backend.ModelNameOverride = new(*backend.ModelNameOverride)
-			protocols[backend.Name] = backend
+		checkAt := secret.notAfter
+		if now.Before(secret.notBefore) {
+			checkAt = secret.notBefore
+		} else {
+			certificates[entry.ResourceName()] = secret.tls
 		}
 
-		for _, name := range table.aiNetworks {
-			used[name] = true
+		if nextCheck.IsZero() || checkAt.Before(nextCheck) {
+			nextCheck = checkAt
 		}
 	}
 
-	for _, port := range slices.Sorted(maps.Keys(listeners)) {
-		config.Listeners = append(config.Listeners, *listeners[port])
-	}
-
-	for _, name := range slices.Sorted(maps.Keys(protocols)) {
-		config.Backends = append(config.Backends, protocols[name])
-	}
-
-	for _, name := range slices.Sorted(maps.Keys(used)) {
-		backend := p.networks[name]
-		if backend == nil || backend.deleting {
-			return aidataplane.Config{}, errCompilationPending
-		}
-
-		config.NetworkBackends = append(config.NetworkBackends, backend.aiBackend())
-	}
-
-	if err := aidataplane.Validate(config); err != nil {
-		return aidataplane.Config{}, fmt.Errorf("validate compiled AI configuration: %w", err)
-	}
-
-	return config, nil
-}
-
-func (t *entryTable) aiHost() aidataplane.Host {
-	host := t.ai
-	host.Hostname = new(*host.Hostname)
-	host.ModelRoutes = slices.Clone(host.ModelRoutes)
-	for i := range host.ModelRoutes {
-		route := &host.ModelRoutes[i]
-		route.Headers = slices.Clone(route.Headers)
-		route.BackendName = new(*route.BackendName)
-	}
-
-	host.MCPRoutes = slices.Clone(host.MCPRoutes)
-	for i := range host.MCPRoutes {
-		host.MCPRoutes[i].Targets = slices.Clone(host.MCPRoutes[i].Targets)
-	}
-
-	return host
+	return certificates, nextCheck
 }

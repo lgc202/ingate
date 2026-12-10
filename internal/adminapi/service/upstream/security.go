@@ -4,120 +4,110 @@ package upstream
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
-	"strings"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	"github.com/lgc202/ingate/internal/adminapi/repository"
-	"github.com/lgc202/ingate/pkg/apis/gateway"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	"github.com/lgc202/ingate/pkg/apis/gateway/validation"
+)
+
+type referenceReason string
+
+const (
+	resolvedRefsCondition string          = "ResolvedRefs"
+	backendNotFound       referenceReason = "BackendNotFound"
+	secretNotFound        referenceReason = "SecretNotFound"
+	invalidSecret         referenceReason = "InvalidSecret"
+	invalidSecurityPolicy referenceReason = "InvalidSecurityPolicy"
 )
 
 // ErrCredentialUnavailable 表示已配置的认证策略或凭据无法用于出站探测。
 var ErrCredentialUnavailable = errors.New("upstream credential unavailable")
 
-// Authentication 保存本次探测使用的请求头，密钥只用于出站请求与响应脱敏。
+// Authentication 保存本次探测使用的出站请求头。
 type Authentication struct {
 	Header string
 	Value  string
-	apiKey string
 }
 
-// EchoesCredential 检查上游是否在探测结果中回显了密钥。
-func (a Authentication) EchoesCredential(value string) bool {
-	return a.apiKey != "" && strings.Contains(value, a.apiKey)
-}
-
-// ResolveAuthentication 读取同空间凭据并构造出站请求头。配置无效时拒绝发起探测。
+// ResolveAuthentication 读取同空间凭据并构造出站请求头。策略来自 API Server 中已校验的资源。
 func ResolveAuthentication(
 	ctx context.Context,
 	credentials *repository.Credential,
 	namespace string,
 	policy *gatewayv1alpha1.UpstreamSecurityPolicy,
 ) (Authentication, error) {
-	if policy == nil {
+	if policy == nil || policy.APIKey == nil {
 		return Authentication{}, nil
 	}
 
-	var spec gateway.UpstreamSecurityPolicy
-	if err := gatewayv1alpha1.Convert_v1alpha1_UpstreamSecurityPolicy_To_gateway_UpstreamSecurityPolicy(policy, &spec, nil); err != nil {
+	header, prefix := validation.ResolveUpstreamAPIKeyHeader(policy.APIKey.Header, policy.APIKey.Prefix)
+	// 保护探测协议头，兼容在当前校验规则生效前写入的资源。
+	if aidataplane.ReservedUpstreamAPIKeyHeader(header) {
 		return Authentication{}, ErrCredentialUnavailable
 	}
 
-	if errs := validation.ValidateUpstreamSecurityPolicy(&spec, field.NewPath("securityPolicy")); len(errs) != 0 {
-		return Authentication{}, ErrCredentialUnavailable
-	}
-
-	apiKey, err := credentials.ReadAPIKey(ctx, namespace, spec.APIKey.SecretRef.Name)
+	apiKey, err := credentials.ReadAPIKey(ctx, namespace, policy.APIKey.SecretRef.Name)
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return Authentication{}, err
+		if errors.Is(err, repository.ErrNotFound) || errors.Is(err, repository.ErrInvalid) {
+			return Authentication{}, fmt.Errorf("%w: %w", ErrCredentialUnavailable, err)
 		}
 
-		return Authentication{}, ErrCredentialUnavailable
+		return Authentication{}, err
 	}
 
-	header, prefix := validation.ResolveUpstreamAPIKeyHeader(spec.APIKey.Header, spec.APIKey.Prefix)
-
-	return Authentication{Header: header, Value: prefix + apiKey, apiKey: apiKey}, nil
+	return Authentication{Header: header, Value: prefix + apiKey}, nil
 }
 
-// CredentialSummary 以 MySQL 投影中的凭据引用为准，通过权威对象的当前状态确认该配置是否已被协调。
-func CredentialSummary(
-	ctx context.Context,
-	credentials *repository.Credential,
-	namespace string,
-	projected, current *gatewayv1alpha1.UpstreamSecurityPolicy,
-	generation int64,
-	conditions []metav1.Condition,
-) (*repository.UpstreamCredentialSummary, error) {
+func credentialSummary(
+	projected *gatewayv1alpha1.UpstreamSecurityPolicy,
+	current repository.UpstreamObservation,
+	credential repository.CredentialInfo,
+) *repository.UpstreamCredentialSummary {
 	if projected == nil {
-		return nil, nil
+		return nil
 	}
 
-	result := &repository.UpstreamCredentialSummary{Status: "PENDING"}
-	if reflect.DeepEqual(projected, current) {
-		result.Status = credentialStatus(generation, conditions)
+	result := &repository.UpstreamCredentialSummary{
+		CredentialName:        credentialName(projected),
+		CredentialDisplayName: credential.DisplayName,
+		Status:                repository.UpstreamCredentialPending,
+	}
+	if reflect.DeepEqual(projected, current.Policy) {
+		result.Status = credentialStatus(current.Generation, current.Conditions)
 	}
 
-	if projected.APIKey == nil || projected.APIKey.SecretRef.Name == "" {
-		return result, nil
-	}
-
-	result.CredentialName = projected.APIKey.SecretRef.Name
-	credential, err := credentials.Get(ctx, namespace, result.CredentialName)
-	if errors.Is(err, repository.ErrNotFound) {
-		return result, nil
-	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	result.CredentialDisplayName = credential.DisplayName
-
-	return result, nil
+	return result
 }
 
-func credentialStatus(generation int64, conditions []metav1.Condition) string {
-	resolved := meta.FindStatusCondition(conditions, "ResolvedRefs")
+func credentialName(policy *gatewayv1alpha1.UpstreamSecurityPolicy) string {
+	if policy == nil || policy.APIKey == nil {
+		return ""
+	}
+
+	return policy.APIKey.SecretRef.Name
+}
+
+func credentialStatus(generation int64, conditions []metav1.Condition) repository.UpstreamCredentialStatus {
+	resolved := meta.FindStatusCondition(conditions, resolvedRefsCondition)
 	if resolved == nil || resolved.ObservedGeneration != generation {
-		return "PENDING"
+		return repository.UpstreamCredentialPending
 	}
 
 	// Controller 验证凭据后才验证网络后端；BackendNotFound 表示凭据已通过校验。
-	if resolved.Status == metav1.ConditionTrue || resolved.Reason == "BackendNotFound" {
-		return "RESOLVED"
+	if resolved.Status == metav1.ConditionTrue || referenceReason(resolved.Reason) == backendNotFound {
+		return repository.UpstreamCredentialResolved
 	}
 
-	switch resolved.Reason {
-	case "SecretNotFound", "InvalidSecret", "InvalidSecurityPolicy":
-		return "INVALID_REF"
+	switch referenceReason(resolved.Reason) {
+	case secretNotFound, invalidSecret, invalidSecurityPolicy:
+		return repository.UpstreamCredentialInvalidRef
 	default:
-		return "PENDING"
+		return repository.UpstreamCredentialPending
 	}
 }

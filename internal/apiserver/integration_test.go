@@ -102,7 +102,7 @@ func TestResourceHTTPContract(t *testing.T) {
 			updatedSpec: map[string]any{
 				"displayName": "更新展示名称",
 				"backendRef":  map[string]any{"name": "another-missing-network"},
-				"schema":      map[string]any{"name": "OpenAI", "prefix": "compatibility/v1"},
+				"schema":      map[string]any{"name": "OpenAI", "prefix": "/compatibility/v1"},
 			},
 		},
 		{
@@ -374,6 +374,110 @@ func TestHTTPRouteDefaultingAndValidation(t *testing.T) {
 	if _, err := resources.Create(t.Context(), unknown, metav1.CreateOptions{FieldValidation: metav1.FieldValidationStrict}); !apierrors.IsBadRequest(err) {
 		t.Errorf("strict Create(unsupported method) error = %v, want BadRequest", err)
 	}
+}
+
+func TestHTTPRouteRateLimitStorage(t *testing.T) {
+	client := startGatewayAPI(t)
+	resources := client.Resource(gatewayv1alpha1.SchemeGroupVersion.WithResource("httproutes")).Namespace("team-a")
+	second := map[string]any{"name": "rps", "metric": "Requests", "window": "Second", "limit": int64(10)}
+	minute := map[string]any{"name": "rpm", "metric": "Requests", "window": "Minute", "limit": int64(200)}
+	route := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": gatewayv1alpha1.SchemeGroupVersion.String(), "kind": "HTTPRoute",
+		"metadata": map[string]any{"name": "rate-limited"},
+		"spec": map[string]any{
+			"parentRefs": []any{map[string]any{"name": "edge"}},
+			"rules":      []any{map[string]any{"backendRefs": []any{map[string]any{"name": "backend"}}}},
+			"rateLimit":  map[string]any{"rules": []any{second}},
+		},
+	}}
+
+	created, err := resources.Create(t.Context(), route, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatalf("Create(HTTPRoute with rate limit) error = %v, want nil", err)
+	}
+
+	assertHTTPRouteRateLimit(t, created, map[string]any{"failureMode": "FailOpen", "rules": []any{second}})
+
+	next := created.DeepCopy()
+	next.Object["spec"].(map[string]any)["rateLimit"] = map[string]any{"failureMode": "FailClosed", "rules": []any{second}}
+	closed, err := resources.Update(t.Context(), next, metav1.UpdateOptions{})
+	if err != nil {
+		t.Fatalf("Update(HTTPRoute with FailClosed) error = %v, want nil", err)
+	}
+
+	assertHTTPRouteRateLimit(t, closed, map[string]any{"failureMode": "FailClosed", "rules": []any{second}})
+
+	next = closed.DeepCopy()
+	rules := []any{minute, second}
+	next.Object["spec"].(map[string]any)["rateLimit"] = map[string]any{"rules": rules}
+	updated, err := resources.Update(t.Context(), next, metav1.UpdateOptions{})
+	if err != nil {
+		t.Fatalf("Update(HTTPRoute with an omitted failure mode) error = %v, want nil", err)
+	}
+
+	want := map[string]any{"failureMode": "FailOpen", "rules": rules}
+	assertHTTPRouteRateLimit(t, updated, want)
+
+	for _, tt := range []struct {
+		name  string
+		rules []any
+		cause metav1.CauseType
+		field string
+	}{
+		{
+			name:  "token limit",
+			rules: []any{map[string]any{"name": "tokens", "metric": "Tokens", "window": "Minute", "limit": int64(10)}},
+			cause: metav1.CauseTypeFieldValueNotSupported,
+			field: "spec.rateLimit.rules[0].metric",
+		},
+		{
+			name:  "duplicate window",
+			rules: []any{second, map[string]any{"name": "another", "metric": "Requests", "window": "Second", "limit": int64(20)}},
+			cause: metav1.CauseTypeFieldValueDuplicate,
+			field: "spec.rateLimit.rules[1].window",
+		},
+		{
+			name:  "invalid name",
+			rules: []any{map[string]any{"name": "invalid_name", "metric": "Requests", "window": "Second", "limit": int64(10)}},
+			cause: metav1.CauseTypeFieldValueInvalid,
+			field: "spec.rateLimit.rules[0].name",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			invalid := updated.DeepCopy()
+			invalid.Object["spec"].(map[string]any)["rateLimit"] = map[string]any{"rules": tt.rules}
+			_, err := resources.Update(t.Context(), invalid, metav1.UpdateOptions{})
+			if !apierrors.IsInvalid(err) {
+				t.Fatalf("Update(invalid rate limit) error = %v, want Invalid", err)
+			}
+
+			if cause, found := apierrors.StatusCause(err, tt.cause); !found || cause.Field != tt.field {
+				t.Errorf("Update(invalid rate limit) cause = %v, want %s at %s", cause, tt.cause, tt.field)
+			}
+		})
+	}
+
+	stored, err := resources.Get(t.Context(), updated.GetName(), metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("Get(updated HTTPRoute) error = %v, want nil", err)
+	}
+
+	assertHTTPRouteRateLimit(t, stored, want)
+
+	unstructured.RemoveNestedField(stored.Object, "spec", "rateLimit")
+	cleared, err := resources.Update(t.Context(), stored, metav1.UpdateOptions{})
+	if err != nil {
+		t.Fatalf("Update(HTTPRoute without rate limit) error = %v, want nil", err)
+	}
+
+	assertHTTPRouteRateLimit(t, cleared, nil)
+
+	stored, err = resources.Get(t.Context(), cleared.GetName(), metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("Get(HTTPRoute after clearing rate limit) error = %v, want nil", err)
+	}
+
+	assertHTTPRouteRateLimit(t, stored, nil)
 }
 
 func TestAIBackendDefaultingAndValidation(t *testing.T) {
@@ -956,6 +1060,19 @@ func assertSpec(t *testing.T, resource *unstructured.Unstructured, want map[stri
 
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("resource spec mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func assertHTTPRouteRateLimit(t *testing.T, route *unstructured.Unstructured, want map[string]any) {
+	t.Helper()
+
+	got, found, err := unstructured.NestedMap(route.Object, "spec", "rateLimit")
+	if err != nil || found != (want != nil) {
+		t.Fatalf("read HTTPRoute spec.rateLimit: found %t, error %v, want found %t and nil error", found, err, want != nil)
+	}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("HTTPRoute spec.rateLimit mismatch (-want +got):\n%s", diff)
 	}
 }
 

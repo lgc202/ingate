@@ -6,9 +6,6 @@ import (
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/lgc202/ingate/internal/adminapi/repository/mysql"
-	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
-	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
 	gormmysql "gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -16,6 +13,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clienttesting "k8s.io/client-go/testing"
+
+	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
+	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
 )
 
 func TestGatewayCreate(t *testing.T) {

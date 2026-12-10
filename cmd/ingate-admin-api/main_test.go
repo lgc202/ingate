@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,76 +14,120 @@ import (
 
 type failingWriter struct{}
 
-func TestRunVersionSkipsConfigurationAndMigration(t *testing.T) {
+func TestCommandVersionSkipsConfiguration(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing.yaml")
 	for _, args := range [][]string{
 		{"--version"},
-		{"--version", "-conf", missing, "-migrate"},
+		{"-v"},
+		{"--version", "--conf", missing},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
-			if code := run(args, &stdout, &stderr); code != 0 {
-				t.Errorf("run(%v) exit code = %d, want 0; stderr=%q", args, code, stderr.String())
+			var stdout bytes.Buffer
+
+			err := execute(t, args, &stdout)
+			if err != nil {
+				t.Fatal(err)
 			}
 
 			if got, want := stdout.String(), version.Get().Text()+"\n"; got != want {
-				t.Errorf("run(%v) stdout = %q, want %q", args, got, want)
-			}
-
-			if stderr.Len() != 0 {
-				t.Errorf("run(%v) stderr = %q, want empty", args, stderr.String())
+				t.Errorf("execute(%v) stdout = %q, want %q", args, got, want)
 			}
 		})
 	}
 }
 
-func TestRunVersionFalseStillLoadsConfiguration(t *testing.T) {
-	args := []string{"--version=false", "-conf", filepath.Join(t.TempDir(), "missing.yaml")}
-	var stdout, stderr bytes.Buffer
-	if code := run(args, &stdout, &stderr); code != 1 {
-		t.Errorf("run(%v) exit code = %d, want 1 for missing config", args, code)
-	}
+func TestCommandVersionFalseStillLoadsConfiguration(t *testing.T) {
+	args := []string{"--version=false", "--conf", filepath.Join(t.TempDir(), "missing.yaml")}
+	var stdout bytes.Buffer
 
-	if stdout.Len() != 0 || !strings.Contains(stderr.String(), "load Admin API config") {
-		t.Errorf("run(%v) stdout/stderr = %q/%q, want empty stdout and config error", args, stdout.String(), stderr.String())
+	err := execute(t, args, &stdout)
+
+	if stdout.Len() != 0 || err == nil || !strings.Contains(err.Error(), "load Admin API config") {
+		t.Errorf("execute(%v) stdout/error = %q/%v, want empty stdout and config error", args, stdout.String(), err)
 	}
 }
 
-func TestRunFlagExitCodes(t *testing.T) {
+func TestCommandRejectsInvalidArguments(t *testing.T) {
 	tests := []struct {
 		args     []string
-		wantCode int
 		wantText string
 	}{
-		{args: []string{"-help"}, wantText: "Usage of ingate-admin-api"},
-		{args: []string{"-unknown"}, wantCode: 2, wantText: "flag provided but not defined"},
-		{args: []string{"--version=invalid"}, wantCode: 2, wantText: "invalid boolean value"},
-		{args: []string{"unused"}, wantCode: 2, wantText: "unexpected positional arguments"},
+		{args: []string{"--unknown"}, wantText: "unknown flag"},
+		{args: []string{"--version=invalid"}, wantText: "invalid argument"},
+		{args: []string{"unused"}, wantText: "unknown command"},
+		{args: []string{"migrate", "unused"}, wantText: "unknown command"},
 	}
 
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
-			if code := run(tt.args, &stdout, &stderr); code != tt.wantCode {
-				t.Errorf("run(%v) exit code = %d, want %d", tt.args, code, tt.wantCode)
-			}
+			var stdout bytes.Buffer
 
-			if stdout.Len() != 0 || !strings.Contains(stderr.String(), tt.wantText) {
-				t.Errorf("run(%v) stdout/stderr = %q/%q, want empty stdout and %q", tt.args, stdout.String(), stderr.String(), tt.wantText)
+			err := execute(t, tt.args, &stdout)
+
+			if stdout.Len() != 0 || err == nil || !strings.Contains(err.Error(), tt.wantText) {
+				t.Errorf("execute(%v) stdout/error = %q/%v, want empty stdout and %q", tt.args, stdout.String(), err, tt.wantText)
 			}
 		})
 	}
 }
 
-func TestRunVersionOutputFailure(t *testing.T) {
-	var stderr bytes.Buffer
-	if code := run([]string{"--version"}, failingWriter{}, &stderr); code != 1 {
-		t.Errorf("run(--version, failing output) exit code = %d, want 1", code)
+func TestCommandMigrateUsesConfiguration(t *testing.T) {
+	example, err := os.ReadFile("../../configs/admin-api.yaml")
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	if !strings.Contains(stderr.String(), "print version") {
-		t.Errorf("run(--version, failing output) stderr = %q, want version output error", stderr.String())
+	path := filepath.Join(t.TempDir(), "migration.yaml")
+	malformedDSN := strings.Replace(string(example), "ingate:change-me@tcp(127.0.0.1:3306)/ingate", "malformed-dsn", 1)
+	if malformedDSN == string(example) {
+		t.Fatal("could not replace the example DSN with an invalid value")
 	}
+
+	if err := os.WriteFile(path, []byte(malformedDSN), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, args := range [][]string{
+		{"migrate", "--conf", path},
+		{"--conf", path, "migrate"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			var stdout bytes.Buffer
+
+			err := execute(t, args, &stdout)
+
+			if stdout.Len() != 0 || err == nil || !strings.Contains(err.Error(), "migrate Admin API database") {
+				t.Errorf("execute(%v) stdout/error = %q/%v, want migration DSN failure", args, stdout.String(), err)
+			}
+		})
+	}
+}
+
+func TestCommandHelp(t *testing.T) {
+	var stdout bytes.Buffer
+
+	err := execute(t, []string{"--help"}, &stdout)
+
+	if err != nil || !strings.Contains(stdout.String(), "migrate") {
+		t.Errorf("execute(--help) stdout/error = %q/%v, want help with migration command", stdout.String(), err)
+	}
+}
+
+func TestCommandVersionOutputFailure(t *testing.T) {
+	err := execute(t, []string{"--version"}, failingWriter{})
+	if !errors.Is(err, io.ErrClosedPipe) {
+		t.Errorf("execute(--version, failing output) error = %v, want closed pipe", err)
+	}
+}
+
+func execute(t *testing.T, args []string, stdout io.Writer) error {
+	t.Helper()
+
+	cmd := newCommand()
+	cmd.SetArgs(args)
+	cmd.SetOut(stdout)
+
+	return cmd.ExecuteContext(t.Context())
 }
 
 func (failingWriter) Write([]byte) (int, error) {

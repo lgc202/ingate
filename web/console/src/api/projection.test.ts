@@ -1,8 +1,11 @@
-import { test } from 'node:test';
+import { afterEach, test, vi } from 'vitest';
+import { mockFetch } from '../test/mockFetch';
 import assert from 'node:assert/strict';
-import { projectionMatches, waitForProjection } from './projection.ts';
-import { APIError } from './client.ts';
-import type { Gateway, Backend, HTTPRoute, UpstreamSecurityPolicy } from '../domain/resources.ts';
+import { projectionMatches, waitForProjection } from './projection';
+import { APIError } from './client';
+import type { Gateway, Backend, HTTPRoute, UpstreamSecurityPolicy } from '../domain/resources';
+
+afterEach(() => vi.unstubAllGlobals());
 
 const saved: Gateway = {
   name: 'edge',
@@ -17,8 +20,8 @@ test('投影比较保留路由规则的先后顺序', () => {
     ...saved,
     parentRefs: [{ name: 'edge' }],
     rules: [
-      { name: 'first', backendRefs: [{ name: 'one', toolPrefix: 'one' }] },
-      { name: 'second', backendRefs: [{ name: 'two', toolPrefix: 'two' }] },
+      { name: 'first', backendRefs: [{ name: 'one' }] },
+      { name: 'second', backendRefs: [{ name: 'two' }] },
     ],
   };
 
@@ -28,9 +31,9 @@ test('投影比较保留路由规则的先后顺序', () => {
   );
 });
 
-test('查询投影尚未更新时继续查询，直到配置与保存结果一致', async (t) => {
+test('查询投影尚未更新时继续查询，直到配置与保存结果一致', async () => {
   let reads = 0;
-  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+  mockFetch(async (_url: string, options: RequestInit) => {
     assert.equal(options.method, undefined, '只能重试读，不能重复写');
     reads++;
     return Response.json({
@@ -48,9 +51,9 @@ test('查询投影尚未更新时继续查询，直到配置与保存结果一�
   assert.equal(reads, 3);
 });
 
-test('删除后必须等到查询返回 404，不能把一次旧查询当作刷新完成', async (t) => {
+test('删除后必须等到查询返回 404，不能把一次旧查询当作刷新完成', async () => {
   let reads = 0;
-  t.mock.method(globalThis, 'fetch', async () =>
+  mockFetch(async () =>
     ++reads === 1
       ? Response.json({ gateway: saved })
       : Response.json({ reason: 'NOT_FOUND' }, { status: 404 }),
@@ -68,25 +71,23 @@ test('删除后必须等到查询返回 404，不能把一次旧查询当作刷�
   assert.equal(reads, 2);
 });
 
-test('认证或服务错误不伪装成删除收敛，也不无限重试', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () =>
-    Response.json({ reason: 'UNAVAILABLE' }, { status: 503 }),
-  );
+test('认证或服务错误不伪装成删除收敛，也不无限重试', async () => {
+  const fetch = mockFetch(async () => Response.json({ reason: 'UNAVAILABLE' }, { status: 503 }));
 
   await assert.rejects(
     waitForProjection('team-a', 'gateways', { deleted: saved.name }, new AbortController().signal),
     (cause) => cause instanceof APIError && cause.status === 503,
   );
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.calls.length, 1);
 });
 
-test('离开页面后取消同步，不继续发起后台请求', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ gateway: saved }));
+test('离开页面后取消同步，不继续发起后台请求', async () => {
+  const fetch = mockFetch(async () => Response.json({ gateway: saved }));
   const controller = new AbortController();
   controller.abort();
 
   await assert.rejects(waitForProjection('team-a', 'gateways', { saved }, controller.signal));
-  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(fetch.mock.calls.length, 0);
 });
 
 test('比较配置而不是解析版本，忽略投影的端点排序但不能忽略实际地址变化', () => {
@@ -157,4 +158,33 @@ test('上游服务投影核对内联认证和 MCP 路径，忽略只读摘要', 
     projectionMatches('mcp-backends', { ...current, path: undefined }, { ...before, path: '/mcp' }),
     true,
   );
+});
+
+test('HTTPRoute projection must preserve rule order and confirm a clear', () => {
+  const rateLimit = {
+    failureMode: 'RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED',
+    rules: [
+      {
+        name: 'minute',
+        metric: 'RATE_LIMIT_METRIC_REQUESTS',
+        window: 'RATE_LIMIT_WINDOW_MINUTE',
+        limit: '600',
+      },
+      {
+        name: 'burst',
+        metric: 'RATE_LIMIT_METRIC_REQUESTS',
+        window: 'RATE_LIMIT_WINDOW_SECOND',
+        limit: '25',
+      },
+    ],
+  } satisfies HTTPRoute['rateLimit'];
+  const route: HTTPRoute = { ...saved, rateLimit };
+  const reversed = { ...route, rateLimit: { ...rateLimit, rules: [...rateLimit.rules].reverse() } };
+  const cleared = { ...route, rateLimit: undefined };
+
+  assert.equal(projectionMatches('http-routes', reversed, route), false);
+  assert.equal(projectionMatches('http-routes', route, cleared), false);
+  assert.equal(projectionMatches('http-routes', cleared, route), false);
+  assert.equal(projectionMatches('http-routes', { ...cleared, rateLimit: null }, cleared), true);
+  assert.equal(projectionMatches('http-routes', { ...route, version: 'changed' }, route), true);
 });

@@ -1,5 +1,5 @@
 // Package mcpprotocol 校验 MCP Streamable HTTP（2026-07-28）请求信封和镜像 Header，
-// 并按已授权工具范围调整服务发现和工具目录响应。
+// 并负责改写 tools/call 的工具名和编码本地 JSON-RPC 响应。
 // 依据：https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http。
 package mcpprotocol
 
@@ -13,7 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	strictjson "sigs.k8s.io/json"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Version 是首版唯一支持的 MCP 协议版本；声明其他版本或缺失版本头按官方规范拒绝。
@@ -32,19 +33,19 @@ const (
 // 官方规范定义的 JSON-RPC 与 MCP 错误码。
 const (
 	// CodeParseError 表示正文不是合法 JSON。
-	CodeParseError = -32700
+	CodeParseError = jsonrpc.CodeParseError
 	// CodeInvalidRequest 表示正文不是合法的 JSON-RPC 请求或通知。
-	CodeInvalidRequest = -32600
+	CodeInvalidRequest = jsonrpc.CodeInvalidRequest
 	// CodeMethodNotFound 表示路由不支持该 JSON-RPC 方法。
-	CodeMethodNotFound = -32601
+	CodeMethodNotFound = jsonrpc.CodeMethodNotFound
 	// CodeInvalidParams 表示请求参数不适用于该路由。
-	CodeInvalidParams = -32602
+	CodeInvalidParams = jsonrpc.CodeInvalidParams
 	// CodeInternalError 表示网关无法完成请求，不公开内部失败原因。
-	CodeInternalError = -32603
+	CodeInternalError = jsonrpc.CodeInternalError
 	// CodeHeaderMismatch 表示镜像 Header 缺失、畸形或与正文不一致。
-	CodeHeaderMismatch = -32020
+	CodeHeaderMismatch = mcpsdk.CodeHeaderMismatch
 	// CodeUnsupportedProtocolVersion 表示请求声明的协议版本不在支持范围。
-	CodeUnsupportedProtocolVersion = -32022
+	CodeUnsupportedProtocolVersion = mcpsdk.CodeUnsupportedProtocolVersion
 )
 
 const (
@@ -62,7 +63,13 @@ type Error struct {
 	Message string
 	ID      json.RawMessage
 	// Data 是错误附加数据，例如版本拒绝的 supported/requested。
-	Data map[string]any
+	Data *VersionErrorData
+}
+
+// VersionErrorData describes the supported and requested protocol versions.
+type VersionErrorData struct {
+	Supported []string `json:"supported"`
+	Requested string   `json:"requested"`
 }
 
 // parsedMessage 是一次已解析的 JSON-RPC 信封，只保留校验所需字段。
@@ -74,6 +81,8 @@ type parsedMessage struct {
 	paramsName  json.RawMessage
 	paramsURI   json.RawMessage
 	hasCursor   bool
+	fields      map[string]json.RawMessage
+	params      map[string]json.RawMessage
 }
 
 // Message 保留已经通过请求与 Header 一致性校验的字段。
@@ -82,6 +91,13 @@ type Message struct {
 	Name      string
 	ID        json.RawMessage
 	HasCursor bool
+	fields    map[string]json.RawMessage
+	params    map[string]json.RawMessage
+}
+
+// Error 只公开可安全返回的消息，不暴露内部原因。
+func (e *Error) Error() string {
+	return fmt.Sprintf("MCP protocol error %d: %s", e.Code, e.Message)
 }
 
 // EncodeNameHeader 按 MCP 镜像头规则编码工具名，包含字面 Base64 标记转义。
@@ -93,25 +109,19 @@ func EncodeNameHeader(name string) string {
 	return name
 }
 
-// Error 只公开可安全返回的消息，不暴露内部原因。
-func (e *Error) Error() string {
-	return fmt.Sprintf("MCP protocol error %d: %s", e.Code, e.Message)
-}
-
 // WriteError 按 JSON-RPC 2.0 写回一条错误响应，并设置给定的 HTTP 状态。
-func WriteError(w http.ResponseWriter, status, code int, message string, id json.RawMessage, data map[string]any) {
-	body := map[string]any{
-		"jsonrpc": "2.0",
-		"id":      json.RawMessage("null"),
-		"error":   map[string]any{"code": code, "message": message},
-	}
-	if len(id) != 0 {
-		body["id"] = id
+func WriteError(w http.ResponseWriter, status, code int, message string, id json.RawMessage, data *VersionErrorData) {
+	type errorDetail struct {
+		Code    int               `json:"code"`
+		Message string            `json:"message"`
+		Data    *VersionErrorData `json:"data,omitempty"`
 	}
 
-	if len(data) != 0 {
-		body["error"].(map[string]any)["data"] = data
-	}
+	body := struct {
+		Version string          `json:"jsonrpc"`
+		ID      json.RawMessage `json:"id"`
+		Error   errorDetail     `json:"error"`
+	}{Version: "2.0", ID: id, Error: errorDetail{Code: code, Message: message, Data: data}}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -147,7 +157,7 @@ func ParseMessage(header http.Header, body []byte) (Message, error) {
 			Code:    CodeUnsupportedProtocolVersion,
 			Message: "Unsupported protocol version",
 			ID:      parsed.id,
-			Data:    map[string]any{"supported": []string{Version}, "requested": version},
+			Data:    &VersionErrorData{Supported: []string{Version}, Requested: version},
 		}
 	}
 
@@ -155,7 +165,7 @@ func ParseMessage(header http.Header, body []byte) (Message, error) {
 		return Message{}, headerMismatch("MCP-Protocol-Version header does not match body protocol version", parsed.id)
 	}
 
-	message := Message{Method: parsed.method, ID: parsed.id, HasCursor: parsed.hasCursor}
+	message := Message{Method: parsed.method, ID: parsed.id, HasCursor: parsed.hasCursor, fields: parsed.fields, params: parsed.params}
 	if !parsed.isRequest {
 		return message, nil
 	}
@@ -206,56 +216,75 @@ func ParseMessage(header http.Header, body []byte) (Message, error) {
 	return message, nil
 }
 
-// parseMessage 复用项目已有的严格 JSON 解码器，在一次解码中检查信封字段和重复成员。
+// parseMessage 解码并检查 JSON-RPC 信封。转发时重新编码信封、参数和校验过的元数据。
 // 未知业务字段仍由后端解释；id 保留原始字节，不经过浮点转换。
 func parseMessage(body []byte) (parsedMessage, error) {
+	// RawMessage 保留参数和扩展字段的字节，重新编码信封不会修复其中的非法 UTF-8。
 	if !utf8.Valid(body) {
 		return parsedMessage{}, &Error{Code: CodeParseError, Message: "invalid UTF-8 JSON payload"}
 	}
 
-	var envelope struct {
-		JSONRPC string          `json:"jsonrpc"`
-		ID      json.RawMessage `json:"id"`
-		Method  string          `json:"method"`
-		Result  json.RawMessage `json:"result"`
-		Error   json.RawMessage `json:"error"`
-		Params  *struct {
-			Name   json.RawMessage `json:"name"`
-			URI    json.RawMessage `json:"uri"`
-			Cursor json.RawMessage `json:"cursor"`
-			Meta   struct {
-				Version string `json:"io.modelcontextprotocol/protocolVersion"`
-			} `json:"_meta"`
-		} `json:"params"`
-	}
-	strictErrors, err := strictjson.UnmarshalStrict(body, &envelope, strictjson.DisallowDuplicateFields)
-	if err != nil {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
 		code := CodeInvalidRequest
-		if ok, _ := strictjson.SyntaxErrorOffset(err); ok {
+		if _, ok := errors.AsType[*json.SyntaxError](err); ok {
 			code = CodeParseError
 		}
 
 		return parsedMessage{}, &Error{Code: code, Message: "invalid JSON-RPC message"}
 	}
 
-	if len(strictErrors) != 0 || envelope.JSONRPC != "2.0" || envelope.Method == "" || len(envelope.Result) != 0 || len(envelope.Error) != 0 {
+	var method, version string
+	if json.Unmarshal(fields["jsonrpc"], &version) != nil || version != "2.0" ||
+		json.Unmarshal(fields["method"], &method) != nil || method == "" || fields["result"] != nil || fields["error"] != nil {
 		return parsedMessage{}, &Error{Code: CodeInvalidRequest, Message: "invalid JSON-RPC request or notification"}
 	}
 
-	id := envelope.ID
+	id := fields["id"]
 	if len(id) != 0 && !validMessageID(id) {
 		return parsedMessage{}, &Error{Code: CodeInvalidRequest, Message: "invalid JSON-RPC request id"}
 	}
 
-	parsed := parsedMessage{id: id, method: envelope.Method, isRequest: len(id) != 0}
-	if envelope.Params != nil {
-		parsed.paramsName = envelope.Params.Name
-		parsed.paramsURI = envelope.Params.URI
-		parsed.bodyVersion = envelope.Params.Meta.Version
-		if cursor := envelope.Params.Cursor; parsed.method == MethodListTools && len(cursor) != 0 {
+	parsed := parsedMessage{id: id, method: method, isRequest: len(id) != 0}
+	if raw := fields["params"]; len(raw) != 0 {
+		var params map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &params); err != nil {
+			return parsedMessage{}, &Error{Code: CodeInvalidRequest, Message: "invalid JSON-RPC params"}
+		}
+
+		parsed.paramsName = params["name"]
+		parsed.paramsURI = params["uri"]
+		if rawMeta := params["_meta"]; len(rawMeta) != 0 {
+			var meta map[string]json.RawMessage
+			if err := json.Unmarshal(rawMeta, &meta); err != nil {
+				return parsedMessage{}, &Error{Code: CodeInvalidRequest, Message: "invalid JSON-RPC metadata"}
+			}
+
+			if rawVersion := meta[mcpsdk.MetaKeyProtocolVersion]; len(rawVersion) != 0 {
+				if err := json.Unmarshal(rawVersion, &parsed.bodyVersion); err != nil {
+					return parsedMessage{}, &Error{Code: CodeInvalidRequest, Message: "invalid JSON-RPC protocol version"}
+				}
+			}
+
+			if method == MethodCallTool && parsed.isRequest {
+				canonicalMeta, err := json.Marshal(meta)
+				if err != nil {
+					return parsedMessage{}, &Error{Code: CodeInvalidRequest, Message: "invalid JSON-RPC metadata"}
+				}
+
+				params["_meta"] = canonicalMeta
+			}
+		}
+
+		if cursor := params["cursor"]; method == MethodListTools && len(cursor) != 0 {
 			var value string
-			// 非空游标和非法类型都交由聚合路由拒绝，透传仍由上游解释。
+			// The aggregated route rejects nonempty cursors and values of the wrong type.
 			parsed.hasCursor = json.Unmarshal(cursor, &value) != nil || value != ""
+		}
+
+		if method == MethodCallTool && parsed.isRequest {
+			parsed.fields = fields
+			parsed.params = params
 		}
 	}
 
@@ -264,10 +293,6 @@ func parseMessage(body []byte) (parsedMessage, error) {
 
 // validMessageID 检查已解码的 JSON 值是否为 MCP 允许的字符串或整数。
 func validMessageID(id json.RawMessage) bool {
-	if len(id) == 0 {
-		return false
-	}
-
 	if id[0] == '"' {
 		return true
 	}

@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -39,7 +40,7 @@ func (h *ModelRouteHandler) CreateModelRoute(
 		Namespace:      req.GetNamespace(),
 		DisplayName:    req.GetDisplayName(),
 		Authentication: modelRouteAuthenticationFromProto(req.GetAuthentication()),
-		ParentRefs:     modelRouteParentsFromProto(req.GetParentRefs()),
+		ParentRefs:     parentRefsFromProto(req.GetParentRefs()),
 		Rules:          modelRouteRulesFromProto(req.GetRules()),
 	})
 	if err != nil {
@@ -98,7 +99,7 @@ func (h *ModelRouteHandler) UpdateModelRoute(
 		Name:           req.GetName(),
 		Version:        req.GetVersion(),
 		Authentication: modelRouteAuthenticationFromProto(req.GetAuthentication()),
-		ParentRefs:     modelRouteParentsFromProto(req.GetParentRefs()),
+		ParentRefs:     parentRefsFromProto(req.GetParentRefs()),
 		Rules:          modelRouteRulesFromProto(req.GetRules()),
 	})
 	if err != nil {
@@ -125,20 +126,12 @@ func modelRouteAuthenticationFromProto(auth *adminv1.ModelRouteAuthentication) *
 		return nil
 	}
 
-	result := &gatewayv1alpha1.ModelRouteAuthentication{}
-	switch auth.GetMode() {
-	case adminv1.ClientAuthMode_CLIENT_AUTH_MODE_REQUIRED:
-		result.Mode = gatewayv1alpha1.ClientAuthModeRequired
-	case adminv1.ClientAuthMode_CLIENT_AUTH_MODE_NONE:
-		result.Mode = gatewayv1alpha1.ClientAuthModeNone
-	default:
-		return nil
-	}
+	result := &gatewayv1alpha1.ModelRouteAuthentication{Mode: clientAuthModeFromProto(auth.GetMode())}
 
 	for _, grant := range auth.GetGrants() {
 		result.Grants = append(result.Grants, gatewayv1alpha1.ModelRouteGrant{
 			ConsumerName: grant.GetConsumerName(),
-			Models:       grant.GetModels(),
+			Models:       slices.Clone(grant.GetModels()),
 		})
 	}
 
@@ -150,30 +143,13 @@ func modelRouteAuthenticationToProto(auth *gatewayv1alpha1.ModelRouteAuthenticat
 		return nil
 	}
 
-	result := &adminv1.ModelRouteAuthentication{}
-	switch auth.Mode {
-	case gatewayv1alpha1.ClientAuthModeRequired:
-		result.Mode = adminv1.ClientAuthMode_CLIENT_AUTH_MODE_REQUIRED
-	case gatewayv1alpha1.ClientAuthModeNone:
-		result.Mode = adminv1.ClientAuthMode_CLIENT_AUTH_MODE_NONE
-	default:
-		return nil
-	}
+	result := &adminv1.ModelRouteAuthentication{Mode: clientAuthModeToProto(auth.Mode)}
 
 	for _, grant := range auth.Grants {
 		result.Grants = append(result.Grants, &adminv1.ModelRouteGrant{
 			ConsumerName: grant.ConsumerName,
-			Models:       grant.Models,
+			Models:       slices.Clone(grant.Models),
 		})
-	}
-
-	return result
-}
-
-func modelRouteParentsFromProto(refs []*adminv1.ParentReference) []gatewayv1alpha1.ParentReference {
-	result := make([]gatewayv1alpha1.ParentReference, len(refs))
-	for i, ref := range refs {
-		result[i] = gatewayv1alpha1.ParentReference{Name: ref.GetName(), SectionName: ref.GetSectionName()}
 	}
 
 	return result

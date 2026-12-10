@@ -8,7 +8,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/lgc202/ingate/internal/adminapi/repository/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -21,16 +21,13 @@ type AIBackend struct {
 
 // AIBackendInfo 保存管理查询及创建、更新响应所需的模型服务信息，不表示完整的 Kubernetes 资源。
 type AIBackendInfo struct {
-	Namespace         string
-	Name              string
-	DisplayName       string
-	BackendRef        gatewayv1alpha1.BackendReference
-	Schema            gatewayv1alpha1.APISchema
-	SecurityPolicy    *gatewayv1alpha1.UpstreamSecurityPolicy
-	CreateTime        time.Time
-	Version           string
-	Backend           *BackendInfo
-	CredentialSummary *UpstreamCredentialSummary
+	UpstreamBackend
+
+	Namespace   string
+	DisplayName string
+	Schema      gatewayv1alpha1.APISchema
+	CreateTime  time.Time
+	Version     string
 }
 
 // AIBackendPage 保存一页产品查询视图及应用相同筛选条件的总数。
@@ -82,6 +79,33 @@ func (r *AIBackend) GetFromAPI(ctx context.Context, namespace, name string) (*ga
 	}
 
 	return backend, nil
+}
+
+// GetObservation 读取单个后端的权威凭据解析状态。
+func (r *AIBackend) GetObservation(ctx context.Context, namespace, name string) (UpstreamObservation, error) {
+	item, err := r.GetFromAPI(ctx, namespace, name)
+	if err != nil {
+		return UpstreamObservation{}, err
+	}
+
+	return UpstreamObservation{Policy: item.Spec.SecurityPolicy, Generation: item.Generation, Conditions: item.Status.Conditions}, nil
+}
+
+// ListObservations 批量读取同一空间内后端的权威凭据解析状态。
+func (r *AIBackend) ListObservations(ctx context.Context, namespace string) (map[string]UpstreamObservation, error) {
+	list, err := r.client.AIBackends(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, translateResourceError(err)
+	}
+
+	result := make(map[string]UpstreamObservation, len(list.Items))
+	for _, item := range list.Items {
+		result[item.Name] = UpstreamObservation{
+			Policy: item.Spec.SecurityPolicy, Generation: item.Generation, Conditions: item.Status.Conditions,
+		}
+	}
+
+	return result, nil
 }
 
 // List 从 MySQL 查询模型按页码读取 AIBackend。
@@ -139,29 +163,33 @@ func aiBackendFromAPI(backend *gatewayv1alpha1.AIBackend) AIBackendInfo {
 	spec := backend.Spec
 
 	return AIBackendInfo{
-		Namespace:      backend.Namespace,
-		Name:           backend.Name,
-		DisplayName:    spec.DisplayName,
-		BackendRef:     spec.BackendRef,
-		Schema:         spec.Schema,
-		SecurityPolicy: spec.SecurityPolicy.DeepCopy(),
-		CreateTime:     backend.CreationTimestamp.Time,
-		Version:        backend.ResourceVersion,
+		UpstreamBackend: UpstreamBackend{
+			Name:           backend.Name,
+			BackendRef:     spec.BackendRef,
+			SecurityPolicy: spec.SecurityPolicy.DeepCopy(),
+		},
+		Namespace:   backend.Namespace,
+		DisplayName: spec.DisplayName,
+		Schema:      spec.Schema,
+		CreateTime:  backend.CreationTimestamp.Time,
+		Version:     backend.ResourceVersion,
 	}
 }
 
 func aiBackendFromMySQL(backend mysql.AIBackend) AIBackendInfo {
 	return AIBackendInfo{
+		UpstreamBackend: UpstreamBackend{
+			Name:           backend.Name,
+			BackendRef:     gatewayv1alpha1.BackendReference{Name: backend.BackendName},
+			SecurityPolicy: upstreamSecurityPolicyFromMySQL(backend.SecurityPolicy),
+		},
 		Namespace:   backend.Namespace,
-		Name:        backend.Name,
 		DisplayName: backend.DisplayName,
-		BackendRef:  gatewayv1alpha1.BackendReference{Name: backend.BackendName},
 		Schema: gatewayv1alpha1.APISchema{
 			Name:   gatewayv1alpha1.APISchemaName(backend.SchemaName),
 			Prefix: backend.SchemaPrefix,
 		},
-		SecurityPolicy: upstreamSecurityPolicyFromMySQL(backend.SecurityPolicy),
-		CreateTime:     backend.CreatedAt,
-		Version:        backend.Version,
+		CreateTime: backend.CreatedAt,
+		Version:    backend.Version,
 	}
 }

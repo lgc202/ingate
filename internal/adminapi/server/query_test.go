@@ -10,12 +10,14 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	kratosmiddleware "github.com/go-kratos/kratos/v3/middleware"
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
-	adminv1 "github.com/lgc202/ingate/api/admin/v1"
-	"github.com/lgc202/ingate/internal/adminapi/repository/mysql"
-	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
+	"google.golang.org/protobuf/proto"
 	gormmysql "gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	adminv1 "github.com/lgc202/ingate/api/admin/v1"
+	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
 )
 
 func TestGatewayQueryHTTP(t *testing.T) {
@@ -79,11 +81,22 @@ func TestGatewayQueryHTTP(t *testing.T) {
 func TestHTTPRouteQueryHTTP(t *testing.T) {
 	httpServer, apiClient, query := newQueryTestServer(t)
 	createdAt := time.Date(2026, 9, 27, 0, 0, 0, 0, time.UTC)
-	columns := []string{"namespace", "id", "name", "display_name", "version", "created_at", "updated_at", "parents", "rules"}
+	columns := []string{"namespace", "id", "name", "display_name", "version", "created_at", "updated_at", "parents", "rules", "rate_limit"}
 	parents := `[{"name":"edge","sectionName":"http"}]`
 	rules := `[{"matches":[{"pathType":"PathPrefix","pathValue":"/old"}],"backendRefs":[{"name":"backend"}]}]`
+	rateLimit := `{"failureMode":"FailClosed","rules":[
+		{"name":"minute","metric":"Requests","window":"Minute","limit":600},
+		{"name":"second","metric":"Requests","window":"Second","limit":20}]}`
+	want := &adminv1.RouteRateLimitConfig{
+		FailureMode: adminv1.RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED,
+		Rules: []*adminv1.RateLimitRule{
+			{Name: "minute", Metric: adminv1.RateLimitMetric_RATE_LIMIT_METRIC_REQUESTS, Window: adminv1.RateLimitWindow_RATE_LIMIT_WINDOW_MINUTE, Limit: 600},
+			{Name: "second", Metric: adminv1.RateLimitMetric_RATE_LIMIT_METRIC_REQUESTS, Window: adminv1.RateLimitWindow_RATE_LIMIT_WINDOW_SECOND, Limit: 20},
+		},
+	}
+
 	query.ExpectQuery("FROM `httproutes` WHERE namespace = \\? AND name = ").WithArgs("team-a", "public", 1).
-		WillReturnRows(sqlmock.NewRows(columns).AddRow("team-a", 1, "public", "订单路由", "7", createdAt, createdAt, parents, rules))
+		WillReturnRows(sqlmock.NewRows(columns).AddRow("team-a", 1, "public", "订单路由", "7", createdAt, createdAt, parents, rules, rateLimit))
 	response := requestResource(httpServer, http.MethodGet, "/api/admin/v1/namespaces/team-a/http-routes/public", "")
 	requireHTTPStatus(t, response, http.StatusOK)
 	var getReply adminv1.GetHTTPRouteReply
@@ -97,10 +110,14 @@ func TestHTTPRouteQueryHTTP(t *testing.T) {
 		t.Errorf("lost rule children: %v", got)
 	}
 
+	if !proto.Equal(got.GetRateLimit(), want) {
+		t.Errorf("GetHTTPRoute rate limit = %v, want %v", got.GetRateLimit(), want)
+	}
+
 	query.ExpectBegin()
 	query.ExpectQuery("SELECT count\\(\\*\\) FROM `httproutes` WHERE namespace = \\?").WithArgs("team-a").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	query.ExpectQuery("FROM `httproutes` WHERE namespace = \\? ORDER BY name LIMIT").WithArgs("team-a", 50).
-		WillReturnRows(sqlmock.NewRows(columns).AddRow("team-a", 1, "public", "订单路由", "7", createdAt, createdAt, parents, rules))
+		WillReturnRows(sqlmock.NewRows(columns).AddRow("team-a", 1, "public", "订单路由", "7", createdAt, createdAt, parents, rules, rateLimit))
 	query.ExpectCommit()
 	response = requestResource(httpServer, http.MethodGet, "/api/admin/v1/namespaces/team-a/http-routes", "")
 	requireHTTPStatus(t, response, http.StatusOK)
@@ -108,6 +125,10 @@ func TestHTTPRouteQueryHTTP(t *testing.T) {
 	decodeReply(t, response, &listReply)
 	if listReply.GetTotalCount() != 1 || len(listReply.GetRoutes()) != 1 || listReply.GetRoutes()[0].GetVersion() != "7" {
 		t.Errorf("ListHTTPRoutes() = %v, want one route with version 7 and total 1", &listReply)
+	}
+
+	if routes := listReply.GetRoutes(); len(routes) == 1 && !proto.Equal(routes[0].GetRateLimit(), want) {
+		t.Errorf("ListHTTPRoutes rate limit = %v, want %v", routes[0].GetRateLimit(), want)
 	}
 
 	query.ExpectQuery("FROM `httproutes` WHERE namespace = \\? AND name = ").WithArgs("team-a", "missing", 1).WillReturnRows(sqlmock.NewRows(columns))

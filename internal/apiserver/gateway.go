@@ -30,6 +30,7 @@ func (s gatewayNegotiatedSerializer) SupportedMediaTypes() []runtime.SerializerI
 func installGatewayAPIGroup(
 	server *genericapiserver.GenericAPIServer,
 	scheme *runtime.Scheme,
+	codecs serializer.CodecFactory,
 	optionsGetter generic.RESTOptionsGetter,
 ) error {
 	storage, err := gatewayregistry.NewStorage(scheme, optionsGetter)
@@ -37,7 +38,7 @@ func installGatewayAPIGroup(
 		return fmt.Errorf("create %s API group storage: %w", gatewayapi.GroupName, err)
 	}
 
-	apiGroupInfo := gatewayAPIGroupInfo(scheme, storage)
+	apiGroupInfo := gatewayAPIGroupInfo(scheme, codecs, storage)
 	if err := server.InstallAPIGroup(&apiGroupInfo); err != nil {
 		for _, resourceStorage := range storage {
 			resourceStorage.Destroy()
@@ -51,9 +52,9 @@ func installGatewayAPIGroup(
 
 func gatewayAPIGroupInfo(
 	scheme *runtime.Scheme,
+	codecs serializer.CodecFactory,
 	storage map[string]rest.Storage,
 ) genericapiserver.APIGroupInfo {
-	codecs := serializer.NewCodecFactory(scheme)
 	apiGroupInfo := genericapiserver.NewDefaultAPIGroupInfo(
 		gatewayapi.GroupName,
 		scheme,

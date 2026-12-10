@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { createConsumerKey, updateConsumerKey, type CreatedConsumerKey } from '../api/security';
 import { errorMessage } from '../api/client';
@@ -6,16 +6,8 @@ import { Drawer, Field } from '../components/ui';
 import { title } from '../domain/resources';
 import { consumerKeyTitle, type Consumer, type ConsumerKey } from '../domain/security';
 
-function toLocalDateTimeInput(value?: string | null): string {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`;
-}
+import { ModalDialog } from '../components/ModalDialog';
+import { toLocalDateTimeInput } from '../domain/datetime';
 
 export function ConsumerKeyEditor({
   consumer,
@@ -150,13 +142,7 @@ export function ConsumerKeySecretModal({
   onClose: () => void;
 }) {
   const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (element && !element.open) element.showModal();
-  }, []);
 
   useEffect(() => {
     if (!copied) return;
@@ -174,15 +160,7 @@ export function ConsumerKeySecretModal({
   };
 
   return (
-    <dialog
-      ref={dialog}
-      className="confirm-dialog"
-      aria-labelledby={id}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-    >
+    <ModalDialog className="confirm-dialog" labelledBy={id} onClose={onClose}>
       <header>
         <h2 id={id}>调用密钥已生成</h2>
       </header>
@@ -212,6 +190,6 @@ export function ConsumerKeySecretModal({
           我已保存，关闭
         </button>
       </footer>
-    </dialog>
+    </ModalDialog>
   );
 }

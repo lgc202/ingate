@@ -17,18 +17,19 @@ internal/
 │   ├── app.go               # Run、依赖装配与关闭顺序
 │   ├── config.go            # 启动配置读取、转换与校验
 │   ├── conf/                # protobuf 启动契约及生成代码
-│   ├── server/              # 路由注册、可信 UDS 入口、错误编码
+│   ├── server/              # 按可信 UDS 协议标记分流、路由注册、错误编码
 │   ├── handler/             # 有界读取、协议错误与响应流写回
 │   ├── errno/               # 本组件公开错误，不与管理端混用
 │   ├── service/
 │   │   ├── modelproxy/      # 两个模型创建操作的完整编排
-│   │   └── mcpproxy/        # 单后端 MCP POST 请求编排
+│   │   └── mcpproxy/        # 聚合工具目录、转发 MCP 工具调用
 │   └── pkg/
 │       ├── aiconfig/        # Delta ADS 订阅、批次应用、不可变查询视图
 │       ├── apischema/openai/ # 当前需要读取或返回的协议字段
 │       ├── endpointspec/    # 按操作解析请求，不选择后端
 │       ├── translator/      # OpenAI 同协议模型名覆盖
 │       ├── mcpprotocol/     # MCP JSON-RPC 信封与镜像 Header
+│       ├── proxyhttp/       # 双协议共用的逐跳 Header 过滤
 │       ├── envoyclient/     # 固定 Envoy UDS 的原生 HTTP Client
 │       └── configtest/      # 跨包测试使用的受控 ADS 资源源
 └── pkg/aidataplane/          # 控制面中间表示、目标绑定与校验
@@ -49,7 +50,9 @@ Server → Handler → modelproxy.Service / mcpproxy.Service
                        └─ 原生 http.Client → Envoy UDS
 ```
 
-Service 完成从解析、路由到 Client.Do 的整个用例，返回原生 HTTP Response。
+Service 完成请求解析、选路和出站访问，向 Handler 交付原生 HTTP Response。
+模型请求与 MCP 工具调用通过原生 HTTP Client 转发。MCP 工具目录使用 Go SDK 的
+Streamable HTTP 传输读取 JSON 或 SSE，共享原有 Envoy Unix 出口连接池。
 Handler 不持有转发器或选中后端，也不使用 Context 隐式交付目标；
 Context 只沿入口传递当前请求的可信 Listener/Host 与取消状态。
 
@@ -63,8 +66,9 @@ pkg 子目录表示组件所有权，不自动形成 Go 编译期访问限制，
 Listener、Loader、Logger 由成功构造链保证有效，不增加逐层 nil 检查或虚假失败测试。
 外部路径、正文大小、启动字段与 ADS 批次在各自真实输入边界校验。
 
-Run 拥有日志、发现连接与入口监听器，Kratos 拥有 HTTP 生命周期；
+Run 拥有日志、发现连接与入口监听器，Kratos 拥有 HTTP 生命周期。
 HTTP 有界排空后取消并等待 Loader，最后清理出站连接池与其他资源。
+ADS 客户端在每次 TLS 握手时重新读取客户端证书和私钥。
 Handler 接管响应 Body 并关闭，不另建流框架。
 
 Service 返回稳定用例错误并保留原因，不打印同一错误。

@@ -13,7 +13,7 @@ Controller 不在请求路径上，配置通过两路 Delta ADS 分别交给 Env
 ![配置流转](../diagrams/ai-current-config-flow.svg)
 
 API Server/etcd 保存六类领域资源，MySQL 提供异步管理查询。
-Controller 使用 controller-runtime Cache 和 krt 计算图解析引用、附着与冲突，
+Controller 使用 controller-runtime Informer 快照解析引用、附着与冲突，
 Envoy 消费网络资源，Go 只消费 Entry、ModelRule、MCPRoute。
 详见[增量设计](control-plane-incremental-design.md)与[编译资源契约](ai-compiled-config-contract.md)。
 
@@ -146,7 +146,7 @@ AI Proxy 只在受保护 UDS 上使用这些值。标识用于定位入口，不
 Service 从已选目标构造请求，不采用客户端 URL、查询参数或 Host；模型只保留 Accept。
 选中目标后，按已捕获视图中的认证绑定注入提供商 Bearer 凭据，客户端密钥或 Cookie 不参与上游认证。
 
-Go 写入内容寻址的 target Header，Envoy 用精确 Header 与 POST 匹配静态 Cluster，
+Go 写入绑定模型协议和网络身份的 target Header，Envoy 用精确 Header 与 POST 匹配静态 Cluster，
 不使用客户端可任意选择 Cluster 的 cluster_header。转发上游前移除目标 Header，
 根据选中端点重写模型/MCP 上游 Host。未知或撤销目标拒绝；出口 Listener 已撤销时连接也可能失败，
 不能保证始终得到统一的 503。
@@ -166,7 +166,7 @@ SSE 和未知长度响应先刷新响应头，再逐段刷新，不缓存完整�
 
 每次请求只 Capture 一份不可变配置。更新不会修改已捕获视图，新请求使用新视图。
 两路 Delta ADS 分别传播，不比较每请求整份 revision，不提供跨代理原子提交。
-传播窗口可暂时失败；内容寻址保证目标与协议/网络绑定，不保证在途流不受更新影响。
+传播窗口可暂时失败。已捕获规则的请求到达 Envoy 时，使用 Envoy 当时生效的端点和 TLS 配置。
 
 客户端取消沿请求 Context 传给原生 Client。普通测试覆盖本地链路取消，但真实 Envoy 到上游
 的取消效果仍需验收。代码关闭了模型 Route 的整体请求超时和 Go 整体请求超时，
@@ -199,13 +199,13 @@ Ingate API Server 不具备 Pod 调度、kubelet 文件投射或 sidecar 注入�
 不是 Controller 本机要连接的文件。
 
 组合根 [Run](../../internal/aiproxy/app.go) 严格加载 protobuf 启动配置，创建日志、ADS 连接、
-Loader、私有目录下的 Unix Listener 与原生 Kratos App。
+Loader、受限目录下的 Unix Listener 与原生 Kratos App。
 HTTP 停止接收并按显式 shutdown_timeout 有界排空后，取消并等待 Loader，
 再关闭空闲出站连接、发现连接和日志。超时可能中断仍在进行的 SSE。
 
-入口目录须由运行用户拥有且禁止组/其他用户访问，socket 权限为 0600；
-启动不删除已有 socket 或其他路径，残留占用须由部署侧确认处理。
-出口同样为 owner-only socket，Go 与 Envoy 的运行身份必须能访问它，祖先目录也须保护。
+入口和出口 Socket 的权限为 `0660`。Go 与 Envoy 可以使用不同用户，通过同一受信任的工作组访问 Socket。
+部署侧负责限制 Socket 目录及祖先目录的写权限，并确保新建 Socket 继承预期的组。
+Go 入口先取得独占锁，再探测已有 Socket。连接被拒绝时清除残留 Socket。
 
 启动示例和依赖顺序见[初始化说明](../control-plane-initialization.md)。
 ADS 可显式配置 mTLS 与证书 SAN 订阅授权，配置示例见[初始化说明](../control-plane-initialization.md#ads-mtls)。

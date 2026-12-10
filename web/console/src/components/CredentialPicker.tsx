@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
-import { getSecurityResource } from '../api/security';
-import { useSecurityPage } from '../api/useSecurityPage';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { securityDetailQuery, securityKey, securityPageQuery } from '../api/securityQueries';
 import { APIError, errorMessage } from '../api/client';
 import { credentialTitle, type Credential, type CredentialType } from '../domain/security';
 import { ResourceSelect } from './ResourceSelect';
@@ -20,41 +20,22 @@ export function CredentialPicker({
 }) {
   const [tokens, setTokens] = useState(['']);
   const [pageIndex, setPageIndex] = useState(0);
-  const [revision, setRevision] = useState(0);
-  const [selected, setSelected] = useState<Credential>();
-  const [selectionError, setSelectionError] = useState('');
-  const result = useSecurityPage(
-    namespace,
-    'credentials',
-    20,
-    tokens[pageIndex],
-    revision,
-    undefined,
-    credentialType,
+  const queryClient = useQueryClient();
+  const [created, setCreated] = useState<Credential>();
+  const result = useQuery(
+    securityPageQuery(namespace, 'credentials', 20, tokens[pageIndex], undefined, credentialType),
   );
+  const detail = useQuery(securityDetailQuery(namespace, 'credentials', value));
+  const selected =
+    detail.data ??
+    (created?.name === value && created.namespace === namespace ? created : undefined);
+  // 上游服务也可引用未纳入凭据管理的 Secret，保留其引用标识。
+  const selectionError =
+    detail.error && !(detail.error instanceof APIError && detail.error.status === 404)
+      ? errorMessage(detail.error)
+      : '';
   const isTLS = credentialType === 'CREDENTIAL_TYPE_TLS_CERTIFICATE';
-  const items = result.page?.items ?? [];
-
-  useEffect(() => {
-    setSelected((current) =>
-      current?.name === value && current.namespace === namespace ? current : undefined,
-    );
-    setSelectionError('');
-    if (!value) return;
-    const controller = new AbortController();
-    getSecurityResource(namespace, 'credentials', value, controller.signal).then(
-      (credential) => {
-        if (!controller.signal.aborted) setSelected(credential);
-      },
-      (cause) => {
-        // 上游服务也可引用未纳入凭据管理的 Secret，保留其引用标识。
-        if (cause instanceof APIError && cause.status === 404) return;
-        if (!controller.signal.aborted) setSelectionError(errorMessage(cause));
-      },
-    );
-
-    return () => controller.abort();
-  }, [namespace, value, revision]);
+  const items = result.data?.items ?? [];
 
   const option = (credential: Credential) => ({
     value: credential.name,
@@ -73,13 +54,13 @@ export function CredentialPicker({
       value={value}
       options={items.map(option)}
       selected={selected?.name === value ? option(selected) : undefined}
-      loading={result.loading}
-      error={result.error === undefined ? selectionError : errorMessage(result.error)}
+      loading={result.isFetching}
+      error={!result.isError ? selectionError : errorMessage(result.error)}
       onChange={onChange}
       onRetry={() => {
         setTokens(['']);
         setPageIndex(0);
-        setRevision((current) => current + 1);
+        void queryClient.invalidateQueries({ queryKey: securityKey(namespace, 'credentials') });
       }}
       searchPlaceholder="搜索本页凭据…"
       createLabel="新建凭据"
@@ -87,20 +68,22 @@ export function CredentialPicker({
         onCreate
           ? () =>
               onCreate((credential) => {
-                setSelected(credential);
+                setCreated(credential);
                 setTokens(['']);
                 setPageIndex(0);
-                setRevision((current) => current + 1);
+                void queryClient.invalidateQueries({
+                  queryKey: securityKey(namespace, 'credentials'),
+                });
                 onChange(credential.name);
               })
           : undefined
       }
     >
-      {(pageIndex > 0 || result.page?.nextPageToken) && (
+      {(pageIndex > 0 || result.data?.nextPageToken) && (
         <div className="picker-pages">
           <button
             type="button"
-            disabled={result.loading || pageIndex === 0}
+            disabled={result.isFetching || pageIndex === 0}
             onClick={() => setPageIndex((index) => index - 1)}
           >
             上一页
@@ -108,11 +91,11 @@ export function CredentialPicker({
           <span>第 {pageIndex + 1} 页</span>
           <button
             type="button"
-            disabled={result.loading || !result.page?.nextPageToken}
+            disabled={result.isFetching || !result.data?.nextPageToken}
             onClick={() => {
               setTokens((previous) => [
                 ...previous.slice(0, pageIndex + 1),
-                result.page!.nextPageToken,
+                result.data!.nextPageToken,
               ]);
               setPageIndex((index) => index + 1);
             }}

@@ -12,8 +12,8 @@ import (
 
 const sessionKeyPrefix = "ingate:admin-api:session:v1:"
 
-// ErrNotFound 表示登录态不存在或已经过期。
-var ErrNotFound = errors.New("session not found")
+// ErrNotFound 表示登录态或缓存版本不存在或已经过期。
+var ErrNotFound = errors.New("session store key not found")
 
 // Session 是 Redis 中保存的登录态。
 type Session struct {

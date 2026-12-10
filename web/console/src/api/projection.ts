@@ -1,6 +1,6 @@
-import { APIError } from './client.ts';
-import { getResource } from './resources.ts';
-import { resourceSpec, type AnyResource, type Kind } from '../domain/resources.ts';
+import { APIError } from './client';
+import { getResource } from './resources';
+import { resourceSpec, type AnyResource, type Kind } from '../domain/resources';
 
 export type SavedChange = { saved: AnyResource } | { deleted: string };
 

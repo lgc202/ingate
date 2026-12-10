@@ -1,7 +1,7 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { findModelRouteConflicts, modelRowsToRules, rulesToModelRows } from './modelRows.ts';
-import type { ModelRoute } from './resources.ts';
+import { findModelRouteConflicts, modelRowsToRules, rulesToModelRows } from './modelRows';
+import type { ModelRoute } from './resources';
 
 test('rulesToModelRows 与 modelRowsToRules 往返保留同名透传、别名映射与通配符', () => {
   const rows = [

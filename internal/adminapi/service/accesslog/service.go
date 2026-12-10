@@ -42,12 +42,6 @@ func (s *Service) List(ctx context.Context, query accesslog.Query, token string)
 		return nil, "", ErrInvalidQuery
 	}
 
-	hasModel := query.ModelOnly || query.RequestedModel != "" || query.UpstreamModel != ""
-	hasMCP := query.MCPOnly || query.MCPMethod != "" || query.MCPName != ""
-	if hasModel && hasMCP {
-		return nil, "", ErrInvalidQuery
-	}
-
 	if token != "" {
 		cursor, err := base64.RawURLEncoding.DecodeString(token)
 		if err != nil || len(cursor) != 8+16 {

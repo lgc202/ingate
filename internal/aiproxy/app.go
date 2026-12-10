@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"path/filepath"
 
 	"github.com/go-kratos/kratos/v3"
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/lgc202/ingate/internal/aiproxy/server"
 	"github.com/lgc202/ingate/internal/aiproxy/service/mcpproxy"
 	"github.com/lgc202/ingate/internal/aiproxy/service/modelproxy"
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 	"github.com/lgc202/ingate/internal/pkg/unixsocket"
 	"github.com/lgc202/ingate/internal/pkg/version"
@@ -29,7 +31,7 @@ const componentName = "ingate-ai-proxy"
 
 // Run 加载启动配置并运行唯一的 Kratos App，直到 Context 取消或框架收到停止信号。
 // HTTP 先停止接收并有界排空，再取消、等待 Loader，最后关闭出站连接池与发现连接。
-// socket 目录由部署侧准备；不会删除启动前已有的路径或创建 API 资源。
+// socket 目录由部署侧准备，监听器只在持锁时恢复归属当前用户的残留 socket。
 func Run(ctx context.Context, configFile string) (runErr error) {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("start AI Proxy: %w", err)
@@ -40,7 +42,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		return fmt.Errorf("load AI Proxy config: %w", err)
 	}
 
-	logger, closeLog, err := logconfig.New(logConfig(config.GetLog()))
+	logger, closeLog, err := logconfig.New(pkgconf.ToLogConfig(config.GetLog()))
 	if err != nil {
 		return fmt.Errorf("initialize AI Proxy log: %w", err)
 	}
@@ -84,11 +86,17 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		return err
 	}
 
+	defer func() {
+		if err := listener.Close(); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("close AI ingress listener: %w", err))
+		}
+	}()
+
 	app, closeIdle, err := newApp(ctx, config, listener, loader, logger, report)
 	if err != nil {
-		// 尚未移交给 Server；监听器的失败清理仍由取得它的 Run 负责。
-		return errors.Join(err, listener.Close())
+		return err
 	}
+
 	defer closeIdle()
 
 	if err := runApp(ctx, app, loader); err != nil {
@@ -105,7 +113,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 // Listener、Loader 与 Logger 由调用方的成功构造链保证有效。
 // Server 从 Envoy 覆盖的内部 Header 恢复入口；入口信任依赖调用方保护 Unix socket。
 func NewHTTPServer(
-	listener *net.UnixListener,
+	listener net.Listener,
 	loader *aiconfig.Loader,
 	egressSocket string,
 	maxRequestBodyBytes int64,
@@ -116,10 +124,11 @@ func NewHTTPServer(
 		return nil, nil, errors.New("request body limit must be positive")
 	}
 
-	client, err := envoyclient.New(egressSocket)
-	if err != nil {
-		return nil, nil, fmt.Errorf("create Envoy HTTP client: %w", err)
+	if !filepath.IsAbs(egressSocket) {
+		return nil, nil, errors.New("egress socket must be an absolute path")
 	}
+
+	client := envoyclient.New(egressSocket)
 
 	service := modelproxy.New(loader, client)
 	modelProxyHandler := handler.NewModelProxy(service, maxRequestBodyBytes, logger)
@@ -136,7 +145,7 @@ func NewHTTPServer(
 func newApp(
 	ctx context.Context,
 	config *conf.Bootstrap,
-	listener *net.UnixListener,
+	listener net.Listener,
 	loader *aiconfig.Loader,
 	logger *slog.Logger,
 	report server.AccessLogReporter,

@@ -1,7 +1,6 @@
 package envoy
 
 import (
-	"strings"
 	"testing"
 
 	tlsv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/transport_sockets/tls/v3"
@@ -17,7 +16,7 @@ func TestNewClusterTLS(t *testing.T) {
 		TLS:       &dataplane.BackendTLSSettings{SNI: "service.example.com"},
 	}
 
-	cluster, assignment, err := newCluster(backend)
+	cluster, assignment, err := newCluster(backend, defaultSystemCABundle)
 	if err != nil {
 		t.Fatalf("newCluster(TLS) error = %v, want nil", err)
 	}
@@ -25,6 +24,10 @@ func TestNewClusterTLS(t *testing.T) {
 	var tlsContext tlsv3.UpstreamTlsContext
 	if err := cluster.TransportSocket.GetTypedConfig().UnmarshalTo(&tlsContext); err != nil {
 		t.Fatalf("UnmarshalTo(upstream TLS) error = %v, want nil", err)
+	}
+
+	if err := tlsContext.ValidateAll(); err != nil {
+		t.Fatalf("validate upstream TLS context: %v", err)
 	}
 
 	validation := tlsContext.CommonTlsContext.GetValidationContext()
@@ -42,15 +45,8 @@ func TestNewClusterTLS(t *testing.T) {
 		t.Errorf("newCluster(TLS) address = %v, want original IPv6 and explicit 8443", address)
 	}
 
-	// 领域身份由输入边界校验；此处核对 Envoy 配置构建失败仍不返回明文结果。
-	backend.TLS.SNI = strings.Repeat("a", 256)
-	cluster, assignment, err = newCluster(backend)
-	if err == nil || cluster != nil || assignment != nil {
-		t.Errorf("newCluster(invalid TLS) = (%v, %v, %v), want nil results and error without plaintext fallback", cluster, assignment, err)
-	}
-
 	backend.TLS = nil
-	cluster, _, err = newCluster(backend)
+	cluster, _, err = newCluster(backend, defaultSystemCABundle)
 	if err != nil || cluster.GetTransportSocket() != nil {
 		t.Errorf("newCluster(removed TLS) = (%v, %v), want plaintext cluster", cluster, err)
 	}

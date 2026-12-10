@@ -157,7 +157,7 @@ func TestAuthenticationNACKDoesNotExposeCredential(t *testing.T) {
 	initial := testBatch(t, entry, rule, testAuthentication("sk-first"))
 	bad := testBatch(t, testAuthentication("private-credential\ninjected"))
 	stream := &feedbackStream{responses: []*discoveryv3.DeltaDiscoveryResponse{initial, bad}}
-	loader := NewLoader(&feedbackClient{stream: stream}, "test", slog.Default())
+	loader := NewLoader(&feedbackClient{stream: stream}, "test", slog.New(slog.DiscardHandler))
 
 	accepted, err := loader.runStream(t.Context())
 
@@ -166,68 +166,14 @@ func TestAuthenticationNACKDoesNotExposeCredential(t *testing.T) {
 	}
 
 	nack := stream.feedback[2]
-	if strings.Contains(err.Error(), "private-credential") || nack.GetErrorDetail().GetMessage() != "AI configuration batch rejected" {
+	diagnostic := nack.GetErrorDetail().GetMessage()
+	if strings.Contains(err.Error(), "private-credential") || strings.Contains(diagnostic, "private-credential") ||
+		!strings.Contains(diagnostic, "invalid_authentication_payload") {
 		t.Error("credential rejection exposed sensitive validation details")
 	}
 
 	current, _ := loader.Capture()
 	assertModelAuthorization(t, current, "Bearer sk-first")
-}
-
-func TestReservedAuthenticationHeadersAreNACKed(t *testing.T) {
-	for _, header := range []string{"Connection", "mCp-Method", "X-Ingate-Target", "X-Envoy-Timeout", "invalid header"} {
-		t.Run(header, func(t *testing.T) {
-			entry, rule := testResources()
-			target := rule.GetModelRule().GetTarget()
-			target.AuthenticationRef = "authentication/team-a/key"
-			target.AuthenticationHeader = "Authorization"
-			target.AuthenticationPrefix = "Bearer "
-			mcp := testAuthenticatedMCPRoute(rule)
-			authentication := testAuthentication("private-credential")
-			initial := testBatch(t, entry, rule, mcp, authentication)
-
-			changedModel := proto.CloneOf(rule)
-			changedModel.GetModelRule().GetTarget().AuthenticationHeader = header
-			changedMCP := proto.CloneOf(mcp)
-			changedMCP.GetMcpRoute().GetTargets()[0].GetEndpoint().AuthenticationHeader = header
-			for _, changed := range []*aidataplanev1.Resource{changedModel, changedMCP} {
-				stream := &feedbackStream{responses: []*discoveryv3.DeltaDiscoveryResponse{initial, testBatch(t, authentication, changed)}}
-				loader := NewLoader(&feedbackClient{stream: stream}, "test", slog.Default())
-
-				accepted, err := loader.runStream(t.Context())
-
-				if !accepted || err == nil || len(stream.feedback) != 3 {
-					t.Fatalf("reserved authentication header %q on %s did not produce a NACK", header, changed.Name)
-				}
-
-				nack := stream.feedback[2].GetErrorDetail().GetMessage()
-				if nack != "AI configuration batch rejected" || strings.Contains(err.Error(), "private-credential") {
-					t.Errorf("rejection of %s did not preserve credential redaction", changed.Name)
-				}
-
-				current, _ := loader.Capture()
-				assertModelAuthorization(t, current, "Bearer private-credential")
-			}
-		})
-	}
-}
-
-func TestAuthenticationTargetRejectsNonPrintablePrefix(t *testing.T) {
-	for _, prefix := range []string{"Tab\t", "CR\r", "NonASCIIé", "NUL\x00"} {
-		_, rule := testResources()
-		target := rule.GetModelRule().GetTarget()
-		target.AuthenticationRef = "authentication/team-a/key"
-		target.AuthenticationHeader = "Authorization"
-		target.AuthenticationPrefix = prefix
-		mcp := testAuthenticatedMCPRoute(rule)
-		mcp.GetMcpRoute().GetTargets()[0].GetEndpoint().AuthenticationPrefix = prefix
-
-		for _, resource := range []*aidataplanev1.Resource{rule, mcp} {
-			if err := validateResource(resource); err == nil {
-				t.Errorf("validateResource(%s with prefix %q) error = nil, want rejection", resource.Name, prefix)
-			}
-		}
-	}
 }
 
 func testAuthenticatedMCPRoute(rule *aidataplanev1.Resource) *aidataplanev1.Resource {

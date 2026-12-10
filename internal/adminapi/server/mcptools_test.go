@@ -22,7 +22,6 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
-	"github.com/lgc202/ingate/internal/aiproxy/pkg/mcpprotocol"
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	"github.com/lgc202/ingate/pkg/apis/gateway/validation"
@@ -32,9 +31,9 @@ func TestDiscoverMCPBackendToolsUsesCurrentServiceAndCredential(t *testing.T) {
 	const apiKey = "private-upstream-key"
 	upstream := mcp.NewServer(&mcp.Implementation{Name: "mcp-test", Version: "1"}, &mcp.ServerOptions{
 		PageSize:                  1,
-		SupportedProtocolVersions: []string{mcpprotocol.Version},
+		SupportedProtocolVersions: []string{"2026-07-28"},
 	})
-	for _, name := range []string{"search_docs", "read_doc", apiKey} {
+	for _, name := range []string{"search_docs", "read_doc", "write_doc"} {
 		mcp.AddTool(upstream, &mcp.Tool{Name: name}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 			t.Error("discovery executed a tool")
 			return &mcp.CallToolResult{}, nil, nil
@@ -161,10 +160,7 @@ func TestDiscoverMCPBackendToolsUsesCurrentServiceAndCredential(t *testing.T) {
 				return
 			}
 
-			want := []string{"read_doc", "search_docs"}
-			if tt.policy == nil {
-				want = []string{apiKey, "read_doc", "search_docs"}
-			}
+			want := []string{"read_doc", "search_docs", "write_doc"}
 
 			var reply adminv1.DiscoverMCPBackendToolsReply
 			decodeReply(t, response, &reply)

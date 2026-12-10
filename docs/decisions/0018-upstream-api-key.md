@@ -1,5 +1,7 @@
 # 0018 上游 API Key 管理
 
+> 当前编译、目标身份和 ADS 证书重读方式见[控制面增量设计](../design/control-plane-incremental-design.md)。下文保留原决策记录。
+
 - 状态为已接受，2026-11-13 用户确认方案并授权分阶段实现。
 - 已实现原生 Secret、BackendSecurityPolicy、标准存储加密接入与 API Server 权限链。
 - 已实现受保护 Delta ADS、认证资源编译、请求注入与管理界面，本地模拟模型链路已验证。

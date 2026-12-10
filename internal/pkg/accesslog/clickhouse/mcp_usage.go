@@ -12,7 +12,11 @@ import (
 
 // MCPUsageStats 读取 MCP 预聚合统计的时间桶，合并尚未后台合并的部分行。
 func (r *Reader) MCPUsageStats(ctx context.Context, query accesslog.StatsQuery) (buckets []accesslog.MCPUsageBucket, readErr error) {
-	bucket, parameters := statsBucketQuery(query)
+	bucket, parameters, err := statsBucketQuery(query)
+	if err != nil {
+		return nil, err
+	}
+
 	ctx = clickhouse.Context(ctx, clickhouse.WithParameters(parameters))
 	rows, err := r.conn.Query(ctx, `SELECT `+bucket+` AS bucket_start,
 		sum(request_count), sum(error_count), sum(interrupted_count)
@@ -49,6 +53,12 @@ func (r *Reader) MCPUsageStats(ctx context.Context, query accesslog.StatsQuery) 
 
 // MCPUsage 读取调用次数最多的 20 个 MCP 分组。
 func (r *Reader) MCPUsage(ctx context.Context, query accesslog.MCPUsageQuery) (groups []accesslog.MCPUsageGroup, readErr error) {
+	switch query.GroupBy {
+	case "mcp_method", "mcp_name", "consumer_name":
+	default:
+		return nil, fmt.Errorf("unsupported MCP usage group %q", query.GroupBy)
+	}
+
 	parameters := clickhouse.Parameters{
 		"namespace": query.Namespace,
 		"start":     queryTimestamp(query.StartTime),

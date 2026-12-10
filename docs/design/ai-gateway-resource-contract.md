@@ -318,7 +318,7 @@ backendRefs:
 | codec 转换对、运行时能力和凭据访问是否满足 | Controller/运行实例分别报告自己可确认的范围 |
 | 客户端请求是否合法、命中哪个已编译模型规则 | Go 协议模块；不查询原始领域资源重新裁决 |
 
-第一阶段不按六种资源机械创建六个 xDS Controller。一个所有者汇总已实现资源、稳定裁决并生成两类输出；MySQL 投影保留独立失败和重试边界。krt 派生集合读取不是跨资源事务；发布前核对结果收敛，事件与重试继续驱动最新期望。
+第一阶段不按六种资源机械创建六个 xDS Controller。一个所有者汇总已实现资源、稳定裁决并生成两类输出；MySQL 投影保留独立失败和重试边界。统一快照捕获当前已接收的 Informer 事件，后续事件与重试继续驱动最新期望。
 
 ### 多个模型规则可以共享一个网络入口
 
@@ -415,9 +415,8 @@ PUT 带 `version`，不允许改资源名；Repository 获取当前对象、核�
 
 ## 当前编译与状态边界
 
-六类资源经 controller-runtime 源缓存进入 krt。对象转换、父引用附着、入口路由表与后端网络结果
-分别维护依赖；发布前检查异步集合收敛，按最新期望生成 Envoy 与 AI Proxy 的命名资源。
-失败不把部分输入当空配置；细节与复杂度边界见[增量设计](control-plane-incremental-design.md)。
+Controller 从 Informer 的只读投影获取同一轮拓扑快照。引用裁决产出 Envoy 与 AI Proxy 的命名 IR，
+Backend 内容更新及调用方密钥更新走独立队列键。批次构建和发布边界见[增量设计](control-plane-incremental-design.md)。
 
 Gateway 和 HTTPRoute 由协调器写回已观测的接纳与引用结果。MCPRoute 的 `ResolvedRefs` 反映所有
 已声明的 MCPBackend、网络 Backend 与凭据是否解析成功，并报告首个异常后端。保存成功、控制面发布、代理 ACK 和后端可用

@@ -49,7 +49,7 @@ func TestDiscoverAIBackendModelsUsesInlineAuthentication(t *testing.T) {
 					t.Error("upstream received unexpected credentials")
 				}
 
-				_, _ = w.Write([]byte(`{"data":[{"id":"chat"},{"id":"echo","owned_by":"` + apiKey + `"}]}`))
+				_, _ = w.Write([]byte(`{"data":[{"id":"chat","owned_by":"openai"}]}`))
 			}))
 			t.Cleanup(peer.Close)
 			httpServer, client := newDiscoveryTestServer(apiKey)

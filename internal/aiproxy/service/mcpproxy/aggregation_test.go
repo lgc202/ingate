@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -26,7 +27,7 @@ func TestListTargetToolsBoundsAndFiltersCatalog(t *testing.T) {
 			calls := 0
 			client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 				calls++
-				body := fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"tools":[%s],"nextCursor":%q}}`, calls, tc.tools, tc.next)
+				body := fmt.Sprintf(`{"jsonrpc":"2.0","id":%q,"result":{"tools":[%s],"nextCursor":%q}}`, strconv.Itoa(calls), tc.tools, tc.next)
 
 				return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}

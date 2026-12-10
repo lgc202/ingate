@@ -39,7 +39,7 @@ func (h *MCPRouteHandler) CreateMCPRoute(
 	created, err := h.service.Create(ctx, mcprouteservice.CreateParams{
 		Namespace:      req.GetNamespace(),
 		DisplayName:    req.GetDisplayName(),
-		ParentRefs:     mcpRouteParentsFromProto(req.GetParentRefs()),
+		ParentRefs:     parentRefsFromProto(req.GetParentRefs()),
 		Path:           req.Path,
 		BackendRefs:    mcpRouteBackendRefsFromProto(req.GetBackendRefs()),
 		Authentication: mcpRouteAuthenticationFromProto(req.GetAuthentication()),
@@ -99,7 +99,7 @@ func (h *MCPRouteHandler) UpdateMCPRoute(
 		DisplayName:    req.GetDisplayName(),
 		Name:           req.GetName(),
 		Version:        req.GetVersion(),
-		ParentRefs:     mcpRouteParentsFromProto(req.GetParentRefs()),
+		ParentRefs:     parentRefsFromProto(req.GetParentRefs()),
 		Path:           req.Path,
 		BackendRefs:    mcpRouteBackendRefsFromProto(req.GetBackendRefs()),
 		Authentication: mcpRouteAuthenticationFromProto(req.GetAuthentication()),
@@ -123,15 +123,6 @@ func (h *MCPRouteHandler) DeleteMCPRoute(
 	return &adminv1.DeleteMCPRouteReply{}, nil
 }
 
-func mcpRouteParentsFromProto(refs []*adminv1.ParentReference) []gatewayv1alpha1.ParentReference {
-	result := make([]gatewayv1alpha1.ParentReference, len(refs))
-	for i, ref := range refs {
-		result[i] = gatewayv1alpha1.ParentReference{Name: ref.GetName(), SectionName: ref.GetSectionName()}
-	}
-
-	return result
-}
-
 func mcpRouteBackendRefsFromProto(refs []*adminv1.MCPBackendReference) []gatewayv1alpha1.MCPBackendReference {
 	result := make([]gatewayv1alpha1.MCPBackendReference, len(refs))
 	for i, ref := range refs {
@@ -150,13 +141,7 @@ func mcpRouteAuthenticationFromProto(auth *adminv1.MCPRouteAuthentication) *gate
 		return nil
 	}
 
-	result := &gatewayv1alpha1.MCPRouteAuthentication{}
-	switch auth.GetMode() {
-	case adminv1.ClientAuthMode_CLIENT_AUTH_MODE_NONE:
-		result.Mode = gatewayv1alpha1.ClientAuthModeNone
-	case adminv1.ClientAuthMode_CLIENT_AUTH_MODE_REQUIRED:
-		result.Mode = gatewayv1alpha1.ClientAuthModeRequired
-	}
+	result := &gatewayv1alpha1.MCPRouteAuthentication{Mode: clientAuthModeFromProto(auth.GetMode())}
 
 	for _, grant := range auth.GetGrants() {
 		result.Grants = append(result.Grants, gatewayv1alpha1.MCPRouteGrant{
@@ -173,13 +158,7 @@ func mcpRouteAuthenticationToProto(auth *gatewayv1alpha1.MCPRouteAuthentication)
 		return nil
 	}
 
-	result := &adminv1.MCPRouteAuthentication{}
-	switch auth.Mode {
-	case gatewayv1alpha1.ClientAuthModeNone:
-		result.Mode = adminv1.ClientAuthMode_CLIENT_AUTH_MODE_NONE
-	case gatewayv1alpha1.ClientAuthModeRequired:
-		result.Mode = adminv1.ClientAuthMode_CLIENT_AUTH_MODE_REQUIRED
-	}
+	result := &adminv1.MCPRouteAuthentication{Mode: clientAuthModeToProto(auth.Mode)}
 
 	for _, grant := range auth.Grants {
 		result.Grants = append(result.Grants, &adminv1.MCPRouteGrant{

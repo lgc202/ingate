@@ -2,10 +2,16 @@ package mysql
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
+
+// ErrNotFound 表示账户记录不存在。
+var ErrNotFound = errors.New("account not found in MySQL")
 
 // Account 对应 MySQL accounts 表中的完整记录。
 type Account struct {
@@ -31,7 +37,7 @@ func (s *Store) CreateAccount(ctx context.Context, account Account) error {
 func (s *Store) GetAccount(ctx context.Context, id uint64) (Account, error) {
 	var account Account
 	if err := s.db.WithContext(ctx).First(&account, "id = ?", id).Error; err != nil {
-		return Account{}, err
+		return Account{}, accountReadError(err)
 	}
 
 	return account, nil
@@ -41,10 +47,22 @@ func (s *Store) GetAccount(ctx context.Context, id uint64) (Account, error) {
 func (s *Store) GetAccountByUsername(ctx context.Context, username string) (Account, error) {
 	var account Account
 	if err := s.db.WithContext(ctx).Where("username = ?", username).First(&account).Error; err != nil {
-		return Account{}, err
+		return Account{}, accountReadError(err)
 	}
 
 	return account, nil
+}
+
+// SessionVersionForUpdate 读取并锁定账户版本，供事务内填充 Redis 缓存。
+func (s *Store) SessionVersionForUpdate(ctx context.Context, id uint64) (uint64, error) {
+	var account Account
+	err := s.db.WithContext(ctx).Select("session_version").
+		Clauses(clause.Locking{Strength: "UPDATE"}).Take(&account, "id = ?", id).Error
+	if err != nil {
+		return 0, accountReadError(err)
+	}
+
+	return account.SessionVersion, nil
 }
 
 // UpdatePassword 原子更新密码哈希和会话版本；密码已变化时不更新。
@@ -61,4 +79,12 @@ func (s *Store) UpdatePassword(ctx context.Context, id uint64, oldHash, newHash 
 	}
 
 	return result.RowsAffected == 1, nil
+}
+
+func accountReadError(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return fmt.Errorf("%w: %w", ErrNotFound, err)
+	}
+
+	return err
 }

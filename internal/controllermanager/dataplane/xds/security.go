@@ -29,15 +29,30 @@ type SecurityConfig struct {
 	Clients         map[string]string
 }
 
-// Security 保存启动时冻结的 TLS 身份与订阅授权名单。
+// Security 保存 TLS 证书加载策略和只读订阅授权名单。
 type Security struct {
 	credentials credentials.TransportCredentials
 	clients     map[string]string
 }
 
-// LoadSecurity 读取证书并准备原生 mTLS 与订阅授权，不启动监听或后台任务。
-// 授权名单复制后冻结；文件更新需要重新构造并重启 Server。
+// LoadSecurity 在启动时校验证书文件，并在每次新握手时读取最新身份与客户端信任根。
 func LoadSecurity(config SecurityConfig) (*Security, error) {
+	tlsConfig, err := loadTLSConfig(config)
+	if err != nil {
+		return nil, err
+	}
+
+	tlsConfig.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		return loadTLSConfig(config)
+	}
+
+	return &Security{
+		credentials: credentials.NewTLS(tlsConfig),
+		clients:     maps.Clone(config.Clients),
+	}, nil
+}
+
+func loadTLSConfig(config SecurityConfig) (*tls.Config, error) {
 	certificate, err := tls.LoadX509KeyPair(config.CertificateFile, config.PrivateKeyFile)
 	if err != nil {
 		return nil, fmt.Errorf("load ADS server certificate: %w", err)
@@ -53,16 +68,13 @@ func LoadSecurity(config SecurityConfig) (*Security, error) {
 		return nil, errors.New("ADS client CA file contains no certificates")
 	}
 
-	tlsConfig := &tls.Config{
-		MinVersion:   tls.VersionTLS12,
-		Certificates: []tls.Certificate{certificate},
-		ClientCAs:    clientCAs,
-		ClientAuth:   tls.RequireAndVerifyClientCert,
-	}
-
-	return &Security{
-		credentials: credentials.NewTLS(tlsConfig),
-		clients:     maps.Clone(config.Clients),
+	return &tls.Config{
+		MinVersion:             tls.VersionTLS12,
+		NextProtos:             []string{"h2"},
+		Certificates:           []tls.Certificate{certificate},
+		ClientCAs:              clientCAs,
+		ClientAuth:             tls.RequireAndVerifyClientCert,
+		SessionTicketsDisabled: true,
 	}, nil
 }
 
@@ -104,8 +116,14 @@ func (c *callbacks) authorizeRequest(streamID int64, request *discoveryv3.DeltaD
 
 	// 原生 Delta ADS 在开流成功后才处理请求，关闭回调在请求循环退出后执行。
 	c.mu.Lock()
-	roles := c.streams[streamID].roles
+	stream := c.streams[streamID]
 	c.mu.Unlock()
+
+	if stream == nil {
+		return status.Error(codes.Unauthenticated, "discovery stream has no verified client identity")
+	}
+
+	roles := stream.roles
 
 	// 角色集合在开流时冻结，关闭只删除状态映射，不修改已取得的只读集合。
 	if request.Node != nil && request.Node.Cluster != sharedDataPlaneCluster {

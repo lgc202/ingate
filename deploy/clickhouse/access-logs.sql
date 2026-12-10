@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS access_log_events
     route_name String,
     upstream_cluster String,
     response_detail String,
+    rate_limit_rule String,
     consumer_name String,
     backend_name String,
     requested_model String,
@@ -26,6 +27,9 @@ ENGINE = ReplacingMergeTree
 PARTITION BY toDate(start_time)
 ORDER BY (namespace, start_time, request_id, event_type)
 TTL toDateTime(toDate(start_time), 'UTC') + INTERVAL 8 DAY;
+
+ALTER TABLE access_log_events
+    ADD COLUMN IF NOT EXISTS rate_limit_rule String AFTER response_detail;
 
 CREATE TABLE IF NOT EXISTS access_log_minute_stats
 (

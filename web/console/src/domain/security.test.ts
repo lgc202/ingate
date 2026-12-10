@@ -1,12 +1,12 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { resourceSpec, type MCPRoute, type ModelRoute } from './resources.ts';
+import { resourceSpec, type MCPRoute, type ModelRoute } from './resources';
 import {
   consumerHasRouteGrant,
   consumerKeyState,
   credentialSummaryState,
   type ConsumerKey,
-} from './security.ts';
+} from './security';
 
 test('上游凭据摘要区分已解析、引用异常和待协调', () => {
   assert.deepEqual(credentialSummaryState('RESOLVED'), {

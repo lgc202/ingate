@@ -63,7 +63,7 @@ func NewAuthority(t *testing.T) *Authority {
 	return &Authority{File: path, certificate: certificate, key: key}
 }
 
-// Issue 签发调用方指定 SAN 和用途的证书，分配独立序号、私钥及一小时有效期。
+// Issue 签发指定 SAN 和用途的证书，分配独立序号和私钥。省略有效期时使用一小时。
 func (a *Authority) Issue(t *testing.T, template x509.Certificate) Pair {
 	t.Helper()
 
@@ -78,9 +78,19 @@ func (a *Authority) Issue(t *testing.T, template x509.Certificate) Pair {
 	}
 
 	template.SerialNumber = serial
-	template.NotBefore = time.Now().Add(-time.Minute)
-	template.NotAfter = time.Now().Add(time.Hour)
-	template.KeyUsage = x509.KeyUsageDigitalSignature
+	now := time.Now()
+	if template.NotBefore.IsZero() {
+		template.NotBefore = now.Add(-time.Minute)
+	}
+
+	if template.NotAfter.IsZero() {
+		template.NotAfter = now.Add(time.Hour)
+	}
+
+	if template.KeyUsage == 0 {
+		template.KeyUsage = x509.KeyUsageDigitalSignature
+	}
+
 	der, err := x509.CreateCertificate(rand.Reader, &template, a.certificate, key.Public(), a.key)
 	if err != nil {
 		t.Fatalf("create test identity certificate: %v", err)

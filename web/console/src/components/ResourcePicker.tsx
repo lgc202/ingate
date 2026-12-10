@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getResource } from '../api/resources';
 import { APIError, errorMessage } from '../api/client';
-import { useResourcePage } from '../api/useResource';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { resourceDetailQuery, resourceKey, resourcePageQuery } from '../api/resourceQueries';
 import {
   labels,
   title,
@@ -35,37 +36,22 @@ export function ResourcePicker({
 }) {
   const [search, setSearch] = useState('');
   const [pageNum, setPageNum] = useState(1);
-  const [revision, setRevision] = useState(0);
-  const [selected, setSelected] = useState<AnyResource>();
-  const result = useResourcePage(
-    namespace,
-    kind,
-    { pageNum, pageSize: 20, displayName: search },
-    revision,
+  const queryClient = useQueryClient();
+  const [created, setCreated] = useState<AnyResource>();
+  const result = useQuery(
+    resourcePageQuery(namespace, kind, { pageNum, pageSize: 20, displayName: search }),
   );
+  const detail = useQuery(resourceDetailQuery(namespace, kind, value));
+  // 刚创建的资源可先使用写入响应展示，等待查询投影同步。
+  const selected =
+    detail.data ??
+    (created?.name === value && created.namespace === namespace ? created : undefined);
   const lookup = useCallback((query: string) => {
     setSearch(query);
     setPageNum(1);
   }, []);
 
-  useEffect(() => {
-    // 刚创建的资源可先使用写入响应展示，避免等待异步查询投影时丢失名称。
-    setSelected((current) =>
-      current?.name === value && current.namespace === namespace ? current : undefined,
-    );
-    if (!value) return;
-    const controller = new AbortController();
-    getResource(namespace, kind, value, controller.signal)
-      .then((resource) => {
-        if (!controller.signal.aborted) setSelected(resource);
-      })
-      .catch(() => {
-        /* 保留缺失引用，交由资源状态报告，不能自动替换选择。 */
-      });
-    return () => controller.abort();
-  }, [namespace, kind, value, revision]);
-
-  const items = result.page?.items ?? [];
+  const items = result.data?.items ?? [];
   const option = (resource: AnyResource) => ({
     value: resource.name,
     label: title(resource),
@@ -83,30 +69,30 @@ export function ResourcePicker({
       required={required}
       options={items.map(option)}
       selected={selected?.name === value ? option(selected) : undefined}
-      loading={result.loading}
-      error={result.error === undefined ? undefined : errorMessage(result.error)}
+      loading={result.isFetching}
+      error={!result.isError ? undefined : errorMessage(result.error)}
       onSearch={lookup}
       onChange={onChange}
-      onRetry={() => setRevision((current) => current + 1)}
+      onRetry={() => void result.refetch()}
       createLabel={'新建' + labels[kind]}
       onCreate={
         onCreate
           ? () =>
               onCreate(kind, (resource) => {
-                setSelected(resource);
+                setCreated(resource);
                 setSearch('');
                 setPageNum(1);
-                setRevision((current) => current + 1);
+                void queryClient.invalidateQueries({ queryKey: resourceKey(namespace, kind) });
                 onChange(resource.name);
               })
           : undefined
       }
     >
-      {(pageNum > 1 || (result.page?.total ?? 0) > 20) && (
+      {(pageNum > 1 || (result.data?.total ?? 0) > 20) && (
         <div className="picker-pages">
           <button
             type="button"
-            disabled={result.loading || pageNum <= 1}
+            disabled={result.isFetching || pageNum <= 1}
             onClick={() => setPageNum((current) => current - 1)}
           >
             上一页
@@ -114,7 +100,7 @@ export function ResourcePicker({
           <span>第 {pageNum} 页</span>
           <button
             type="button"
-            disabled={result.loading || pageNum * 20 >= (result.page?.total ?? 0)}
+            disabled={result.isFetching || pageNum * 20 >= (result.data?.total ?? 0)}
             onClick={() => setPageNum((current) => current + 1)}
           >
             下一页

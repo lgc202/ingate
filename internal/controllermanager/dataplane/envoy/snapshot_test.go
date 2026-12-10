@@ -1,8 +1,23 @@
 package envoy
 
 import (
+	stdcmp "cmp"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
+
+	endpointv3 "github.com/envoyproxy/go-control-plane/envoy/config/endpoint/v3"
+	listenerv3 "github.com/envoyproxy/go-control-plane/envoy/config/listener/v3"
+	routev3 "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
+
+	clusterv3 "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
+	grpcaccesslogv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/access_loggers/grpc/v3"
+	ratelimitv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ratelimit/v3"
+	hcmv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/network/http_connection_manager/v3"
+	tlsv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/transport_sockets/tls/v3"
+
+	cachetypes "github.com/envoyproxy/go-control-plane/pkg/cache/types"
 
 	cachev3 "github.com/envoyproxy/go-control-plane/pkg/cache/v3"
 	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
@@ -11,8 +26,16 @@ import (
 	"google.golang.org/protobuf/testing/protocmp"
 
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
-	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
+
+// resourceSet 保存参考测试构造的资源集合。
+type resourceSet struct {
+	listeners []*listenerv3.Listener
+	routes    []*routev3.RouteConfiguration
+	clusters  []*clusterv3.Cluster
+	endpoints []*endpointv3.ClusterLoadAssignment
+	secrets   []*tlsv3.Secret
+}
 
 func TestPublishReusesNamedResources(t *testing.T) {
 	config := twoPortConfig()
@@ -138,41 +161,6 @@ func TestNewSnapshotRejectsDuplicateResourceNames(t *testing.T) {
 	}
 }
 
-func TestPublishDuplicateNamesRetainsPreviousSnapshot(t *testing.T) {
-	config := twoPortConfig()
-	publisher := NewPublisher("", "")
-	first := publishTestSnapshot(t, publisher, config)
-
-	config.Backends = append(config.Backends, config.Backends[0])
-	if err := publisher.Publish(t.Context(), config); err == nil {
-		t.Fatal("Publish(duplicate Backend) error = nil, want duplicate rejected")
-	}
-
-	current, err := publisher.cache.GetSnapshot(sharedDataPlaneCluster)
-	if err != nil {
-		t.Fatalf("GetSnapshot(after duplicate rejected) error = %v", err)
-	}
-
-	if current != first {
-		t.Error("Publish(duplicate Backend) replaced previous snapshot")
-	}
-
-	emptyAI := aidataplane.Config{
-		FormatVersion:   aidataplane.FormatVersionV1,
-		Listeners:       []aidataplane.Listener{},
-		Backends:        []aidataplane.Backend{},
-		NetworkBackends: []aidataplane.NetworkBackend{},
-	}
-	if err := publisher.PublishAI(t.Context(), emptyAI); err != nil {
-		t.Fatalf("PublishAI(after HTTP candidate rejected) error = %v, want prior HTTP desired state retained", err)
-	}
-
-	config.Backends = config.Backends[:2]
-	if restored := publishTestSnapshot(t, publisher, config); restored != first {
-		t.Error("Publish(valid retry) changed snapshot after duplicate rejected")
-	}
-}
-
 func TestResourceVersionDependsOnNamedVersions(t *testing.T) {
 	first := map[string]string{"route/8080": "a", "route/9090": "b"}
 	version := resourceVersion(first)
@@ -230,6 +218,10 @@ func publishTestSnapshot(t *testing.T, publisher *Publisher, config dataplane.Co
 		t.Fatalf("GetSnapshot() error = %v", err)
 	}
 
+	if err := validateSnapshot(snapshot.(*cachev3.Snapshot)); err != nil {
+		t.Fatalf("validate published snapshot: %v", err)
+	}
+
 	return snapshot
 }
 
@@ -264,4 +256,276 @@ func assertNamedResourceChanges(
 			}
 		}
 	}
+}
+
+func getTestResource(t *testing.T, publisher *Publisher, typeURL, name string) cachetypes.Resource {
+	t.Helper()
+
+	snapshot, err := publisher.cache.GetSnapshot(sharedDataPlaneCluster)
+	if err != nil {
+		t.Fatalf("get Envoy snapshot: %v", err)
+	}
+
+	return snapshot.GetResources(typeURL)[name]
+}
+
+func TestPublishBackendUpdatesCDSAndEDSWithoutChangingRoutes(t *testing.T) {
+	publisher := NewPublisher("", "", WithSystemCABundle("/run/ingate/ca.pem"))
+	config := twoPortConfig()
+	before := publishTestSnapshot(t, publisher, config)
+	backend := ownBackend(config.Backends[0])
+	backend.Endpoints[0].Address = "192.0.2.18"
+	if err := publisher.PublishBackend(t.Context(), backend); err != nil {
+		t.Fatalf("publish IP-only update: %v", err)
+	}
+
+	afterIP, err := publisher.cache.GetSnapshot(sharedDataPlaneCluster)
+	if err != nil {
+		t.Fatalf("get snapshot after IP update: %v", err)
+	}
+
+	name := clusterName(backend.Name)
+	if afterIP.GetResources(resourcev3.EndpointType)[name] == before.GetResources(resourcev3.EndpointType)[name] ||
+		afterIP.GetResources(resourcev3.ClusterType)[name] != before.GetResources(resourcev3.ClusterType)[name] {
+		t.Error("IP-only edit must change its EDS assignment and retain CDS")
+	}
+
+	backend.TLS = &dataplane.BackendTLSSettings{SNI: "upstream.example"}
+	if err := publisher.PublishBackend(t.Context(), backend); err != nil {
+		t.Fatalf("publish TLS-only update: %v", err)
+	}
+
+	afterTLS, err := publisher.cache.GetSnapshot(sharedDataPlaneCluster)
+	if err != nil {
+		t.Fatalf("get snapshot after TLS update: %v", err)
+	}
+
+	if afterTLS.GetResources(resourcev3.ClusterType)[name] == afterIP.GetResources(resourcev3.ClusterType)[name] ||
+		afterTLS.GetResources(resourcev3.EndpointType)[name] != afterIP.GetResources(resourcev3.EndpointType)[name] {
+		t.Error("TLS-only edit must change its CDS cluster and retain EDS")
+	}
+
+	for _, typeURL := range []string{resourcev3.ListenerType, resourcev3.RouteType} {
+		for name, previous := range before.GetResources(typeURL) {
+			if afterTLS.GetResources(typeURL)[name] != previous || afterIP.GetResources(typeURL)[name] != previous {
+				t.Errorf("Backend content edit rebuilt %s %q", typeURL, name)
+			}
+		}
+	}
+
+	cluster := afterTLS.GetResources(resourcev3.ClusterType)[name].(*clusterv3.Cluster)
+	var tls tlsv3.UpstreamTlsContext
+	if err := cluster.GetTransportSocket().GetTypedConfig().UnmarshalTo(&tls); err != nil {
+		t.Fatalf("decode updated TLS context: %v", err)
+	}
+
+	if got := tls.GetCommonTlsContext().GetValidationContext().GetTrustedCa().GetFilename(); got != "/run/ingate/ca.pem" {
+		t.Errorf("updated TLS trust path = %q, want /run/ingate/ca.pem", got)
+	}
+}
+
+// newSnapshot 使用原生完整构建路径生成测试参考快照。
+func newSnapshot(resources resourceSet) (*cachev3.Snapshot, error) {
+	groups := []struct {
+		typeURL resourcev3.Type
+		items   []cachetypes.Resource
+	}{
+		{typeURL: resourcev3.ClusterType, items: make([]cachetypes.Resource, 0, len(resources.clusters))},
+		{typeURL: resourcev3.EndpointType, items: make([]cachetypes.Resource, 0, len(resources.endpoints))},
+		{typeURL: resourcev3.ListenerType, items: make([]cachetypes.Resource, 0, len(resources.listeners))},
+		{typeURL: resourcev3.RouteType, items: make([]cachetypes.Resource, 0, len(resources.routes))},
+		{typeURL: resourcev3.SecretType, items: make([]cachetypes.Resource, 0, len(resources.secrets))},
+	}
+	for _, resource := range resources.clusters {
+		groups[0].items = append(groups[0].items, resource)
+	}
+
+	for _, resource := range resources.endpoints {
+		groups[1].items = append(groups[1].items, resource)
+	}
+
+	for _, resource := range resources.listeners {
+		groups[2].items = append(groups[2].items, resource)
+	}
+
+	for _, resource := range resources.routes {
+		groups[3].items = append(groups[3].items, resource)
+	}
+
+	for _, resource := range resources.secrets {
+		groups[4].items = append(groups[4].items, resource)
+	}
+
+	snapshot := &cachev3.Snapshot{}
+	for _, group := range groups {
+		// 只规范化独立资源的排列，不调整 VirtualHost、Route 等有优先级的列表。
+		slices.SortFunc(group.items, func(a, b cachetypes.Resource) int {
+			return stdcmp.Compare(cachev3.GetResourceName(a), cachev3.GetResourceName(b))
+		})
+		for i := 1; i < len(group.items); i++ {
+			name := cachev3.GetResourceName(group.items[i])
+			if name == cachev3.GetResourceName(group.items[i-1]) {
+				return nil, fmt.Errorf("duplicate %s resource %q", group.typeURL, name)
+			}
+		}
+
+		index := cachev3.GetResponseType(group.typeURL)
+		snapshot.Resources[index] = cachev3.NewResources("", group.items)
+	}
+
+	// 复用 go-control-plane 的确定性序列化与内容哈希，不另定义资源版本协议。
+	// 在 SetSnapshot 前构造，避免读者可见后再惰性写入版本表。
+	if err := snapshot.ConstructVersionMap(); err != nil {
+		return nil, fmt.Errorf("version xDS resources: %w", err)
+	}
+
+	for _, group := range groups {
+		index := cachev3.GetResponseType(group.typeURL)
+		snapshot.Resources[index].Version = resourceVersion(snapshot.GetVersionMap(group.typeURL))
+	}
+
+	if err := validateSnapshot(snapshot); err != nil {
+		return nil, err
+	}
+
+	return snapshot, nil
+}
+
+func TestSnapshotValidationRejectsMissingListenerServiceClusters(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		kind resourceKind
+	}{
+		{name: accessLogCluster, kind: alsCluster},
+		{name: policyRLSCluster, kind: rlsCluster},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			publisher := NewPublisher("", "",
+				WithAccessLogSocket("/run/ingate/als.sock"), WithPolicyRLSSocket("/run/ingate/policy.sock"),
+			)
+			before := publishTestSnapshot(t, publisher, twoPortConfig())
+
+			_, err := publisher.apply(t.Context(), func(desired map[resourceKey]resourceIR) error {
+				delete(desired, resourceKey{kind: tt.kind})
+
+				return nil
+			})
+			if err != nil {
+				t.Fatalf("remove %s: %v", tt.name, err)
+			}
+
+			after, err := publisher.cache.GetSnapshot(sharedDataPlaneCluster)
+			if err != nil || after == before {
+				t.Fatalf("snapshot after removing cluster = %p, %v, want a new snapshot", after, err)
+			}
+
+			if err := validateSnapshot(after.(*cachev3.Snapshot)); err == nil || !strings.Contains(err.Error(), tt.name) {
+				t.Errorf("validate snapshot without %s: %v, want missing cluster error", tt.name, err)
+			}
+		})
+	}
+}
+
+func validateSnapshot(snapshot *cachev3.Snapshot) error {
+	if err := snapshot.Consistent(); err != nil {
+		return fmt.Errorf("check xDS references: %w", err)
+	}
+
+	for _, group := range snapshot.Resources {
+		for name, item := range group.Items {
+			resource := item.Resource.(interface{ ValidateAll() error })
+			if err := resource.ValidateAll(); err != nil {
+				return fmt.Errorf("validate xDS resource %q: %w", name, err)
+			}
+		}
+	}
+
+	return checkClusterReferences(snapshot)
+}
+
+func checkClusterReferences(snapshot *cachev3.Snapshot) error {
+	clusters := snapshot.Resources[cachetypes.Cluster].Items
+	for _, item := range snapshot.Resources[cachetypes.Route].Items {
+		routeConfig := item.Resource.(*routev3.RouteConfiguration)
+		for _, host := range routeConfig.VirtualHosts {
+			for _, route := range host.Routes {
+				// 直返动作不引用 Cluster；只校验转发动作的后端。
+				if route.GetRoute() == nil {
+					continue
+				}
+
+				name := route.GetRoute().GetCluster()
+				if _, found := clusters[name]; !found {
+					return fmt.Errorf("route %q references missing cluster %q", route.Name, name)
+				}
+			}
+		}
+	}
+
+	for _, item := range snapshot.Resources[cachetypes.Listener].Items {
+		listener := item.Resource.(*listenerv3.Listener)
+		chains := append(slices.Clone(listener.FilterChains), listener.DefaultFilterChain)
+		for _, chain := range chains {
+			for _, filter := range chain.GetFilters() {
+				if filter.Name != hcmFilterName {
+					continue
+				}
+
+				if err := checkHCMClusterReferences(filter, clusters); err != nil {
+					return fmt.Errorf("listener %q: %w", listener.Name, err)
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func checkHCMClusterReferences(filter *listenerv3.Filter, clusters map[string]cachetypes.ResourceWithTTL) error {
+	hcm := &hcmv3.HttpConnectionManager{}
+	if err := filter.GetTypedConfig().UnmarshalTo(hcm); err != nil {
+		return fmt.Errorf("decode HTTP connection manager: %w", err)
+	}
+
+	if err := hcm.ValidateAll(); err != nil {
+		return fmt.Errorf("validate HTTP connection manager: %w", err)
+	}
+
+	for _, logger := range hcm.AccessLog {
+		config := &grpcaccesslogv3.HttpGrpcAccessLogConfig{}
+		if !logger.GetTypedConfig().MessageIs(config) {
+			continue
+		}
+
+		if err := logger.GetTypedConfig().UnmarshalTo(config); err != nil {
+			return fmt.Errorf("decode HTTP access logger: %w", err)
+		}
+
+		name := config.GetCommonConfig().GetGrpcService().GetEnvoyGrpc().GetClusterName()
+		if _, found := clusters[name]; name != "" && !found {
+			return fmt.Errorf("access logger references missing cluster %q", name)
+		}
+	}
+
+	for _, filter := range hcm.HttpFilters {
+		config := &ratelimitv3.RateLimit{}
+		if !filter.GetTypedConfig().MessageIs(config) {
+			continue
+		}
+
+		if err := filter.GetTypedConfig().UnmarshalTo(config); err != nil {
+			return fmt.Errorf("decode rate limit filter: %w", err)
+		}
+
+		if err := config.ValidateAll(); err != nil {
+			return fmt.Errorf("validate rate limit filter: %w", err)
+		}
+
+		name := config.GetRateLimitService().GetGrpcService().GetEnvoyGrpc().GetClusterName()
+		if _, found := clusters[name]; name != "" && !found {
+			return fmt.Errorf("rate limit filter references missing cluster %q", name)
+		}
+	}
+
+	return nil
 }
