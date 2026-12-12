@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -27,20 +26,17 @@ type ResourceListParams struct {
 	DisplayName string
 }
 
-// GatewayInfo 保存管理查询及创建、更新响应所需的网关信息，不表示完整的 Kubernetes 资源。
-type GatewayInfo struct {
-	Namespace   string
-	Name        string
-	DisplayName string
-	Listeners   []gatewayv1alpha1.Listener
-	CreateTime  time.Time
-	Version     string
-}
+// WithDefaultPagination supplies the API default page when the caller omits it.
+func (p ResourceListParams) WithDefaultPagination() ResourceListParams {
+	if p.PageSize == 0 {
+		p.PageSize = 50
+	}
 
-// GatewayPage 保存一页产品查询视图及应用相同筛选条件的总数。
-type GatewayPage struct {
-	Items      []GatewayInfo
-	TotalCount int64
+	if p.PageNum == 0 {
+		p.PageNum = 1
+	}
+
+	return p
 }
 
 // NewGateway 创建 Gateway Repository。
@@ -51,11 +47,15 @@ func NewGateway(client gatewayclient.GatewaysGetter, store *mysql.Store) *Gatewa
 // Create 创建 Gateway，并返回 API Server 保存后的业务状态。
 func (r *Gateway) Create(
 	ctx context.Context,
-	gateway *gatewayv1alpha1.Gateway,
-) (GatewayInfo, error) {
-	created, err := r.client.Gateways(gateway.Namespace).Create(ctx, gateway.DeepCopy(), metav1.CreateOptions{})
+	namespace, name string,
+	spec gatewayv1alpha1.GatewaySpec,
+) (Resource[gatewayv1alpha1.GatewaySpec], error) {
+	created, err := r.client.Gateways(namespace).Create(ctx, &gatewayv1alpha1.Gateway{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
+		Spec:       *spec.DeepCopy(),
+	}, metav1.CreateOptions{})
 	if err != nil {
-		return GatewayInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.GatewaySpec]{}, translateResourceError(err)
 	}
 
 	return gatewayFromAPI(created), nil
@@ -65,14 +65,14 @@ func (r *Gateway) Create(
 func (r *Gateway) Get(
 	ctx context.Context,
 	namespace, name string,
-) (GatewayInfo, error) {
+) (Resource[gatewayv1alpha1.GatewaySpec], error) {
 	gateway, err := r.store.GetGateway(ctx, namespace, name)
 	if err != nil {
 		if errors.Is(err, mysql.ErrNotFound) {
-			return GatewayInfo{}, fmt.Errorf("%w: %w", ErrNotFound, err)
+			return Resource[gatewayv1alpha1.GatewaySpec]{}, fmt.Errorf("%w: %w", ErrNotFound, err)
 		}
 
-		return GatewayInfo{}, err
+		return Resource[gatewayv1alpha1.GatewaySpec]{}, err
 	}
 
 	return gatewayFromMySQL(gateway), nil
@@ -82,7 +82,7 @@ func (r *Gateway) Get(
 func (r *Gateway) List(
 	ctx context.Context,
 	params ResourceListParams,
-) (GatewayPage, error) {
+) (Page[Resource[gatewayv1alpha1.GatewaySpec]], error) {
 	result, err := r.store.ListGateways(ctx, mysql.ResourceListParams{
 		Namespace:   params.Namespace,
 		PageSize:    params.PageSize,
@@ -90,35 +90,36 @@ func (r *Gateway) List(
 		DisplayName: params.DisplayName,
 	})
 	if err != nil {
-		return GatewayPage{}, err
+		return Page[Resource[gatewayv1alpha1.GatewaySpec]]{}, err
 	}
 
-	gateways := make([]GatewayInfo, len(result.Items))
+	gateways := make([]Resource[gatewayv1alpha1.GatewaySpec], len(result.Items))
 	for i, gateway := range result.Items {
 		gateways[i] = gatewayFromMySQL(gateway)
 	}
 
-	return GatewayPage{Items: gateways, TotalCount: result.TotalCount}, nil
+	return Page[Resource[gatewayv1alpha1.GatewaySpec]]{Items: gateways, TotalCount: result.TotalCount}, nil
 }
 
 // Update 使用 API Server 当前对象核对版本，并替换 Gateway 的可编辑配置。
 func (r *Gateway) Update(
 	ctx context.Context,
-	gateway *gatewayv1alpha1.Gateway,
-) (GatewayInfo, error) {
-	current, err := r.client.Gateways(gateway.Namespace).Get(ctx, gateway.Name, metav1.GetOptions{})
+	namespace, name, version string,
+	spec gatewayv1alpha1.GatewaySpec,
+) (Resource[gatewayv1alpha1.GatewaySpec], error) {
+	current, err := r.client.Gateways(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return GatewayInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.GatewaySpec]{}, translateResourceError(err)
 	}
 
-	if current.ResourceVersion != gateway.ResourceVersion {
-		return GatewayInfo{}, ErrConflict
+	if current.ResourceVersion != version {
+		return Resource[gatewayv1alpha1.GatewaySpec]{}, ErrConflict
 	}
 
-	current.Spec = gateway.DeepCopy().Spec
-	updated, err := r.client.Gateways(gateway.Namespace).Update(ctx, current, metav1.UpdateOptions{})
+	current.Spec = *spec.DeepCopy()
+	updated, err := r.client.Gateways(namespace).Update(ctx, current, metav1.UpdateOptions{})
 	if err != nil {
-		return GatewayInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.GatewaySpec]{}, translateResourceError(err)
 	}
 
 	return gatewayFromAPI(updated), nil
@@ -129,20 +130,13 @@ func (r *Gateway) Delete(ctx context.Context, namespace, name string) error {
 	return translateResourceError(r.client.Gateways(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
 }
 
-func gatewayFromAPI(gateway *gatewayv1alpha1.Gateway) GatewayInfo {
+func gatewayFromAPI(gateway *gatewayv1alpha1.Gateway) Resource[gatewayv1alpha1.GatewaySpec] {
 	spec := gateway.DeepCopy().Spec
 
-	return GatewayInfo{
-		Namespace:   gateway.Namespace,
-		Name:        gateway.Name,
-		DisplayName: spec.DisplayName,
-		Listeners:   spec.Listeners,
-		CreateTime:  gateway.CreationTimestamp.Time,
-		Version:     gateway.ResourceVersion,
-	}
+	return Resource[gatewayv1alpha1.GatewaySpec]{Namespace: gateway.Namespace, Name: gateway.Name, Version: gateway.ResourceVersion, CreateTime: gateway.CreationTimestamp.Time, Spec: spec}
 }
 
-func gatewayFromMySQL(gateway mysql.Gateway) GatewayInfo {
+func gatewayFromMySQL(gateway mysql.Gateway) Resource[gatewayv1alpha1.GatewaySpec] {
 	listeners := make([]gatewayv1alpha1.Listener, len(gateway.Listeners))
 	for i, listener := range gateway.Listeners {
 		listeners[i] = gatewayv1alpha1.Listener{
@@ -158,12 +152,5 @@ func gatewayFromMySQL(gateway mysql.Gateway) GatewayInfo {
 		}
 	}
 
-	return GatewayInfo{
-		Namespace:   gateway.Namespace,
-		Name:        gateway.Name,
-		DisplayName: gateway.DisplayName,
-		Listeners:   listeners,
-		CreateTime:  gateway.CreatedAt,
-		Version:     gateway.Version,
-	}
+	return Resource[gatewayv1alpha1.GatewaySpec]{Namespace: gateway.Namespace, Name: gateway.Name, Version: gateway.Version, CreateTime: gateway.CreatedAt, Spec: gatewayv1alpha1.GatewaySpec{DisplayName: gateway.DisplayName, Listeners: listeners}}
 }

@@ -66,18 +66,13 @@ AI Proxy 从该入口当前生效的 ADS 配置读取列表，一次请求只使
 两处 Envoy 是同一个进程的不同职责。Go 先按原始 coding 选路，再将上游正文中的 model 改为 code-v2，
 最终仍由 Envoy 选择端点。普通 HTTP 请求不进入此链。
 
-### Handler、Service 与能力包
+### 代理包结构
 
-[ModelProxyHandler](../../internal/aiproxy/handler/modelproxy.go) 使用 Kratos 原生 HTTP Context，
-通过 ctx.Middleware 执行请求链，随后有界读取正文、调用 Service、映射公开错误和写回响应。
-中间件派生 Context 继续传给 Service 和出站请求，不绕过入口链先读取正文。
+[model.Proxy](../../internal/aiproxy/model/proxy.go) 统一承担可信入口解析、有界读取、不可变快照捕获、
+模型选路与改写、固定出口转发、流式响应写回与访问日志记录；不依赖 Kratos 路由中间层，也不借 Context 传递可变状态。
 
-[modelproxy.Service](../../internal/aiproxy/service/modelproxy/service.go) 完整承担配置捕获、
-操作解析、目标选择、模型覆盖、上游请求构造和 Client.Do。它使用原生 HTTP Response
-交付流与 Body 所有权，不接收入站 Request/ResponseWriter，也不依赖 Kratos。
-
-endpointspec 只解析选路及当前操作限制；apischema/openai 只定义实际需要的协议字段，
-不能用于重编码完整请求。translator 用 RawMessage 保留扩展字段和数字精度：
+[model/openai.go](../../internal/aiproxy/model/openai.go) 解析选路及当前操作限制，
+定义实际需要的响应字段，并用 RawMessage 保留请求扩展字段和数字精度：
 无覆盖或相同覆盖返回原字节副本，实际覆盖只替换 model，但可能改变排版和转义形式。
 
 ## 首版 MCP：Streamable HTTP（2026-07-28）
@@ -97,7 +92,7 @@ Envoy 先匹配已注册的模型方法和路径，再匹配 MCP 精确路径。
 
 ### 信封与 Origin
 
-[mcpprotocol](../../internal/aiproxy/pkg/mcpprotocol/validate.go) 校验 JSON-RPC 信封，不解释工具参数：
+[mcp/protocol.go](../../internal/aiproxy/mcp/protocol.go) 校验 JSON-RPC 信封，不解释工具参数：
 
 - MCP-Protocol-Version 必须唯一且为所支持版本；请求中还须与 params._meta 的协议版本一致。
 - 请求的 Mcp-Method 与 method 一致；tools/call、prompts/get 的 name 及 resources/read 的 uri
@@ -113,9 +108,9 @@ Origin 缺失时放行；存在时必须是单一合法来源，并与 Envoy 匹
 公共 Listener 支持 HTTP 和 HTTPS。Envoy 按已匹配入口覆盖写入协议，由 AI Proxy 从受保护的 Unix 入口读取。
 同源判断比较协议、主机与规范化端口。客户端提供的 Forwarded/X-Forwarded-* 不参与判断。
 
-[Handler](../../internal/aiproxy/handler/mcpproxy.go) 负责 Origin、方法、有界读取与 JSON-RPC
-错误写回；[Service](../../internal/aiproxy/service/mcpproxy/service.go) 捕获一次配置、
-精确选路、验证受保护路由的调用方密钥和授权、校验信封并调用固定出口。未知参数 Header 可以透传，但移除逐跳 Header、
+[mcp.Proxy](../../internal/aiproxy/mcp/proxy.go) 负责 Origin、方法、有界读取、不可变快照捕获、精确选路、
+调用方鉴权与 JSON-RPC 错误写回；[mcp/catalog.go](../../internal/aiproxy/mcp/catalog.go) 与
+[mcp/forward.go](../../internal/aiproxy/mcp/forward.go) 分别负责工具目录聚合与 `tools/call` 固定出口转发。未知参数 Header 可以透传，但移除逐跳 Header、
 Authorization、Cookie、内部入口标记和 Envoy/Forwarded 控制字段。
 
 ### 控制台连接测试和工具试运行
@@ -141,7 +136,7 @@ AI Proxy 只在受保护 UDS 上使用这些值。标识用于定位入口，不
 模型与 MCP 精确入口排在该 Host 的普通 HTTP 路由之前。删除模型或 MCP 路由会撤销相应入口，
 其后请求可能重新匹配已有普通 HTTP 路由，不提供永久路径封禁。
 
-[envoyclient.New](../../internal/aiproxy/pkg/envoyclient/client.go) 返回原生 HTTP Client：
+[newEnvoyClient](../../internal/aiproxy/server.go) 返回原生 HTTP Client：
 只拨指定 UDS，不读取环境代理，不跟随重定向，不自动解压，不做 TCP 或提供商直连回退。
 Service 从已选目标构造请求，不采用客户端 URL、查询参数或 Host；模型只保留 Accept。
 选中目标后，按已捕获视图中的认证绑定注入提供商 Bearer 凭据，客户端密钥或 Cookie 不参与上游认证。
@@ -153,7 +148,7 @@ Go 写入绑定模型协议和网络身份的 target Header，Envoy 用精确 He
 
 ## 响应、取消与配置更新
 
-[响应写回](../../internal/aiproxy/handler/response.go) 接管并最终关闭上游 Body，
+[响应写回](../../internal/aiproxy/model/proxy.go)（以及 MCP 侧的 [mcp/forward.go](../../internal/aiproxy/mcp/forward.go)）接管并最终关闭上游 Body，
 复制状态与端到端 Header，移除逐跳字段，流式复制正文，读取到 EOF 后交付 Trailer。
 SSE 和未知长度响应先刷新响应头，再逐段刷新，不缓存完整流。
 

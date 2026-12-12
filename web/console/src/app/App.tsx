@@ -1,6 +1,6 @@
 import { Component, useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Login } from '../features/Login';
+import { Login } from '../features/auth/Login';
 import { StatePanel } from '../components/ui';
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
 import { Sidebar } from './Sidebar';

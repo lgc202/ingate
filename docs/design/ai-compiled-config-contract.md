@@ -77,7 +77,7 @@ payload 使用 oneof，必须且只能包含以下一种内容。
 ```
 
 rule_index 在这个示例中为零，按 ProtoJSON 缺省规则省略。完整字段约束以 protobuf 和
-[资源接收状态](../../internal/aiproxy/pkg/aiconfig/state.go)为准。
+[资源接收状态](../../internal/aiproxy/xds/client.go)为准。
 
 ## 匹配、引用和拒绝
 
@@ -125,7 +125,7 @@ Envoy 使用 SnapshotCache，AI Proxy 使用 LinearCache，MuxCache 按资源类
 重连携带 initial_resource_versions。SystemVersionInfo 仅作诊断，不代替逐资源接受状态。
 ADS 不提供 SotW 兼容入口，Envoy bootstrap 必须使用 DELTA_GRPC。
 
-[Loader](../../internal/aiproxy/pkg/aiconfig/loader.go) 由一个订阅循环持有写权限：
+[xds.Client](../../internal/aiproxy/xds/client.go) 由一个订阅循环持有写权限：
 
 1. 校验响应类型、nonce、外层与 payload 名称、版本及 protobuf 字段。
 2. 将更新和删除合并进候选表，检查引用，只重建旧、新引用影响的入口索引。
@@ -186,7 +186,7 @@ Node、资源名和内容哈希用于实例标识与版本对账。Secret 原文
 原生 Delta 订阅与重连，以及 Loader 拒绝坏批次和不可变视图交接。
 测试分别位于 [gateway](../../internal/controllermanager/controller/gateway/ai_resource_translation_test.go)、
 [xds](../../internal/controllermanager/dataplane/xds/ai_resources_test.go)和
-[aiconfig](../../internal/aiproxy/pkg/aiconfig/resources_test.go)。
+[xds](../../internal/aiproxy/xds/snapshot_test.go)。
 
 这些证据不替代真实 Envoy、API Server/etcd、数据库和跨进程部署验收。
 旧 ConfigMap 写入器、Informer Loader 与固定对象名已经移除，不保留兼容调用路径；

@@ -34,6 +34,16 @@ linters:
               desc: 业务层通过 Repository 资源门面访问存储
             - pkg: "github.com/lgc202/ingate/pkg/generated/clientset/"
               desc: 业务层通过 Repository 资源门面访问存储
+        handler-service-boundary:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/adminapi/handler/**"
+            - "${base-path}/internal/adminapi/middleware/**"
+            - "${base-path}/internal/adminapi/server/**"
+            - "!$test"
+          deny:
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/repository$"
+              desc: 协议层只能通过 Service 访问业务，不得直接依赖 Repository
         isolate-adminapi:
           list-mode: lax
           files:

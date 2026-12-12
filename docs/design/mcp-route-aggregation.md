@@ -126,13 +126,13 @@ message MCPTargetEndpoint {
 
 ## 三、AI Proxy 数据面运行时设计
 
-### 1. 配置索引与多凭据热更新（`internal/aiproxy/pkg/aiconfig/`）
+### 1. 配置索引与多凭据热更新（`internal/aiproxy/xds/`）
 
 - `resourceAuthenticationRefs(message)` 返回切片（去重），使 `byAuthentication` 能为一条 `MCPRoute` 登记其全部目标引用的所有 `Authentication` 资源。
   - 当其中任意一个 `Secret` 被轮转或删除时，只重建受影响入口视图；缺失凭据的那个 `MCPTarget` 自动标记为 `unavailable`（Fail-Closed），同路由其他目标保持在线。
 - `aiconfig.ResolveMCP` 返回 `MCPRouteView`（包含 `RouteName`、`ConsumerName`、`grant`、有序 `Targets []MCPTarget` 及 `byPrefix map[string]int` 索引）。
 
-### 2. 协议处理（`internal/aiproxy/pkg/mcpprotocol/` & `internal/aiproxy/service/mcpproxy/`）
+### 2. 协议处理（`internal/aiproxy/mcp/`）
 
 请求先完成路由准入检查。缺少有效 ConsumerKey 返回 401，有效密钥对应的调用方未获路由授权时返回 403。
 

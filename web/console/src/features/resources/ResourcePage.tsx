@@ -14,7 +14,7 @@ import {
   type ModelRoute,
 } from '../../domain/resources';
 import { Confirm } from '../../components/ui';
-import { ResourceEditor } from '../ResourceEditor';
+import { ResourceEditor } from './ResourceEditor';
 import { ResourceDetailDrawer, type RouteDetailTab } from '../detail/ResourceDetailDrawer';
 import { ResourceToolbar } from './ResourceToolbar';
 import { ResourceTable } from './ResourceTable';

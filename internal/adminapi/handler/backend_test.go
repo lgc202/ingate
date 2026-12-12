@@ -15,7 +15,7 @@ func TestBackendToProtoOrdersEndpointsWithoutMutatingInput(t *testing.T) {
 		{Address: "a.example.com", Port: 9090, Weight: 2},
 		{Address: "a.example.com", Port: 8080, Weight: 1},
 	}
-	backend := repository.BackendInfo{Endpoints: slices.Clone(endpoints)}
+	backend := repository.BackendInfo{Spec: gatewayv1alpha1.BackendSpec{Endpoints: slices.Clone(endpoints)}}
 
 	response := backendToProto(backend)
 	got := make([]gatewayv1alpha1.Endpoint, len(response.GetEndpoints()))
@@ -36,7 +36,7 @@ func TestBackendToProtoOrdersEndpointsWithoutMutatingInput(t *testing.T) {
 		t.Errorf("backendToProto() endpoints mismatch (-want +got):\n%s", diff)
 	}
 
-	if diff := cmp.Diff(endpoints, backend.Endpoints); diff != "" {
+	if diff := cmp.Diff(endpoints, backend.Spec.Endpoints); diff != "" {
 		t.Errorf("backendToProto() modified input (-want +got):\n%s", diff)
 	}
 }

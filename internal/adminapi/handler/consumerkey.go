@@ -10,7 +10,6 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	"github.com/lgc202/ingate/internal/adminapi/repository"
 	consumerkeyservice "github.com/lgc202/ingate/internal/adminapi/service/consumerkey"
 )
 
@@ -158,7 +157,7 @@ func timestampToTimePtr(ts *timestamppb.Timestamp) (*time.Time, error) {
 	return &value, nil
 }
 
-func consumerKeyToProto(key repository.ConsumerKeyInfo) *adminv1.ConsumerKey {
+func consumerKeyToProto(key consumerkeyservice.Info) *adminv1.ConsumerKey {
 	result := &adminv1.ConsumerKey{
 		Namespace:    key.Namespace,
 		Name:         key.Name,
@@ -179,15 +178,15 @@ func consumerKeyToProto(key repository.ConsumerKeyInfo) *adminv1.ConsumerKey {
 func toConsumerKeyError(err error) error {
 	switch {
 	case errors.Is(err, consumerkeyservice.ErrInvalidArgument):
-		return errno.ErrConsumerKeyInvalidArgument.WithCause(err)
+		return errno.ConsumerKey.InvalidArgument.WithCause(err)
 	case errors.Is(err, consumerkeyservice.ErrAlreadyExists):
-		return errno.ErrConsumerKeyAlreadyExists.WithCause(err)
+		return errno.ConsumerKey.AlreadyExists.WithCause(err)
 	case errors.Is(err, consumerkeyservice.ErrConsumerNotFound):
-		return errno.ErrConsumerNotFound.WithCause(err)
+		return errno.Consumer.NotFound.WithCause(err)
 	case errors.Is(err, consumerkeyservice.ErrNotFound):
-		return errno.ErrConsumerKeyNotFound.WithCause(err)
+		return errno.ConsumerKey.NotFound.WithCause(err)
 	case errors.Is(err, consumerkeyservice.ErrConflict):
-		return errno.ErrConsumerKeyConflict.WithCause(err)
+		return errno.ConsumerKey.Conflict.WithCause(err)
 	default:
 		return errno.Fallback(err)
 	}

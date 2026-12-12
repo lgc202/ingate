@@ -1,6 +1,7 @@
 package accesslog
 
 import (
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -15,12 +16,33 @@ const RateLimitMetadataNamespace = "ingate.ratelimit"
 // StartTimeHeader 由公网 Envoy 写入，供 AI Proxy 关联原始请求时间。
 const StartTimeHeader = "x-ingate-request-start-time"
 
+// RequestIdentity 关联公网 Envoy 访问日志与组件明细日志。
+type RequestIdentity struct {
+	ID        string
+	StartTime time.Time
+}
+
 var requestIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 var (
 	minQueryTime = time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)
 	maxQueryTime = time.Date(2299, 12, 31, 23, 59, 59, 999_000_000, time.UTC)
 )
+
+// ParseRequestIdentity 从入站 Header 解析规范请求 ID 与毫秒级起始时间。
+func ParseRequestIdentity(header http.Header) (RequestIdentity, bool) {
+	id := header.Get("X-Request-ID")
+	if !ValidRequestID(id) {
+		return RequestIdentity{}, false
+	}
+
+	start, err := time.Parse(time.RFC3339Nano, header.Get(StartTimeHeader))
+	if err != nil {
+		return RequestIdentity{}, false
+	}
+
+	return RequestIdentity{ID: id, StartTime: start.Truncate(time.Millisecond)}, true
+}
 
 // ValidRequestID 检查 Envoy 生成的规范 UUID 表示。
 func ValidRequestID(id string) bool {

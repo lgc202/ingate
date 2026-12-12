@@ -1,94 +1,76 @@
 # 0015：AI Proxy 应用分层与能力包布局
 
 - 状态：已接受，当前布局已实现。
-- 日期：2026-10-15；2026-10-20 按 Delta ADS 和完整请求链整理说明。
+- 日期：2026-10-15；2026-12-11 收敛为垂直协议内聚布局，移除不必要的中间胶水层。
 
 ## 背景与决定
 
-AI Proxy 是独立运行组件。服务启动、入站协议和完整用例属于应用层，
-配置消费、协议解析与适配属于组件私有能力；不能把一个请求拆成多个隐式 Context 交接阶段，
-也不为凑齐普通 CRUD 分层创建 Repository。
+AI Proxy 是独立的数据面代理组件。它不是 CRUD 管理系统，不需要为了凑齐经典 Web 分层而强拆 `server`/`handler`/`service`/`protocol`/`errno`/`pkg` 六层胶水包；否则一次请求要在多个包之间来回解包 `RequestParams`、借 `context.Context` 传递可变日志结构。
 
-当前目录如下。这里只列实际职责，不要求后续提供商复制同样数量的包：
+因此采用按协议与数据面职责垂直内聚的 4 子包布局：
 
 ```text
 internal/
 ├── aiproxy/
-│   ├── app.go               # Run、依赖装配与关闭顺序
-│   ├── config.go            # 启动配置读取、转换与校验
+│   ├── app.go               # Run、依赖装配与退出顺序
+│   ├── config.go            # 启动 YAML 读取与校验
+│   ├── server.go            # UDS HTTP 协议分流（model / mcp）与 Envoy 出口连接池
+│   ├── accesslog.go         # 模型与 MCP 访问日志异步批量上报（ALS）
 │   ├── conf/                # protobuf 启动契约及生成代码
-│   ├── server/              # 按可信 UDS 协议标记分流、路由注册、错误编码
-│   ├── handler/             # 有界读取、协议错误与响应流写回
-│   ├── errno/               # 本组件公开错误，不与管理端混用
-│   ├── service/
-│   │   ├── modelproxy/      # 两个模型创建操作的完整编排
-│   │   └── mcpproxy/        # 聚合工具目录、转发 MCP 工具调用
-│   └── pkg/
-│       ├── aiconfig/        # Delta ADS 订阅、批次应用、不可变查询视图
-│       ├── apischema/openai/ # 当前需要读取或返回的协议字段
-│       ├── endpointspec/    # 按操作解析请求，不选择后端
-│       ├── translator/      # OpenAI 同协议模型名覆盖
-│       ├── mcpprotocol/     # MCP JSON-RPC 信封与镜像 Header
-│       ├── proxyhttp/       # 双协议共用的逐跳 Header 过滤
-│       ├── envoyclient/     # 固定 Envoy UDS 的原生 HTTP Client
-│       └── configtest/      # 跨包测试使用的受控 ADS 资源源
-└── pkg/aidataplane/          # 控制面中间表示、目标绑定与校验
-api/aidataplane/v1/           # Controller 与 Proxy 共享的 protobuf 分发契约
+│   ├── xds/                 # Delta ADS 客户端与不可变运行态快照（Snapshot）
+│   │   ├── client.go        # mTLS 建连（握手热加载证书）、Delta ADS 订阅重连与增量应用
+│   │   ├── snapshot.go      # 不可变快照构建与只读查询（模型、MCP、调用方密钥与授权）
+│   │   └── xdstest/         # 跨包测试使用的内存 ADS 资源源
+│   ├── model/               # 垂直内聚的大模型代理
+│   │   ├── proxy.go         # HTTP 入口、鉴权选路、流式转发、OpenAI 错误响应与模型日志
+│   │   ├── openai.go        # OpenAI 请求校验、模型改写、模型列表与错误编码
+│   │   └── usage.go         # 非流式 JSON 与 SSE 流式 Token 用量提取
+│   └── mcp/                 # 垂直内聚的 MCP 代理
+│       ├── proxy.go         # HTTP 入口、同源校验、请求分派、JSON-RPC 错误与 MCP 日志
+│       ├── catalog.go       # 上游 tools/list 并发分页抓取与聚合（MCP Go SDK）
+│       ├── forward.go       # tools/call 零拷贝流式转发与 Header 清洗
+│       └── protocol.go      # MCP 2026-07-28 信封/镜像头校验与工具名改写
+├── pkg/aidataplane/         # 控制面中间表示、可信入口解析、目标绑定与校验
+└── pkg/accesslog/           # 公网请求标识解析与日志事件契约
+api/aidataplane/v1/          # Controller 与 Proxy 共享的 protobuf 分发契约
 ```
 
-aiconfig 的 Loader 和 Config 放在同一个包，因为它们共同拥有配置构建与只读交接的不变量。
-启动 conf 与动态配置不是一回事：前者启动时读取，后者由 ADS 更新；不把两者合成全局配置对象。
-configtest 只供测试组装，生产调用链不导入它。
+`xds` 的 `Client` 和 `Snapshot` 放在同一个包，因为它们共同拥有配置构建与只读交接的不变量。
+启动 `conf` 与动态快照不是一回事：前者启动时读取，后者由 Delta ADS 更新。
+`xds/xdstest` 只供测试组装，生产调用链不导入它。
 
 ## 调用方向
 
 ```text
-Server → Handler → modelproxy.Service / mcpproxy.Service
-                       ├─ aiconfig：捕获一次配置并查询
-                       ├─ endpointspec / mcpprotocol：解析校验
-                       ├─ translator：模型名适配
-                       └─ 原生 http.Client → Envoy UDS
+aiproxy.newHTTPServer（按 EntryProtocolHeader 分流）
+  ├─ model.Proxy
+  │    ├─ xds.Client.Snapshot() → Snapshot.ResolveModel / ListModels
+  │    ├─ openai 校验、模型改写、用量提取
+  │    └─ 原生 http.Client → Envoy UDS
+  └─ mcp.Proxy
+       ├─ xds.Client.Snapshot() → Snapshot.ResolveMCP
+       ├─ protocol 校验、同源校验、catalog 并发聚合、forward 清洗转发
+       └─ 原生 http.Client → Envoy UDS
 ```
 
-Service 完成请求解析、选路和出站访问，向 Handler 交付原生 HTTP Response。
-模型请求与 MCP 工具调用通过原生 HTTP Client 转发。MCP 工具目录使用 Go SDK 的
-Streamable HTTP 传输读取 JSON 或 SSE，共享原有 Envoy Unix 出口连接池。
-Handler 不持有转发器或选中后端，也不使用 Context 隐式交付目标；
-Context 只沿入口传递当前请求的可信 Listener/Host 与取消状态。
-
-能力包不依赖 conf、Server、Handler、Service 或 Controller。
-Controller 依赖共享编译表示和分发协议，不导入 Proxy 的 aiconfig。
-pkg 子目录表示组件所有权，不自动形成 Go 编译期访问限制，依赖方向仍需审查。
+`model` 与 `mcp` 互不依赖，也不反向依赖 `aiproxy` 根包；访问日志上报通过各自消费侧的最小 `AccessLogReporter` 接口注入。
+Controller 依赖共享编译表示和分发协议，不导入 AI Proxy 的 `xds` 或协议包。
 
 ## 生命周期与错误
 
-组合根构造原生 HTTP Client、Service、Handler 和 Kratos Server。
-Listener、Loader、Logger 由成功构造链保证有效，不增加逐层 nil 检查或虚假失败测试。
-外部路径、正文大小、启动字段与 ADS 批次在各自真实输入边界校验。
-
-Run 拥有日志、发现连接与入口监听器，Kratos 拥有 HTTP 生命周期。
-HTTP 有界排空后取消并等待 Loader，最后清理出站连接池与其他资源。
+组合根构造原生 Envoy UDS `http.Client`、`xds.Client`、`model.Proxy`、`mcp.Proxy` 和 Kratos HTTP Server。
+`Run` 拥有日志、发现连接、ALS 上报端与入口监听器，Kratos 拥有 HTTP 生命周期。
+HTTP 有界排空后取消并等待 `xds.Client`，再关闭出站连接池、ALS 上报端与发现连接。
 ADS 客户端在每次 TLS 握手时重新读取客户端证书和私钥。
-Handler 接管响应 Body 并关闭，不另建流框架。
 
-Service 返回稳定用例错误并保留原因，不打印同一错误。
-Handler 映射当前协议并消费需要记录的失败，Server 编码安全的公开结果。
-上游响应不经过本地错误编码，流开始后失败必须中断，不能追加 JSON。
-
-模型错误使用 OpenAI error envelope；MCP 使用 JSON-RPC 2.0。
-这些协议不能为统一 errno 而合并为同一种响应格式。
+`model` 与 `mcp` 内部业务路径全部返回标准 Go `error`，由各自顶层 `ServeHTTP` 单点写回协议错误并记录日志：
+- 模型错误使用 OpenAI error envelope；
+- MCP 使用 JSON-RPC 2.0；
+- 上游响应不经过本地错误编码，流开始后失败通过 `http.ErrAbortHandler` 中断并记录 `interrupted=true`，绝不在已开始的响应后追加 JSON。
 
 ## 采用理由与边界
 
-原有 ReverseProxy 与请求准备接口已删除。完整编排放入 Service 后，调用路径明确，
-不需要 Handler 同时持有用例和转发器，也不需要额外目标 Context。
-原生 HTTP Client 仍只连接固定 UDS，不因删除 ReverseProxy 而允许任意上游请求。
-
-增加其他提供商时按实际 schema 和转换需求扩展协议能力，不能只扩大枚举后假定请求已适配；
-不预建 Provider 注册表、空包、插件机制或转换矩阵。
-详见[运行契约](../design/ai-model-operations-and-deployment.md)。
-
-本页描述布局与所有权。具体协议、配置恢复和测试范围分别见
-[编译资源契约](../design/ai-compiled-config-contract.md)、
-[增量设计](../design/control-plane-incremental-design.md)和[审查记录](../refactoring-review.md)。
+相比早期 6 层横切结构，垂直内聚让每条协议链路从入站校验、快照查询、上游转发到访问日志全部收在同一个包内，去掉了中间 DTO 拷贝、Context 可变状态传递和跨包错误码映射。
+新增模型提供商协议时，按实际 schema 和转换需求在 `model/` 下增加对应协议文件或子包，不预建空注册表或抽象插件框架。
+详见[运行契约](../design/ai-model-operations-and-deployment.md)、[编译资源契约](../design/ai-compiled-config-contract.md)和[增量设计](../design/control-plane-incremental-design.md)。
 这些决定不代表真实 Envoy 或生产部署已经验收。

@@ -2,7 +2,7 @@ package handler
 
 import (
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
-	"github.com/lgc202/ingate/internal/adminapi/repository"
+	"github.com/lgc202/ingate/internal/adminapi/service/upstream"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -44,7 +44,7 @@ func upstreamSecurityPolicyToProto(policy *gatewayv1alpha1.UpstreamSecurityPolic
 	return result
 }
 
-func upstreamCredentialSummaryToProto(summary *repository.UpstreamCredentialSummary) *adminv1.UpstreamCredentialSummary {
+func upstreamCredentialSummaryToProto(summary *upstream.CredentialSummary) *adminv1.UpstreamCredentialSummary {
 	if summary == nil {
 		return nil
 	}

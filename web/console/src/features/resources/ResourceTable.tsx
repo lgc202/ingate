@@ -4,7 +4,7 @@ import { errorMessage } from '../../api/client';
 import { labels, type AnyResource, type Gateway, type Kind } from '../../domain/resources';
 import { StatePanel } from '../../components/ui';
 import { RowActions } from '../../components/RowActions';
-import { ResourceCells } from '../ResourceCells';
+import { ResourceCells } from './ResourceCells';
 import type { Page as ResourceList } from '../../api/resources';
 const columnsByKind: Record<Kind, string[]> = {
   gateways: ['名称', '监听端口', '域名', '挂载路由', '创建时间'],

@@ -1,50 +1,18 @@
 import { safeFormatDate } from './datetime';
 
-import type { AssertWire, WireContract } from '../api/wireContract';
-import type {
-  GatewayJson,
-  CreateGatewayRequestJson,
-  UpdateGatewayRequestJson,
-} from '../api/generated/admin/v1/gateway_pb';
-import type {
-  BackendJson,
-  CreateBackendRequestJson,
-  UpdateBackendRequestJson,
-} from '../api/generated/admin/v1/backend_pb';
-import type {
-  AIBackendJson,
-  CreateAIBackendRequestJson,
-  UpdateAIBackendRequestJson,
-} from '../api/generated/admin/v1/aibackend_pb';
-import type {
-  MCPBackendJson,
-  CreateMCPBackendRequestJson,
-  UpdateMCPBackendRequestJson,
-} from '../api/generated/admin/v1/mcpbackend_pb';
-import type {
-  HTTPRouteJson,
-  CreateHTTPRouteRequestJson,
-  UpdateHTTPRouteRequestJson,
-} from '../api/generated/admin/v1/httproute_pb';
-import type {
-  ModelRouteJson,
-  CreateModelRouteRequestJson,
-  UpdateModelRouteRequestJson,
-} from '../api/generated/admin/v1/modelroute_pb';
-import type {
-  MCPRouteJson,
-  CreateMCPRouteRequestJson,
-  UpdateMCPRouteRequestJson,
-} from '../api/generated/admin/v1/mcproute_pb';
+import type { AIBackendJson } from '../api/generated/admin/v1/aibackend_pb';
+import type { BackendJson } from '../api/generated/admin/v1/backend_pb';
+import type { GatewayJson } from '../api/generated/admin/v1/gateway_pb';
+import type { HTTPRouteJson } from '../api/generated/admin/v1/httproute_pb';
+import type { MCPBackendJson } from '../api/generated/admin/v1/mcpbackend_pb';
+import type { MCPRouteJson } from '../api/generated/admin/v1/mcproute_pb';
+import type { ModelRouteJson } from '../api/generated/admin/v1/modelroute_pb';
 
 // 对应 api/admin/v1 的 ProtoJSON 契约；版本、int64 和稳定名称不转为数字。
-export interface Resource {
-  name: string;
-  namespace: string;
-  displayName: string;
-  version: string;
-  createTime?: string;
-}
+export type Resource = Required<
+  Pick<GatewayJson, 'name' | 'namespace' | 'displayName' | 'version'>
+> &
+  Pick<GatewayJson, 'createTime'>;
 
 export interface Listener {
   name: string;
@@ -58,9 +26,10 @@ export function listenerProtocol(listener: Listener): 'HTTP' | 'HTTPS' {
   return listener.protocol === 'LISTENER_PROTOCOL_HTTPS' ? 'HTTPS' : 'HTTP';
 }
 
-export interface Gateway extends Resource {
-  listeners?: Listener[];
-}
+export type Gateway = Resource &
+  Omit<GatewayJson, keyof Resource | 'listeners'> & {
+    listeners?: Listener[];
+  };
 export interface Endpoint {
   address: string;
   port: number;
@@ -70,10 +39,11 @@ export interface BackendTLS {
   sni: string;
   wellKnownCaCertificates: 'System';
 }
-export interface Backend extends Resource {
-  endpoints?: Endpoint[];
-  tls?: BackendTLS | null;
-}
+export type Backend = Resource &
+  Omit<BackendJson, keyof Resource | 'endpoints' | 'tls'> & {
+    endpoints?: Endpoint[];
+    tls?: BackendTLS | null;
+  };
 export interface BackendRef {
   name: string;
 }
@@ -94,21 +64,19 @@ export interface UpstreamCredentialSummary {
   status?: 'RESOLVED' | 'INVALID_REF' | 'PENDING';
 }
 
-export interface AIBackend extends Resource {
-  backendRef?: BackendRef;
-  schema?: { name: 'OpenAI'; prefix?: string };
-  securityPolicy?: UpstreamSecurityPolicy | null;
-  backend?: Backend | null;
-  credentialSummary?: UpstreamCredentialSummary | null;
-}
+export type AIBackend = Resource &
+  Omit<AIBackendJson, keyof Resource | 'backend' | 'credentialSummary' | 'securityPolicy'> & {
+    securityPolicy?: UpstreamSecurityPolicy | null;
+    backend?: Backend | null;
+    credentialSummary?: UpstreamCredentialSummary | null;
+  };
 
-export interface MCPBackend extends Resource {
-  backendRef?: BackendRef;
-  path?: string;
-  securityPolicy?: UpstreamSecurityPolicy | null;
-  backend?: Backend | null;
-  credentialSummary?: UpstreamCredentialSummary | null;
-}
+export type MCPBackend = Resource &
+  Omit<MCPBackendJson, keyof Resource | 'backend' | 'credentialSummary' | 'securityPolicy'> & {
+    securityPolicy?: UpstreamSecurityPolicy | null;
+    backend?: Backend | null;
+    credentialSummary?: UpstreamCredentialSummary | null;
+  };
 
 export function formatUpstreamAuthHeader(policy?: UpstreamSecurityPolicy | null): string {
   if (!policy) return '';
@@ -157,11 +125,12 @@ export const rateLimitWindows: Record<RateLimitWindow, string> = {
   RATE_LIMIT_WINDOW_SECOND: '秒',
   RATE_LIMIT_WINDOW_MINUTE: '分钟',
 };
-export interface HTTPRoute extends Resource {
-  parentRefs?: ParentRef[];
-  rules?: HTTPRule[];
-  rateLimit?: HTTPRouteRateLimit | null;
-}
+export type HTTPRoute = Resource &
+  Omit<HTTPRouteJson, keyof Resource | 'parentRefs' | 'rules' | 'rateLimit'> & {
+    parentRefs?: ParentRef[];
+    rules?: HTTPRule[];
+    rateLimit?: HTTPRouteRateLimit | null;
+  };
 export interface ModelMatch {
   headers?: { name: string; type?: string; value: string }[];
 }
@@ -189,11 +158,12 @@ export interface ModelRouteAuthentication {
   grants?: ModelRouteGrant[];
 }
 
-export interface ModelRoute extends Resource {
-  parentRefs?: ParentRef[];
-  rules?: ModelRule[];
-  authentication?: ModelRouteAuthentication | null;
-}
+export type ModelRoute = Resource &
+  Omit<ModelRouteJson, keyof Resource | 'parentRefs' | 'rules' | 'authentication'> & {
+    parentRefs?: ParentRef[];
+    rules?: ModelRule[];
+    authentication?: ModelRouteAuthentication | null;
+  };
 
 export function isModelRouteAuthRequired(route?: {
   authentication?: ModelRouteAuthentication | null;
@@ -241,12 +211,12 @@ export interface MCPRouteAuthentication {
   grants?: MCPRouteGrant[];
 }
 
-export interface MCPRoute extends Resource {
-  parentRefs?: ParentRef[];
-  path?: string;
-  backendRefs?: MCPBackendReference[];
-  authentication?: MCPRouteAuthentication | null;
-}
+export type MCPRoute = Resource &
+  Omit<MCPRouteJson, keyof Resource | 'parentRefs' | 'backendRefs' | 'authentication'> & {
+    parentRefs?: ParentRef[];
+    backendRefs?: MCPBackendReference[];
+    authentication?: MCPRouteAuthentication | null;
+  };
 
 export function isMCPRouteAuthRequired(route: Pick<MCPRoute, 'authentication'>): boolean {
   return route.authentication?.mode === 'CLIENT_AUTH_MODE_REQUIRED';
@@ -283,16 +253,6 @@ export interface Resources {
   'model-routes': ModelRoute;
   'mcp-routes': MCPRoute;
 }
-export type ResourceWireContract = [
-  AssertWire<WireContract<Gateway, GatewayJson>>,
-  AssertWire<WireContract<Backend, BackendJson>>,
-  AssertWire<WireContract<AIBackend, AIBackendJson>>,
-  AssertWire<WireContract<MCPBackend, MCPBackendJson>>,
-  AssertWire<WireContract<HTTPRoute, HTTPRouteJson>>,
-  AssertWire<WireContract<ModelRoute, ModelRouteJson>>,
-  AssertWire<WireContract<MCPRoute, MCPRouteJson>>,
-];
-
 export type Kind = keyof Resources;
 export type AnyResource = Resources[Kind];
 export type RouteKind = 'http-routes' | 'model-routes' | 'mcp-routes';
@@ -301,25 +261,6 @@ export type UpstreamServiceKind = 'ai-backends' | 'mcp-backends';
 export type Spec<T extends Resource> = T extends Resource
   ? Omit<T, keyof Resource | 'backend' | 'credentialSummary'> & { displayName: string }
   : never;
-// Resource edits must account for every mutable field in both write requests.
-type WriteWireKeys<ResourceType extends Resource, Create, Update> =
-  WireContract<Spec<ResourceType> & { namespace: string }, Create> extends true
-    ? WireContract<
-        Spec<ResourceType> & { namespace: string; name: string; version: string },
-        Update
-      >
-    : false;
-
-export type ResourceWriteWireContract = [
-  AssertWire<WriteWireKeys<Gateway, CreateGatewayRequestJson, UpdateGatewayRequestJson>>,
-  AssertWire<WriteWireKeys<Backend, CreateBackendRequestJson, UpdateBackendRequestJson>>,
-  AssertWire<WriteWireKeys<AIBackend, CreateAIBackendRequestJson, UpdateAIBackendRequestJson>>,
-  AssertWire<WriteWireKeys<MCPBackend, CreateMCPBackendRequestJson, UpdateMCPBackendRequestJson>>,
-  AssertWire<WriteWireKeys<HTTPRoute, CreateHTTPRouteRequestJson, UpdateHTTPRouteRequestJson>>,
-  AssertWire<WriteWireKeys<ModelRoute, CreateModelRouteRequestJson, UpdateModelRouteRequestJson>>,
-  AssertWire<WriteWireKeys<MCPRoute, CreateMCPRouteRequestJson, UpdateMCPRouteRequestJson>>,
-];
-
 export type ResourceSpec = Spec<AnyResource>;
 
 export const labels: Record<Kind, string> = {

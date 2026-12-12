@@ -23,7 +23,7 @@ func TestGatewayCreate(t *testing.T) {
 	client := clientfake.NewSimpleClientset()
 	gateways := NewGateway(client.GatewayV1alpha1(), nil)
 
-	created, err := gateways.Create(context.Background(), &gatewayv1alpha1.Gateway{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "public-gateway"}})
+	created, err := gateways.Create(context.Background(), "team-a", "public-gateway", gatewayv1alpha1.GatewaySpec{})
 	if err != nil {
 		t.Fatalf("Gateway.Create(public-gateway) error = %v, want nil", err)
 	}
@@ -42,7 +42,7 @@ func TestGatewayCreateAlreadyExists(t *testing.T) {
 	})
 	gateways := NewGateway(client.GatewayV1alpha1(), nil)
 
-	_, err := gateways.Create(context.Background(), &gatewayv1alpha1.Gateway{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "public-gateway"}})
+	_, err := gateways.Create(context.Background(), "team-a", "public-gateway", gatewayv1alpha1.GatewaySpec{})
 	if !errors.Is(err, ErrAlreadyExists) {
 		t.Errorf("Gateway.Create(public-gateway) error = %v, want ErrAlreadyExists", err)
 	}
@@ -120,7 +120,7 @@ func TestGatewayReadsQueryModelAndUpdatesAPIServer(t *testing.T) {
 		t.Errorf("List = %d items, total %d, err %v, API actions %d; want 1, 1, nil, 0", len(page.Items), page.TotalCount, err, len(client.Actions()))
 	}
 
-	_, err = gateways.Update(ctx, &gatewayv1alpha1.Gateway{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "edge", ResourceVersion: "7"}})
+	_, err = gateways.Update(ctx, "team-a", "edge", "7", gatewayv1alpha1.GatewaySpec{})
 	if !errors.Is(err, ErrConflict) {
 		t.Errorf("Update with stale projected version error = %v, want ErrConflict", err)
 	}

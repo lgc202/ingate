@@ -2,14 +2,12 @@ package handler
 
 import (
 	"context"
-	"errors"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	"github.com/lgc202/ingate/internal/adminapi/repository"
-	httprouteservice "github.com/lgc202/ingate/internal/adminapi/service/httproute"
+	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -22,11 +20,11 @@ var (
 type HTTPRouteHandler struct {
 	adminv1.UnimplementedHTTPRouteServiceServer
 
-	service *httprouteservice.Service
+	service *resourcecrud.CRUD[gatewayv1alpha1.HTTPRouteSpec, resourcecrud.HTTPRouteListParams]
 }
 
 // NewHTTPRoute 创建 HTTP 路由协议入口，复用注入的业务服务。
-func NewHTTPRoute(service *httprouteservice.Service) *HTTPRouteHandler {
+func NewHTTPRoute(service *resourcecrud.CRUD[gatewayv1alpha1.HTTPRouteSpec, resourcecrud.HTTPRouteListParams]) *HTTPRouteHandler {
 	return &HTTPRouteHandler{service: service}
 }
 
@@ -35,15 +33,14 @@ func (h *HTTPRouteHandler) CreateHTTPRoute(
 	ctx context.Context,
 	req *adminv1.CreateHTTPRouteRequest,
 ) (*adminv1.CreateHTTPRouteReply, error) {
-	created, err := h.service.Create(ctx, httprouteservice.CreateParams{
-		Namespace:   req.GetNamespace(),
+	created, err := h.service.Create(ctx, req.GetNamespace(), gatewayv1alpha1.HTTPRouteSpec{
 		DisplayName: req.GetDisplayName(),
 		ParentRefs:  parentRefsFromProto(req.GetParentRefs()),
 		Rules:       httpRouteRulesFromProto(req.GetRules()),
 		RateLimit:   httpRouteRateLimitFromProto(req.GetRateLimit()),
 	})
 	if err != nil {
-		return nil, toHTTPRouteError(err)
+		return nil, errno.HTTPRoute.From(err)
 	}
 
 	return &adminv1.CreateHTTPRouteReply{Route: httpRouteToProto(created)}, nil
@@ -56,7 +53,7 @@ func (h *HTTPRouteHandler) GetHTTPRoute(
 ) (*adminv1.GetHTTPRouteReply, error) {
 	route, err := h.service.Get(ctx, req.GetNamespace(), req.GetName())
 	if err != nil {
-		return nil, toHTTPRouteError(err)
+		return nil, errno.HTTPRoute.From(err)
 	}
 
 	return &adminv1.GetHTTPRouteReply{Route: httpRouteToProto(route)}, nil
@@ -67,7 +64,7 @@ func (h *HTTPRouteHandler) ListHTTPRoutes(
 	ctx context.Context,
 	req *adminv1.ListHTTPRoutesRequest,
 ) (*adminv1.ListHTTPRoutesReply, error) {
-	page, err := h.service.List(ctx, httprouteservice.ListParams{
+	page, err := h.service.List(ctx, resourcecrud.HTTPRouteListParams{
 		Namespace:   req.GetNamespace(),
 		PageSize:    req.GetPageSize(),
 		PageNum:     req.GetPageNum(),
@@ -76,7 +73,7 @@ func (h *HTTPRouteHandler) ListHTTPRoutes(
 		BackendName: req.GetBackendName(),
 	})
 	if err != nil {
-		return nil, toHTTPRouteError(err)
+		return nil, errno.HTTPRoute.From(err)
 	}
 
 	routes := make([]*adminv1.HTTPRoute, len(page.Items))
@@ -92,17 +89,14 @@ func (h *HTTPRouteHandler) UpdateHTTPRoute(
 	ctx context.Context,
 	req *adminv1.UpdateHTTPRouteRequest,
 ) (*adminv1.UpdateHTTPRouteReply, error) {
-	updated, err := h.service.Update(ctx, httprouteservice.UpdateParams{
-		Namespace:   req.GetNamespace(),
+	updated, err := h.service.Update(ctx, req.GetNamespace(), req.GetName(), req.GetVersion(), gatewayv1alpha1.HTTPRouteSpec{
 		DisplayName: req.GetDisplayName(),
-		Name:        req.GetName(),
-		Version:     req.GetVersion(),
 		ParentRefs:  parentRefsFromProto(req.GetParentRefs()),
 		Rules:       httpRouteRulesFromProto(req.GetRules()),
 		RateLimit:   httpRouteRateLimitFromProto(req.GetRateLimit()),
 	})
 	if err != nil {
-		return nil, toHTTPRouteError(err)
+		return nil, errno.HTTPRoute.From(err)
 	}
 
 	return &adminv1.UpdateHTTPRouteReply{Route: httpRouteToProto(updated)}, nil
@@ -114,7 +108,7 @@ func (h *HTTPRouteHandler) DeleteHTTPRoute(
 	req *adminv1.DeleteHTTPRouteRequest,
 ) (*adminv1.DeleteHTTPRouteReply, error) {
 	if err := h.service.Delete(ctx, req.GetNamespace(), req.GetName()); err != nil {
-		return nil, toHTTPRouteError(err)
+		return nil, errno.HTTPRoute.From(err)
 	}
 
 	return &adminv1.DeleteHTTPRouteReply{}, nil
@@ -161,21 +155,21 @@ func httpRoutePathTypeFromProto(pathType adminv1.PathMatchType) gatewayv1alpha1.
 	}
 }
 
-func httpRouteToProto(route repository.HTTPRouteInfo) *adminv1.HTTPRoute {
+func httpRouteToProto(route resourcecrud.Resource[gatewayv1alpha1.HTTPRouteSpec]) *adminv1.HTTPRoute {
 	result := &adminv1.HTTPRoute{
 		Namespace:   route.Namespace,
 		Name:        route.Name,
-		DisplayName: route.DisplayName,
+		DisplayName: route.Spec.DisplayName,
 		CreateTime:  timestamppb.New(route.CreateTime),
 		Version:     route.Version,
-		RateLimit:   httpRouteRateLimitToProto(route.RateLimit),
+		RateLimit:   httpRouteRateLimitToProto(route.Spec.RateLimit),
 	}
 
-	for _, ref := range route.ParentRefs {
+	for _, ref := range route.Spec.ParentRefs {
 		result.ParentRefs = append(result.ParentRefs, &adminv1.ParentReference{Name: ref.Name, SectionName: ref.SectionName})
 	}
 
-	for _, rule := range route.Rules {
+	for _, rule := range route.Spec.Rules {
 		target := &adminv1.HTTPRouteRule{Name: rule.Name}
 		for _, match := range rule.Matches {
 			var path *adminv1.PathMatch
@@ -204,20 +198,5 @@ func httpRoutePathTypeToProto(pathType gatewayv1alpha1.PathMatchType) adminv1.Pa
 		return adminv1.PathMatchType_PATH_MATCH_TYPE_PREFIX
 	default:
 		return adminv1.PathMatchType_PATH_MATCH_TYPE_UNSPECIFIED
-	}
-}
-
-func toHTTPRouteError(err error) error {
-	switch {
-	case errors.Is(err, httprouteservice.ErrInvalidArgument):
-		return errno.ErrHTTPRouteInvalidArgument.WithCause(err)
-	case errors.Is(err, httprouteservice.ErrAlreadyExists):
-		return errno.ErrHTTPRouteAlreadyExists.WithCause(err)
-	case errors.Is(err, httprouteservice.ErrNotFound):
-		return errno.ErrHTTPRouteNotFound.WithCause(err)
-	case errors.Is(err, httprouteservice.ErrConflict):
-		return errno.ErrHTTPRouteConflict.WithCause(err)
-	default:
-		return errno.Fallback(err)
 	}
 }

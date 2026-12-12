@@ -8,8 +8,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 // MaxPathLength 限制代理路径的字符数。
@@ -63,7 +61,7 @@ func Validate(c Config) error {
 		}
 
 		if tls := backend.TLS; tls != nil {
-			if _, err := netip.ParseAddr(tls.SNI); err == nil || len(validation.IsDNS1123Subdomain(tls.SNI)) != 0 {
+			if _, err := netip.ParseAddr(tls.SNI); err == nil || !isDNS1123Subdomain(tls.SNI) {
 				return fmt.Errorf("networkBackends[%d].tls.sni must be a DNS hostname without wildcard, port or IP address", i)
 			}
 
@@ -135,8 +133,8 @@ func validateEndpoints(endpoints []Endpoint) error {
 		case err == nil:
 			address = addr.String()
 		default:
-			if messages := validation.IsDNS1123Subdomain(address); len(messages) != 0 {
-				return fmt.Errorf("endpoints[%d].address: %s", i, strings.Join(messages, "; "))
+			if !isDNS1123Subdomain(address) {
+				return fmt.Errorf("endpoints[%d].address must be a DNS hostname", i)
 			}
 		}
 
@@ -175,8 +173,8 @@ func validateHosts(hosts []Host, backendNames, networkNames map[string]bool) err
 				return fmt.Errorf("hosts[%d].hostname must be a DNS hostname", i)
 			}
 
-			if messages := validation.IsDNS1123Subdomain(*host.Hostname); len(messages) != 0 {
-				return fmt.Errorf("hosts[%d].hostname: %s", i, strings.Join(messages, "; "))
+			if !isDNS1123Subdomain(*host.Hostname) {
+				return fmt.Errorf("hosts[%d].hostname must be a DNS hostname", i)
 			}
 		}
 
@@ -267,4 +265,34 @@ func validateMCPRoutes(routes []MCPRoute, networkNames map[string]bool) error {
 	}
 
 	return nil
+}
+
+func isDNS1123Subdomain(value string) bool {
+	if len(value) == 0 || len(value) > 253 {
+		return false
+	}
+
+	labelStart := 0
+	for i := 0; i <= len(value); i++ {
+		if i < len(value) && value[i] != '.' {
+			continue
+		}
+
+		label := value[labelStart:i]
+		if len(label) == 0 || len(label) > 63 {
+			return false
+		}
+
+		for j := 0; j < len(label); j++ {
+			c := label[j]
+			alphanumeric := c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
+			if !alphanumeric && c != '-' || (j == 0 || j == len(label)-1) && !alphanumeric {
+				return false
+			}
+		}
+
+		labelStart = i + 1
+	}
+
+	return true
 }

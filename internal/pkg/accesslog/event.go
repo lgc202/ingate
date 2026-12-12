@@ -5,8 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"k8s.io/apimachinery/pkg/util/validation"
-
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
 )
 
@@ -52,7 +50,7 @@ func EventType(event *alsv1.AccessEvent) string {
 
 // ValidateEvent 检查各类日志共享的身份和时间契约。
 func ValidateEvent(event *alsv1.AccessEvent) error {
-	if !ValidRequestID(event.GetRequestId()) || len(validation.IsDNS1123Label(event.GetNamespace())) != 0 {
+	if !ValidRequestID(event.GetRequestId()) || !isDNS1123Label(event.GetNamespace()) {
 		return errors.New("invalid event identity")
 	}
 
@@ -75,4 +73,20 @@ func ValidateEvent(event *alsv1.AccessEvent) error {
 	}
 
 	return nil
+}
+
+func isDNS1123Label(value string) bool {
+	if len(value) == 0 || len(value) > 63 {
+		return false
+	}
+
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		alphanumeric := c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
+		if !alphanumeric && c != '-' || (i == 0 || i == len(value)-1) && !alphanumeric {
+			return false
+		}
+	}
+
+	return true
 }

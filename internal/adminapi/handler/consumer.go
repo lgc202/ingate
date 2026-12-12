@@ -2,22 +2,19 @@ package handler
 
 import (
 	"context"
-	"errors"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	"github.com/lgc202/ingate/internal/adminapi/repository"
-	consumerservice "github.com/lgc202/ingate/internal/adminapi/service/consumer"
+	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
+	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
-
-const defaultConsumerPageSize = 50
 
 // ConsumerHandler 适配下游调用方的 HTTP/gRPC 管理协议。
 type ConsumerHandler struct {
 	adminv1.UnimplementedConsumerServiceServer
-	service *consumerservice.Service
+	service *resourcecrud.CRUD[gatewayv1alpha1.ConsumerSpec, resourcecrud.ConsumerListParams]
 }
 
 var (
@@ -26,7 +23,7 @@ var (
 )
 
 // NewConsumer 创建调用方协议入口。
-func NewConsumer(service *consumerservice.Service) *ConsumerHandler {
+func NewConsumer(service *resourcecrud.CRUD[gatewayv1alpha1.ConsumerSpec, resourcecrud.ConsumerListParams]) *ConsumerHandler {
 	return &ConsumerHandler{service: service}
 }
 
@@ -35,12 +32,11 @@ func (h *ConsumerHandler) CreateConsumer(
 	ctx context.Context,
 	req *adminv1.CreateConsumerRequest,
 ) (*adminv1.CreateConsumerReply, error) {
-	created, err := h.service.Create(ctx, consumerservice.CreateParams{
-		Namespace:   req.GetNamespace(),
+	created, err := h.service.Create(ctx, req.GetNamespace(), gatewayv1alpha1.ConsumerSpec{
 		DisplayName: req.GetDisplayName(),
 	})
 	if err != nil {
-		return nil, toConsumerError(err)
+		return nil, errno.Consumer.From(err)
 	}
 
 	return &adminv1.CreateConsumerReply{
@@ -55,7 +51,7 @@ func (h *ConsumerHandler) GetConsumer(
 ) (*adminv1.GetConsumerReply, error) {
 	consumer, err := h.service.Get(ctx, req.GetNamespace(), req.GetName())
 	if err != nil {
-		return nil, toConsumerError(err)
+		return nil, errno.Consumer.From(err)
 	}
 
 	return &adminv1.GetConsumerReply{Consumer: consumerToProto(consumer)}, nil
@@ -66,18 +62,14 @@ func (h *ConsumerHandler) ListConsumers(
 	ctx context.Context,
 	req *adminv1.ListConsumersRequest,
 ) (*adminv1.ListConsumersReply, error) {
-	params := consumerservice.ListParams{
+	params := resourcecrud.ConsumerListParams{
 		Namespace: req.GetNamespace(),
 		PageSize:  req.GetPageSize(),
 		PageToken: req.GetPageToken(),
 	}
-	if params.PageSize == 0 {
-		params.PageSize = defaultConsumerPageSize
-	}
-
 	page, err := h.service.List(ctx, params)
 	if err != nil {
-		return nil, toConsumerError(err)
+		return nil, errno.Consumer.From(err)
 	}
 
 	consumers := make([]*adminv1.Consumer, len(page.Items))
@@ -96,14 +88,11 @@ func (h *ConsumerHandler) UpdateConsumer(
 	ctx context.Context,
 	req *adminv1.UpdateConsumerRequest,
 ) (*adminv1.UpdateConsumerReply, error) {
-	updated, err := h.service.Update(ctx, consumerservice.UpdateParams{
-		Namespace:   req.GetNamespace(),
-		Name:        req.GetName(),
-		Version:     req.GetVersion(),
+	updated, err := h.service.Update(ctx, req.GetNamespace(), req.GetName(), req.GetVersion(), gatewayv1alpha1.ConsumerSpec{
 		DisplayName: req.GetDisplayName(),
 	})
 	if err != nil {
-		return nil, toConsumerError(err)
+		return nil, errno.Consumer.From(err)
 	}
 
 	return &adminv1.UpdateConsumerReply{Consumer: consumerToProto(updated)}, nil
@@ -115,33 +104,18 @@ func (h *ConsumerHandler) DeleteConsumer(
 	req *adminv1.DeleteConsumerRequest,
 ) (*adminv1.DeleteConsumerReply, error) {
 	if err := h.service.Delete(ctx, req.GetNamespace(), req.GetName()); err != nil {
-		return nil, toConsumerError(err)
+		return nil, errno.Consumer.From(err)
 	}
 
 	return &adminv1.DeleteConsumerReply{}, nil
 }
 
-func consumerToProto(consumer repository.ConsumerInfo) *adminv1.Consumer {
+func consumerToProto(consumer resourcecrud.Resource[gatewayv1alpha1.ConsumerSpec]) *adminv1.Consumer {
 	return &adminv1.Consumer{
 		Namespace:   consumer.Namespace,
 		Name:        consumer.Name,
-		DisplayName: consumer.DisplayName,
+		DisplayName: consumer.Spec.DisplayName,
 		CreateTime:  timestamppb.New(consumer.CreateTime),
 		Version:     consumer.Version,
-	}
-}
-
-func toConsumerError(err error) error {
-	switch {
-	case errors.Is(err, consumerservice.ErrInvalidArgument):
-		return errno.ErrConsumerInvalidArgument.WithCause(err)
-	case errors.Is(err, consumerservice.ErrAlreadyExists):
-		return errno.ErrConsumerAlreadyExists.WithCause(err)
-	case errors.Is(err, consumerservice.ErrNotFound):
-		return errno.ErrConsumerNotFound.WithCause(err)
-	case errors.Is(err, consumerservice.ErrConflict):
-		return errno.ErrConsumerConflict.WithCause(err)
-	default:
-		return errno.Fallback(err)
 	}
 }

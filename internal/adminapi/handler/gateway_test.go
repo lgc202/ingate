@@ -6,14 +6,16 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/repository"
-	gatewayservice "github.com/lgc202/ingate/internal/adminapi/service/gateway"
+	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
+	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
 )
 
 func TestCreateGateway(t *testing.T) {
 	client := clientfake.NewSimpleClientset()
 	gateways := repository.NewGateway(client.GatewayV1alpha1(), nil)
-	handler := NewGateway(gatewayservice.New(gateways))
+	service := resourcecrud.NewCRUD[gatewayv1alpha1.GatewaySpec](gateways, "gateway")
+	handler := NewGateway(&service)
 	request := &adminv1.CreateGatewayRequest{
 		Namespace:   "team-a",
 		DisplayName: "Public Gateway",

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/lgc202/ingate/internal/adminapi/repository"
+	"github.com/lgc202/ingate/internal/adminapi/service/resource"
 	"github.com/lgc202/ingate/internal/adminapi/service/upstream"
 )
 
@@ -20,7 +21,7 @@ func (s *Service) DiscoverModels(
 ) ([]DiscoveredModel, error) {
 	aiBackend, err := s.aiBackends.GetFromAPI(ctx, namespace, name)
 	if err != nil {
-		return nil, repositoryErrors.Translate(err)
+		return nil, resource.Translate(err)
 	}
 
 	if !aiBackend.DeletionTimestamp.IsZero() {
@@ -33,7 +34,7 @@ func (s *Service) DiscoverModels(
 			return nil, fmt.Errorf("%w: network backend not found", ErrDiscoveryUnavailable)
 		}
 
-		return nil, repositoryErrors.Translate(err)
+		return nil, err
 	}
 
 	if !backend.DeletionTimestamp.IsZero() || len(backend.Spec.Endpoints) == 0 {

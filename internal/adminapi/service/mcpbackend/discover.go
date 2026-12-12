@@ -8,6 +8,7 @@ import (
 	"k8s.io/utils/ptr"
 
 	"github.com/lgc202/ingate/internal/adminapi/repository"
+	"github.com/lgc202/ingate/internal/adminapi/service/resource"
 	"github.com/lgc202/ingate/internal/adminapi/service/upstream"
 )
 
@@ -15,7 +16,7 @@ import (
 func (s *Service) DiscoverTools(ctx context.Context, namespace, name string) ([]string, error) {
 	service, err := s.mcpBackends.GetFromAPI(ctx, namespace, name)
 	if err != nil {
-		return nil, repositoryErrors.Translate(err)
+		return nil, resource.Translate(err)
 	}
 
 	if !service.DeletionTimestamp.IsZero() {

@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { AccessLogsPage } from '../features/accesslogs/AccessLogsPage';
-import { CredentialsPage } from '../features/credentials/CredentialsPage';
+import { AccessLogsPage } from '../features/observability/accesslogs/AccessLogsPage';
+import { CredentialsPage } from '../features/security/CredentialsPage';
 import { ResourcePage } from '../features/resources/ResourcePage';
-import { ObservabilityMetrics } from '../features/ObservabilityMetrics';
-import { ObservabilityPage } from '../features/ObservabilityPage';
+import { ObservabilityMetrics } from '../features/observability/ObservabilityMetrics';
+import { ObservabilityPage } from '../features/observability/ObservabilityPage';
 import { StatePanel } from '../components/ui';
 
 export function WorkspaceRoutes({

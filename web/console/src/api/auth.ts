@@ -1,27 +1,14 @@
 import { APIError, request } from './client';
 
 import type {
-  AccountJson,
   ChangePasswordReplyJson,
   ChangePasswordRequestJson,
   GetCurrentAccountReplyJson,
-  GetCurrentAccountRequestJson,
   LoginReplyJson,
   LoginRequestJson,
   LogoutReplyJson,
   LogoutRequestJson,
 } from './generated/admin/v1/account_pb';
-import type { AssertWire, WireKeys } from './wireContract';
-
-export type AuthWireContract = [
-  AssertWire<WireKeys<AccountJson, 'id' | 'username'>>,
-  AssertWire<WireKeys<GetCurrentAccountRequestJson>>,
-  AssertWire<WireKeys<GetCurrentAccountReplyJson, 'account'>>,
-  AssertWire<WireKeys<LoginReplyJson, 'account' | 'sessionToken' | 'expireTime'>>,
-  AssertWire<WireKeys<LogoutRequestJson>>,
-  AssertWire<WireKeys<LogoutReplyJson>>,
-  AssertWire<WireKeys<ChangePasswordReplyJson>>,
-];
 
 export async function currentUsername(signal: AbortSignal): Promise<string> {
   try {

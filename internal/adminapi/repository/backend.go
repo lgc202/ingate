@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -14,21 +13,7 @@ import (
 )
 
 // BackendInfo 保存管理查询及创建、更新响应所需的后端信息，不表示完整的 Kubernetes 资源。
-type BackendInfo struct {
-	Namespace   string
-	Name        string
-	DisplayName string
-	Endpoints   []gatewayv1alpha1.Endpoint
-	TLS         *gatewayv1alpha1.BackendTLSSettings
-	CreateTime  time.Time
-	Version     string
-}
-
-// BackendPage 保存一页产品查询视图及应用相同筛选条件的总数。
-type BackendPage struct {
-	Items      []BackendInfo
-	TotalCount int64
-}
+type BackendInfo = Resource[gatewayv1alpha1.BackendSpec]
 
 // Backend 将写入交给 API Server，将查询交给 MySQL 投影。
 type Backend struct {
@@ -44,11 +29,15 @@ func NewBackend(client gatewayclient.BackendsGetter, store *mysql.Store) *Backen
 // Create 创建 Backend，并返回 API Server 保存后的业务状态。
 func (r *Backend) Create(
 	ctx context.Context,
-	backend *gatewayv1alpha1.Backend,
-) (BackendInfo, error) {
-	created, err := r.client.Backends(backend.Namespace).Create(ctx, backend.DeepCopy(), metav1.CreateOptions{})
+	namespace, name string,
+	spec gatewayv1alpha1.BackendSpec,
+) (Resource[gatewayv1alpha1.BackendSpec], error) {
+	created, err := r.client.Backends(namespace).Create(ctx, &gatewayv1alpha1.Backend{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
+		Spec:       *spec.DeepCopy(),
+	}, metav1.CreateOptions{})
 	if err != nil {
-		return BackendInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.BackendSpec]{}, translateResourceError(err)
 	}
 
 	return backendFromAPI(created), nil
@@ -58,14 +47,14 @@ func (r *Backend) Create(
 func (r *Backend) Get(
 	ctx context.Context,
 	namespace, name string,
-) (BackendInfo, error) {
+) (Resource[gatewayv1alpha1.BackendSpec], error) {
 	backend, err := r.store.GetBackend(ctx, namespace, name)
 	if err != nil {
 		if errors.Is(err, mysql.ErrNotFound) {
-			return BackendInfo{}, fmt.Errorf("%w: %w", ErrNotFound, err)
+			return Resource[gatewayv1alpha1.BackendSpec]{}, fmt.Errorf("%w: %w", ErrNotFound, err)
 		}
 
-		return BackendInfo{}, err
+		return Resource[gatewayv1alpha1.BackendSpec]{}, err
 	}
 
 	return backendFromMySQL(backend), nil
@@ -85,7 +74,7 @@ func (r *Backend) GetFromAPI(ctx context.Context, namespace, name string) (*gate
 func (r *Backend) List(
 	ctx context.Context,
 	params ResourceListParams,
-) (BackendPage, error) {
+) (Page[Resource[gatewayv1alpha1.BackendSpec]], error) {
 	result, err := r.store.ListBackends(ctx, mysql.ResourceListParams{
 		Namespace:   params.Namespace,
 		PageSize:    params.PageSize,
@@ -93,15 +82,15 @@ func (r *Backend) List(
 		DisplayName: params.DisplayName,
 	})
 	if err != nil {
-		return BackendPage{}, err
+		return Page[Resource[gatewayv1alpha1.BackendSpec]]{}, err
 	}
 
-	backends := make([]BackendInfo, len(result.Items))
+	backends := make([]Resource[gatewayv1alpha1.BackendSpec], len(result.Items))
 	for i, backend := range result.Items {
 		backends[i] = backendFromMySQL(backend)
 	}
 
-	return BackendPage{Items: backends, TotalCount: result.TotalCount}, nil
+	return Page[Resource[gatewayv1alpha1.BackendSpec]]{Items: backends, TotalCount: result.TotalCount}, nil
 }
 
 // GetByNames 从 MySQL 查询模型按名称批量读取指定命名空间的 Backend。
@@ -126,21 +115,22 @@ func (r *Backend) GetByNames(
 // Update 使用 API Server 当前对象核对版本，并替换 Backend 的可编辑配置。
 func (r *Backend) Update(
 	ctx context.Context,
-	backend *gatewayv1alpha1.Backend,
-) (BackendInfo, error) {
-	current, err := r.client.Backends(backend.Namespace).Get(ctx, backend.Name, metav1.GetOptions{})
+	namespace, name, version string,
+	spec gatewayv1alpha1.BackendSpec,
+) (Resource[gatewayv1alpha1.BackendSpec], error) {
+	current, err := r.client.Backends(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return BackendInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.BackendSpec]{}, translateResourceError(err)
 	}
 
-	if current.ResourceVersion != backend.ResourceVersion {
-		return BackendInfo{}, ErrConflict
+	if current.ResourceVersion != version {
+		return Resource[gatewayv1alpha1.BackendSpec]{}, ErrConflict
 	}
 
-	current.Spec = backend.DeepCopy().Spec
-	updated, err := r.client.Backends(backend.Namespace).Update(ctx, current, metav1.UpdateOptions{})
+	current.Spec = *spec.DeepCopy()
+	updated, err := r.client.Backends(namespace).Update(ctx, current, metav1.UpdateOptions{})
 	if err != nil {
-		return BackendInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.BackendSpec]{}, translateResourceError(err)
 	}
 
 	return backendFromAPI(updated), nil
@@ -151,21 +141,13 @@ func (r *Backend) Delete(ctx context.Context, namespace, name string) error {
 	return translateResourceError(r.client.Backends(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
 }
 
-func backendFromAPI(backend *gatewayv1alpha1.Backend) BackendInfo {
+func backendFromAPI(backend *gatewayv1alpha1.Backend) Resource[gatewayv1alpha1.BackendSpec] {
 	spec := backend.DeepCopy().Spec
 
-	return BackendInfo{
-		Namespace:   backend.Namespace,
-		Name:        backend.Name,
-		DisplayName: spec.DisplayName,
-		Endpoints:   spec.Endpoints,
-		TLS:         spec.TLS,
-		CreateTime:  backend.CreationTimestamp.Time,
-		Version:     backend.ResourceVersion,
-	}
+	return Resource[gatewayv1alpha1.BackendSpec]{Namespace: backend.Namespace, Name: backend.Name, Version: backend.ResourceVersion, CreateTime: backend.CreationTimestamp.Time, Spec: spec}
 }
 
-func backendFromMySQL(backend mysql.Backend) BackendInfo {
+func backendFromMySQL(backend mysql.Backend) Resource[gatewayv1alpha1.BackendSpec] {
 	var tls *gatewayv1alpha1.BackendTLSSettings
 	if backend.TLS != nil {
 		tls = &gatewayv1alpha1.BackendTLSSettings{
@@ -183,13 +165,5 @@ func backendFromMySQL(backend mysql.Backend) BackendInfo {
 		}
 	}
 
-	return BackendInfo{
-		Namespace:   backend.Namespace,
-		Name:        backend.Name,
-		DisplayName: backend.DisplayName,
-		Endpoints:   endpoints,
-		TLS:         tls,
-		CreateTime:  backend.CreatedAt,
-		Version:     backend.Version,
-	}
+	return Resource[gatewayv1alpha1.BackendSpec]{Namespace: backend.Namespace, Name: backend.Name, Version: backend.Version, CreateTime: backend.CreatedAt, Spec: gatewayv1alpha1.BackendSpec{DisplayName: backend.DisplayName, Endpoints: endpoints, TLS: tls}}
 }

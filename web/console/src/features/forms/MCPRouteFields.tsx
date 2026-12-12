@@ -10,7 +10,7 @@ import {
   maxMCPUpstreamToolNameLength,
 } from '../../domain/mcpRoute';
 import type { MCPBackendReference, MCPRoute, Spec } from '../../domain/resources';
-import { MCPToolPicker } from '../MCPToolPicker';
+import { MCPToolPicker } from './MCPToolPicker';
 import { ParentsFields } from './ParentsFields';
 
 export function MCPRouteFields({

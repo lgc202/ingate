@@ -33,12 +33,12 @@ func TestModelRouteUpdatePreservesAPIConflictCause(t *testing.T) {
 	routes := NewModelRoute(client.GatewayV1alpha1(), nil)
 	next := seed.DeepCopy()
 	next.Spec.DisplayName = "新名称"
-	got, err := routes.Update(t.Context(), next)
+	got, err := routes.Update(t.Context(), next.Namespace, next.Name, next.ResourceVersion, next.Spec)
 	if !errors.Is(err, ErrConflict) || !errors.Is(err, storageErr) {
 		t.Errorf("ModelRoute.Update(API race) error = %v, want ErrConflict and API cause", err)
 	}
 
-	if diff := cmp.Diff(ModelRouteInfo{}, got); diff != "" {
+	if diff := cmp.Diff(Resource[gatewayv1alpha1.ModelRouteSpec]{}, got); diff != "" {
 		t.Errorf("ModelRoute.Update(API race) returned partial result (-want +got):\n%s", diff)
 	}
 
@@ -71,9 +71,9 @@ func TestModelRouteInfoDoesNotAliasAPIObject(t *testing.T) {
 	}
 	want := route.DeepCopy()
 	view := modelRouteFromAPI(route)
-	view.ParentRefs[0].Name = "other-edge"
-	view.Rules[0].Matches[0].Headers[0].Value = "other-model"
-	view.Rules[0].BackendRefs[0].ModelNameOverride = "other-provider-model"
+	view.Spec.ParentRefs[0].Name = "other-edge"
+	view.Spec.Rules[0].Matches[0].Headers[0].Value = "other-model"
+	view.Spec.Rules[0].BackendRefs[0].ModelNameOverride = "other-provider-model"
 	if diff := cmp.Diff(want, route); diff != "" {
 		t.Errorf("mutating ModelRouteInfo changed API object (-want +got):\n%s", diff)
 	}

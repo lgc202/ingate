@@ -5,11 +5,12 @@ import (
 	"errors"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"k8s.io/utils/ptr"
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	"github.com/lgc202/ingate/internal/adminapi/repository"
 	mcpbackendservice "github.com/lgc202/ingate/internal/adminapi/service/mcpbackend"
+	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -35,8 +36,7 @@ func (h *MCPBackendHandler) CreateMCPBackend(
 	ctx context.Context,
 	req *adminv1.CreateMCPBackendRequest,
 ) (*adminv1.CreateMCPBackendReply, error) {
-	created, err := h.service.Create(ctx, mcpbackendservice.CreateParams{
-		Namespace:      req.GetNamespace(),
+	created, err := h.service.Create(ctx, req.GetNamespace(), gatewayv1alpha1.MCPBackendSpec{
 		DisplayName:    req.GetDisplayName(),
 		BackendRef:     gatewayv1alpha1.BackendReference{Name: req.GetBackendRef().GetName()},
 		Path:           req.Path,
@@ -46,7 +46,7 @@ func (h *MCPBackendHandler) CreateMCPBackend(
 		return nil, toMCPBackendError(err)
 	}
 
-	return &adminv1.CreateMCPBackendReply{Backend: mcpBackendToProto(created)}, nil
+	return &adminv1.CreateMCPBackendReply{Backend: mcpBackendToProto(mcpbackendservice.Info{Resource: created})}, nil
 }
 
 // GetMCPBackend 读取指定 MCPBackend。
@@ -68,10 +68,9 @@ func (h *MCPBackendHandler) ListMCPBackends(
 	req *adminv1.ListMCPBackendsRequest,
 ) (*adminv1.ListMCPBackendsReply, error) {
 	page, err := h.service.List(ctx, mcpbackendservice.ListParams{
-		Namespace:      req.GetNamespace(),
-		PageSize:       req.GetPageSize(),
-		PageNum:        req.GetPageNum(),
-		DisplayName:    req.GetDisplayName(),
+		ListParams: resourcecrud.ListParams{
+			Namespace: req.GetNamespace(), PageSize: req.GetPageSize(), PageNum: req.GetPageNum(), DisplayName: req.GetDisplayName(),
+		},
 		IncludeSummary: req.GetIncludeSummary(),
 	})
 	if err != nil {
@@ -91,11 +90,8 @@ func (h *MCPBackendHandler) UpdateMCPBackend(
 	ctx context.Context,
 	req *adminv1.UpdateMCPBackendRequest,
 ) (*adminv1.UpdateMCPBackendReply, error) {
-	updated, err := h.service.Update(ctx, mcpbackendservice.UpdateParams{
-		Namespace:      req.GetNamespace(),
+	updated, err := h.service.Update(ctx, req.GetNamespace(), req.GetName(), req.GetVersion(), gatewayv1alpha1.MCPBackendSpec{
 		DisplayName:    req.GetDisplayName(),
-		Name:           req.GetName(),
-		Version:        req.GetVersion(),
 		BackendRef:     gatewayv1alpha1.BackendReference{Name: req.GetBackendRef().GetName()},
 		Path:           req.Path,
 		SecurityPolicy: upstreamSecurityPolicyFromProto(req.GetSecurityPolicy()),
@@ -104,7 +100,7 @@ func (h *MCPBackendHandler) UpdateMCPBackend(
 		return nil, toMCPBackendError(err)
 	}
 
-	return &adminv1.UpdateMCPBackendReply{Backend: mcpBackendToProto(updated)}, nil
+	return &adminv1.UpdateMCPBackendReply{Backend: mcpBackendToProto(mcpbackendservice.Info{Resource: updated})}, nil
 }
 
 // DeleteMCPBackend 删除指定 MCPBackend。
@@ -132,16 +128,16 @@ func (h *MCPBackendHandler) DiscoverMCPBackendTools(
 	return &adminv1.DiscoverMCPBackendToolsReply{ToolNames: names}, nil
 }
 
-func mcpBackendToProto(backend repository.MCPBackendInfo) *adminv1.MCPBackend {
+func mcpBackendToProto(backend mcpbackendservice.Info) *adminv1.MCPBackend {
 	result := &adminv1.MCPBackend{
 		Namespace:         backend.Namespace,
 		Name:              backend.Name,
-		DisplayName:       backend.DisplayName,
-		BackendRef:        &adminv1.BackendReference{Name: backend.BackendRef.Name},
-		Path:              backend.Path,
+		DisplayName:       backend.Spec.DisplayName,
+		BackendRef:        &adminv1.BackendReference{Name: backend.Spec.BackendRef.Name},
+		Path:              ptr.Deref(backend.Spec.Path, "/mcp"),
 		CreateTime:        timestamppb.New(backend.CreateTime),
 		Version:           backend.Version,
-		SecurityPolicy:    upstreamSecurityPolicyToProto(backend.SecurityPolicy),
+		SecurityPolicy:    upstreamSecurityPolicyToProto(backend.Spec.SecurityPolicy),
 		CredentialSummary: upstreamCredentialSummaryToProto(backend.CredentialSummary),
 	}
 	if backend.Backend != nil {
@@ -153,14 +149,6 @@ func mcpBackendToProto(backend repository.MCPBackendInfo) *adminv1.MCPBackend {
 
 func toMCPBackendError(err error) error {
 	switch {
-	case errors.Is(err, mcpbackendservice.ErrInvalidArgument):
-		return errno.ErrMCPBackendInvalidArgument.WithCause(err)
-	case errors.Is(err, mcpbackendservice.ErrAlreadyExists):
-		return errno.ErrMCPBackendAlreadyExists.WithCause(err)
-	case errors.Is(err, mcpbackendservice.ErrNotFound):
-		return errno.ErrMCPBackendNotFound.WithCause(err)
-	case errors.Is(err, mcpbackendservice.ErrConflict):
-		return errno.ErrMCPBackendConflict.WithCause(err)
 	case errors.Is(err, mcpbackendservice.ErrDiscoveryUnavailable):
 		return errno.ErrMCPBackendDiscoveryUnavailable.WithCause(err)
 	case errors.Is(err, mcpbackendservice.ErrDiscoveryCredentialUnavailable):
@@ -168,6 +156,6 @@ func toMCPBackendError(err error) error {
 	case errors.Is(err, mcpbackendservice.ErrDiscoveryFailed):
 		return errno.ErrMCPBackendDiscoveryFailed.WithCause(err)
 	default:
-		return errno.Fallback(err)
+		return errno.MCPBackend.From(err)
 	}
 }

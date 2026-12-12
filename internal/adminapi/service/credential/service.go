@@ -31,6 +31,16 @@ var repositoryErrors = resource.Errors{
 	Invalid: ErrInvalidArgument, AlreadyExists: ErrAlreadyExists, NotFound: ErrNotFound, Conflict: ErrConflict,
 }
 
+const (
+	// TypeAPIKey 表示上游 API Key 凭据类型。
+	TypeAPIKey = repository.CredentialTypeAPIKey
+	// TypeTLS 表示入口 TLS 证书凭据类型。
+	TypeTLS = repository.CredentialTypeTLS
+)
+
+// Info 保存凭据元数据，不含密文。
+type Info = repository.CredentialInfo
+
 // CreateParams 保存创建凭据的可写字段，结构约束由协议入口校验。
 type CreateParams struct {
 	Namespace   string

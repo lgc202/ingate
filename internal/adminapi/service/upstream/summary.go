@@ -7,6 +7,9 @@ import (
 	"github.com/lgc202/ingate/internal/adminapi/repository"
 )
 
+// CredentialSummary 描述上游服务关联凭据的展示与解析状态。
+type CredentialSummary = repository.UpstreamCredentialSummary
+
 // Summaries joins projected upstream references with network and credential summaries.
 type Summaries struct {
 	backends    *repository.Backend

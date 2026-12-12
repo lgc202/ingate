@@ -21,16 +21,11 @@ import (
 	accesslogservice "github.com/lgc202/ingate/internal/adminapi/service/accesslog"
 	accountservice "github.com/lgc202/ingate/internal/adminapi/service/account"
 	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
-	backendservice "github.com/lgc202/ingate/internal/adminapi/service/backend"
-	consumerservice "github.com/lgc202/ingate/internal/adminapi/service/consumer"
 	consumerkeyservice "github.com/lgc202/ingate/internal/adminapi/service/consumerkey"
 	credentialservice "github.com/lgc202/ingate/internal/adminapi/service/credential"
-	gatewayservice "github.com/lgc202/ingate/internal/adminapi/service/gateway"
-	httprouteservice "github.com/lgc202/ingate/internal/adminapi/service/httproute"
 	mcpbackendservice "github.com/lgc202/ingate/internal/adminapi/service/mcpbackend"
-	mcprouteservice "github.com/lgc202/ingate/internal/adminapi/service/mcproute"
-	modelrouteservice "github.com/lgc202/ingate/internal/adminapi/service/modelroute"
 	namespaceservice "github.com/lgc202/ingate/internal/adminapi/service/namespace"
+	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
 	"github.com/lgc202/ingate/internal/pkg/accesslog/clickhouse"
 	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
@@ -38,6 +33,7 @@ import (
 	mysqlstore "github.com/lgc202/ingate/internal/pkg/projection/mysql"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
 	"github.com/lgc202/ingate/internal/pkg/version"
+	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
 const (
@@ -166,27 +162,27 @@ func newApp(
 	consumerKeys := repository.NewConsumerKey(apiServerStore)
 	namespaces := repository.NewNamespace(apiServerStore)
 
-	gatewayService := gatewayservice.New(gateways)
-	httpRouteService := httprouteservice.New(httpRoutes)
-	backendService := backendservice.New(backends)
+	gatewayService := resourcecrud.NewCRUD[gatewayv1alpha1.GatewaySpec](gateways, "gateway")
+	httpRouteService := resourcecrud.NewCRUD[gatewayv1alpha1.HTTPRouteSpec](httpRoutes, "httproute")
+	backendService := resourcecrud.NewCRUD[gatewayv1alpha1.BackendSpec](backends, "backend")
 	aiBackendService := aibackendservice.New(aiBackends, backends, credentials)
-	modelRouteService := modelrouteservice.New(modelRoutes)
+	modelRouteService := resourcecrud.NewCRUD[gatewayv1alpha1.ModelRouteSpec](modelRoutes, "modelroute")
 	mcpBackendService := mcpbackendservice.New(mcpBackends, backends, credentials)
-	mcpRouteService := mcprouteservice.New(mcpRoutes)
+	mcpRouteService := resourcecrud.NewCRUD[gatewayv1alpha1.MCPRouteSpec](mcpRoutes, "mcproute")
 	credentialService := credentialservice.New(credentials)
-	consumerService := consumerservice.New(consumers)
+	consumerService := resourcecrud.NewCRUD[gatewayv1alpha1.ConsumerSpec](consumers, "consumer")
 	consumerKeyService := consumerkeyservice.New(consumerKeys, consumers)
 	namespaceService := namespaceservice.New(namespaces)
 
-	gatewayHandler := handler.NewGateway(gatewayService)
-	httpRouteHandler := handler.NewHTTPRoute(httpRouteService)
-	backendHandler := handler.NewBackend(backendService)
+	gatewayHandler := handler.NewGateway(&gatewayService)
+	httpRouteHandler := handler.NewHTTPRoute(&httpRouteService)
+	backendHandler := handler.NewBackend(&backendService)
 	aiBackendHandler := handler.NewAIBackend(aiBackendService)
-	modelRouteHandler := handler.NewModelRoute(modelRouteService)
+	modelRouteHandler := handler.NewModelRoute(&modelRouteService)
 	mcpBackendHandler := handler.NewMCPBackend(mcpBackendService)
-	mcpRouteHandler := handler.NewMCPRoute(mcpRouteService)
+	mcpRouteHandler := handler.NewMCPRoute(&mcpRouteService)
 	credentialHandler := handler.NewCredential(credentialService)
-	consumerHandler := handler.NewConsumer(consumerService)
+	consumerHandler := handler.NewConsumer(&consumerService)
 	consumerKeyHandler := handler.NewConsumerKey(consumerKeyService)
 	namespaceHandler := handler.NewNamespace(namespaceService)
 	accountHandler := handler.NewAccount(accountService)

@@ -2,15 +2,13 @@ package handler
 
 import (
 	"context"
-	"errors"
 	"slices"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	"github.com/lgc202/ingate/internal/adminapi/repository"
-	modelrouteservice "github.com/lgc202/ingate/internal/adminapi/service/modelroute"
+	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -23,11 +21,11 @@ var (
 type ModelRouteHandler struct {
 	adminv1.UnimplementedModelRouteServiceServer
 
-	service *modelrouteservice.Service
+	service *resourcecrud.CRUD[gatewayv1alpha1.ModelRouteSpec, resourcecrud.ModelRouteListParams]
 }
 
 // NewModelRoute 创建模型路由协议入口，复用注入的业务服务。
-func NewModelRoute(service *modelrouteservice.Service) *ModelRouteHandler {
+func NewModelRoute(service *resourcecrud.CRUD[gatewayv1alpha1.ModelRouteSpec, resourcecrud.ModelRouteListParams]) *ModelRouteHandler {
 	return &ModelRouteHandler{service: service}
 }
 
@@ -36,15 +34,14 @@ func (h *ModelRouteHandler) CreateModelRoute(
 	ctx context.Context,
 	req *adminv1.CreateModelRouteRequest,
 ) (*adminv1.CreateModelRouteReply, error) {
-	created, err := h.service.Create(ctx, modelrouteservice.CreateParams{
-		Namespace:      req.GetNamespace(),
+	created, err := h.service.Create(ctx, req.GetNamespace(), gatewayv1alpha1.ModelRouteSpec{
 		DisplayName:    req.GetDisplayName(),
 		Authentication: modelRouteAuthenticationFromProto(req.GetAuthentication()),
 		ParentRefs:     parentRefsFromProto(req.GetParentRefs()),
 		Rules:          modelRouteRulesFromProto(req.GetRules()),
 	})
 	if err != nil {
-		return nil, toModelRouteError(err)
+		return nil, errno.ModelRoute.From(err)
 	}
 
 	return &adminv1.CreateModelRouteReply{Route: modelRouteToProto(created)}, nil
@@ -57,7 +54,7 @@ func (h *ModelRouteHandler) GetModelRoute(
 ) (*adminv1.GetModelRouteReply, error) {
 	route, err := h.service.Get(ctx, req.GetNamespace(), req.GetName())
 	if err != nil {
-		return nil, toModelRouteError(err)
+		return nil, errno.ModelRoute.From(err)
 	}
 
 	return &adminv1.GetModelRouteReply{Route: modelRouteToProto(route)}, nil
@@ -68,7 +65,7 @@ func (h *ModelRouteHandler) ListModelRoutes(
 	ctx context.Context,
 	req *adminv1.ListModelRoutesRequest,
 ) (*adminv1.ListModelRoutesReply, error) {
-	page, err := h.service.List(ctx, modelrouteservice.ListParams{
+	page, err := h.service.List(ctx, resourcecrud.ModelRouteListParams{
 		Namespace:   req.GetNamespace(),
 		PageSize:    req.GetPageSize(),
 		PageNum:     req.GetPageNum(),
@@ -77,7 +74,7 @@ func (h *ModelRouteHandler) ListModelRoutes(
 		BackendName: req.GetBackendName(),
 	})
 	if err != nil {
-		return nil, toModelRouteError(err)
+		return nil, errno.ModelRoute.From(err)
 	}
 
 	routes := make([]*adminv1.ModelRoute, len(page.Items))
@@ -93,17 +90,14 @@ func (h *ModelRouteHandler) UpdateModelRoute(
 	ctx context.Context,
 	req *adminv1.UpdateModelRouteRequest,
 ) (*adminv1.UpdateModelRouteReply, error) {
-	updated, err := h.service.Update(ctx, modelrouteservice.UpdateParams{
-		Namespace:      req.GetNamespace(),
+	updated, err := h.service.Update(ctx, req.GetNamespace(), req.GetName(), req.GetVersion(), gatewayv1alpha1.ModelRouteSpec{
 		DisplayName:    req.GetDisplayName(),
-		Name:           req.GetName(),
-		Version:        req.GetVersion(),
 		Authentication: modelRouteAuthenticationFromProto(req.GetAuthentication()),
 		ParentRefs:     parentRefsFromProto(req.GetParentRefs()),
 		Rules:          modelRouteRulesFromProto(req.GetRules()),
 	})
 	if err != nil {
-		return nil, toModelRouteError(err)
+		return nil, errno.ModelRoute.From(err)
 	}
 
 	return &adminv1.UpdateModelRouteReply{Route: modelRouteToProto(updated)}, nil
@@ -115,7 +109,7 @@ func (h *ModelRouteHandler) DeleteModelRoute(
 	req *adminv1.DeleteModelRouteRequest,
 ) (*adminv1.DeleteModelRouteReply, error) {
 	if err := h.service.Delete(ctx, req.GetNamespace(), req.GetName()); err != nil {
-		return nil, toModelRouteError(err)
+		return nil, errno.ModelRoute.From(err)
 	}
 
 	return &adminv1.DeleteModelRouteReply{}, nil
@@ -184,21 +178,21 @@ func modelRouteRulesFromProto(rules []*adminv1.ModelRouteRule) []gatewayv1alpha1
 	return result
 }
 
-func modelRouteToProto(route repository.ModelRouteInfo) *adminv1.ModelRoute {
+func modelRouteToProto(route resourcecrud.Resource[gatewayv1alpha1.ModelRouteSpec]) *adminv1.ModelRoute {
 	result := &adminv1.ModelRoute{
 		Namespace:      route.Namespace,
 		Name:           route.Name,
-		DisplayName:    route.DisplayName,
-		Authentication: modelRouteAuthenticationToProto(route.Authentication),
+		DisplayName:    route.Spec.DisplayName,
+		Authentication: modelRouteAuthenticationToProto(route.Spec.Authentication),
 		CreateTime:     timestamppb.New(route.CreateTime),
 		Version:        route.Version,
 	}
 
-	for _, ref := range route.ParentRefs {
+	for _, ref := range route.Spec.ParentRefs {
 		result.ParentRefs = append(result.ParentRefs, &adminv1.ParentReference{Name: ref.Name, SectionName: ref.SectionName})
 	}
 
-	for _, rule := range route.Rules {
+	for _, rule := range route.Spec.Rules {
 		target := &adminv1.ModelRouteRule{Name: rule.Name}
 		for _, match := range rule.Matches {
 			condition := &adminv1.ModelRouteMatch{}
@@ -224,19 +218,4 @@ func modelRouteToProto(route repository.ModelRouteInfo) *adminv1.ModelRoute {
 	}
 
 	return result
-}
-
-func toModelRouteError(err error) error {
-	switch {
-	case errors.Is(err, modelrouteservice.ErrInvalidArgument):
-		return errno.ErrModelRouteInvalidArgument.WithCause(err)
-	case errors.Is(err, modelrouteservice.ErrAlreadyExists):
-		return errno.ErrModelRouteAlreadyExists.WithCause(err)
-	case errors.Is(err, modelrouteservice.ErrNotFound):
-		return errno.ErrModelRouteNotFound.WithCause(err)
-	case errors.Is(err, modelrouteservice.ErrConflict):
-		return errno.ErrModelRouteConflict.WithCause(err)
-	default:
-		return errno.Fallback(err)
-	}
 }

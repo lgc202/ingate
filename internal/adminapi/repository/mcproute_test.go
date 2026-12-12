@@ -34,12 +34,12 @@ func TestMCPRouteUpdatePreservesAPIConflictCause(t *testing.T) {
 	routes := NewMCPRoute(client.GatewayV1alpha1(), nil)
 	next := seed.DeepCopy()
 	next.Spec.DisplayName = "新名称"
-	got, err := routes.Update(t.Context(), next)
+	got, err := routes.Update(t.Context(), next.Namespace, next.Name, next.ResourceVersion, next.Spec)
 	if !errors.Is(err, ErrConflict) || !errors.Is(err, storageErr) {
 		t.Errorf("MCPRoute.Update(API race) error = %v, want ErrConflict and API cause", err)
 	}
 
-	if diff := cmp.Diff(MCPRouteInfo{}, got); diff != "" {
+	if diff := cmp.Diff(Resource[gatewayv1alpha1.MCPRouteSpec]{}, got); diff != "" {
 		t.Errorf("MCPRoute.Update(API race) returned partial result (-want +got):\n%s", diff)
 	}
 
@@ -68,10 +68,10 @@ func TestMCPRouteInfoDoesNotAliasAPIObject(t *testing.T) {
 	want := route.DeepCopy()
 
 	info := mcpRouteFromAPI(route)
-	info.ParentRefs[0].Name = "other-edge"
-	*info.Path = "/other"
-	info.BackendRefs[0].Name = "other-backend"
-	info.BackendRefs[1].Tools[0] = "other-tool"
+	info.Spec.ParentRefs[0].Name = "other-edge"
+	*info.Spec.Path = "/other"
+	info.Spec.BackendRefs[0].Name = "other-backend"
+	info.Spec.BackendRefs[1].Tools[0] = "other-tool"
 
 	if diff := cmp.Diff(want, route); diff != "" {
 		t.Errorf("mutating MCPRouteInfo changed API object (-want +got):\n%s", diff)
@@ -89,11 +89,11 @@ func TestMCPRouteInfoDoesNotAliasMySQLBackendTools(t *testing.T) {
 		{Name: "mcp-docs", ToolPrefix: "docs", Tools: []string{"get"}},
 		{Name: "mcp-search", ToolPrefix: "search", Tools: []string{"find"}},
 	}
-	if diff := cmp.Diff(want, info.BackendRefs); diff != "" {
+	if diff := cmp.Diff(want, info.Spec.BackendRefs); diff != "" {
 		t.Fatalf("mcpRouteFromMySQL(backend refs) mismatch (-want +got):\n%s", diff)
 	}
 
-	info.BackendRefs[1].Tools[0] = "other-tool"
+	info.Spec.BackendRefs[1].Tools[0] = "other-tool"
 	if got := route.BackendRefs[1].Tools[0]; got != "find" {
 		t.Errorf("MySQL projection tool after mutating MCPRouteInfo = %q, want find", got)
 	}

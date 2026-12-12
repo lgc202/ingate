@@ -12,7 +12,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/lgc202/ingate/internal/adminapi/domain"
 	"github.com/lgc202/ingate/internal/adminapi/repository"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -39,11 +38,14 @@ var (
 	ErrPasswordUnchanged = errors.New("new password is unchanged")
 )
 
+// Account 表示管理员账户及其认证状态。
+type Account = repository.Account
+
 // LoginResult 保存新建的登录态及其关联账户。
 type LoginResult struct {
 	Token      string
 	ExpireTime time.Time
-	Account    domain.Account
+	Account    repository.Account
 }
 
 // AuthenticatedSession 保存已验证的登录态身份。
@@ -59,16 +61,16 @@ type Service struct {
 }
 
 type accountRepository interface {
-	Create(context.Context, domain.Account) error
-	Get(context.Context, uint64) (domain.Account, error)
-	GetByUsername(context.Context, string) (domain.Account, error)
+	Create(context.Context, repository.Account) error
+	Get(context.Context, uint64) (repository.Account, error)
+	GetByUsername(context.Context, string) (repository.Account, error)
 	SessionVersion(context.Context, uint64) (uint64, error)
 	UpdatePassword(context.Context, uint64, string, string) error
 }
 
 type sessionRepository interface {
-	Create(context.Context, string, domain.Session, time.Time) error
-	Get(context.Context, string) (domain.Session, error)
+	Create(context.Context, string, repository.Session, time.Time) error
+	Get(context.Context, string) (repository.Session, error)
 	Delete(context.Context, string) error
 }
 
@@ -103,7 +105,7 @@ func (s *Service) Bootstrap(ctx context.Context) error {
 		return fmt.Errorf("hash initial admin password: %w", err)
 	}
 
-	account := domain.Account{
+	account := repository.Account{
 		ID:             initialAdminID,
 		Username:       initialAdminUsername,
 		PasswordHash:   string(hash),
@@ -151,7 +153,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (LoginRe
 
 	token := base64.RawURLEncoding.EncodeToString(randomBytes)
 	expireTime := time.Now().UTC().Add(sessionDuration)
-	if err := s.sessions.Create(ctx, sessionID(token), domain.Session{
+	if err := s.sessions.Create(ctx, sessionID(token), repository.Session{
 		AccountID:      account.ID,
 		AccountVersion: account.SessionVersion,
 	}, expireTime); err != nil {
@@ -204,14 +206,14 @@ func (s *Service) Logout(ctx context.Context, sessionID string) error {
 }
 
 // Get 读取当前管理员账户。
-func (s *Service) Get(ctx context.Context, accountID uint64) (domain.Account, error) {
+func (s *Service) Get(ctx context.Context, accountID uint64) (repository.Account, error) {
 	account, err := s.accounts.Get(ctx, accountID)
 	if err != nil {
 		if errors.Is(err, repository.ErrAccountNotFound) {
-			return domain.Account{}, fmt.Errorf("%w: %w", ErrSessionRequired, err)
+			return repository.Account{}, fmt.Errorf("%w: %w", ErrSessionRequired, err)
 		}
 
-		return domain.Account{}, fmt.Errorf("%w: read account: %w", ErrUnavailable, err)
+		return repository.Account{}, fmt.Errorf("%w: read account: %w", ErrUnavailable, err)
 	}
 
 	return account, nil

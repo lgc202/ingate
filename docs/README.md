@@ -20,7 +20,7 @@
 实现入口为 [Gateway Controller](../internal/controllermanager/controller/gateway/controller.go)、
 [Envoy 适配器](../internal/controllermanager/dataplane/envoy/publisher.go)、
 [共享 ADS 发布器](../internal/controllermanager/dataplane/xds/publisher.go)和
-[AI Proxy Loader](../internal/aiproxy/pkg/aiconfig/loader.go)。
+[AI Proxy xDS Client](../internal/aiproxy/xds/client.go)。
 
 当前不再通过 ConfigMap 下发 AI 配置；原生 ConfigMap API 继续保留。
 Envoy 与 AI Proxy 分别确认资源，不提供跨进程原子切换。

@@ -74,7 +74,7 @@ type LocalSecretReference struct {
 - `AIBackendSpec` 新增可选字段 `SecurityPolicy *UpstreamSecurityPolicy \`json:"securityPolicy,omitempty"\``。
 - `AIBackendStatus.Conditions` 保留并由 Controller 维护 `ResolvedRefs` Condition。
 
-### 3. 新增 `MCPBackend`（`mcpbackend.go`）
+### 3. 新增 `MCPBackend`（`backends.go`）
 
 - 复数资源名：`mcpbackends`（含 `mcpbackends/status` 子资源），带 `+genclient`、`+resourceName=mcpbackends`。
 - 结构：

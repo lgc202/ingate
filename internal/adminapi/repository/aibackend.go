@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -19,21 +18,11 @@ type AIBackend struct {
 	store  *mysql.Store
 }
 
-// AIBackendInfo 保存管理查询及创建、更新响应所需的模型服务信息，不表示完整的 Kubernetes 资源。
+// AIBackendInfo 保存模型服务及可选的上游摘要。
 type AIBackendInfo struct {
-	UpstreamBackend
-
-	Namespace   string
-	DisplayName string
-	Schema      gatewayv1alpha1.APISchema
-	CreateTime  time.Time
-	Version     string
-}
-
-// AIBackendPage 保存一页产品查询视图及应用相同筛选条件的总数。
-type AIBackendPage struct {
-	Items      []AIBackendInfo
-	TotalCount int64
+	Resource[gatewayv1alpha1.AIBackendSpec]
+	Backend           *BackendInfo
+	CredentialSummary *UpstreamCredentialSummary
 }
 
 // NewAIBackend 创建 AIBackend Repository。
@@ -44,11 +33,15 @@ func NewAIBackend(client gatewayclient.AIBackendsGetter, store *mysql.Store) *AI
 // Create 创建 AIBackend，并返回 API Server 保存后的业务状态。
 func (r *AIBackend) Create(
 	ctx context.Context,
-	backend *gatewayv1alpha1.AIBackend,
-) (AIBackendInfo, error) {
-	created, err := r.client.AIBackends(backend.Namespace).Create(ctx, backend.DeepCopy(), metav1.CreateOptions{})
+	namespace, name string,
+	spec gatewayv1alpha1.AIBackendSpec,
+) (Resource[gatewayv1alpha1.AIBackendSpec], error) {
+	created, err := r.client.AIBackends(namespace).Create(ctx, &gatewayv1alpha1.AIBackend{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
+		Spec:       *spec.DeepCopy(),
+	}, metav1.CreateOptions{})
 	if err != nil {
-		return AIBackendInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.AIBackendSpec]{}, translateResourceError(err)
 	}
 
 	return aiBackendFromAPI(created), nil
@@ -58,14 +51,14 @@ func (r *AIBackend) Create(
 func (r *AIBackend) Get(
 	ctx context.Context,
 	namespace, name string,
-) (AIBackendInfo, error) {
+) (Resource[gatewayv1alpha1.AIBackendSpec], error) {
 	backend, err := r.store.GetAIBackend(ctx, namespace, name)
 	if err != nil {
 		if errors.Is(err, mysql.ErrNotFound) {
-			return AIBackendInfo{}, fmt.Errorf("%w: %w", ErrNotFound, err)
+			return Resource[gatewayv1alpha1.AIBackendSpec]{}, fmt.Errorf("%w: %w", ErrNotFound, err)
 		}
 
-		return AIBackendInfo{}, err
+		return Resource[gatewayv1alpha1.AIBackendSpec]{}, err
 	}
 
 	return aiBackendFromMySQL(backend), nil
@@ -112,7 +105,7 @@ func (r *AIBackend) ListObservations(ctx context.Context, namespace string) (map
 func (r *AIBackend) List(
 	ctx context.Context,
 	params ResourceListParams,
-) (AIBackendPage, error) {
+) (Page[Resource[gatewayv1alpha1.AIBackendSpec]], error) {
 	result, err := r.store.ListAIBackends(ctx, mysql.ResourceListParams{
 		Namespace:   params.Namespace,
 		PageSize:    params.PageSize,
@@ -120,35 +113,36 @@ func (r *AIBackend) List(
 		DisplayName: params.DisplayName,
 	})
 	if err != nil {
-		return AIBackendPage{}, err
+		return Page[Resource[gatewayv1alpha1.AIBackendSpec]]{}, err
 	}
 
-	backends := make([]AIBackendInfo, len(result.Items))
+	backends := make([]Resource[gatewayv1alpha1.AIBackendSpec], len(result.Items))
 	for i, backend := range result.Items {
 		backends[i] = aiBackendFromMySQL(backend)
 	}
 
-	return AIBackendPage{Items: backends, TotalCount: result.TotalCount}, nil
+	return Page[Resource[gatewayv1alpha1.AIBackendSpec]]{Items: backends, TotalCount: result.TotalCount}, nil
 }
 
 // Update 使用 API Server 当前对象核对版本，并替换 AIBackend 的可编辑配置。
 func (r *AIBackend) Update(
 	ctx context.Context,
-	backend *gatewayv1alpha1.AIBackend,
-) (AIBackendInfo, error) {
-	current, err := r.client.AIBackends(backend.Namespace).Get(ctx, backend.Name, metav1.GetOptions{})
+	namespace, name, version string,
+	spec gatewayv1alpha1.AIBackendSpec,
+) (Resource[gatewayv1alpha1.AIBackendSpec], error) {
+	current, err := r.client.AIBackends(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return AIBackendInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.AIBackendSpec]{}, translateResourceError(err)
 	}
 
-	if current.ResourceVersion != backend.ResourceVersion {
-		return AIBackendInfo{}, ErrConflict
+	if current.ResourceVersion != version {
+		return Resource[gatewayv1alpha1.AIBackendSpec]{}, ErrConflict
 	}
 
-	current.Spec = backend.DeepCopy().Spec
-	updated, err := r.client.AIBackends(backend.Namespace).Update(ctx, current, metav1.UpdateOptions{})
+	current.Spec = *spec.DeepCopy()
+	updated, err := r.client.AIBackends(namespace).Update(ctx, current, metav1.UpdateOptions{})
 	if err != nil {
-		return AIBackendInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.AIBackendSpec]{}, translateResourceError(err)
 	}
 
 	return aiBackendFromAPI(updated), nil
@@ -159,37 +153,31 @@ func (r *AIBackend) Delete(ctx context.Context, namespace, name string) error {
 	return translateResourceError(r.client.AIBackends(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
 }
 
-func aiBackendFromAPI(backend *gatewayv1alpha1.AIBackend) AIBackendInfo {
-	spec := backend.Spec
-
-	return AIBackendInfo{
-		UpstreamBackend: UpstreamBackend{
-			Name:           backend.Name,
-			BackendRef:     spec.BackendRef,
-			SecurityPolicy: spec.SecurityPolicy.DeepCopy(),
-		},
+func aiBackendFromAPI(backend *gatewayv1alpha1.AIBackend) Resource[gatewayv1alpha1.AIBackendSpec] {
+	return Resource[gatewayv1alpha1.AIBackendSpec]{
 		Namespace:   backend.Namespace,
-		DisplayName: spec.DisplayName,
-		Schema:      spec.Schema,
-		CreateTime:  backend.CreationTimestamp.Time,
+		Name:        backend.Name,
 		Version:     backend.ResourceVersion,
+		CreateTime:  backend.CreationTimestamp.Time,
+		UID:         backend.UID,
+		Terminating: !backend.DeletionTimestamp.IsZero(),
+		Spec:        *backend.DeepCopy().Spec.DeepCopy(),
 	}
 }
 
-func aiBackendFromMySQL(backend mysql.AIBackend) AIBackendInfo {
-	return AIBackendInfo{
-		UpstreamBackend: UpstreamBackend{
-			Name:           backend.Name,
-			BackendRef:     gatewayv1alpha1.BackendReference{Name: backend.BackendName},
+func aiBackendFromMySQL(backend mysql.AIBackend) Resource[gatewayv1alpha1.AIBackendSpec] {
+	return Resource[gatewayv1alpha1.AIBackendSpec]{
+		Namespace:  backend.Namespace,
+		Name:       backend.Name,
+		Version:    backend.Version,
+		CreateTime: backend.CreatedAt,
+		Spec: gatewayv1alpha1.AIBackendSpec{
+			DisplayName: backend.DisplayName,
+			BackendRef:  gatewayv1alpha1.BackendReference{Name: backend.BackendName},
+			Schema: gatewayv1alpha1.APISchema{
+				Name: gatewayv1alpha1.APISchemaName(backend.SchemaName), Prefix: backend.SchemaPrefix,
+			},
 			SecurityPolicy: upstreamSecurityPolicyFromMySQL(backend.SecurityPolicy),
 		},
-		Namespace:   backend.Namespace,
-		DisplayName: backend.DisplayName,
-		Schema: gatewayv1alpha1.APISchema{
-			Name:   gatewayv1alpha1.APISchemaName(backend.SchemaName),
-			Prefix: backend.SchemaPrefix,
-		},
-		CreateTime: backend.CreatedAt,
-		Version:    backend.Version,
 	}
 }

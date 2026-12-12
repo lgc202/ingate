@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
@@ -31,23 +30,17 @@ type MCPRouteListParams struct {
 	BackendName string
 }
 
-// MCPRouteInfo 保存管理查询及创建、更新响应所需的 MCP 路由信息，不表示完整的 Kubernetes 资源。
-type MCPRouteInfo struct {
-	Namespace      string
-	Name           string
-	DisplayName    string
-	ParentRefs     []gatewayv1alpha1.ParentReference
-	Path           *string
-	BackendRefs    []gatewayv1alpha1.MCPBackendReference
-	Authentication *gatewayv1alpha1.MCPRouteAuthentication
-	CreateTime     time.Time
-	Version        string
-}
+// WithDefaultPagination supplies the API default page when the caller omits it.
+func (p MCPRouteListParams) WithDefaultPagination() MCPRouteListParams {
+	if p.PageSize == 0 {
+		p.PageSize = 50
+	}
 
-// MCPRoutePage 保存一页产品查询视图及应用相同筛选条件的总数。
-type MCPRoutePage struct {
-	Items      []MCPRouteInfo
-	TotalCount int64
+	if p.PageNum == 0 {
+		p.PageNum = 1
+	}
+
+	return p
 }
 
 // NewMCPRoute 创建 MCPRoute Repository。
@@ -58,11 +51,15 @@ func NewMCPRoute(client gatewayclient.MCPRoutesGetter, store *mysql.Store) *MCPR
 // Create 创建 MCPRoute，并返回 API Server 保存后的业务状态。
 func (r *MCPRoute) Create(
 	ctx context.Context,
-	route *gatewayv1alpha1.MCPRoute,
-) (MCPRouteInfo, error) {
-	created, err := r.client.MCPRoutes(route.Namespace).Create(ctx, route.DeepCopy(), metav1.CreateOptions{})
+	namespace, name string,
+	spec gatewayv1alpha1.MCPRouteSpec,
+) (Resource[gatewayv1alpha1.MCPRouteSpec], error) {
+	created, err := r.client.MCPRoutes(namespace).Create(ctx, &gatewayv1alpha1.MCPRoute{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
+		Spec:       *spec.DeepCopy(),
+	}, metav1.CreateOptions{})
 	if err != nil {
-		return MCPRouteInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.MCPRouteSpec]{}, translateResourceError(err)
 	}
 
 	return mcpRouteFromAPI(created), nil
@@ -72,14 +69,14 @@ func (r *MCPRoute) Create(
 func (r *MCPRoute) Get(
 	ctx context.Context,
 	namespace, name string,
-) (MCPRouteInfo, error) {
+) (Resource[gatewayv1alpha1.MCPRouteSpec], error) {
 	route, err := r.store.GetMCPRoute(ctx, namespace, name)
 	if err != nil {
 		if errors.Is(err, mysql.ErrNotFound) {
-			return MCPRouteInfo{}, fmt.Errorf("%w: %w", ErrNotFound, err)
+			return Resource[gatewayv1alpha1.MCPRouteSpec]{}, fmt.Errorf("%w: %w", ErrNotFound, err)
 		}
 
-		return MCPRouteInfo{}, err
+		return Resource[gatewayv1alpha1.MCPRouteSpec]{}, err
 	}
 
 	return mcpRouteFromMySQL(route), nil
@@ -89,7 +86,7 @@ func (r *MCPRoute) Get(
 func (r *MCPRoute) List(
 	ctx context.Context,
 	params MCPRouteListParams,
-) (MCPRoutePage, error) {
+) (Page[Resource[gatewayv1alpha1.MCPRouteSpec]], error) {
 	result, err := r.store.ListMCPRoutes(ctx, mysql.MCPRouteListParams{
 		Namespace:   params.Namespace,
 		PageSize:    params.PageSize,
@@ -99,35 +96,36 @@ func (r *MCPRoute) List(
 		BackendName: params.BackendName,
 	})
 	if err != nil {
-		return MCPRoutePage{}, err
+		return Page[Resource[gatewayv1alpha1.MCPRouteSpec]]{}, err
 	}
 
-	routes := make([]MCPRouteInfo, len(result.Items))
+	routes := make([]Resource[gatewayv1alpha1.MCPRouteSpec], len(result.Items))
 	for i, route := range result.Items {
 		routes[i] = mcpRouteFromMySQL(route)
 	}
 
-	return MCPRoutePage{Items: routes, TotalCount: result.TotalCount}, nil
+	return Page[Resource[gatewayv1alpha1.MCPRouteSpec]]{Items: routes, TotalCount: result.TotalCount}, nil
 }
 
 // Update 使用 API Server 当前对象核对版本，并替换 MCPRoute 的可编辑配置。
 func (r *MCPRoute) Update(
 	ctx context.Context,
-	route *gatewayv1alpha1.MCPRoute,
-) (MCPRouteInfo, error) {
-	current, err := r.client.MCPRoutes(route.Namespace).Get(ctx, route.Name, metav1.GetOptions{})
+	namespace, name, version string,
+	spec gatewayv1alpha1.MCPRouteSpec,
+) (Resource[gatewayv1alpha1.MCPRouteSpec], error) {
+	current, err := r.client.MCPRoutes(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return MCPRouteInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.MCPRouteSpec]{}, translateResourceError(err)
 	}
 
-	if current.ResourceVersion != route.ResourceVersion {
-		return MCPRouteInfo{}, ErrConflict
+	if current.ResourceVersion != version {
+		return Resource[gatewayv1alpha1.MCPRouteSpec]{}, ErrConflict
 	}
 
-	current.Spec = *route.Spec.DeepCopy()
-	updated, err := r.client.MCPRoutes(route.Namespace).Update(ctx, current, metav1.UpdateOptions{})
+	current.Spec = *spec.DeepCopy()
+	updated, err := r.client.MCPRoutes(namespace).Update(ctx, current, metav1.UpdateOptions{})
 	if err != nil {
-		return MCPRouteInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.MCPRouteSpec]{}, translateResourceError(err)
 	}
 
 	return mcpRouteFromAPI(updated), nil
@@ -138,41 +136,26 @@ func (r *MCPRoute) Delete(ctx context.Context, namespace, name string) error {
 	return translateResourceError(r.client.MCPRoutes(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
 }
 
-func mcpRouteFromAPI(route *gatewayv1alpha1.MCPRoute) MCPRouteInfo {
+func mcpRouteFromAPI(route *gatewayv1alpha1.MCPRoute) Resource[gatewayv1alpha1.MCPRouteSpec] {
 	spec := route.Spec.DeepCopy()
 
-	return MCPRouteInfo{
-		Namespace:      route.Namespace,
-		Name:           route.Name,
-		DisplayName:    spec.DisplayName,
-		ParentRefs:     spec.ParentRefs,
-		Path:           spec.Path,
-		BackendRefs:    spec.BackendRefs,
-		Authentication: spec.Authentication,
-		CreateTime:     route.CreationTimestamp.Time,
-		Version:        route.ResourceVersion,
-	}
+	return Resource[gatewayv1alpha1.MCPRouteSpec]{Namespace: route.Namespace, Name: route.Name, Version: route.ResourceVersion, CreateTime: route.CreationTimestamp.Time, Spec: *spec}
 }
 
-func mcpRouteFromMySQL(route mysql.MCPRoute) MCPRouteInfo {
-	result := MCPRouteInfo{
-		Namespace:   route.Namespace,
-		Name:        route.Name,
-		DisplayName: route.DisplayName,
-		Path:        ptr.To(route.Path),
-		CreateTime:  route.CreatedAt,
-		Version:     route.Version,
-	}
+func mcpRouteFromMySQL(route mysql.MCPRoute) Resource[gatewayv1alpha1.MCPRouteSpec] {
+	result := Resource[gatewayv1alpha1.MCPRouteSpec]{Namespace: route.Namespace, Name: route.Name, Version: route.Version, CreateTime: route.CreatedAt}
+	result.Spec.DisplayName = route.DisplayName
+	result.Spec.Path = ptr.To(route.Path)
 
 	for _, ref := range route.Parents {
-		result.ParentRefs = append(result.ParentRefs, gatewayv1alpha1.ParentReference{
+		result.Spec.ParentRefs = append(result.Spec.ParentRefs, gatewayv1alpha1.ParentReference{
 			Name:        ref.Name,
 			SectionName: ref.SectionName,
 		})
 	}
 
 	for _, ref := range route.BackendRefs {
-		result.BackendRefs = append(result.BackendRefs, gatewayv1alpha1.MCPBackendReference{
+		result.Spec.BackendRefs = append(result.Spec.BackendRefs, gatewayv1alpha1.MCPBackendReference{
 			Name:       ref.Name,
 			ToolPrefix: ref.ToolPrefix,
 			Tools:      slices.Clone(ref.Tools),
@@ -180,9 +163,9 @@ func mcpRouteFromMySQL(route mysql.MCPRoute) MCPRouteInfo {
 	}
 
 	if auth := route.Authentication; auth != nil {
-		result.Authentication = &gatewayv1alpha1.MCPRouteAuthentication{Mode: gatewayv1alpha1.ClientAuthMode(auth.Mode)}
+		result.Spec.Authentication = &gatewayv1alpha1.MCPRouteAuthentication{Mode: gatewayv1alpha1.ClientAuthMode(auth.Mode)}
 		for _, grant := range auth.Grants {
-			result.Authentication.Grants = append(result.Authentication.Grants, gatewayv1alpha1.MCPRouteGrant{
+			result.Spec.Authentication.Grants = append(result.Spec.Authentication.Grants, gatewayv1alpha1.MCPRouteGrant{
 				ConsumerName: grant.ConsumerName,
 				Tools:        slices.Clone(grant.Tools),
 			})

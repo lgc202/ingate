@@ -6,7 +6,6 @@ import (
 
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
-	"github.com/lgc202/ingate/internal/adminapi/domain"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/middleware"
 	accountservice "github.com/lgc202/ingate/internal/adminapi/service/account"
@@ -107,7 +106,7 @@ func (h *AccountHandler) ChangePassword(
 	return &adminv1.ChangePasswordReply{}, nil
 }
 
-func accountToProto(account domain.Account) *adminv1.Account {
+func accountToProto(account accountservice.Account) *adminv1.Account {
 	return &adminv1.Account{Id: account.ID, Username: account.Username}
 }
 

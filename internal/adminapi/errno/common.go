@@ -6,6 +6,8 @@ import (
 	"errors"
 
 	kratoserrors "github.com/go-kratos/kratos/v3/errors"
+
+	"github.com/lgc202/ingate/internal/adminapi/service/resource"
 )
 
 var (
@@ -33,5 +35,29 @@ func Fallback(err error) error {
 		return ErrDeadlineExceeded.WithCause(err)
 	default:
 		return ErrInternal.WithCause(err)
+	}
+}
+
+// ResourceErrors maps shared resource service errors to their public contract.
+type ResourceErrors struct {
+	InvalidArgument *kratoserrors.Error
+	AlreadyExists   *kratoserrors.Error
+	NotFound        *kratoserrors.Error
+	Conflict        *kratoserrors.Error
+}
+
+// From returns the public error matching a shared resource service error.
+func (e ResourceErrors) From(err error) error {
+	switch {
+	case errors.Is(err, resource.ErrInvalidArgument):
+		return e.InvalidArgument.WithCause(err)
+	case errors.Is(err, resource.ErrAlreadyExists):
+		return e.AlreadyExists.WithCause(err)
+	case errors.Is(err, resource.ErrNotFound):
+		return e.NotFound.WithCause(err)
+	case errors.Is(err, resource.ErrConflict):
+		return e.Conflict.WithCause(err)
+	default:
+		return Fallback(err)
 	}
 }

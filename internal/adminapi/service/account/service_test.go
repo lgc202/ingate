@@ -9,26 +9,25 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lgc202/ingate/internal/adminapi/domain"
 	"github.com/lgc202/ingate/internal/adminapi/repository"
 	"golang.org/x/crypto/bcrypt"
 )
 
 type fakeAccountRepository struct {
-	account             domain.Account
+	account             repository.Account
 	updatePasswordCalls int
 	updatePasswordErr   error
 }
 
 type fakeSessionRepository struct {
-	items       map[string]domain.Session
+	items       map[string]repository.Session
 	createCalls int
 }
 
 func TestAccountSessionLifecycle(t *testing.T) {
 	ctx := context.Background()
 	accounts := new(fakeAccountRepository)
-	sessions := &fakeSessionRepository{items: make(map[string]domain.Session)}
+	sessions := &fakeSessionRepository{items: make(map[string]repository.Session)}
 	service := New(accounts, sessions)
 
 	if err := service.Bootstrap(ctx); err != nil {
@@ -144,14 +143,14 @@ func TestPasswordVerificationRejectsIncorrectPassword(t *testing.T) {
 		t.Run(operation.name, func(t *testing.T) {
 			for _, password := range []string{"wrong-password", "", strings.Repeat("x", 73)} {
 				t.Run("password="+password, func(t *testing.T) {
-					account := domain.Account{
+					account := repository.Account{
 						ID:             initialAdminID,
 						Username:       "admin",
 						PasswordHash:   hash,
 						SessionVersion: 7,
 					}
 					accounts := &fakeAccountRepository{account: account}
-					sessions := &fakeSessionRepository{items: make(map[string]domain.Session)}
+					sessions := &fakeSessionRepository{items: make(map[string]repository.Session)}
 					service := New(accounts, sessions)
 
 					err := operation.run(t.Context(), service, password)
@@ -220,14 +219,14 @@ func TestPasswordVerificationRejectsMalformedHash(t *testing.T) {
 		t.Run(operation.name, func(t *testing.T) {
 			for _, tt := range tests {
 				t.Run(tt.name, func(t *testing.T) {
-					account := domain.Account{
+					account := repository.Account{
 						ID:             initialAdminID,
 						Username:       "admin",
 						PasswordHash:   tt.hash,
 						SessionVersion: 7,
 					}
 					accounts := &fakeAccountRepository{account: account}
-					sessions := &fakeSessionRepository{items: make(map[string]domain.Session)}
+					sessions := &fakeSessionRepository{items: make(map[string]repository.Session)}
 					service := New(accounts, sessions)
 
 					err := operation.run(t.Context(), service)
@@ -312,7 +311,7 @@ func TestMissingAuthenticationRecordsPreserveCause(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			accounts := new(fakeAccountRepository)
-			sessions := &fakeSessionRepository{items: map[string]domain.Session{
+			sessions := &fakeSessionRepository{items: map[string]repository.Session{
 				sessionID(token): {AccountID: initialAdminID, AccountVersion: 1},
 			}}
 			service := New(accounts, sessions)
@@ -329,14 +328,14 @@ func TestMissingAuthenticationRecordsPreserveCause(t *testing.T) {
 func TestChangePasswordPreservesConflictCause(t *testing.T) {
 	cause := fmt.Errorf("concurrent password update: %w", repository.ErrAccountChanged)
 	accounts := &fakeAccountRepository{
-		account: domain.Account{
+		account: repository.Account{
 			ID:           initialAdminID,
 			Username:     "admin",
 			PasswordHash: passwordHash(t, "current-password"),
 		},
 		updatePasswordErr: cause,
 	}
-	service := New(accounts, &fakeSessionRepository{items: make(map[string]domain.Session)})
+	service := New(accounts, &fakeSessionRepository{items: make(map[string]repository.Session)})
 
 	err := service.ChangePassword(t.Context(), initialAdminID, "current-password", "new-password")
 
@@ -345,7 +344,7 @@ func TestChangePasswordPreservesConflictCause(t *testing.T) {
 	}
 }
 
-func (r *fakeAccountRepository) Create(_ context.Context, account domain.Account) error {
+func (r *fakeAccountRepository) Create(_ context.Context, account repository.Account) error {
 	if r.account.ID != 0 {
 		return repository.ErrAccountAlreadyExists
 	}
@@ -355,17 +354,17 @@ func (r *fakeAccountRepository) Create(_ context.Context, account domain.Account
 	return nil
 }
 
-func (r *fakeAccountRepository) Get(_ context.Context, id uint64) (domain.Account, error) {
+func (r *fakeAccountRepository) Get(_ context.Context, id uint64) (repository.Account, error) {
 	if r.account.ID != id {
-		return domain.Account{}, repository.ErrAccountNotFound
+		return repository.Account{}, repository.ErrAccountNotFound
 	}
 
 	return r.account, nil
 }
 
-func (r *fakeAccountRepository) GetByUsername(_ context.Context, username string) (domain.Account, error) {
+func (r *fakeAccountRepository) GetByUsername(_ context.Context, username string) (repository.Account, error) {
 	if r.account.Username != username {
-		return domain.Account{}, repository.ErrAccountNotFound
+		return repository.Account{}, repository.ErrAccountNotFound
 	}
 
 	return r.account, nil
@@ -393,17 +392,17 @@ func (r *fakeAccountRepository) UpdatePassword(_ context.Context, id uint64, old
 	return nil
 }
 
-func (r *fakeSessionRepository) Create(_ context.Context, id string, session domain.Session, _ time.Time) error {
+func (r *fakeSessionRepository) Create(_ context.Context, id string, session repository.Session, _ time.Time) error {
 	r.createCalls++
 	r.items[id] = session
 
 	return nil
 }
 
-func (r *fakeSessionRepository) Get(_ context.Context, id string) (domain.Session, error) {
+func (r *fakeSessionRepository) Get(_ context.Context, id string) (repository.Session, error) {
 	session, ok := r.items[id]
 	if !ok {
-		return domain.Session{}, repository.ErrSessionNotFound
+		return repository.Session{}, repository.ErrSessionNotFound
 	}
 
 	return session, nil

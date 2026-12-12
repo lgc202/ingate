@@ -40,7 +40,7 @@ MCP    Client ─── Envoy (public) ─── AI Proxy ─── Envoy (egres
                                                                Console
 ```
 
-每组数据面就近部署 `ingate-als`，Envoy 与 AI Proxy 经受保护的 Unix socket 上报日志。Controller 只给公网 Envoy 监听器配置 ALS。模型请求虽经过两次 Envoy，入口访问事件仍由公网 Envoy 产生一次。AI Proxy 使用自己的异步队列提交模型详情。日志接收、Kafka 投递和 ClickHouse 写入均在公网请求处理之外。未匹配路由的请求没有所属命名空间，命名空间日志与统计仅纳入可归属的入口请求。 [现有 Envoy ALS 接线](../../internal/controllermanager/dataplane/envoy/accesslog.go) · [现有 AI Proxy 上报](../../internal/aiproxy/pkg/accessreport/reporter.go)
+每组数据面就近部署 `ingate-als`，Envoy 与 AI Proxy 经受保护的 Unix socket 上报日志。Controller 只给公网 Envoy 监听器配置 ALS。模型请求虽经过两次 Envoy，入口访问事件仍由公网 Envoy 产生一次。AI Proxy 使用自己的异步队列提交模型详情。日志接收、Kafka 投递和 ClickHouse 写入均在公网请求处理之外。未匹配路由的请求没有所属命名空间，命名空间日志与统计仅纳入可归属的入口请求。 [现有 Envoy ALS 接线](../../internal/controllermanager/dataplane/envoy/accesslog.go) · [现有 AI Proxy 上报](../../internal/aiproxy/accesslog.go)
 
 `ingate-sink-worker` 和 ALS 独立部署。Kafka 承接跨进程传输和积压，Redis 保存已入库事件的去重标记，ClickHouse 提供明细与预聚合结果。Admin API 沿用管理端鉴权和命名空间查询边界，使用独立的 ClickHouse 只读账号。 [管理端鉴权决策](../decisions/0004-admin-authentication.md) · [命名空间决策](../decisions/0013-namespaced-resources.md)
 

@@ -14,9 +14,9 @@ import {
   type MCPRoute,
   type ModelRoute,
 } from '../../domain/resources';
-import { MCPRouteTest } from '../MCPRouteTest';
-import { ModelRouteTest } from '../ModelRouteTest';
-import { RoutePermissions } from '../RoutePermissions';
+import { MCPRouteTest } from './MCPRouteTest';
+import { ModelRouteTest } from './ModelRouteTest';
+import { RoutePermissions } from './RoutePermissions';
 
 import { GatewayDrawerBody, BackendDrawerBody } from './NetworkDetails';
 import { AIBackendDrawerBody, MCPBackendDrawerBody } from './UpstreamDetails';

@@ -23,6 +23,9 @@ var repositoryErrors = resource.Errors{
 	Invalid: ErrInvalidArgument, AlreadyExists: ErrAlreadyExists,
 }
 
+// Info 保存命名空间元数据。
+type Info = repository.NamespaceInfo
+
 // CreateParams 保存创建 Namespace 所需的参数，结构约束由协议入口校验。
 type CreateParams struct {
 	Name string

@@ -20,9 +20,7 @@ func TestHTTPRouteTranslatesAPIValidationError(t *testing.T) {
 	client.PrependReactor("create", "httproutes", func(clienttesting.Action) (bool, runtime.Object, error) {
 		return true, nil, want
 	})
-	route := &gatewayv1alpha1.HTTPRoute{ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "invalid"}}
-
-	_, err := NewHTTPRoute(client.GatewayV1alpha1(), nil).Create(t.Context(), route)
+	_, err := NewHTTPRoute(client.GatewayV1alpha1(), nil).Create(t.Context(), "team-a", "invalid", gatewayv1alpha1.HTTPRouteSpec{})
 	if !errors.Is(err, ErrInvalid) || !errors.Is(err, want) {
 		t.Errorf("Create() error = %v, want ErrInvalid wrapping %v", err, want)
 	}
@@ -64,20 +62,20 @@ func TestHTTPRouteDefaultingCopiesInputAndPreservesRuleOrder(t *testing.T) {
 		return false, nil, nil
 	})
 
-	created, err := NewHTTPRoute(client.GatewayV1alpha1(), nil).Create(t.Context(), &input)
+	created, err := NewHTTPRoute(client.GatewayV1alpha1(), nil).Create(t.Context(), input.Namespace, input.Name, input.Spec)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(created.Rules) != 2 || len(created.ParentRefs) != 2 {
+	if len(created.Spec.Rules) != 2 || len(created.Spec.ParentRefs) != 2 {
 		t.Fatalf("lost route children: %+v", created)
 	}
 
-	if created.Rules[0].Name != "z-first" || created.Rules[1].Name != "a-second" {
-		t.Errorf("rule order = %+v", created.Rules)
+	if created.Spec.Rules[0].Name != "z-first" || created.Spec.Rules[1].Name != "a-second" {
+		t.Errorf("rule order = %+v", created.Spec.Rules)
 	}
 
-	if got := created.Rules[0].Matches[0].Path; got == nil || got.Type != "PathPrefix" || got.Value != "/" {
+	if got := created.Spec.Rules[0].Matches[0].Path; got == nil || got.Type != "PathPrefix" || got.Value != "/" {
 		t.Errorf("default path = %+v", got)
 	}
 
@@ -90,7 +88,7 @@ func TestHTTPRouteDefaultingCopiesInputAndPreservesRuleOrder(t *testing.T) {
 		t.Errorf("saved spec (-want +got):\n%s", diff)
 	}
 
-	created.Rules[1].Matches[0].Path.Value = "/changed"
+	created.Spec.Rules[1].Matches[0].Path.Value = "/changed"
 	if diff := cmp.Diff(before, &input); diff != "" {
 		t.Errorf("conversion mutated caller input (-want +got):\n%s", diff)
 	}

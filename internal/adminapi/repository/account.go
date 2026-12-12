@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/lgc202/ingate/internal/adminapi/domain"
 	"github.com/lgc202/ingate/internal/adminapi/repository/mysql"
 	"github.com/lgc202/ingate/internal/adminapi/repository/redis"
 	"gorm.io/gorm"
@@ -20,19 +19,27 @@ var (
 	ErrAccountChanged = errors.New("account changed")
 )
 
-// Account 提供管理员账户的持久化操作。
+// Account 表示管理员账户及其认证状态。
 type Account struct {
+	ID             uint64
+	Username       string
+	PasswordHash   string
+	SessionVersion uint64
+}
+
+// Account 提供管理员账户的持久化操作。
+type AccountRepository struct {
 	store *mysql.Store
 	cache *redis.Store
 }
 
 // NewAccount 创建 Account Repository。
-func NewAccount(store *mysql.Store, cache *redis.Store) *Account {
-	return &Account{store: store, cache: cache}
+func NewAccount(store *mysql.Store, cache *redis.Store) *AccountRepository {
+	return &AccountRepository{store: store, cache: cache}
 }
 
 // Create 创建账户。
-func (r *Account) Create(ctx context.Context, account domain.Account) error {
+func (r *AccountRepository) Create(ctx context.Context, account Account) error {
 	row := mysql.Account{
 		ID:             account.ID,
 		Username:       account.Username,
@@ -51,35 +58,35 @@ func (r *Account) Create(ctx context.Context, account domain.Account) error {
 }
 
 // Get 按主键读取账户。
-func (r *Account) Get(ctx context.Context, id uint64) (domain.Account, error) {
+func (r *AccountRepository) Get(ctx context.Context, id uint64) (Account, error) {
 	row, err := r.store.GetAccount(ctx, id)
 	if err != nil {
 		if errors.Is(err, mysql.ErrNotFound) {
-			return domain.Account{}, fmt.Errorf("%w: %w", ErrAccountNotFound, err)
+			return Account{}, fmt.Errorf("%w: %w", ErrAccountNotFound, err)
 		}
 
-		return domain.Account{}, err
+		return Account{}, err
 	}
 
 	return accountFromMySQL(row), nil
 }
 
 // GetByUsername 按登录名读取账户。
-func (r *Account) GetByUsername(ctx context.Context, username string) (domain.Account, error) {
+func (r *AccountRepository) GetByUsername(ctx context.Context, username string) (Account, error) {
 	row, err := r.store.GetAccountByUsername(ctx, username)
 	if err != nil {
 		if errors.Is(err, mysql.ErrNotFound) {
-			return domain.Account{}, fmt.Errorf("%w: %w", ErrAccountNotFound, err)
+			return Account{}, fmt.Errorf("%w: %w", ErrAccountNotFound, err)
 		}
 
-		return domain.Account{}, err
+		return Account{}, err
 	}
 
 	return accountFromMySQL(row), nil
 }
 
 // SessionVersion 从 Redis 读取当前版本，缓存缺失时锁定账户行再填充。
-func (r *Account) SessionVersion(ctx context.Context, id uint64) (uint64, error) {
+func (r *AccountRepository) SessionVersion(ctx context.Context, id uint64) (uint64, error) {
 	version, err := r.cache.GetSessionVersion(ctx, id)
 	if !errors.Is(err, redis.ErrNotFound) {
 		return version, err
@@ -107,7 +114,7 @@ func (r *Account) SessionVersion(ctx context.Context, id uint64) (uint64, error)
 }
 
 // UpdatePassword 修改账户密码；并发修改时返回 ErrAccountChanged。
-func (r *Account) UpdatePassword(ctx context.Context, id uint64, oldHash, newHash string) error {
+func (r *AccountRepository) UpdatePassword(ctx context.Context, id uint64, oldHash, newHash string) error {
 	return r.store.Transaction(ctx, func(tx *mysql.Store) error {
 		updated, err := tx.UpdatePassword(ctx, id, oldHash, newHash)
 		if err != nil {
@@ -124,8 +131,8 @@ func (r *Account) UpdatePassword(ctx context.Context, id uint64, oldHash, newHas
 	})
 }
 
-func accountFromMySQL(row mysql.Account) domain.Account {
-	return domain.Account{
+func accountFromMySQL(row mysql.Account) Account {
+	return Account{
 		ID:             row.ID,
 		Username:       row.Username,
 		PasswordHash:   row.PasswordHash,

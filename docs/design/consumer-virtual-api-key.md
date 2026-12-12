@@ -74,5 +74,5 @@ AI Proxy 验证整批资源后构建查询视图。已受保护的路由缺少�
 - [调用方资源](../../pkg/apis/gateway/v1alpha1/consumer.go)与[调用密钥资源](../../pkg/apis/gateway/v1alpha1/consumerkey.go)
 - [模型路由和授权](../../pkg/apis/gateway/v1alpha1/modelroute.go)
 - [配置发布](../../internal/controllermanager/controller/gateway/publication.go)与[资源翻译](../../internal/controllermanager/controller/gateway/ai_resource_translation.go)
-- [AI Proxy 请求鉴权](../../internal/aiproxy/pkg/aiconfig/config.go)
-- [配置轮换和同名路由隔离用例](../../internal/aiproxy/pkg/aiconfig/consumerkey_test.go)
+- [AI Proxy 请求鉴权](../../internal/aiproxy/xds/snapshot.go)
+- [配置轮换和同名路由隔离用例](../../internal/aiproxy/xds/snapshot_test.go)

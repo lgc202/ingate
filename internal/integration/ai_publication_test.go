@@ -30,9 +30,10 @@ import (
 	ctrlconfig "sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
-	"github.com/lgc202/ingate/internal/aiproxy/pkg/aiconfig"
+	aiproxyxds "github.com/lgc202/ingate/internal/aiproxy/xds"
 	gatewaycontroller "github.com/lgc202/ingate/internal/controllermanager/controller/gateway"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/xds"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -54,7 +55,7 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 	publisher := xds.NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock", nil)
 	startPublicationController(t, apiClient, publisher)
 	connection := newPublicationADSClient(t, publisher)
-	loader := aiconfig.NewLoader(discoveryv3.NewAggregatedDiscoveryServiceClient(connection), "runtime-test", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	loader := aiproxyxds.NewClient(discoveryv3.NewAggregatedDiscoveryServiceClient(connection), "runtime-test", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
@@ -66,10 +67,10 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 		}
 	})
 
-	const hostName = "gateway/team-a/public/listener/api"
-	var previous *aiconfig.Config
+	entry := aidataplane.Entry{Port: 8080, HostName: "gateway/team-a/public/listener/api"}
+	var previous *aiproxyxds.Snapshot
 	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-		view, loaded := loader.Capture()
+		view, loaded := loader.Snapshot()
 		if loaded {
 			previous = view
 		}
@@ -79,12 +80,12 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 		t.Fatalf("Capture(first native ADS configuration) error = %v", err)
 	}
 
-	model, err := previous.ResolveModel(8080, hostName, "coding")
+	model, err := previous.ResolveModel(entry, "coding", nil, time.Now())
 	if err != nil || model.ModelNameOverride != "code-v2" || model.Schema.Prefix != "/v1" || model.TargetName == "" {
 		t.Fatalf("ResolveModel(compiled native ADS) = (%+v, %v), want configured protocol and target", model, err)
 	}
 
-	mcp, err := previous.ResolveMCP(8080, hostName, "/mcp", nil, time.Now())
+	mcp, err := previous.ResolveMCP(entry, "/mcp", nil, time.Now())
 	if err != nil || mcp.Targets[0].BackendPath != "/stream" || mcp.Targets[0].TargetName == "" {
 		t.Fatalf("ResolveMCP(compiled native ADS) = (%+v, %v), want configured MCP path and target", mcp, err)
 	}
@@ -128,26 +129,26 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 
 	authorization := []string{"Bearer " + token}
 	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-		view, _ := loader.Capture()
+		view, _ := loader.Snapshot()
 		now := time.Now()
-		current, modelErr := view.ResolveModel(8080, hostName, "coding")
-		_, noKeyErr := view.ResolveMCP(8080, hostName, "/mcp", nil, now)
-		withKey, keyErr := view.ResolveMCP(8080, hostName, "/mcp", authorization, now)
+		current, modelErr := view.ResolveModel(entry, "coding", nil, now)
+		_, noKeyErr := view.ResolveMCP(entry, "/mcp", nil, now)
+		withKey, keyErr := view.ResolveMCP(entry, "/mcp", authorization, now)
 
 		modelUpdated := modelErr == nil && current.ModelNameOverride == "code-v3" && current.TargetName != model.TargetName
-		grantApplied := errors.Is(noKeyErr, aiconfig.ErrConsumerUnauthorized) && keyErr == nil &&
-			withKey.Targets[0].TargetName == mcp.Targets[0].TargetName && withKey.RestrictsTools() && withKey.AllowsConsumerTool("tools-service__search") && !withKey.AllowsConsumerTool("tools-service__write")
+		grantApplied := errors.Is(noKeyErr, aiproxyxds.ErrConsumerUnauthorized) && keyErr == nil &&
+			withKey.Targets[0].TargetName == mcp.Targets[0].TargetName && withKey.AllowsConsumerTool("tools-service__search") && !withKey.AllowsConsumerTool("tools-service__write")
 
 		return modelUpdated && grantApplied, nil
 	}); err != nil {
 		t.Fatalf("wait for native ADS update of model and MCP grant: %v", err)
 	}
 
-	if retained, err := previous.ResolveModel(8080, hostName, "coding"); err != nil || retained != model {
+	if retained, err := previous.ResolveModel(entry, "coding", nil, time.Now()); err != nil || retained != model {
 		t.Errorf("ResolveModel(captured before update) = (%+v, %v), want unchanged %+v", retained, err, model)
 	}
 
-	if retained, err := previous.ResolveMCP(8080, hostName, "/mcp", nil, time.Now()); err != nil || retained.Targets[0].TargetName != mcp.Targets[0].TargetName {
+	if retained, err := previous.ResolveMCP(entry, "/mcp", nil, time.Now()); err != nil || retained.Targets[0].TargetName != mcp.Targets[0].TargetName {
 		t.Errorf("ResolveMCP(captured before update) = (%+v, %v), want unchanged %+v", retained, err, mcp)
 	}
 
@@ -163,8 +164,8 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 	})
 
 	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-		view, _ := loader.Capture()
-		expanded, err := view.ResolveMCP(8080, hostName, "/mcp", authorization, time.Now())
+		view, _ := loader.Snapshot()
+		expanded, err := view.ResolveMCP(entry, "/mcp", authorization, time.Now())
 		if err != nil || len(expanded.Targets) != 2 {
 			return false, nil
 		}
@@ -184,8 +185,8 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 	})
 
 	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-		view, _ := loader.Capture()
-		resolved, err := view.ResolveMCP(8080, hostName, "/mcp", authorization, time.Now())
+		view, _ := loader.Snapshot()
+		resolved, err := view.ResolveMCP(entry, "/mcp", authorization, time.Now())
 
 		return err == nil && resolved.AllowsConsumerTool("tools-service__read") && !resolved.AllowsConsumerTool("tools-service__search"), nil
 	}); err != nil {
@@ -197,10 +198,10 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 	})
 
 	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-		view, _ := loader.Capture()
-		_, err := view.ResolveMCP(8080, hostName, "/mcp", authorization, time.Now())
+		view, _ := loader.Snapshot()
+		_, err := view.ResolveMCP(entry, "/mcp", authorization, time.Now())
 
-		return errors.Is(err, aiconfig.ErrConsumerForbidden), nil
+		return errors.Is(err, aiproxyxds.ErrConsumerForbidden), nil
 	}); err != nil {
 		t.Fatalf("ResolveMCP(after native ADS grant removal) did not return ErrConsumerForbidden: %v", err)
 	}
@@ -214,11 +215,11 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 	}
 
 	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
-		view, loaded := loader.Capture()
-		_, modelErr := view.ResolveModel(8080, hostName, "coding")
-		_, mcpErr := view.ResolveMCP(8080, hostName, "/mcp", nil, time.Now())
+		view, loaded := loader.Snapshot()
+		_, modelErr := view.ResolveModel(entry, "coding", nil, time.Now())
+		_, mcpErr := view.ResolveMCP(entry, "/mcp", nil, time.Now())
 
-		return loaded && errors.Is(modelErr, aiconfig.ErrModelRouteNotFound) && errors.Is(mcpErr, aiconfig.ErrMCPRouteNotFound), nil
+		return loaded && errors.Is(modelErr, aiproxyxds.ErrModelRouteNotFound) && errors.Is(mcpErr, aiproxyxds.ErrMCPRouteNotFound), nil
 	}); err != nil {
 		t.Fatalf("Capture(valid empty native ADS configuration) error = %v", err)
 	}

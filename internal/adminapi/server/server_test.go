@@ -29,15 +29,11 @@ import (
 	"github.com/lgc202/ingate/internal/adminapi/server"
 	accesslogservice "github.com/lgc202/ingate/internal/adminapi/service/accesslog"
 	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
-	backendservice "github.com/lgc202/ingate/internal/adminapi/service/backend"
-	consumerservice "github.com/lgc202/ingate/internal/adminapi/service/consumer"
 	consumerkeyservice "github.com/lgc202/ingate/internal/adminapi/service/consumerkey"
-	gatewayservice "github.com/lgc202/ingate/internal/adminapi/service/gateway"
-	routeservice "github.com/lgc202/ingate/internal/adminapi/service/httproute"
 	mcpbackendservice "github.com/lgc202/ingate/internal/adminapi/service/mcpbackend"
-	mcprouteservice "github.com/lgc202/ingate/internal/adminapi/service/mcproute"
-	modelrouteservice "github.com/lgc202/ingate/internal/adminapi/service/modelroute"
+	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
 	mysqlstore "github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
 )
 
@@ -285,14 +281,20 @@ func newTestServersWithUpstreamCredentials(
 	consumerKeys := repository.NewConsumerKey(client.GatewayV1alpha1())
 	consumers := repository.NewConsumer(client.GatewayV1alpha1())
 
-	gatewayHandler := handler.NewGateway(gatewayservice.New(gateways))
-	routeHandler := handler.NewHTTPRoute(routeservice.New(routes))
-	backendHandler := handler.NewBackend(backendservice.New(backends))
+	gatewayService := resourcecrud.NewCRUD[gatewayv1alpha1.GatewaySpec](gateways, "gateway")
+	routeService := resourcecrud.NewCRUD[gatewayv1alpha1.HTTPRouteSpec](routes, "httproute")
+	backendService := resourcecrud.NewCRUD[gatewayv1alpha1.BackendSpec](backends, "backend")
+	modelRouteService := resourcecrud.NewCRUD[gatewayv1alpha1.ModelRouteSpec](modelRoutes, "modelroute")
+	mcpRouteService := resourcecrud.NewCRUD[gatewayv1alpha1.MCPRouteSpec](mcpRoutes, "mcproute")
+	consumerService := resourcecrud.NewCRUD[gatewayv1alpha1.ConsumerSpec](consumers, "consumer")
+	gatewayHandler := handler.NewGateway(&gatewayService)
+	routeHandler := handler.NewHTTPRoute(&routeService)
+	backendHandler := handler.NewBackend(&backendService)
 	aiBackendHandler := handler.NewAIBackend(aibackendservice.New(aiBackends, backends, credentials))
-	modelRouteHandler := handler.NewModelRoute(modelrouteservice.New(modelRoutes))
+	modelRouteHandler := handler.NewModelRoute(&modelRouteService)
 	mcpBackendHandler := handler.NewMCPBackend(mcpbackendservice.New(mcpBackends, backends, credentials))
-	mcpRouteHandler := handler.NewMCPRoute(mcprouteservice.New(mcpRoutes))
-	consumerHandler := handler.NewConsumer(consumerservice.New(consumers))
+	mcpRouteHandler := handler.NewMCPRoute(&mcpRouteService)
+	consumerHandler := handler.NewConsumer(&consumerService)
 	consumerKeyHandler := handler.NewConsumerKey(consumerkeyservice.New(consumerKeys, consumers))
 
 	config := &conf.Server{

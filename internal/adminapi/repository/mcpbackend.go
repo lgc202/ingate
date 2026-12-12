@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
@@ -20,21 +19,11 @@ type MCPBackend struct {
 	store  *mysql.Store
 }
 
-// MCPBackendInfo 保存管理查询及创建、更新响应所需的 MCP 服务信息，不表示完整的 Kubernetes 资源。
+// MCPBackendInfo 保存 MCP 服务及可选的上游摘要。
 type MCPBackendInfo struct {
-	UpstreamBackend
-
-	Namespace   string
-	DisplayName string
-	Path        string
-	CreateTime  time.Time
-	Version     string
-}
-
-// MCPBackendPage 保存一页产品查询视图及应用相同筛选条件的总数。
-type MCPBackendPage struct {
-	Items      []MCPBackendInfo
-	TotalCount int64
+	Resource[gatewayv1alpha1.MCPBackendSpec]
+	Backend           *BackendInfo
+	CredentialSummary *UpstreamCredentialSummary
 }
 
 // NewMCPBackend 创建 MCPBackend Repository。
@@ -45,11 +34,15 @@ func NewMCPBackend(client gatewayclient.MCPBackendsGetter, store *mysql.Store) *
 // Create 创建 MCPBackend，并返回 API Server 保存后的业务状态。
 func (r *MCPBackend) Create(
 	ctx context.Context,
-	backend *gatewayv1alpha1.MCPBackend,
-) (MCPBackendInfo, error) {
-	created, err := r.client.MCPBackends(backend.Namespace).Create(ctx, backend.DeepCopy(), metav1.CreateOptions{})
+	namespace, name string,
+	spec gatewayv1alpha1.MCPBackendSpec,
+) (Resource[gatewayv1alpha1.MCPBackendSpec], error) {
+	created, err := r.client.MCPBackends(namespace).Create(ctx, &gatewayv1alpha1.MCPBackend{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
+		Spec:       *spec.DeepCopy(),
+	}, metav1.CreateOptions{})
 	if err != nil {
-		return MCPBackendInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.MCPBackendSpec]{}, translateResourceError(err)
 	}
 
 	return mcpBackendFromAPI(created), nil
@@ -59,14 +52,14 @@ func (r *MCPBackend) Create(
 func (r *MCPBackend) Get(
 	ctx context.Context,
 	namespace, name string,
-) (MCPBackendInfo, error) {
+) (Resource[gatewayv1alpha1.MCPBackendSpec], error) {
 	backend, err := r.store.GetMCPBackend(ctx, namespace, name)
 	if err != nil {
 		if errors.Is(err, mysql.ErrNotFound) {
-			return MCPBackendInfo{}, fmt.Errorf("%w: %w", ErrNotFound, err)
+			return Resource[gatewayv1alpha1.MCPBackendSpec]{}, fmt.Errorf("%w: %w", ErrNotFound, err)
 		}
 
-		return MCPBackendInfo{}, err
+		return Resource[gatewayv1alpha1.MCPBackendSpec]{}, err
 	}
 
 	return mcpBackendFromMySQL(backend), nil
@@ -113,7 +106,7 @@ func (r *MCPBackend) ListObservations(ctx context.Context, namespace string) (ma
 func (r *MCPBackend) List(
 	ctx context.Context,
 	params ResourceListParams,
-) (MCPBackendPage, error) {
+) (Page[Resource[gatewayv1alpha1.MCPBackendSpec]], error) {
 	result, err := r.store.ListMCPBackends(ctx, mysql.ResourceListParams{
 		Namespace:   params.Namespace,
 		PageSize:    params.PageSize,
@@ -121,35 +114,36 @@ func (r *MCPBackend) List(
 		DisplayName: params.DisplayName,
 	})
 	if err != nil {
-		return MCPBackendPage{}, err
+		return Page[Resource[gatewayv1alpha1.MCPBackendSpec]]{}, err
 	}
 
-	backends := make([]MCPBackendInfo, len(result.Items))
+	backends := make([]Resource[gatewayv1alpha1.MCPBackendSpec], len(result.Items))
 	for i, backend := range result.Items {
 		backends[i] = mcpBackendFromMySQL(backend)
 	}
 
-	return MCPBackendPage{Items: backends, TotalCount: result.TotalCount}, nil
+	return Page[Resource[gatewayv1alpha1.MCPBackendSpec]]{Items: backends, TotalCount: result.TotalCount}, nil
 }
 
 // Update 使用 API Server 当前对象核对版本，并替换 MCPBackend 的可编辑配置。
 func (r *MCPBackend) Update(
 	ctx context.Context,
-	backend *gatewayv1alpha1.MCPBackend,
-) (MCPBackendInfo, error) {
-	current, err := r.client.MCPBackends(backend.Namespace).Get(ctx, backend.Name, metav1.GetOptions{})
+	namespace, name, version string,
+	spec gatewayv1alpha1.MCPBackendSpec,
+) (Resource[gatewayv1alpha1.MCPBackendSpec], error) {
+	current, err := r.client.MCPBackends(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return MCPBackendInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.MCPBackendSpec]{}, translateResourceError(err)
 	}
 
-	if current.ResourceVersion != backend.ResourceVersion {
-		return MCPBackendInfo{}, ErrConflict
+	if current.ResourceVersion != version {
+		return Resource[gatewayv1alpha1.MCPBackendSpec]{}, ErrConflict
 	}
 
-	current.Spec = backend.DeepCopy().Spec
-	updated, err := r.client.MCPBackends(backend.Namespace).Update(ctx, current, metav1.UpdateOptions{})
+	current.Spec = *spec.DeepCopy()
+	updated, err := r.client.MCPBackends(namespace).Update(ctx, current, metav1.UpdateOptions{})
 	if err != nil {
-		return MCPBackendInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.MCPBackendSpec]{}, translateResourceError(err)
 	}
 
 	return mcpBackendFromAPI(updated), nil
@@ -160,34 +154,29 @@ func (r *MCPBackend) Delete(ctx context.Context, namespace, name string) error {
 	return translateResourceError(r.client.MCPBackends(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
 }
 
-func mcpBackendFromAPI(backend *gatewayv1alpha1.MCPBackend) MCPBackendInfo {
-	spec := backend.Spec
-
-	return MCPBackendInfo{
-		UpstreamBackend: UpstreamBackend{
-			Name:           backend.Name,
-			BackendRef:     spec.BackendRef,
-			SecurityPolicy: spec.SecurityPolicy.DeepCopy(),
-		},
+func mcpBackendFromAPI(backend *gatewayv1alpha1.MCPBackend) Resource[gatewayv1alpha1.MCPBackendSpec] {
+	return Resource[gatewayv1alpha1.MCPBackendSpec]{
 		Namespace:   backend.Namespace,
-		DisplayName: spec.DisplayName,
-		Path:        ptr.Deref(spec.Path, "/mcp"),
-		CreateTime:  backend.CreationTimestamp.Time,
+		Name:        backend.Name,
 		Version:     backend.ResourceVersion,
+		CreateTime:  backend.CreationTimestamp.Time,
+		UID:         backend.UID,
+		Terminating: !backend.DeletionTimestamp.IsZero(),
+		Spec:        *backend.DeepCopy().Spec.DeepCopy(),
 	}
 }
 
-func mcpBackendFromMySQL(backend mysql.MCPBackend) MCPBackendInfo {
-	return MCPBackendInfo{
-		UpstreamBackend: UpstreamBackend{
-			Name:           backend.Name,
+func mcpBackendFromMySQL(backend mysql.MCPBackend) Resource[gatewayv1alpha1.MCPBackendSpec] {
+	return Resource[gatewayv1alpha1.MCPBackendSpec]{
+		Namespace:  backend.Namespace,
+		Name:       backend.Name,
+		Version:    backend.Version,
+		CreateTime: backend.CreatedAt,
+		Spec: gatewayv1alpha1.MCPBackendSpec{
+			DisplayName:    backend.DisplayName,
 			BackendRef:     gatewayv1alpha1.BackendReference{Name: backend.BackendName},
+			Path:           ptr.To(backend.Path),
 			SecurityPolicy: upstreamSecurityPolicyFromMySQL(backend.SecurityPolicy),
 		},
-		Namespace:   backend.Namespace,
-		DisplayName: backend.DisplayName,
-		Path:        backend.Path,
-		CreateTime:  backend.CreatedAt,
-		Version:     backend.Version,
 	}
 }

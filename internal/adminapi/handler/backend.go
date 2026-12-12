@@ -3,15 +3,13 @@ package handler
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	"github.com/lgc202/ingate/internal/adminapi/repository"
-	backendservice "github.com/lgc202/ingate/internal/adminapi/service/backend"
+	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -19,7 +17,7 @@ import (
 type BackendHandler struct {
 	adminv1.UnimplementedBackendServiceServer
 
-	service *backendservice.Service
+	service *resourcecrud.CRUD[gatewayv1alpha1.BackendSpec, resourcecrud.ListParams]
 }
 
 var (
@@ -28,7 +26,7 @@ var (
 )
 
 // NewBackend 创建后端资源协议入口，复用注入的业务服务。
-func NewBackend(service *backendservice.Service) *BackendHandler {
+func NewBackend(service *resourcecrud.CRUD[gatewayv1alpha1.BackendSpec, resourcecrud.ListParams]) *BackendHandler {
 	return &BackendHandler{service: service}
 }
 
@@ -37,14 +35,13 @@ func (h *BackendHandler) CreateBackend(
 	ctx context.Context,
 	req *adminv1.CreateBackendRequest,
 ) (*adminv1.CreateBackendReply, error) {
-	created, err := h.service.Create(ctx, backendservice.CreateParams{
-		Namespace:   req.GetNamespace(),
+	created, err := h.service.Create(ctx, req.GetNamespace(), gatewayv1alpha1.BackendSpec{
 		DisplayName: req.GetDisplayName(),
 		Endpoints:   backendEndpointsFromProto(req.GetEndpoints()),
 		TLS:         backendTLSFromProto(req.GetTls()),
 	})
 	if err != nil {
-		return nil, toBackendError(err)
+		return nil, errno.Backend.From(err)
 	}
 
 	return &adminv1.CreateBackendReply{Backend: backendToProto(created)}, nil
@@ -57,7 +54,7 @@ func (h *BackendHandler) GetBackend(
 ) (*adminv1.GetBackendReply, error) {
 	backend, err := h.service.Get(ctx, req.GetNamespace(), req.GetName())
 	if err != nil {
-		return nil, toBackendError(err)
+		return nil, errno.Backend.From(err)
 	}
 
 	return &adminv1.GetBackendReply{Backend: backendToProto(backend)}, nil
@@ -68,14 +65,14 @@ func (h *BackendHandler) ListBackends(
 	ctx context.Context,
 	req *adminv1.ListBackendsRequest,
 ) (*adminv1.ListBackendsReply, error) {
-	page, err := h.service.List(ctx, backendservice.ListParams{
+	page, err := h.service.List(ctx, resourcecrud.ListParams{
 		Namespace:   req.GetNamespace(),
 		PageSize:    req.GetPageSize(),
 		PageNum:     req.GetPageNum(),
 		DisplayName: req.GetDisplayName(),
 	})
 	if err != nil {
-		return nil, toBackendError(err)
+		return nil, errno.Backend.From(err)
 	}
 
 	backends := make([]*adminv1.Backend, len(page.Items))
@@ -91,16 +88,13 @@ func (h *BackendHandler) UpdateBackend(
 	ctx context.Context,
 	req *adminv1.UpdateBackendRequest,
 ) (*adminv1.UpdateBackendReply, error) {
-	updated, err := h.service.Update(ctx, backendservice.UpdateParams{
-		Namespace:   req.GetNamespace(),
+	updated, err := h.service.Update(ctx, req.GetNamespace(), req.GetName(), req.GetVersion(), gatewayv1alpha1.BackendSpec{
 		DisplayName: req.GetDisplayName(),
-		Name:        req.GetName(),
-		Version:     req.GetVersion(),
 		Endpoints:   backendEndpointsFromProto(req.GetEndpoints()),
 		TLS:         backendTLSFromProto(req.GetTls()),
 	})
 	if err != nil {
-		return nil, toBackendError(err)
+		return nil, errno.Backend.From(err)
 	}
 
 	return &adminv1.UpdateBackendReply{Backend: backendToProto(updated)}, nil
@@ -112,7 +106,7 @@ func (h *BackendHandler) DeleteBackend(
 	req *adminv1.DeleteBackendRequest,
 ) (*adminv1.DeleteBackendReply, error) {
 	if err := h.service.Delete(ctx, req.GetNamespace(), req.GetName()); err != nil {
-		return nil, toBackendError(err)
+		return nil, errno.Backend.From(err)
 	}
 
 	return &adminv1.DeleteBackendReply{}, nil
@@ -131,9 +125,9 @@ func backendEndpointsFromProto(items []*adminv1.Endpoint) []gatewayv1alpha1.Endp
 	return endpoints
 }
 
-func backendToProto(backend repository.BackendInfo) *adminv1.Backend {
-	endpoints := make([]*adminv1.Endpoint, len(backend.Endpoints))
-	for i, endpoint := range backend.Endpoints {
+func backendToProto(backend resourcecrud.Resource[gatewayv1alpha1.BackendSpec]) *adminv1.Backend {
+	endpoints := make([]*adminv1.Endpoint, len(backend.Spec.Endpoints))
+	for i, endpoint := range backend.Spec.Endpoints {
 		endpoints[i] = &adminv1.Endpoint{
 			Address: endpoint.Address,
 			Port:    endpoint.Port,
@@ -151,17 +145,17 @@ func backendToProto(backend repository.BackendInfo) *adminv1.Backend {
 	})
 
 	var tls *adminv1.BackendTLSSettings
-	if backend.TLS != nil {
+	if backend.Spec.TLS != nil {
 		tls = &adminv1.BackendTLSSettings{
-			Sni:                     backend.TLS.SNI,
-			WellKnownCaCertificates: backend.TLS.WellKnownCACertificates,
+			Sni:                     backend.Spec.TLS.SNI,
+			WellKnownCaCertificates: backend.Spec.TLS.WellKnownCACertificates,
 		}
 	}
 
 	return &adminv1.Backend{
 		Namespace:   backend.Namespace,
 		Name:        backend.Name,
-		DisplayName: backend.DisplayName,
+		DisplayName: backend.Spec.DisplayName,
 		Endpoints:   endpoints,
 		Tls:         tls,
 		CreateTime:  timestamppb.New(backend.CreateTime),
@@ -177,20 +171,5 @@ func backendTLSFromProto(tls *adminv1.BackendTLSSettings) *gatewayv1alpha1.Backe
 	return &gatewayv1alpha1.BackendTLSSettings{
 		SNI:                     tls.Sni,
 		WellKnownCACertificates: tls.WellKnownCaCertificates,
-	}
-}
-
-func toBackendError(err error) error {
-	switch {
-	case errors.Is(err, backendservice.ErrInvalidArgument):
-		return errno.ErrBackendInvalidArgument.WithCause(err)
-	case errors.Is(err, backendservice.ErrAlreadyExists):
-		return errno.ErrBackendAlreadyExists.WithCause(err)
-	case errors.Is(err, backendservice.ErrNotFound):
-		return errno.ErrBackendNotFound.WithCause(err)
-	case errors.Is(err, backendservice.ErrConflict):
-		return errno.ErrBackendConflict.WithCause(err)
-	default:
-		return errno.Fallback(err)
 	}
 }

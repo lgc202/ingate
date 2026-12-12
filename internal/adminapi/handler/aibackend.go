@@ -8,8 +8,8 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	"github.com/lgc202/ingate/internal/adminapi/repository"
 	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
+	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -35,8 +35,7 @@ func (h *AIBackendHandler) CreateAIBackend(
 	ctx context.Context,
 	req *adminv1.CreateAIBackendRequest,
 ) (*adminv1.CreateAIBackendReply, error) {
-	created, err := h.service.Create(ctx, aibackendservice.CreateParams{
-		Namespace:      req.GetNamespace(),
+	created, err := h.service.Create(ctx, req.GetNamespace(), gatewayv1alpha1.AIBackendSpec{
 		DisplayName:    req.GetDisplayName(),
 		BackendRef:     gatewayv1alpha1.BackendReference{Name: req.GetBackendRef().GetName()},
 		Schema:         aiBackendSchemaFromProto(req.GetSchema()),
@@ -46,7 +45,7 @@ func (h *AIBackendHandler) CreateAIBackend(
 		return nil, toAIBackendError(err)
 	}
 
-	return &adminv1.CreateAIBackendReply{Backend: aiBackendToProto(created)}, nil
+	return &adminv1.CreateAIBackendReply{Backend: aiBackendToProto(aibackendservice.Info{Resource: created})}, nil
 }
 
 // GetAIBackend 读取指定 AIBackend。
@@ -68,10 +67,9 @@ func (h *AIBackendHandler) ListAIBackends(
 	req *adminv1.ListAIBackendsRequest,
 ) (*adminv1.ListAIBackendsReply, error) {
 	page, err := h.service.List(ctx, aibackendservice.ListParams{
-		Namespace:      req.GetNamespace(),
-		PageSize:       req.GetPageSize(),
-		PageNum:        req.GetPageNum(),
-		DisplayName:    req.GetDisplayName(),
+		ListParams: resourcecrud.ListParams{
+			Namespace: req.GetNamespace(), PageSize: req.GetPageSize(), PageNum: req.GetPageNum(), DisplayName: req.GetDisplayName(),
+		},
 		IncludeSummary: req.GetIncludeSummary(),
 	})
 	if err != nil {
@@ -91,11 +89,8 @@ func (h *AIBackendHandler) UpdateAIBackend(
 	ctx context.Context,
 	req *adminv1.UpdateAIBackendRequest,
 ) (*adminv1.UpdateAIBackendReply, error) {
-	updated, err := h.service.Update(ctx, aibackendservice.UpdateParams{
-		Namespace:      req.GetNamespace(),
+	updated, err := h.service.Update(ctx, req.GetNamespace(), req.GetName(), req.GetVersion(), gatewayv1alpha1.AIBackendSpec{
 		DisplayName:    req.GetDisplayName(),
-		Name:           req.GetName(),
-		Version:        req.GetVersion(),
 		BackendRef:     gatewayv1alpha1.BackendReference{Name: req.GetBackendRef().GetName()},
 		Schema:         aiBackendSchemaFromProto(req.GetSchema()),
 		SecurityPolicy: upstreamSecurityPolicyFromProto(req.GetSecurityPolicy()),
@@ -104,7 +99,7 @@ func (h *AIBackendHandler) UpdateAIBackend(
 		return nil, toAIBackendError(err)
 	}
 
-	return &adminv1.UpdateAIBackendReply{Backend: aiBackendToProto(updated)}, nil
+	return &adminv1.UpdateAIBackendReply{Backend: aiBackendToProto(aibackendservice.Info{Resource: updated})}, nil
 }
 
 // DeleteAIBackend 删除指定 AIBackend。
@@ -147,16 +142,16 @@ func aiBackendSchemaFromProto(schema *adminv1.APISchema) gatewayv1alpha1.APISche
 	}
 }
 
-func aiBackendToProto(backend repository.AIBackendInfo) *adminv1.AIBackend {
+func aiBackendToProto(backend aibackendservice.Info) *adminv1.AIBackend {
 	result := &adminv1.AIBackend{
 		Namespace:         backend.Namespace,
 		Name:              backend.Name,
-		DisplayName:       backend.DisplayName,
-		BackendRef:        &adminv1.BackendReference{Name: backend.BackendRef.Name},
-		Schema:            &adminv1.APISchema{Name: string(backend.Schema.Name), Prefix: backend.Schema.Prefix},
+		DisplayName:       backend.Spec.DisplayName,
+		BackendRef:        &adminv1.BackendReference{Name: backend.Spec.BackendRef.Name},
+		Schema:            &adminv1.APISchema{Name: string(backend.Spec.Schema.Name), Prefix: backend.Spec.Schema.Prefix},
 		CreateTime:        timestamppb.New(backend.CreateTime),
 		Version:           backend.Version,
-		SecurityPolicy:    upstreamSecurityPolicyToProto(backend.SecurityPolicy),
+		SecurityPolicy:    upstreamSecurityPolicyToProto(backend.Spec.SecurityPolicy),
 		CredentialSummary: upstreamCredentialSummaryToProto(backend.CredentialSummary),
 	}
 	if backend.Backend != nil {
@@ -168,14 +163,6 @@ func aiBackendToProto(backend repository.AIBackendInfo) *adminv1.AIBackend {
 
 func toAIBackendError(err error) error {
 	switch {
-	case errors.Is(err, aibackendservice.ErrInvalidArgument):
-		return errno.ErrAIBackendInvalidArgument.WithCause(err)
-	case errors.Is(err, aibackendservice.ErrAlreadyExists):
-		return errno.ErrAIBackendAlreadyExists.WithCause(err)
-	case errors.Is(err, aibackendservice.ErrNotFound):
-		return errno.ErrAIBackendNotFound.WithCause(err)
-	case errors.Is(err, aibackendservice.ErrConflict):
-		return errno.ErrAIBackendConflict.WithCause(err)
 	case errors.Is(err, aibackendservice.ErrDiscoveryUnavailable):
 		return errno.ErrAIBackendDiscoveryUnavailable.WithCause(err)
 	case errors.Is(err, aibackendservice.ErrDiscoveryAuthFailed):
@@ -183,6 +170,6 @@ func toAIBackendError(err error) error {
 	case errors.Is(err, aibackendservice.ErrDiscoveryFailed):
 		return errno.ErrAIBackendDiscoveryFailed.WithCause(err)
 	default:
-		return errno.Fallback(err)
+		return errno.AIBackend.From(err)
 	}
 }

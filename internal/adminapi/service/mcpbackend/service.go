@@ -1,13 +1,9 @@
-// Package mcpbackend 实现MCP 服务资源的管理用例。
+// Package mcpbackend 实现 MCP 服务资源的管理用例。
 package mcpbackend
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
-	"strings"
-
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/lgc202/ingate/internal/adminapi/repository"
 	"github.com/lgc202/ingate/internal/adminapi/service/resource"
@@ -15,17 +11,7 @@ import (
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-const defaultPageSize = 50
-
 var (
-	// ErrInvalidArgument 表示MCP 服务参数不合法。
-	ErrInvalidArgument = errors.New("invalid MCPBackend argument")
-	// ErrAlreadyExists 表示生成的资源标识已存在。
-	ErrAlreadyExists = errors.New("MCPBackend already exists")
-	// ErrNotFound 表示指定MCP 服务不存在。
-	ErrNotFound = errors.New("MCPBackend not found")
-	// ErrConflict 表示MCP 服务版本已发生变化。
-	ErrConflict = errors.New("MCPBackend version conflict")
 	// ErrDiscoveryUnavailable 表示 MCP 服务的网络配置不可用。
 	ErrDiscoveryUnavailable = errors.New("MCPBackend tool discovery unavailable")
 	// ErrDiscoveryCredentialUnavailable 表示 MCP 服务的上游凭据不可用。
@@ -34,41 +20,18 @@ var (
 	ErrDiscoveryFailed = errors.New("MCPBackend upstream tool discovery failed")
 )
 
-var repositoryErrors = resource.Errors{
-	Invalid: ErrInvalidArgument, AlreadyExists: ErrAlreadyExists, NotFound: ErrNotFound, Conflict: ErrConflict,
-}
-
-// CreateParams 保存创建 MCPBackend 所需的参数。
-type CreateParams struct {
-	Namespace      string
-	DisplayName    string
-	BackendRef     gatewayv1alpha1.BackendReference
-	Path           *string
-	SecurityPolicy *gatewayv1alpha1.UpstreamSecurityPolicy
-}
-
-// UpdateParams 保存完整替换 MCPBackend 可编辑配置所需的参数。
-type UpdateParams struct {
-	Namespace      string
-	Name           string
-	Version        string
-	DisplayName    string
-	BackendRef     gatewayv1alpha1.BackendReference
-	Path           *string
-	SecurityPolicy *gatewayv1alpha1.UpstreamSecurityPolicy
-}
+// Info 保存 MCPBackend 及其可选关联摘要。
+type Info = repository.MCPBackendInfo
 
 // ListParams 保存分页、展示名称包含匹配与聚合摘要开关。
 type ListParams struct {
-	Namespace      string
-	PageSize       int32
-	PageNum        int32
-	DisplayName    string
+	resource.ListParams
 	IncludeSummary bool
 }
 
 // Service 实现 MCPBackend 管理用例及可选的连接与凭据摘要聚合。
 type Service struct {
+	resource.CRUD[gatewayv1alpha1.MCPBackendSpec, repository.ResourceListParams]
 	mcpBackends *repository.MCPBackend
 	backends    *repository.Backend
 	credentials *repository.Credential
@@ -82,37 +45,12 @@ func New(
 	credentials *repository.Credential,
 ) *Service {
 	return &Service{
+		CRUD:        resource.NewCRUD[gatewayv1alpha1.MCPBackendSpec, repository.ResourceListParams](mcpBackends, "mcpbackend"),
 		mcpBackends: mcpBackends,
 		backends:    backends,
 		credentials: credentials,
 		summaries:   upstream.NewSummaries(backends, credentials),
 	}
-}
-
-// Create 生成稳定资源标识并创建 MCPBackend，不按展示名称去重。
-func (s *Service) Create(
-	ctx context.Context,
-	params CreateParams,
-) (repository.MCPBackendInfo, error) {
-	backend := &gatewayv1alpha1.MCPBackend{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: params.Namespace,
-			Name:      "mcpbackend-" + strings.ToLower(rand.Text()),
-		},
-		Spec: gatewayv1alpha1.MCPBackendSpec{
-			DisplayName:    params.DisplayName,
-			BackendRef:     params.BackendRef,
-			Path:           params.Path,
-			SecurityPolicy: params.SecurityPolicy,
-		},
-	}
-
-	created, err := s.mcpBackends.Create(ctx, backend)
-	if err != nil {
-		return repository.MCPBackendInfo{}, repositoryErrors.Translate(err)
-	}
-
-	return created, nil
 }
 
 // Get 读取指定 MCPBackend，按需聚合关联网络后端与上游凭据摘要。
@@ -121,85 +59,66 @@ func (s *Service) Get(
 	namespace, name string,
 	includeSummary bool,
 ) (repository.MCPBackendInfo, error) {
-	backend, err := s.mcpBackends.Get(ctx, namespace, name)
+	backend, err := s.CRUD.Get(ctx, namespace, name)
 	if err != nil {
-		return repository.MCPBackendInfo{}, repositoryErrors.Translate(err)
+		return repository.MCPBackendInfo{}, err
 	}
 
+	result := repository.MCPBackendInfo{Resource: backend}
 	if includeSummary {
-		if err := s.summaries.Get(ctx, namespace, &backend.UpstreamBackend, s.mcpBackends.GetObservation); err != nil {
-			return repository.MCPBackendInfo{}, repositoryErrors.Translate(err)
+		item := upstreamItem(backend)
+		if err := s.summaries.Get(ctx, namespace, &item, s.mcpBackends.GetObservation); err != nil {
+			return repository.MCPBackendInfo{}, err
 		}
+
+		result.Backend = item.Backend
+		result.CredentialSummary = item.CredentialSummary
 	}
 
-	return backend, nil
+	return result, nil
 }
 
 // List 分页列出 MCPBackend，按需批量聚合关联网络后端与上游凭据摘要。
 func (s *Service) List(
 	ctx context.Context,
 	params ListParams,
-) (repository.MCPBackendPage, error) {
-	if params.PageSize == 0 {
-		params.PageSize = defaultPageSize
-	}
-
-	if params.PageNum == 0 {
-		params.PageNum = 1
-	}
-
-	page, err := s.mcpBackends.List(ctx, repository.ResourceListParams{
-		Namespace:   params.Namespace,
-		PageSize:    params.PageSize,
-		PageNum:     params.PageNum,
-		DisplayName: params.DisplayName,
-	})
+) (repository.Page[repository.MCPBackendInfo], error) {
+	page, err := s.CRUD.List(ctx, params.ListParams)
 	if err != nil {
-		return repository.MCPBackendPage{}, repositoryErrors.Translate(err)
+		return repository.Page[repository.MCPBackendInfo]{}, err
 	}
 
-	if params.IncludeSummary && len(page.Items) > 0 {
-		items := make([]*repository.UpstreamBackend, len(page.Items))
-		for i := range page.Items {
-			items[i] = &page.Items[i].UpstreamBackend
+	items := make([]repository.MCPBackendInfo, len(page.Items))
+	for i, item := range page.Items {
+		items[i].Resource = item
+	}
+
+	if params.IncludeSummary && len(items) > 0 {
+		upstreamItems := make([]*repository.UpstreamBackend, len(items))
+		for i := range items {
+			upstreamItems[i] = upstreamItemPointer(items[i].Resource)
 		}
 
-		if err := s.summaries.Batch(ctx, params.Namespace, items, s.mcpBackends.ListObservations); err != nil {
-			return repository.MCPBackendPage{}, repositoryErrors.Translate(err)
+		if err := s.summaries.Batch(ctx, params.Namespace, upstreamItems, s.mcpBackends.ListObservations); err != nil {
+			return repository.Page[repository.MCPBackendInfo]{}, err
+		}
+
+		for i, item := range upstreamItems {
+			items[i].Backend = item.Backend
+			items[i].CredentialSummary = item.CredentialSummary
 		}
 	}
 
-	return page, nil
+	return repository.Page[repository.MCPBackendInfo]{Items: items, TotalCount: page.TotalCount, NextPageToken: page.NextPageToken}, nil
 }
 
-// Update 完整替换 MCPBackend 的可编辑配置，并检查调用方读取的版本。
-func (s *Service) Update(
-	ctx context.Context,
-	params UpdateParams,
-) (repository.MCPBackendInfo, error) {
-	backend := &gatewayv1alpha1.MCPBackend{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace:       params.Namespace,
-			Name:            params.Name,
-			ResourceVersion: params.Version,
-		},
-		Spec: gatewayv1alpha1.MCPBackendSpec{
-			DisplayName:    params.DisplayName,
-			BackendRef:     params.BackendRef,
-			Path:           params.Path,
-			SecurityPolicy: params.SecurityPolicy,
-		},
+func upstreamItem(item repository.Resource[gatewayv1alpha1.MCPBackendSpec]) repository.UpstreamBackend {
+	return repository.UpstreamBackend{
+		Name: item.Name, BackendRef: item.Spec.BackendRef, SecurityPolicy: item.Spec.SecurityPolicy,
 	}
-
-	updated, err := s.mcpBackends.Update(ctx, backend)
-	if err != nil {
-		return repository.MCPBackendInfo{}, repositoryErrors.Translate(err)
-	}
-
-	return updated, nil
 }
 
-// Delete 删除指定 MCPBackend。
-func (s *Service) Delete(ctx context.Context, namespace, name string) error {
-	return repositoryErrors.Translate(s.mcpBackends.Delete(ctx, namespace, name))
+func upstreamItemPointer(item repository.Resource[gatewayv1alpha1.MCPBackendSpec]) *repository.UpstreamBackend {
+	result := upstreamItem(item)
+	return &result
 }

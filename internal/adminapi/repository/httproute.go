@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -29,22 +28,17 @@ type HTTPRouteListParams struct {
 	BackendName string
 }
 
-// HTTPRouteInfo 保存管理查询及创建、更新响应所需的 HTTP 路由信息，不表示完整的 Kubernetes 资源。
-type HTTPRouteInfo struct {
-	Namespace   string
-	Name        string
-	DisplayName string
-	ParentRefs  []gatewayv1alpha1.ParentReference
-	Rules       []gatewayv1alpha1.HTTPRouteRule
-	RateLimit   *gatewayv1alpha1.RouteRateLimitConfig
-	CreateTime  time.Time
-	Version     string
-}
+// WithDefaultPagination supplies the API default page when the caller omits it.
+func (p HTTPRouteListParams) WithDefaultPagination() HTTPRouteListParams {
+	if p.PageSize == 0 {
+		p.PageSize = 50
+	}
 
-// HTTPRoutePage 保存一页产品查询视图及应用相同筛选条件的总数。
-type HTTPRoutePage struct {
-	Items      []HTTPRouteInfo
-	TotalCount int64
+	if p.PageNum == 0 {
+		p.PageNum = 1
+	}
+
+	return p
 }
 
 // NewHTTPRoute 创建 HTTPRoute Repository。
@@ -55,11 +49,15 @@ func NewHTTPRoute(client gatewayclient.HTTPRoutesGetter, store *mysql.Store) *HT
 // Create 创建 HTTPRoute，并返回 API Server 保存后的业务状态。
 func (r *HTTPRoute) Create(
 	ctx context.Context,
-	route *gatewayv1alpha1.HTTPRoute,
-) (HTTPRouteInfo, error) {
-	created, err := r.client.HTTPRoutes(route.Namespace).Create(ctx, route.DeepCopy(), metav1.CreateOptions{})
+	namespace, name string,
+	spec gatewayv1alpha1.HTTPRouteSpec,
+) (Resource[gatewayv1alpha1.HTTPRouteSpec], error) {
+	created, err := r.client.HTTPRoutes(namespace).Create(ctx, &gatewayv1alpha1.HTTPRoute{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
+		Spec:       *spec.DeepCopy(),
+	}, metav1.CreateOptions{})
 	if err != nil {
-		return HTTPRouteInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.HTTPRouteSpec]{}, translateResourceError(err)
 	}
 
 	return routeFromAPI(created), nil
@@ -69,14 +67,14 @@ func (r *HTTPRoute) Create(
 func (r *HTTPRoute) Get(
 	ctx context.Context,
 	namespace, name string,
-) (HTTPRouteInfo, error) {
+) (Resource[gatewayv1alpha1.HTTPRouteSpec], error) {
 	route, err := r.store.GetHTTPRoute(ctx, namespace, name)
 	if err != nil {
 		if errors.Is(err, mysql.ErrNotFound) {
-			return HTTPRouteInfo{}, fmt.Errorf("%w: %w", ErrNotFound, err)
+			return Resource[gatewayv1alpha1.HTTPRouteSpec]{}, fmt.Errorf("%w: %w", ErrNotFound, err)
 		}
 
-		return HTTPRouteInfo{}, err
+		return Resource[gatewayv1alpha1.HTTPRouteSpec]{}, err
 	}
 
 	return routeFromMySQL(route), nil
@@ -86,7 +84,7 @@ func (r *HTTPRoute) Get(
 func (r *HTTPRoute) List(
 	ctx context.Context,
 	params HTTPRouteListParams,
-) (HTTPRoutePage, error) {
+) (Page[Resource[gatewayv1alpha1.HTTPRouteSpec]], error) {
 	result, err := r.store.ListHTTPRoutes(ctx, mysql.HTTPRouteListParams{
 		Namespace:   params.Namespace,
 		PageSize:    params.PageSize,
@@ -96,35 +94,36 @@ func (r *HTTPRoute) List(
 		BackendName: params.BackendName,
 	})
 	if err != nil {
-		return HTTPRoutePage{}, err
+		return Page[Resource[gatewayv1alpha1.HTTPRouteSpec]]{}, err
 	}
 
-	routes := make([]HTTPRouteInfo, len(result.Items))
+	routes := make([]Resource[gatewayv1alpha1.HTTPRouteSpec], len(result.Items))
 	for i, route := range result.Items {
 		routes[i] = routeFromMySQL(route)
 	}
 
-	return HTTPRoutePage{Items: routes, TotalCount: result.TotalCount}, nil
+	return Page[Resource[gatewayv1alpha1.HTTPRouteSpec]]{Items: routes, TotalCount: result.TotalCount}, nil
 }
 
 // Update 使用 API Server 当前对象核对版本，并替换 HTTPRoute 的可编辑配置。
 func (r *HTTPRoute) Update(
 	ctx context.Context,
-	route *gatewayv1alpha1.HTTPRoute,
-) (HTTPRouteInfo, error) {
-	current, err := r.client.HTTPRoutes(route.Namespace).Get(ctx, route.Name, metav1.GetOptions{})
+	namespace, name, version string,
+	spec gatewayv1alpha1.HTTPRouteSpec,
+) (Resource[gatewayv1alpha1.HTTPRouteSpec], error) {
+	current, err := r.client.HTTPRoutes(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return HTTPRouteInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.HTTPRouteSpec]{}, translateResourceError(err)
 	}
 
-	if current.ResourceVersion != route.ResourceVersion {
-		return HTTPRouteInfo{}, ErrConflict
+	if current.ResourceVersion != version {
+		return Resource[gatewayv1alpha1.HTTPRouteSpec]{}, ErrConflict
 	}
 
-	current.Spec = route.DeepCopy().Spec
-	updated, err := r.client.HTTPRoutes(route.Namespace).Update(ctx, current, metav1.UpdateOptions{})
+	current.Spec = *spec.DeepCopy()
+	updated, err := r.client.HTTPRoutes(namespace).Update(ctx, current, metav1.UpdateOptions{})
 	if err != nil {
-		return HTTPRouteInfo{}, translateResourceError(err)
+		return Resource[gatewayv1alpha1.HTTPRouteSpec]{}, translateResourceError(err)
 	}
 
 	return routeFromAPI(updated), nil
@@ -135,33 +134,19 @@ func (r *HTTPRoute) Delete(ctx context.Context, namespace, name string) error {
 	return translateResourceError(r.client.HTTPRoutes(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
 }
 
-func routeFromAPI(route *gatewayv1alpha1.HTTPRoute) HTTPRouteInfo {
+func routeFromAPI(route *gatewayv1alpha1.HTTPRoute) Resource[gatewayv1alpha1.HTTPRouteSpec] {
 	spec := route.DeepCopy().Spec
 
-	return HTTPRouteInfo{
-		Namespace:   route.Namespace,
-		Name:        route.Name,
-		DisplayName: spec.DisplayName,
-		ParentRefs:  spec.ParentRefs,
-		Rules:       spec.Rules,
-		RateLimit:   spec.RateLimit,
-		CreateTime:  route.CreationTimestamp.Time,
-		Version:     route.ResourceVersion,
-	}
+	return Resource[gatewayv1alpha1.HTTPRouteSpec]{Namespace: route.Namespace, Name: route.Name, Version: route.ResourceVersion, CreateTime: route.CreationTimestamp.Time, Spec: spec}
 }
 
-func routeFromMySQL(route mysql.HTTPRoute) HTTPRouteInfo {
-	result := HTTPRouteInfo{
-		Namespace:   route.Namespace,
-		Name:        route.Name,
-		DisplayName: route.DisplayName,
-		CreateTime:  route.CreatedAt,
-		Version:     route.Version,
-		RateLimit:   httpRouteRateLimitFromMySQL(route.RateLimit),
-	}
+func routeFromMySQL(route mysql.HTTPRoute) Resource[gatewayv1alpha1.HTTPRouteSpec] {
+	result := Resource[gatewayv1alpha1.HTTPRouteSpec]{Namespace: route.Namespace, Name: route.Name, CreateTime: route.CreatedAt, Version: route.Version}
+	result.Spec.DisplayName = route.DisplayName
+	result.Spec.RateLimit = httpRouteRateLimitFromMySQL(route.RateLimit)
 
 	for _, ref := range route.Parents {
-		result.ParentRefs = append(result.ParentRefs, gatewayv1alpha1.ParentReference{
+		result.Spec.ParentRefs = append(result.Spec.ParentRefs, gatewayv1alpha1.ParentReference{
 			Name:        ref.Name,
 			SectionName: ref.SectionName,
 		})
@@ -182,7 +167,7 @@ func routeFromMySQL(route mysql.HTTPRoute) HTTPRouteInfo {
 			target.BackendRefs = append(target.BackendRefs, gatewayv1alpha1.BackendReference{Name: ref.Name})
 		}
 
-		result.Rules = append(result.Rules, target)
+		result.Spec.Rules = append(result.Spec.Rules, target)
 	}
 
 	return result

@@ -12,61 +12,27 @@ import {
 import type {
   CreateConsumerReplyJson,
   CreateConsumerRequestJson,
+  UpdateConsumerRequestJson,
   GetConsumerReplyJson,
   ListConsumersReplyJson,
-  ListConsumersRequestJson,
   UpdateConsumerReplyJson,
-  UpdateConsumerRequestJson,
 } from './generated/admin/v1/consumer_pb';
 import type {
   CreateConsumerKeyReplyJson,
   CreateConsumerKeyRequestJson,
+  UpdateConsumerKeyRequestJson,
   GetConsumerKeyReplyJson,
   ListConsumerKeysReplyJson,
-  ListConsumerKeysRequestJson,
   UpdateConsumerKeyReplyJson,
-  UpdateConsumerKeyRequestJson,
 } from './generated/admin/v1/consumerkey_pb';
 import type {
   CreateCredentialReplyJson,
   CreateCredentialRequestJson,
   GetCredentialReplyJson,
   ListCredentialsReplyJson,
-  ListCredentialsRequestJson,
   UpdateCredentialReplyJson,
   UpdateCredentialRequestJson,
 } from './generated/admin/v1/credential_pb';
-
-import type { AssertWire, WireKeys } from './wireContract';
-
-export type SecurityWireContract = [
-  AssertWire<WireKeys<ListConsumersRequestJson, 'namespace' | 'pageSize' | 'pageToken'>>,
-  AssertWire<
-    WireKeys<ListConsumerKeysRequestJson, 'namespace' | 'pageSize' | 'pageToken' | 'consumerName'>
-  >,
-  AssertWire<WireKeys<ListCredentialsRequestJson, 'namespace' | 'pageSize' | 'pageToken' | 'type'>>,
-  AssertWire<WireKeys<CreateConsumerReplyJson, 'consumer'>>,
-  AssertWire<WireKeys<GetConsumerReplyJson, 'consumer'>>,
-  AssertWire<WireKeys<UpdateConsumerReplyJson, 'consumer'>>,
-  AssertWire<WireKeys<ListConsumersReplyJson, 'consumers' | 'nextPageToken'>>,
-  AssertWire<WireKeys<CreateConsumerKeyReplyJson, 'consumerKey' | 'plaintextKey'>>,
-  AssertWire<WireKeys<GetConsumerKeyReplyJson, 'consumerKey'>>,
-  AssertWire<WireKeys<UpdateConsumerKeyReplyJson, 'consumerKey'>>,
-  AssertWire<WireKeys<ListConsumerKeysReplyJson, 'consumerKeys' | 'nextPageToken'>>,
-  AssertWire<WireKeys<CreateCredentialReplyJson, 'credential'>>,
-  AssertWire<WireKeys<GetCredentialReplyJson, 'credential'>>,
-  AssertWire<WireKeys<UpdateCredentialReplyJson, 'credential'>>,
-  AssertWire<WireKeys<ListCredentialsReplyJson, 'credentials' | 'nextPageToken'>>,
-  AssertWire<
-    WireKeys<CreateCredentialRequestJson, 'namespace' | 'displayName' | 'apiKey' | 'tlsCertificate'>
-  >,
-  AssertWire<
-    WireKeys<
-      UpdateCredentialRequestJson,
-      'namespace' | 'name' | 'version' | 'displayName' | 'apiKey' | 'tlsCertificate'
-    >
-  >,
-];
 
 type SecurityReply = GetCredentialReplyJson & GetConsumerReplyJson & GetConsumerKeyReplyJson;
 type SecurityListReply = ListCredentialsReplyJson &

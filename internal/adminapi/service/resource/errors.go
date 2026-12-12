@@ -1,4 +1,3 @@
-// Package resource translates repository failures into resource-specific service errors.
 package resource
 
 import (
@@ -6,6 +5,13 @@ import (
 	"fmt"
 
 	"github.com/lgc202/ingate/internal/adminapi/repository"
+)
+
+var (
+	ErrInvalidArgument = errors.New("invalid argument")
+	ErrAlreadyExists   = errors.New("already exists")
+	ErrNotFound        = errors.New("not found")
+	ErrConflict        = errors.New("version conflict")
 )
 
 // Errors provides the service's error for each applicable repository failure.
@@ -24,6 +30,22 @@ func (e Errors) Translate(err error) error {
 		return fmt.Errorf("%w: %w", e.NotFound, err)
 	case e.Conflict != nil && errors.Is(err, repository.ErrConflict):
 		return fmt.Errorf("%w: %w", e.Conflict, err)
+	default:
+		return err
+	}
+}
+
+// Translate maps repository resource failures to the shared service contract.
+func Translate(err error) error {
+	switch {
+	case errors.Is(err, repository.ErrInvalid):
+		return fmt.Errorf("%w: %w", ErrInvalidArgument, err)
+	case errors.Is(err, repository.ErrAlreadyExists):
+		return fmt.Errorf("%w: %w", ErrAlreadyExists, err)
+	case errors.Is(err, repository.ErrNotFound):
+		return fmt.Errorf("%w: %w", ErrNotFound, err)
+	case errors.Is(err, repository.ErrConflict):
+		return fmt.Errorf("%w: %w", ErrConflict, err)
 	default:
 		return err
 	}

@@ -42,6 +42,9 @@ var repositoryErrors = resource.Errors{
 	Invalid: ErrInvalidArgument, AlreadyExists: ErrAlreadyExists, NotFound: ErrNotFound, Conflict: ErrConflict,
 }
 
+// Info 保存调用密钥元数据，不含密钥明文或哈希。
+type Info = repository.ConsumerKeyInfo
+
 // CreateParams 保存创建调用密钥的可配置字段；实际密钥由服务端随机生成。
 type CreateParams struct {
 	Namespace    string

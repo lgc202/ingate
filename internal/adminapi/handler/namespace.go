@@ -8,7 +8,6 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	"github.com/lgc202/ingate/internal/adminapi/repository"
 	namespaceservice "github.com/lgc202/ingate/internal/adminapi/service/namespace"
 )
 
@@ -71,7 +70,7 @@ func (h *NamespaceHandler) ListNamespaces(
 	return &adminv1.ListNamespacesReply{Namespaces: namespaces, NextPageToken: page.NextPageToken}, nil
 }
 
-func namespaceToProto(namespace repository.NamespaceInfo) *adminv1.Namespace {
+func namespaceToProto(namespace namespaceservice.Info) *adminv1.Namespace {
 	return &adminv1.Namespace{
 		Name:       namespace.Name,
 		Phase:      namespace.Phase,

@@ -8,7 +8,6 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	"github.com/lgc202/ingate/internal/adminapi/repository"
 	credentialservice "github.com/lgc202/ingate/internal/adminapi/service/credential"
 )
 
@@ -124,15 +123,15 @@ func (h *CredentialHandler) DeleteCredential(
 
 func credentialTypeFromProto(kind adminv1.CredentialType) string {
 	if kind == adminv1.CredentialType_CREDENTIAL_TYPE_TLS_CERTIFICATE {
-		return repository.CredentialTypeTLS
+		return credentialservice.TypeTLS
 	}
 
-	return repository.CredentialTypeAPIKey
+	return credentialservice.TypeAPIKey
 }
 
-func credentialToProto(credential repository.CredentialInfo) *adminv1.Credential {
+func credentialToProto(credential credentialservice.Info) *adminv1.Credential {
 	kind := adminv1.CredentialType_CREDENTIAL_TYPE_API_KEY
-	if credential.Type == repository.CredentialTypeTLS {
+	if credential.Type == credentialservice.TypeTLS {
 		kind = adminv1.CredentialType_CREDENTIAL_TYPE_TLS_CERTIFICATE
 	}
 

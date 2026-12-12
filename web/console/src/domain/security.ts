@@ -1,7 +1,7 @@
-import type { AssertWire, WireContract } from '../api/wireContract';
 import type { ConsumerJson } from '../api/generated/admin/v1/consumer_pb';
 import type { ConsumerKeyJson } from '../api/generated/admin/v1/consumerkey_pb';
 import type { CredentialJson, TLSCertificateJson } from '../api/generated/admin/v1/credential_pb';
+
 import {
   type MCPRoute,
   type ModelRoute,
@@ -10,32 +10,28 @@ import {
 } from './resources';
 
 // 凭据查询只包含元数据，原始密钥只作为写入参数传递。
-export type CredentialType = 'CREDENTIAL_TYPE_API_KEY' | 'CREDENTIAL_TYPE_TLS_CERTIFICATE';
-export type Credential = Resource & { type?: CredentialType };
-export type TLSCertificate = { certificate: string; privateKey: string };
+export type CredentialType = Exclude<
+  CredentialJson['type'],
+  undefined | 'CREDENTIAL_TYPE_UNSPECIFIED'
+>;
+export type Credential = Resource & CredentialJson;
+export type TLSCertificate = Required<Pick<TLSCertificateJson, 'certificate' | 'privateKey'>>;
 
-export type Consumer = Resource;
+export type Consumer = Resource & ConsumerJson;
 
 // 下游调用密钥引用所属调用方，明文仅在生成响应返回一次。
-export interface ConsumerKey extends Resource {
-  keyPrefix: string;
-  disabled?: boolean;
-  consumerName: string;
-  expiresAt?: string | null;
-}
+export type ConsumerKey = Resource &
+  Omit<ConsumerKeyJson, 'expiresAt'> & {
+    keyPrefix: string;
+    consumerName: string;
+    expiresAt?: string | null;
+  };
 
 export interface SecurityResources {
   credentials: Credential;
   consumers: Consumer;
   'consumer-keys': ConsumerKey;
 }
-
-export type SecurityWireContract = [
-  AssertWire<WireContract<Credential, CredentialJson>>,
-  AssertWire<WireContract<Consumer, ConsumerJson>>,
-  AssertWire<WireContract<ConsumerKey, ConsumerKeyJson>>,
-  AssertWire<WireContract<TLSCertificate, TLSCertificateJson>>,
-];
 
 export type SecurityKind = keyof SecurityResources;
 export type SecurityResource = SecurityResources[SecurityKind];

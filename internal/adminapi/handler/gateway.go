@@ -2,14 +2,12 @@ package handler
 
 import (
 	"context"
-	"errors"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	"github.com/lgc202/ingate/internal/adminapi/repository"
-	gatewayservice "github.com/lgc202/ingate/internal/adminapi/service/gateway"
+	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -22,11 +20,11 @@ var (
 type GatewayHandler struct {
 	adminv1.UnimplementedGatewayServiceServer
 
-	service *gatewayservice.Service
+	service *resourcecrud.CRUD[gatewayv1alpha1.GatewaySpec, resourcecrud.ListParams]
 }
 
 // NewGateway 创建网关协议入口，复用注入的业务服务。
-func NewGateway(service *gatewayservice.Service) *GatewayHandler {
+func NewGateway(service *resourcecrud.CRUD[gatewayv1alpha1.GatewaySpec, resourcecrud.ListParams]) *GatewayHandler {
 	return &GatewayHandler{service: service}
 }
 
@@ -35,13 +33,12 @@ func (h *GatewayHandler) CreateGateway(
 	ctx context.Context,
 	req *adminv1.CreateGatewayRequest,
 ) (*adminv1.CreateGatewayReply, error) {
-	created, err := h.service.Create(ctx, gatewayservice.CreateParams{
-		Namespace:   req.GetNamespace(),
+	created, err := h.service.Create(ctx, req.GetNamespace(), gatewayv1alpha1.GatewaySpec{
 		DisplayName: req.GetDisplayName(),
 		Listeners:   gatewayListenersFromProto(req.GetListeners()),
 	})
 	if err != nil {
-		return nil, toGatewayError(err)
+		return nil, errno.Gateway.From(err)
 	}
 
 	return &adminv1.CreateGatewayReply{Gateway: gatewayToProto(created)}, nil
@@ -54,7 +51,7 @@ func (h *GatewayHandler) GetGateway(
 ) (*adminv1.GetGatewayReply, error) {
 	gateway, err := h.service.Get(ctx, req.GetNamespace(), req.GetName())
 	if err != nil {
-		return nil, toGatewayError(err)
+		return nil, errno.Gateway.From(err)
 	}
 
 	return &adminv1.GetGatewayReply{Gateway: gatewayToProto(gateway)}, nil
@@ -65,14 +62,14 @@ func (h *GatewayHandler) ListGateways(
 	ctx context.Context,
 	req *adminv1.ListGatewaysRequest,
 ) (*adminv1.ListGatewaysReply, error) {
-	page, err := h.service.List(ctx, gatewayservice.ListParams{
+	page, err := h.service.List(ctx, resourcecrud.ListParams{
 		Namespace:   req.GetNamespace(),
 		PageSize:    req.GetPageSize(),
 		PageNum:     req.GetPageNum(),
 		DisplayName: req.GetDisplayName(),
 	})
 	if err != nil {
-		return nil, toGatewayError(err)
+		return nil, errno.Gateway.From(err)
 	}
 
 	gateways := make([]*adminv1.Gateway, len(page.Items))
@@ -88,15 +85,12 @@ func (h *GatewayHandler) UpdateGateway(
 	ctx context.Context,
 	req *adminv1.UpdateGatewayRequest,
 ) (*adminv1.UpdateGatewayReply, error) {
-	updated, err := h.service.Update(ctx, gatewayservice.UpdateParams{
-		Namespace:   req.GetNamespace(),
-		Name:        req.GetName(),
-		Version:     req.GetVersion(),
+	updated, err := h.service.Update(ctx, req.GetNamespace(), req.GetName(), req.GetVersion(), gatewayv1alpha1.GatewaySpec{
 		DisplayName: req.GetDisplayName(),
 		Listeners:   gatewayListenersFromProto(req.GetListeners()),
 	})
 	if err != nil {
-		return nil, toGatewayError(err)
+		return nil, errno.Gateway.From(err)
 	}
 
 	return &adminv1.UpdateGatewayReply{Gateway: gatewayToProto(updated)}, nil
@@ -108,7 +102,7 @@ func (h *GatewayHandler) DeleteGateway(
 	req *adminv1.DeleteGatewayRequest,
 ) (*adminv1.DeleteGatewayReply, error) {
 	if err := h.service.Delete(ctx, req.GetNamespace(), req.GetName()); err != nil {
-		return nil, toGatewayError(err)
+		return nil, errno.Gateway.From(err)
 	}
 
 	return &adminv1.DeleteGatewayReply{}, nil
@@ -141,9 +135,9 @@ func gatewayProtocolFromProto(protocol adminv1.ListenerProtocol) gatewayv1alpha1
 	return ""
 }
 
-func gatewayToProto(gateway repository.GatewayInfo) *adminv1.Gateway {
-	listeners := make([]*adminv1.Listener, len(gateway.Listeners))
-	for i, listener := range gateway.Listeners {
+func gatewayToProto(gateway resourcecrud.Resource[gatewayv1alpha1.GatewaySpec]) *adminv1.Gateway {
+	listeners := make([]*adminv1.Listener, len(gateway.Spec.Listeners))
+	for i, listener := range gateway.Spec.Listeners {
 		listeners[i] = &adminv1.Listener{
 			Name:     listener.Name,
 			Protocol: gatewayProtocolToProto(listener.Protocol),
@@ -156,7 +150,7 @@ func gatewayToProto(gateway repository.GatewayInfo) *adminv1.Gateway {
 	return &adminv1.Gateway{
 		Namespace:   gateway.Namespace,
 		Name:        gateway.Name,
-		DisplayName: gateway.DisplayName,
+		DisplayName: gateway.Spec.DisplayName,
 		Listeners:   listeners,
 		CreateTime:  timestamppb.New(gateway.CreateTime),
 		Version:     gateway.Version,
@@ -199,19 +193,4 @@ func listenerTLSToProto(config *gatewayv1alpha1.ListenerTLSConfig) *adminv1.List
 	}
 
 	return result
-}
-
-func toGatewayError(err error) error {
-	switch {
-	case errors.Is(err, gatewayservice.ErrInvalidArgument):
-		return errno.ErrGatewayInvalidArgument.WithCause(err)
-	case errors.Is(err, gatewayservice.ErrAlreadyExists):
-		return errno.ErrGatewayAlreadyExists.WithCause(err)
-	case errors.Is(err, gatewayservice.ErrNotFound):
-		return errno.ErrGatewayNotFound.WithCause(err)
-	case errors.Is(err, gatewayservice.ErrConflict):
-		return errno.ErrGatewayConflict.WithCause(err)
-	default:
-		return errno.Fallback(err)
-	}
 }

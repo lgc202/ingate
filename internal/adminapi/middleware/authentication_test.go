@@ -20,7 +20,6 @@ import (
 	gormmysql "gorm.io/driver/mysql"
 	"gorm.io/gorm"
 
-	"github.com/lgc202/ingate/internal/adminapi/domain"
 	"github.com/lgc202/ingate/internal/adminapi/repository"
 	mysqlstore "github.com/lgc202/ingate/internal/adminapi/repository/mysql"
 	redisstore "github.com/lgc202/ingate/internal/adminapi/repository/redis"
@@ -106,7 +105,7 @@ func TestRequireSession(t *testing.T) {
 			cache := redisstore.New(client)
 			sessions := repository.NewSession(cache)
 			if tt.createSession {
-				if err := sessions.Create(t.Context(), id, domain.Session{
+				if err := sessions.Create(t.Context(), id, repository.Session{
 					AccountID:      1,
 					AccountVersion: 7,
 				}, time.Now().Add(time.Hour)); err != nil {
