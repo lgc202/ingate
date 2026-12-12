@@ -18,27 +18,6 @@ type Gateway struct {
 	store  *mysql.Store
 }
 
-// ResourceListParams 保存网关或后端列表的分页与展示名称包含匹配条件。
-type ResourceListParams struct {
-	Namespace   string
-	PageSize    int32
-	PageNum     int32
-	DisplayName string
-}
-
-// WithDefaultPagination supplies the API default page when the caller omits it.
-func (p ResourceListParams) WithDefaultPagination() ResourceListParams {
-	if p.PageSize == 0 {
-		p.PageSize = 50
-	}
-
-	if p.PageNum == 0 {
-		p.PageNum = 1
-	}
-
-	return p
-}
-
 // NewGateway 创建 Gateway Repository。
 func NewGateway(client gatewayclient.GatewaysGetter, store *mysql.Store) *Gateway {
 	return &Gateway{client: client, store: store}

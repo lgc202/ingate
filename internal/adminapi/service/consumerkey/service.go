@@ -25,22 +25,8 @@ const (
 	keyPrefixLength = 12
 )
 
-var (
-	// ErrInvalidArgument 表示调用密钥参数不合法。
-	ErrInvalidArgument = errors.New("invalid consumer key argument")
-	// ErrAlreadyExists 表示生成的技术标识已存在。
-	ErrAlreadyExists = errors.New("consumer key already exists")
-	// ErrNotFound 表示指定调用密钥不存在。
-	ErrNotFound = errors.New("consumer key not found")
-	// ErrConsumerNotFound 表示签发目标调用方不存在。
-	ErrConsumerNotFound = errors.New("consumer not found")
-	// ErrConflict 表示调用密钥版本已发生变化。
-	ErrConflict = errors.New("consumer key version conflict")
-)
-
-var repositoryErrors = resource.Errors{
-	Invalid: ErrInvalidArgument, AlreadyExists: ErrAlreadyExists, NotFound: ErrNotFound, Conflict: ErrConflict,
-}
+// ErrConsumerNotFound 表示签发目标调用方不存在。
+var ErrConsumerNotFound = errors.New("consumer not found")
 
 // Info 保存调用密钥元数据，不含密钥明文或哈希。
 type Info = repository.ConsumerKeyInfo
@@ -84,6 +70,12 @@ type Service struct {
 	consumers *repository.Consumer
 }
 
+type virtualKey struct {
+	plaintext string
+	prefix    string
+	hash      string
+}
+
 // New 创建 ConsumerKey Service。
 func New(keys *repository.ConsumerKey, consumers *repository.Consumer) *Service {
 	return &Service{keys: keys, consumers: consumers}
@@ -104,7 +96,7 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (CreateResult
 		return CreateResult{}, ErrConsumerNotFound
 	}
 
-	plaintext, prefix, hash, err := generateVirtualKey()
+	generated, err := generateVirtualKey()
 	if err != nil {
 		return CreateResult{}, err
 	}
@@ -122,8 +114,8 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (CreateResult
 		},
 		Spec: gatewayv1alpha1.ConsumerKeySpec{
 			DisplayName:  params.DisplayName,
-			KeyPrefix:    prefix,
-			KeyHash:      hash,
+			KeyPrefix:    generated.prefix,
+			KeyHash:      generated.hash,
 			Enabled:      !params.Disabled,
 			ConsumerName: params.ConsumerName,
 		},
@@ -135,17 +127,17 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (CreateResult
 
 	created, err := s.keys.Create(ctx, key)
 	if err != nil {
-		return CreateResult{}, repositoryErrors.Translate(err)
+		return CreateResult{}, resource.Translate(err)
 	}
 
-	return CreateResult{ConsumerKey: created, PlaintextKey: plaintext}, nil
+	return CreateResult{ConsumerKey: created, PlaintextKey: generated.plaintext}, nil
 }
 
 // Get 返回指定调用密钥的元数据。
 func (s *Service) Get(ctx context.Context, namespace, name string) (repository.ConsumerKeyInfo, error) {
 	key, err := s.keys.Get(ctx, namespace, name)
 	if err != nil {
-		return repository.ConsumerKeyInfo{}, repositoryErrors.Translate(err)
+		return repository.ConsumerKeyInfo{}, resource.Translate(err)
 	}
 
 	return key, nil
@@ -174,7 +166,7 @@ func (s *Service) List(ctx context.Context, params ListParams) (repository.Consu
 
 	page, err := s.keys.List(ctx, query)
 	if err != nil {
-		return repository.ConsumerKeyPage{}, repositoryErrors.Translate(err)
+		return repository.ConsumerKeyPage{}, resource.Translate(err)
 	}
 
 	return page, nil
@@ -200,7 +192,7 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (repository.C
 
 	updated, err := s.keys.Update(ctx, key)
 	if err != nil {
-		return repository.ConsumerKeyInfo{}, repositoryErrors.Translate(err)
+		return repository.ConsumerKeyInfo{}, resource.Translate(err)
 	}
 
 	return updated, nil
@@ -208,19 +200,21 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (repository.C
 
 // Delete 删除指定调用密钥，数据面撤销沿 Delta ADS 传播。
 func (s *Service) Delete(ctx context.Context, namespace, name string) error {
-	return repositoryErrors.Translate(s.keys.Delete(ctx, namespace, name))
+	return resource.Translate(s.keys.Delete(ctx, namespace, name))
 }
 
-func generateVirtualKey() (plaintext, prefix, hash string, err error) {
+func generateVirtualKey() (virtualKey, error) {
 	raw := make([]byte, keyRandomBytes)
 	if _, err := rand.Read(raw); err != nil {
-		return "", "", "", fmt.Errorf("generate consumer key bytes: %w", err)
+		return virtualKey{}, fmt.Errorf("generate consumer key bytes: %w", err)
 	}
 
-	plaintext = keyTokenPrefix + base64.RawURLEncoding.EncodeToString(raw)
-	prefix = plaintext[:keyPrefixLength]
+	plaintext := keyTokenPrefix + base64.RawURLEncoding.EncodeToString(raw)
 	sum := sha256.Sum256([]byte(plaintext))
-	hash = "sha256:" + hex.EncodeToString(sum[:])
 
-	return plaintext, prefix, hash, nil
+	return virtualKey{
+		plaintext: plaintext,
+		prefix:    plaintext[:keyPrefixLength],
+		hash:      "sha256:" + hex.EncodeToString(sum[:]),
+	}, nil
 }

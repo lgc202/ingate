@@ -8,6 +8,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
+	"github.com/lgc202/ingate/internal/adminapi/repository/mcp"
 	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
@@ -29,6 +30,15 @@ type MCPBackendInfo struct {
 // NewMCPBackend 创建 MCPBackend Repository。
 func NewMCPBackend(client gatewayclient.MCPBackendsGetter, store *mysql.Store) *MCPBackend {
 	return &MCPBackend{client: client, store: store}
+}
+
+// DiscoverMCPTools 通过 Backend 的首个端点读取 MCP 工具目录。调用方须先确认存在端点。
+func DiscoverMCPTools(
+	ctx context.Context,
+	backend *gatewayv1alpha1.Backend,
+	path, authHeader, authValue string,
+) ([]string, error) {
+	return mcp.DiscoverTools(ctx, backend.Spec.Endpoints[0], backend.Spec.TLS, path, authHeader, authValue)
 }
 
 // Create 创建 MCPBackend，并返回 API Server 保存后的业务状态。

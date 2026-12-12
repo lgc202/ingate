@@ -1,3 +1,4 @@
+// Package mysql 保存 Admin API 的管理员账户。
 package mysql
 
 import (
@@ -13,6 +14,11 @@ import (
 // ErrNotFound 表示账户记录不存在。
 var ErrNotFound = errors.New("account not found in MySQL")
 
+// Store 使用注入的 GORM 客户端访问管理员账户。
+type Store struct {
+	db *gorm.DB
+}
+
 // Account 对应 MySQL accounts 表中的完整记录。
 type Account struct {
 	ID             uint64    `gorm:"column:id;primaryKey;autoIncrement"`
@@ -21,6 +27,18 @@ type Account struct {
 	SessionVersion uint64    `gorm:"column:session_version"`
 	CreatedAt      time.Time `gorm:"column:created_at;autoCreateTime"`
 	UpdatedAt      time.Time `gorm:"column:updated_at;autoCreateTime;autoUpdateTime"`
+}
+
+// New 创建账户 Store。连接池由调用方管理。
+func New(db *gorm.DB) *Store {
+	return &Store{db: db}
+}
+
+// Transaction 在同一 MySQL 事务中执行账户操作。
+func (s *Store) Transaction(ctx context.Context, run func(*Store) error) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return run(New(tx))
+	})
 }
 
 // TableName 返回 Account 使用的数据库表名。

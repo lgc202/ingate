@@ -4,7 +4,6 @@ package credential
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -15,21 +14,6 @@ import (
 	"github.com/lgc202/ingate/internal/adminapi/service/resource"
 	"github.com/lgc202/ingate/internal/pkg/tlscert"
 )
-
-var (
-	// ErrInvalidArgument 表示凭据参数或原生 Secret 约束不合法。
-	ErrInvalidArgument = errors.New("invalid credential argument")
-	// ErrAlreadyExists 表示生成的技术标识已经存在。
-	ErrAlreadyExists = errors.New("credential already exists")
-	// ErrNotFound 表示指定凭据不存在。
-	ErrNotFound = errors.New("credential not found")
-	// ErrConflict 表示凭据在读取后已发生变化。
-	ErrConflict = errors.New("credential version conflict")
-)
-
-var repositoryErrors = resource.Errors{
-	Invalid: ErrInvalidArgument, AlreadyExists: ErrAlreadyExists, NotFound: ErrNotFound, Conflict: ErrConflict,
-}
 
 const (
 	// TypeAPIKey 表示上游 API Key 凭据类型。
@@ -78,6 +62,12 @@ type Service struct {
 	credentials *repository.Credential
 }
 
+type secretPayload struct {
+	kind       string
+	secretType corev1.SecretType
+	data       map[string][]byte
+}
+
 // New 创建凭据 Service。
 func New(credentials *repository.Credential) *Service {
 	return &Service{credentials: credentials}
@@ -85,7 +75,7 @@ func New(credentials *repository.Credential) *Service {
 
 // Create 生成稳定标识并保存原生 Secret，展示名称允许重复。
 func (s *Service) Create(ctx context.Context, params CreateParams) (repository.CredentialInfo, error) {
-	kind, secretType, data, err := credentialData(params.APIKey, params.TLS)
+	payload, err := buildSecretPayload(params.APIKey, params.TLS)
 	if err != nil {
 		return repository.CredentialInfo{}, err
 	}
@@ -94,16 +84,16 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (repository.C
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace:   params.Namespace,
 			Name:        "credential-" + strings.ToLower(rand.Text()),
-			Labels:      map[string]string{repository.CredentialTypeLabel: kind},
+			Labels:      map[string]string{repository.CredentialTypeLabel: payload.kind},
 			Annotations: map[string]string{repository.CredentialDisplayNameAnnotation: params.DisplayName},
 		},
-		Type: secretType,
-		Data: data,
+		Type: payload.secretType,
+		Data: payload.data,
 	}
 
 	created, err := s.credentials.Create(ctx, secret)
 	if err != nil {
-		return repository.CredentialInfo{}, repositoryErrors.Translate(err)
+		return repository.CredentialInfo{}, resource.Translate(err)
 	}
 
 	return created, nil
@@ -113,7 +103,7 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (repository.C
 func (s *Service) Get(ctx context.Context, namespace, name string) (repository.CredentialInfo, error) {
 	credential, err := s.credentials.Get(ctx, namespace, name)
 	if err != nil {
-		return repository.CredentialInfo{}, repositoryErrors.Translate(err)
+		return repository.CredentialInfo{}, resource.Translate(err)
 	}
 
 	return credential, nil
@@ -128,7 +118,7 @@ func (s *Service) List(ctx context.Context, params ListParams) (repository.Crede
 		Type:      params.Type,
 	})
 	if err != nil {
-		return repository.CredentialPage{}, repositoryErrors.Translate(err)
+		return repository.CredentialPage{}, resource.Translate(err)
 	}
 
 	return page, nil
@@ -141,7 +131,7 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (repository.C
 		apiKey = *params.APIKey
 	}
 
-	kind, _, data, err := credentialData(apiKey, params.TLS)
+	payload, err := buildSecretPayload(apiKey, params.TLS)
 	if err != nil {
 		return repository.CredentialInfo{}, err
 	}
@@ -151,15 +141,15 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (repository.C
 			Namespace:       params.Namespace,
 			Name:            params.Name,
 			ResourceVersion: params.Version,
-			Labels:          map[string]string{repository.CredentialTypeLabel: kind},
+			Labels:          map[string]string{repository.CredentialTypeLabel: payload.kind},
 			Annotations:     map[string]string{repository.CredentialDisplayNameAnnotation: params.DisplayName},
 		},
-		Data: data,
+		Data: payload.data,
 	}
 
 	updated, err := s.credentials.Update(ctx, secret)
 	if err != nil {
-		return repository.CredentialInfo{}, repositoryErrors.Translate(err)
+		return repository.CredentialInfo{}, resource.Translate(err)
 	}
 
 	return updated, nil
@@ -167,25 +157,34 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (repository.C
 
 // Delete 删除指定凭据，数据面撤销沿既有 Secret 分发链路传播。
 func (s *Service) Delete(ctx context.Context, namespace, name string) error {
-	return repositoryErrors.Translate(s.credentials.Delete(ctx, namespace, name))
+	return resource.Translate(s.credentials.Delete(ctx, namespace, name))
 }
 
-func credentialData(apiKey string, certificate *TLSCertificate) (string, corev1.SecretType, map[string][]byte, error) {
+func buildSecretPayload(apiKey string, certificate *TLSCertificate) (secretPayload, error) {
 	if certificate == nil {
 		if apiKey == "" {
-			return "", "", nil, nil
+			return secretPayload{}, nil
 		}
 
-		return repository.CredentialTypeAPIKey, corev1.SecretTypeOpaque, map[string][]byte{"apiKey": []byte(apiKey)}, nil
+		return secretPayload{
+			kind:       repository.CredentialTypeAPIKey,
+			secretType: corev1.SecretTypeOpaque,
+			data:       map[string][]byte{"apiKey": []byte(apiKey)},
+		}, nil
 	}
 
 	key := []byte(certificate.PrivateKey)
 	chain, err := tlscert.Parse([]byte(certificate.Certificate), key)
 	if err != nil {
-		return "", "", nil, fmt.Errorf("%w: %w", ErrInvalidArgument, err)
+		return secretPayload{}, fmt.Errorf("%w: %w", resource.ErrInvalidArgument, err)
 	}
 
-	return repository.CredentialTypeTLS, corev1.SecretTypeTLS, map[string][]byte{
-		corev1.TLSCertKey: chain.PEM, corev1.TLSPrivateKeyKey: key,
+	return secretPayload{
+		kind:       repository.CredentialTypeTLS,
+		secretType: corev1.SecretTypeTLS,
+		data: map[string][]byte{
+			corev1.TLSCertKey:       chain.PEM,
+			corev1.TLSPrivateKeyKey: key,
+		},
 	}, nil
 }

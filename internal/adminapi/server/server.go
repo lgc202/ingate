@@ -1,8 +1,12 @@
 package server
 
 import (
+	"net/http"
+
+	kratosmiddleware "github.com/go-kratos/kratos/v3/middleware"
 	kratosgrpc "github.com/go-kratos/kratos/v3/transport/grpc"
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
+
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/conf"
 	"github.com/lgc202/ingate/internal/adminapi/handler"
@@ -25,7 +29,7 @@ type Handlers struct {
 	ConsumerKey *handler.ConsumerKeyHandler
 }
 
-// New 构造并注册 Admin API 的入站服务，但不开始监听端口。
+// New 构造并注册 Admin API 的入站 HTTP 与 gRPC 服务，但不开始监听端口。
 func New(
 	config *conf.Server,
 	handlers Handlers,
@@ -74,4 +78,29 @@ func New(
 	adminv1.RegisterAccessLogServiceServer(grpcServer, handlers.AccessLog)
 
 	return httpServer, grpcServer
+}
+
+func newHTTP(config *conf.Server_HTTP, middlewares ...kratosmiddleware.Middleware) *kratoshttp.Server {
+	return kratoshttp.NewServer(
+		kratoshttp.Network(config.GetNetwork()),
+		kratoshttp.Address(config.GetAddr()),
+		kratoshttp.Timeout(config.GetTimeout().AsDuration()),
+		kratoshttp.Middleware(middlewares...),
+		kratoshttp.Filter(browserSession),
+		kratoshttp.RequestDecoder(decodeHTTPRequest),
+		kratoshttp.ResponseEncoder(encodeBrowserResponse(encodeHTTPResponse)),
+		kratoshttp.ErrorEncoder(encodeHTTPError),
+		// 不回退到全局 DefaultServeMux，避免导入 pprof 后从业务端口意外暴露。
+		kratoshttp.NotFoundHandler(http.NotFoundHandler()),
+		kratoshttp.MethodNotAllowedHandler(nil),
+	)
+}
+
+func newGRPC(config *conf.Server_GRPC, middlewares ...kratosmiddleware.Middleware) *kratosgrpc.Server {
+	return kratosgrpc.NewServer(
+		kratosgrpc.Network(config.GetNetwork()),
+		kratosgrpc.Address(config.GetAddr()),
+		kratosgrpc.Timeout(config.GetTimeout().AsDuration()),
+		kratosgrpc.Middleware(middlewares...),
+	)
 }

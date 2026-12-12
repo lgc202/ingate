@@ -3,7 +3,6 @@ package namespace
 
 import (
 	"context"
-	"errors"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -11,17 +10,6 @@ import (
 	"github.com/lgc202/ingate/internal/adminapi/repository"
 	"github.com/lgc202/ingate/internal/adminapi/service/resource"
 )
-
-var (
-	// ErrInvalidArgument 表示命名空间参数或原生校验约束不合法。
-	ErrInvalidArgument = errors.New("invalid namespace argument")
-	// ErrAlreadyExists 表示同名命名空间已存在。
-	ErrAlreadyExists = errors.New("namespace already exists")
-)
-
-var repositoryErrors = resource.Errors{
-	Invalid: ErrInvalidArgument, AlreadyExists: ErrAlreadyExists,
-}
 
 // Info 保存命名空间元数据。
 type Info = repository.NamespaceInfo
@@ -57,7 +45,7 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (repository.N
 
 	created, err := s.namespaces.Create(ctx, namespace)
 	if err != nil {
-		return repository.NamespaceInfo{}, repositoryErrors.Translate(err)
+		return repository.NamespaceInfo{}, resource.Translate(err)
 	}
 
 	return created, nil
@@ -70,7 +58,7 @@ func (s *Service) List(ctx context.Context, params ListParams) (repository.Names
 		PageToken: params.PageToken,
 	})
 	if err != nil {
-		return repository.NamespacePage{}, repositoryErrors.Translate(err)
+		return repository.NamespacePage{}, resource.Translate(err)
 	}
 
 	return page, nil

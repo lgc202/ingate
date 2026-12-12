@@ -15,7 +15,7 @@ func TestCreateGateway(t *testing.T) {
 	client := clientfake.NewSimpleClientset()
 	gateways := repository.NewGateway(client.GatewayV1alpha1(), nil)
 	service := resourcecrud.NewCRUD[gatewayv1alpha1.GatewaySpec](gateways, "gateway")
-	handler := NewGateway(&service)
+	handler := NewGateway(service)
 	request := &adminv1.CreateGatewayRequest{
 		Namespace:   "team-a",
 		DisplayName: "Public Gateway",

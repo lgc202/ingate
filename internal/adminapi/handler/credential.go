@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"errors"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -41,7 +40,7 @@ func (h *CredentialHandler) CreateCredential(
 		TLS:         tlsCertificateFromProto(req.GetTlsCertificate()),
 	})
 	if err != nil {
-		return nil, toCredentialError(err)
+		return nil, errno.Credential.From(err)
 	}
 
 	return &adminv1.CreateCredentialReply{Credential: credentialToProto(created)}, nil
@@ -54,7 +53,7 @@ func (h *CredentialHandler) GetCredential(
 ) (*adminv1.GetCredentialReply, error) {
 	credential, err := h.service.Get(ctx, req.GetNamespace(), req.GetName())
 	if err != nil {
-		return nil, toCredentialError(err)
+		return nil, errno.Credential.From(err)
 	}
 
 	return &adminv1.GetCredentialReply{Credential: credentialToProto(credential)}, nil
@@ -78,7 +77,7 @@ func (h *CredentialHandler) ListCredentials(
 
 	page, err := h.service.List(ctx, params)
 	if err != nil {
-		return nil, toCredentialError(err)
+		return nil, errno.Credential.From(err)
 	}
 
 	credentials := make([]*adminv1.Credential, len(page.Items))
@@ -103,7 +102,7 @@ func (h *CredentialHandler) UpdateCredential(
 		TLS:         tlsCertificateFromProto(req.GetTlsCertificate()),
 	})
 	if err != nil {
-		return nil, toCredentialError(err)
+		return nil, errno.Credential.From(err)
 	}
 
 	return &adminv1.UpdateCredentialReply{Credential: credentialToProto(updated)}, nil
@@ -115,7 +114,7 @@ func (h *CredentialHandler) DeleteCredential(
 	req *adminv1.DeleteCredentialRequest,
 ) (*adminv1.DeleteCredentialReply, error) {
 	if err := h.service.Delete(ctx, req.GetNamespace(), req.GetName()); err != nil {
-		return nil, toCredentialError(err)
+		return nil, errno.Credential.From(err)
 	}
 
 	return &adminv1.DeleteCredentialReply{}, nil
@@ -151,19 +150,4 @@ func tlsCertificateFromProto(certificate *adminv1.TLSCertificate) *credentialser
 	}
 
 	return &credentialservice.TLSCertificate{Certificate: certificate.GetCertificate(), PrivateKey: certificate.GetPrivateKey()}
-}
-
-func toCredentialError(err error) error {
-	switch {
-	case errors.Is(err, credentialservice.ErrInvalidArgument):
-		return errno.ErrCredentialInvalidArgument.WithCause(err)
-	case errors.Is(err, credentialservice.ErrAlreadyExists):
-		return errno.ErrCredentialAlreadyExists.WithCause(err)
-	case errors.Is(err, credentialservice.ErrNotFound):
-		return errno.ErrCredentialNotFound.WithCause(err)
-	case errors.Is(err, credentialservice.ErrConflict):
-		return errno.ErrCredentialConflict.WithCause(err)
-	default:
-		return errno.Fallback(err)
-	}
 }

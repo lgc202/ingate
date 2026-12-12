@@ -1,3 +1,13 @@
+// Package apiserver 通过 Kubernetes Generic API Server 提供原生核心资源和声明式网关资源 API。
+//
+// 启动与资源注册链路：
+//
+//	NewCommand() [command.go] -> Options.Config() [options.go] -> Config.Complete().New() [server.go]
+//	  ├─ newScheme() [scheme.go]                       注册 meta/core/gateway 类型
+//	  ├─ newStorageFactory() [storage.go]              配置 etcd 按资源编码与存储路由
+//	  ├─ newNamespaceLifecycleInitializer()            注入本地 Loopback NamespaceLifecycle 准入
+//	  ├─ installCoreAPIGroup() [core.go]               注册 core/v1 (Namespace, ConfigMap, Secret)
+//	  └─ installGatewayAPIGroup() [gateway.go]         注册 gateway.ingate.io/v1alpha1 (9 类网关资源)
 package apiserver
 
 import (

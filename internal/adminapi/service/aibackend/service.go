@@ -4,6 +4,7 @@ package aibackend
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/lgc202/ingate/internal/adminapi/repository"
 	"github.com/lgc202/ingate/internal/adminapi/service/resource"
@@ -23,6 +24,9 @@ var (
 // Info 保存 AIBackend 及其可选关联摘要。
 type Info = repository.AIBackendInfo
 
+// DiscoveredModel 是用于选型的上游模型摘要。
+type DiscoveredModel = repository.DiscoveredModel
+
 // ListParams 保存分页、展示名称包含匹配与聚合摘要开关。
 type ListParams struct {
 	resource.ListParams
@@ -31,7 +35,7 @@ type ListParams struct {
 
 // Service 实现 AIBackend 管理用例及可选的连接与凭据摘要聚合。
 type Service struct {
-	resource.CRUD[gatewayv1alpha1.AIBackendSpec, repository.ResourceListParams]
+	*resource.CRUD[gatewayv1alpha1.AIBackendSpec, repository.ResourceListParams]
 	aiBackends  *repository.AIBackend
 	backends    *repository.Backend
 	credentials *repository.Credential
@@ -96,7 +100,8 @@ func (s *Service) List(
 	if params.IncludeSummary && len(items) > 0 {
 		upstreamItems := make([]*repository.UpstreamBackend, len(items))
 		for i := range items {
-			upstreamItems[i] = upstreamItemPointer(items[i].Resource)
+			item := upstreamItem(items[i].Resource)
+			upstreamItems[i] = &item
 		}
 
 		if err := s.summaries.Batch(ctx, params.Namespace, upstreamItems, s.aiBackends.ListObservations); err != nil {
@@ -112,13 +117,60 @@ func (s *Service) List(
 	return repository.Page[repository.AIBackendInfo]{Items: items, TotalCount: page.TotalCount, NextPageToken: page.NextPageToken}, nil
 }
 
-func upstreamItem(item repository.Resource[gatewayv1alpha1.AIBackendSpec]) repository.UpstreamBackend {
-	return repository.UpstreamBackend{
-		Name: item.Name, BackendRef: item.Spec.BackendRef, SecurityPolicy: item.Spec.SecurityPolicy,
+// DiscoverModels 使用模型服务绑定的网络后端和上游凭据，实时请求一次上游 GET <prefix>/models。
+// 探测结果仅返回给调用方用于界面选型，不持久化；凭据原文仅用于本次出站请求头，绝不返回或记录。
+func (s *Service) DiscoverModels(
+	ctx context.Context,
+	namespace, name string,
+) ([]DiscoveredModel, error) {
+	aiBackend, err := s.aiBackends.GetFromAPI(ctx, namespace, name)
+	if err != nil {
+		return nil, resource.Translate(err)
 	}
+
+	if !aiBackend.DeletionTimestamp.IsZero() {
+		return nil, fmt.Errorf("%w: model backend is being deleted", ErrDiscoveryUnavailable)
+	}
+
+	backend, err := s.backends.GetFromAPI(ctx, namespace, aiBackend.Spec.BackendRef.Name)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, fmt.Errorf("%w: network backend not found", ErrDiscoveryUnavailable)
+		}
+
+		return nil, err
+	}
+
+	if !backend.DeletionTimestamp.IsZero() || len(backend.Spec.Endpoints) == 0 {
+		return nil, fmt.Errorf("%w: network backend is being deleted or has no endpoints", ErrDiscoveryUnavailable)
+	}
+
+	auth, err := upstream.ResolveAuthentication(ctx, s.credentials, namespace, aiBackend.Spec.SecurityPolicy)
+	if errors.Is(err, upstream.ErrCredentialUnavailable) {
+		return nil, fmt.Errorf("%w: %w", ErrDiscoveryAuthFailed, err)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	models, err := repository.DiscoverModels(ctx, aiBackend.Spec.Schema, backend.Spec, auth.Header, auth.Value)
+	switch {
+	case errors.Is(err, repository.ErrDiscoveryUnauthorized):
+		return nil, fmt.Errorf("%w: %w", ErrDiscoveryAuthFailed, err)
+	case errors.Is(err, repository.ErrDiscoveryFailed):
+		return nil, fmt.Errorf("%w: %w", ErrDiscoveryFailed, err)
+	case err != nil:
+		return nil, err
+	}
+
+	return models, nil
 }
 
-func upstreamItemPointer(item repository.Resource[gatewayv1alpha1.AIBackendSpec]) *repository.UpstreamBackend {
-	result := upstreamItem(item)
-	return &result
+func upstreamItem(item repository.Resource[gatewayv1alpha1.AIBackendSpec]) repository.UpstreamBackend {
+	return repository.UpstreamBackend{
+		Name:           item.Name,
+		BackendRef:     item.Spec.BackendRef,
+		SecurityPolicy: item.Spec.SecurityPolicy,
+	}
 }

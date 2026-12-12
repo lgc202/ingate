@@ -67,6 +67,10 @@ var (
 		NotFound:        kratoserrors.NotFound("CREDENTIAL_NOT_FOUND", "凭据不存在"),
 		Conflict:        kratoserrors.Conflict("CREDENTIAL_CONFLICT", "凭据已被修改，请刷新后重试"),
 	}
+	Namespace = ResourceErrors{
+		InvalidArgument: kratoserrors.BadRequest("NAMESPACE_INVALID_ARGUMENT", "命名空间参数不合法"),
+		AlreadyExists:   kratoserrors.Conflict("NAMESPACE_ALREADY_EXISTS", "命名空间已存在"),
+	}
 )
 
 var (
@@ -83,14 +87,6 @@ var (
 	ErrMCPBackendDiscoveryCredentialUnavailable = kratoserrors.BadRequest("MCP_BACKEND_DISCOVERY_UNAVAILABLE", "MCP 服务绑定的上游凭据不可用，无法加载工具目录")
 	// ErrMCPBackendDiscoveryFailed 对应上游工具目录探测失败。
 	ErrMCPBackendDiscoveryFailed = kratoserrors.New(http.StatusBadGateway, "MCP_BACKEND_DISCOVERY_FAILED", "无法加载工具目录，请检查目标服务和上游 MCP 路径")
-	// ErrCredentialInvalidArgument 对应凭据参数不合法。
-	ErrCredentialInvalidArgument = Credential.InvalidArgument
-	// ErrCredentialAlreadyExists 对应生成的技术标识冲突。
-	ErrCredentialAlreadyExists = Credential.AlreadyExists
-	// ErrCredentialNotFound 对应凭据不存在。
-	ErrCredentialNotFound = Credential.NotFound
-	// ErrCredentialConflict 对应凭据已被修改。
-	ErrCredentialConflict = Credential.Conflict
 
 	// ErrAccessLogUnavailable 表示当前部署未启用访问日志查询。
 	ErrAccessLogUnavailable = kratoserrors.ServiceUnavailable("ACCESS_LOG_UNAVAILABLE", "访问日志查询未配置")
@@ -106,8 +102,4 @@ var (
 	ErrCurrentPasswordInvalid = kratoserrors.BadRequest("CURRENT_PASSWORD_INVALID", "当前密码错误")
 	// ErrPasswordUnchanged 表示新旧密码相同。
 	ErrPasswordUnchanged = kratoserrors.BadRequest("PASSWORD_UNCHANGED", "新密码不能与当前密码相同")
-	// ErrNamespaceInvalidArgument 对应命名空间参数不合法。
-	ErrNamespaceInvalidArgument = kratoserrors.BadRequest("NAMESPACE_INVALID_ARGUMENT", "命名空间参数不合法")
-	// ErrNamespaceAlreadyExists 对应同名命名空间已存在。
-	ErrNamespaceAlreadyExists = kratoserrors.Conflict("NAMESPACE_ALREADY_EXISTS", "命名空间已存在")
 )

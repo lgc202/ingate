@@ -49,13 +49,13 @@ type ResourceErrors struct {
 // From returns the public error matching a shared resource service error.
 func (e ResourceErrors) From(err error) error {
 	switch {
-	case errors.Is(err, resource.ErrInvalidArgument):
+	case e.InvalidArgument != nil && errors.Is(err, resource.ErrInvalidArgument):
 		return e.InvalidArgument.WithCause(err)
-	case errors.Is(err, resource.ErrAlreadyExists):
+	case e.AlreadyExists != nil && errors.Is(err, resource.ErrAlreadyExists):
 		return e.AlreadyExists.WithCause(err)
-	case errors.Is(err, resource.ErrNotFound):
+	case e.NotFound != nil && errors.Is(err, resource.ErrNotFound):
 		return e.NotFound.WithCause(err)
-	case errors.Is(err, resource.ErrConflict):
+	case e.Conflict != nil && errors.Is(err, resource.ErrConflict):
 		return e.Conflict.WithCause(err)
 	default:
 		return Fallback(err)

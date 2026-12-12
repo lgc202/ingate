@@ -1,4 +1,12 @@
 // Package adminapi 组装对外的 HTTP 和 gRPC 管理接口及其依赖。
+//
+// 启动与请求链路：
+//
+//	Run() [app.go] -> loadConfig() -> Open API Server / MySQL / Redis / (ClickHouse)
+//	  └─ Bootstrap admin -> newApp() -> server.New() [HTTP + gRPC]
+//	       └─ middleware [Recovery / Logging / Session / Validate]
+//	            └─ handler/* -> service/* (resource.CRUD / domain services)
+//	                 └─ repository/* -> API Server (writes) / MySQL (queries) / Redis / ClickHouse
 package adminapi
 
 import (
@@ -162,45 +170,20 @@ func newApp(
 	consumerKeys := repository.NewConsumerKey(apiServerStore)
 	namespaces := repository.NewNamespace(apiServerStore)
 
-	gatewayService := resourcecrud.NewCRUD[gatewayv1alpha1.GatewaySpec](gateways, "gateway")
-	httpRouteService := resourcecrud.NewCRUD[gatewayv1alpha1.HTTPRouteSpec](httpRoutes, "httproute")
-	backendService := resourcecrud.NewCRUD[gatewayv1alpha1.BackendSpec](backends, "backend")
-	aiBackendService := aibackendservice.New(aiBackends, backends, credentials)
-	modelRouteService := resourcecrud.NewCRUD[gatewayv1alpha1.ModelRouteSpec](modelRoutes, "modelroute")
-	mcpBackendService := mcpbackendservice.New(mcpBackends, backends, credentials)
-	mcpRouteService := resourcecrud.NewCRUD[gatewayv1alpha1.MCPRouteSpec](mcpRoutes, "mcproute")
-	credentialService := credentialservice.New(credentials)
-	consumerService := resourcecrud.NewCRUD[gatewayv1alpha1.ConsumerSpec](consumers, "consumer")
-	consumerKeyService := consumerkeyservice.New(consumerKeys, consumers)
-	namespaceService := namespaceservice.New(namespaces)
-
-	gatewayHandler := handler.NewGateway(&gatewayService)
-	httpRouteHandler := handler.NewHTTPRoute(&httpRouteService)
-	backendHandler := handler.NewBackend(&backendService)
-	aiBackendHandler := handler.NewAIBackend(aiBackendService)
-	modelRouteHandler := handler.NewModelRoute(&modelRouteService)
-	mcpBackendHandler := handler.NewMCPBackend(mcpBackendService)
-	mcpRouteHandler := handler.NewMCPRoute(&mcpRouteService)
-	credentialHandler := handler.NewCredential(credentialService)
-	consumerHandler := handler.NewConsumer(&consumerService)
-	consumerKeyHandler := handler.NewConsumerKey(consumerKeyService)
-	namespaceHandler := handler.NewNamespace(namespaceService)
-	accountHandler := handler.NewAccount(accountService)
-
 	handlers := server.Handlers{
 		AccessLog:   handler.NewAccessLog(accesslogservice.New(repository.NewAccessLog(accessLogStore))),
-		Gateway:     gatewayHandler,
-		HTTPRoute:   httpRouteHandler,
-		Backend:     backendHandler,
-		AIBackend:   aiBackendHandler,
-		ModelRoute:  modelRouteHandler,
-		MCPBackend:  mcpBackendHandler,
-		MCPRoute:    mcpRouteHandler,
-		Namespace:   namespaceHandler,
-		Credential:  credentialHandler,
-		Consumer:    consumerHandler,
-		ConsumerKey: consumerKeyHandler,
-		Account:     accountHandler,
+		Gateway:     handler.NewGateway(resourcecrud.NewCRUD[gatewayv1alpha1.GatewaySpec](gateways, "gateway")),
+		HTTPRoute:   handler.NewHTTPRoute(resourcecrud.NewCRUD[gatewayv1alpha1.HTTPRouteSpec](httpRoutes, "httproute")),
+		Backend:     handler.NewBackend(resourcecrud.NewCRUD[gatewayv1alpha1.BackendSpec](backends, "backend")),
+		AIBackend:   handler.NewAIBackend(aibackendservice.New(aiBackends, backends, credentials)),
+		ModelRoute:  handler.NewModelRoute(resourcecrud.NewCRUD[gatewayv1alpha1.ModelRouteSpec](modelRoutes, "modelroute")),
+		MCPBackend:  handler.NewMCPBackend(mcpbackendservice.New(mcpBackends, backends, credentials)),
+		MCPRoute:    handler.NewMCPRoute(resourcecrud.NewCRUD[gatewayv1alpha1.MCPRouteSpec](mcpRoutes, "mcproute")),
+		Namespace:   handler.NewNamespace(namespaceservice.New(namespaces)),
+		Credential:  handler.NewCredential(credentialservice.New(credentials)),
+		Consumer:    handler.NewConsumer(resourcecrud.NewCRUD[gatewayv1alpha1.ConsumerSpec](consumers, "consumer")),
+		ConsumerKey: handler.NewConsumerKey(consumerkeyservice.New(consumerKeys, consumers)),
+		Account:     handler.NewAccount(accountService),
 	}
 	middlewareChain := server.NewMiddlewareChain(logger, middleware.RequireSession(accountService))
 	httpServer, grpcServer := server.New(config.GetServer(), handlers, middlewareChain)

@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"errors"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -38,7 +37,7 @@ func (h *NamespaceHandler) CreateNamespace(
 		Name: req.GetName(),
 	})
 	if err != nil {
-		return nil, toNamespaceError(err)
+		return nil, errno.Namespace.From(err)
 	}
 
 	return &adminv1.CreateNamespaceReply{Namespace: namespaceToProto(created)}, nil
@@ -59,7 +58,7 @@ func (h *NamespaceHandler) ListNamespaces(
 
 	page, err := h.service.List(ctx, params)
 	if err != nil {
-		return nil, toNamespaceError(err)
+		return nil, errno.Namespace.From(err)
 	}
 
 	namespaces := make([]*adminv1.Namespace, len(page.Items))
@@ -76,16 +75,5 @@ func namespaceToProto(namespace namespaceservice.Info) *adminv1.Namespace {
 		Phase:      namespace.Phase,
 		CreateTime: timestamppb.New(namespace.CreateTime),
 		Version:    namespace.Version,
-	}
-}
-
-func toNamespaceError(err error) error {
-	switch {
-	case errors.Is(err, namespaceservice.ErrInvalidArgument):
-		return errno.ErrNamespaceInvalidArgument.WithCause(err)
-	case errors.Is(err, namespaceservice.ErrAlreadyExists):
-		return errno.ErrNamespaceAlreadyExists.WithCause(err)
-	default:
-		return errno.Fallback(err)
 	}
 }

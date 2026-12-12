@@ -176,18 +176,9 @@ func consumerKeyToProto(key consumerkeyservice.Info) *adminv1.ConsumerKey {
 }
 
 func toConsumerKeyError(err error) error {
-	switch {
-	case errors.Is(err, consumerkeyservice.ErrInvalidArgument):
-		return errno.ConsumerKey.InvalidArgument.WithCause(err)
-	case errors.Is(err, consumerkeyservice.ErrAlreadyExists):
-		return errno.ConsumerKey.AlreadyExists.WithCause(err)
-	case errors.Is(err, consumerkeyservice.ErrConsumerNotFound):
+	if errors.Is(err, consumerkeyservice.ErrConsumerNotFound) {
 		return errno.Consumer.NotFound.WithCause(err)
-	case errors.Is(err, consumerkeyservice.ErrNotFound):
-		return errno.ConsumerKey.NotFound.WithCause(err)
-	case errors.Is(err, consumerkeyservice.ErrConflict):
-		return errno.ConsumerKey.Conflict.WithCause(err)
-	default:
-		return errno.Fallback(err)
 	}
+
+	return errno.ConsumerKey.From(err)
 }

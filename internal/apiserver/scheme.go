@@ -1,4 +1,3 @@
-// Package apiserver 通过 Kubernetes Generic API Server 提供原生核心资源和声明式网关资源 API。
 package apiserver
 
 import (

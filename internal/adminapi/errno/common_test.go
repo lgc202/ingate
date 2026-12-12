@@ -13,6 +13,8 @@ import (
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/lgc202/ingate/internal/adminapi/service/resource"
 )
 
 func TestFallbackPublicContract(t *testing.T) {
@@ -86,5 +88,17 @@ func TestFallbackPublicContract(t *testing.T) {
 
 	if err := Fallback(nil); err != nil {
 		t.Errorf("Fallback(nil) = %v, want nil", err)
+	}
+}
+
+func TestResourceErrorsFromPartialMapping(t *testing.T) {
+	mapped := Namespace.From(fmt.Errorf("create: %w", resource.ErrAlreadyExists))
+	if !kratoserrors.IsConflict(mapped) || kratoserrors.Reason(mapped) != "NAMESPACE_ALREADY_EXISTS" {
+		t.Errorf("Namespace.From(ErrAlreadyExists) = %v, want NAMESPACE_ALREADY_EXISTS", mapped)
+	}
+
+	unmapped := Namespace.From(fmt.Errorf("lookup: %w", resource.ErrNotFound))
+	if !kratoserrors.IsInternalServer(unmapped) || kratoserrors.Reason(unmapped) != ErrInternal.Reason {
+		t.Errorf("Namespace.From(unmapped ErrNotFound) = %v, want internal fallback", unmapped)
 	}
 }
