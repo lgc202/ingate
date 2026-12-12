@@ -101,8 +101,7 @@ func (s *Server) newGRPCServer(ctx context.Context) *grpc.Server {
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 30 * time.Second}),
 		grpc.MaxConcurrentStreams(128),
 	}
-	callbacks := newCallbacks(s.logger)
-	callbacks.security = s.publisher.security
+	callbacks := newCallbacks(s.logger, s.publisher.security)
 	if callbacks.security != nil {
 		options = append(options, grpc.Creds(callbacks.security.credentials))
 	}

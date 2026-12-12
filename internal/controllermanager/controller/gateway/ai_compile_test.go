@@ -690,7 +690,10 @@ func aiResourceSnapshot() resourceFixtures {
 
 // compileAI 冷编译完整 AI 参考结果，供测试与增量路径比较；生产路径不调用它。
 func compileAI(snapshot resources) (aidataplane.Config, error) {
-	c, err := resolveAI(snapshot)
+	var accepted resolution
+	accepted.selectGateways(snapshot.gateways.Items)
+
+	c, err := resolveAIForGateways(snapshot, accepted.gateways)
 	if err != nil {
 		return aidataplane.Config{}, err
 	}

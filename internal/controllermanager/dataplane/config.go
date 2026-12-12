@@ -1,7 +1,16 @@
 // Package dataplane 定义 Controller 交给数据面适配器的已接纳配置。
 package dataplane
 
-import "github.com/lgc202/ingate/pkg/apis/gateway"
+import (
+	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
+	"github.com/lgc202/ingate/pkg/apis/gateway"
+)
+
+// AIResource 是一个由作用域和名称定位的只读 AI ADS 编译输入。
+type AIResource interface {
+	Equal(AIResource) bool
+	Compile(string) (*aidataplanev1.Resource, error)
+}
 
 // Config 是一次完整发布的期望配置；空集合表示移除已发布的资源。
 // 发布器只读使用输入，在缓存中保留资源时拥有自己的副本。

@@ -187,7 +187,7 @@ func topologyRequest[R any](_, _ *R) reconcile.Request {
 }
 
 func consumerRequest[R any](_, _ *R) reconcile.Request {
-	return reconcile.Request{NamespacedName: client.ObjectKey{Name: consumerRequestName}}
+	return consumerKeysRequest()
 }
 
 func backendRequest(previous, next *networkBackend) reconcile.Request {

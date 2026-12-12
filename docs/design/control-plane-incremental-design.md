@@ -1,6 +1,6 @@
 # 控制面增量编译与配置分发
 
-Gateway Controller 把同一份声明编译成 Envoy 路由和 AI Proxy 规则。controller-runtime 接收资源事件，分层 IR 状态表（`dataplane/ir.Map`）识别命名 IR 的键值变化，go-control-plane 依据资源版本发送 Delta ADS 响应。
+Gateway Controller 把同一份声明编译成 Envoy 路由和 AI Proxy 规则。controller-runtime 接收资源事件，分层 IR 状态表（`dataplane.IRMap`）识别命名 IR 的键值变化，go-control-plane 依据资源版本发送 Delta ADS 响应。
 
 ~~~mermaid
 flowchart LR

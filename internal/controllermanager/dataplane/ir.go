@@ -1,5 +1,4 @@
-// Package ir 提供按命名 IR 键计算差异并串行提交的数据面状态表。
-package ir
+package dataplane
 
 import (
 	"maps"
@@ -7,15 +6,15 @@ import (
 	"sync"
 )
 
-// Update 表示单个命名 IR 键的新增、修改或删除。
-type Update[K comparable, V any] struct {
+// IRUpdate 表示单个命名 IR 键的新增、修改或删除。
+type IRUpdate[K comparable, V any] struct {
 	Key    K
 	Value  V
 	Delete bool
 }
 
-// Map 串行计算不可变 IR 的键值差异，仅在发布安装成功后提交新状态。
-type Map[K comparable, V any] struct {
+// IRMap 串行计算不可变 IR 的键值差异，仅在发布安装成功后提交新状态。
+type IRMap[K comparable, V any] struct {
 	mu     sync.Mutex
 	values map[K]V
 }
@@ -26,9 +25,9 @@ type equaler[V any] interface {
 
 // Apply 复制当前 IR 供 edit 编辑，仅将发生变化的键交给 publish。
 // publish 返回 applied=false 时保留上一份已提交 IR。
-func (m *Map[K, V]) Apply(
+func (m *IRMap[K, V]) Apply(
 	edit func(map[K]V) error,
-	publish func([]Update[K, V]) (bool, error),
+	publish func([]IRUpdate[K, V]) (bool, error),
 ) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -39,7 +38,7 @@ func (m *Map[K, V]) Apply(
 		return err
 	}
 
-	changes := diff(m.values, desired)
+	changes := diffIR(m.values, desired)
 	applied, err := publish(changes)
 	if applied {
 		m.values = desired
@@ -48,25 +47,25 @@ func (m *Map[K, V]) Apply(
 	return err
 }
 
-func diff[K comparable, V any](current, desired map[K]V) []Update[K, V] {
-	var updates []Update[K, V]
+func diffIR[K comparable, V any](current, desired map[K]V) []IRUpdate[K, V] {
+	var updates []IRUpdate[K, V]
 	for key, value := range desired {
 		previous, found := current[key]
-		if !found || !equalValues(previous, value) {
-			updates = append(updates, Update[K, V]{Key: key, Value: value})
+		if !found || !equalIRValues(previous, value) {
+			updates = append(updates, IRUpdate[K, V]{Key: key, Value: value})
 		}
 	}
 
 	for key, previous := range current {
 		if _, found := desired[key]; !found {
-			updates = append(updates, Update[K, V]{Key: key, Value: previous, Delete: true})
+			updates = append(updates, IRUpdate[K, V]{Key: key, Value: previous, Delete: true})
 		}
 	}
 
 	return updates
 }
 
-func equalValues[V any](a, b V) bool {
+func equalIRValues[V any](a, b V) bool {
 	if eq, ok := any(a).(equaler[V]); ok {
 		return eq.Equal(b)
 	}

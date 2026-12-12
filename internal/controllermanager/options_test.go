@@ -87,8 +87,8 @@ func TestManagerRejectsInvalidPolicyRLSSocketBeforeSetup(t *testing.T) {
 
 		manager, err := config.New(nil)
 
-		if manager != nil || err == nil || !strings.Contains(err.Error(), "policy RLS socket") {
-			t.Errorf("Config.New(policy socket %q) = (%v, %v), want policy RLS socket error", socket, manager, err)
+		if manager != nil || err == nil || !strings.Contains(err.Error(), "policy RLS") {
+			t.Errorf("Config.New(policy socket %q) = (%v, %v), want policy RLS error", socket, manager, err)
 		}
 	}
 }
@@ -131,7 +131,7 @@ func TestOptionsConfigRejectsEmptyXDSAddress(t *testing.T) {
 	}
 }
 
-func TestValidateAISockets(t *testing.T) {
+func TestValidateSockets(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		ingress string
@@ -145,10 +145,10 @@ func TestValidateAISockets(t *testing.T) {
 		{name: "same path", ingress: "/run/ingate/ai.sock", egress: "/run/ingate/./ai.sock", wantErr: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateAISockets(tt.ingress, tt.egress)
+			err := validateSockets(tt.ingress, tt.egress, "", "")
 
 			if (err != nil) != tt.wantErr {
-				t.Errorf("validateAISockets(%q, %q) error = %v, want error %t", tt.ingress, tt.egress, err, tt.wantErr)
+				t.Errorf("validateSockets(%q, %q) error = %v, want error %t", tt.ingress, tt.egress, err, tt.wantErr)
 			}
 		})
 	}
@@ -160,8 +160,8 @@ func TestManagerRejectsInvalidAccessLogSocketBeforeSetup(t *testing.T) {
 		want string
 	}{
 		{path: "relative.sock", want: "absolute path"},
-		{path: "/run/ingate/./ingress.sock", want: "differ from both AI sockets"},
-		{path: "/run/ingate/policy.sock", want: "differ from the AI and access log sockets"},
+		{path: "/run/ingate/./ingress.sock", want: "AI ingress and access log sockets must differ"},
+		{path: "/run/ingate/policy.sock", want: "access log and policy RLS sockets must differ"},
 	}
 
 	for _, tt := range tests {

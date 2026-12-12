@@ -353,7 +353,7 @@ func projectionTestCases() []projectionTestCase {
 					}},
 				},
 			},
-			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewModelRoute(c, s) },
+			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return newModelRoute(c, s) },
 			upsertColumns: []string{"namespace", "name", "display_name", "authentication", "version", "created_at", "updated_at", "parents", "rules"},
 			upsertValues: func(key types.NamespacedName, version string) []driver.Value {
 				return []driver.Value{key.Namespace, key.Name, "模型路由", `{"mode":"Required","grants":[{"consumerName":"client-a","models":["model"]}]}`, version, createdAt, sqlmock.AnyArg(), parentsJSON, modelRulesJSON}
@@ -379,7 +379,7 @@ func projectionTestCases() []projectionTestCase {
 					Schema:      gatewayv1alpha1.APISchema{Name: gatewayv1alpha1.APISchemaOpenAI, Prefix: "/v1"},
 				},
 			},
-			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewAIBackend(c, s) },
+			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return newAIBackend(c, s) },
 			upsertColumns: []string{"namespace", "name", "display_name", "backend_name", "schema_name", "schema_prefix", "security_policy", "version", "created_at", "updated_at"},
 			upsertValues: func(key types.NamespacedName, version string) []driver.Value {
 				return []driver.Value{key.Namespace, key.Name, "模型服务", "network", "OpenAI", "/v1", nil, version, createdAt, sqlmock.AnyArg()}
@@ -410,7 +410,7 @@ func projectionTestCases() []projectionTestCase {
 					},
 				},
 			},
-			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewMCPBackend(c, s) },
+			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return newMCPBackend(c, s) },
 			upsertColumns: []string{"namespace", "name", "display_name", "backend_name", "path", "security_policy", "version", "created_at", "updated_at"},
 			upsertValues: func(key types.NamespacedName, version string) []driver.Value {
 				return []driver.Value{key.Namespace, key.Name, "MCP 服务", "network", "/upstream/mcp/", `{"type":"APIKey","apiKey":{"secretName":"mcp-key"}}`, version, createdAt, sqlmock.AnyArg()}
@@ -442,7 +442,7 @@ func projectionTestCases() []projectionTestCase {
 					},
 				},
 			},
-			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewMCPRoute(c, s) },
+			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return newMCPRoute(c, s) },
 			upsertColumns: []string{"namespace", "name", "display_name", "version", "created_at", "updated_at", "parents", "path", "backend_refs", "authentication"},
 			upsertValues: func(key types.NamespacedName, version string) []driver.Value {
 				return []driver.Value{key.Namespace, key.Name, "工具路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, "/tools/mcp/", `[{"name":"mcp-docs","toolPrefix":"mcp-docs"}]`, `{"mode":"Required","grants":[{"consumerName":"caller"}]}`}
@@ -469,7 +469,7 @@ func projectionTestCases() []projectionTestCase {
 					},
 				},
 			},
-			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewGateway(c, s) },
+			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return newGateway(c, s) },
 			upsertColumns: []string{"namespace", "name", "display_name", "version", "created_at", "updated_at"},
 			upsertValues: func(key types.NamespacedName, version string) []driver.Value {
 				return []driver.Value{key.Namespace, key.Name, "Edge", version, createdAt, sqlmock.AnyArg()}
@@ -507,7 +507,7 @@ func projectionTestCases() []projectionTestCase {
 					}},
 				},
 			},
-			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewHTTPRoute(c, s) },
+			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return newHTTPRoute(c, s) },
 			upsertColumns: []string{"namespace", "name", "display_name", "version", "created_at", "updated_at", "parents", "rules", "rate_limit"},
 			upsertValues: func(key types.NamespacedName, version string) []driver.Value {
 				return []driver.Value{key.Namespace, key.Name, "订单路由", version, createdAt, sqlmock.AnyArg(), parentsJSON, rulesJSON,
@@ -541,7 +541,7 @@ func projectionTestCases() []projectionTestCase {
 					},
 				},
 			},
-			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return NewBackend(c, s) },
+			newReconciler: func(c client.Client, s *mysql.Store) reconcile.Reconciler { return newBackend(c, s) },
 			upsertColumns: []string{"namespace", "name", "display_name", "tls", "version", "created_at", "updated_at"},
 			upsertValues: func(key types.NamespacedName, version string) []driver.Value {
 				return []driver.Value{key.Namespace, key.Name, "订单后端", backendTLSJSON, version, createdAt, sqlmock.AnyArg()}

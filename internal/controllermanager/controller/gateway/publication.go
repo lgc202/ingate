@@ -59,6 +59,11 @@ type resolution struct {
 	parents          []httpRouteParentResolution
 }
 
+type listenerRef struct {
+	gatewayKey   client.ObjectKey
+	listenerName string
+}
+
 // listenerEntry 保存集中裁决后通过的一个入口。
 type listenerEntry struct {
 	origin   metav1.ObjectMeta

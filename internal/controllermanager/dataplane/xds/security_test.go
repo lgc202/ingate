@@ -252,18 +252,16 @@ func startSecureTestADS(t *testing.T, security *Security) *bufconn.Listener {
 			ApiKey: "sk-example",
 		}},
 	}
-	if err := publisher.PublishAI(t.Context(), emptyAIConfig(), []*aidataplanev1.Resource{authentication}); err != nil {
-		t.Fatalf("publish initial AI configuration: %v", err)
-	}
-
+	ai := emptyAIConfig()
 	config := twoPortConfig()
 	host := &config.Listeners[0].Hosts[0]
 	host.Hostname = "api.example.com"
 	host.TLS = &dataplane.ListenerTLSSettings{
 		Name: testSDSSecret, Certificate: "example certificate", PrivateKey: "example key",
 	}
-	if err := publisher.Publish(t.Context(), config); err != nil {
-		t.Fatalf("publish initial Envoy configuration: %v", err)
+	httpErr, aiErr := publisher.PublishTopology(t.Context(), config, &ai, aiResourceMap([]*aidataplanev1.Resource{authentication}))
+	if httpErr != nil || aiErr != nil {
+		t.Fatalf("publish initial configuration: %v / %v", httpErr, aiErr)
 	}
 
 	listener := bufconn.Listen(1 << 20)

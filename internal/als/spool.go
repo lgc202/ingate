@@ -76,6 +76,14 @@ func openSpool(path string, limit uint64, logger *slog.Logger) (*spool, error) {
 	return &spool{queue: queue, path: path, limit: limit, batchSizeLimit: batchSizeLimit}, nil
 }
 
+func (s *spool) close() error {
+	return s.queue.Close()
+}
+
+func (s *spool) hasBacklog() bool {
+	return s.queue.Depth() > 0
+}
+
 // save 返回实际加入队列的前缀长度。剩余记录由调用方保留以便重试。
 func (s *spool) save(records []*kgo.Record) (int, error) {
 	// 库自动删除已经轮转的分段。空队列再次写入前回收末段。

@@ -35,6 +35,9 @@ type deliveryResult struct {
 	err    error
 }
 
+// deliveryState 仅由 publisher.run 协程独占读写，协调直发 Kafka 与磁盘队列回放两种模式：
+// - 无磁盘积压且未在退避中：内存批次直接异步发往 Kafka（最多 maxInFlight 条在途）；
+// - 发生投递失败、在途满或已有磁盘积压：新批次落入 spool 磁盘队列，等在途归零后逐批 peek -> 重发 -> ack。
 type deliveryState struct {
 	inFlight    int
 	replaying   bool
@@ -44,6 +47,19 @@ type deliveryState struct {
 	replay      []*kgo.Record
 	retryAt     time.Time
 	delay       time.Duration
+}
+
+func newPublisher(
+	produce func(context.Context, *kgo.Record, func(*kgo.Record, error)),
+	spool *spool,
+	logger *slog.Logger,
+) *publisher {
+	return &publisher{
+		produce: produce,
+		spool:   spool,
+		logger:  logger,
+		queue:   make(chan []*kgo.Record, memoryBatches),
+	}
 }
 
 func (p *publisher) enqueue(records []*kgo.Record) bool {
@@ -69,7 +85,7 @@ func (p *publisher) run(ctx context.Context) error {
 	defer ticker.Stop()
 
 	results := make(chan deliveryResult, maxInFlight)
-	state := deliveryState{diskBacklog: p.spool.queue.Depth() > 0}
+	state := deliveryState{diskBacklog: p.spool.hasBacklog()}
 	for ctx.Err() == nil {
 		p.advance(ctx, &state, results)
 
@@ -103,7 +119,7 @@ func (p *publisher) advance(ctx context.Context, state *deliveryState, results c
 		}
 
 		state.ackReplay = false
-		state.diskBacklog = p.spool.queue.Depth() > 0
+		state.diskBacklog = p.spool.hasBacklog()
 		state.delay = 0
 	}
 
@@ -143,7 +159,7 @@ func (p *publisher) startReplay(ctx context.Context, state *deliveryState, resul
 	if len(state.replay) == 0 {
 		records, err := p.spool.peek(ctx)
 		if err != nil {
-			state.diskBacklog = p.spool.queue.Depth() > 0
+			state.diskBacklog = p.spool.hasBacklog()
 			p.retry(ctx, state, fmt.Errorf("read access log queue: %w", err))
 
 			return

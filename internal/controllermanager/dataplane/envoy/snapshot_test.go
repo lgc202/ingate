@@ -7,18 +7,15 @@ import (
 	"strings"
 	"testing"
 
+	clusterv3 "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
 	endpointv3 "github.com/envoyproxy/go-control-plane/envoy/config/endpoint/v3"
 	listenerv3 "github.com/envoyproxy/go-control-plane/envoy/config/listener/v3"
 	routev3 "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
-
-	clusterv3 "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
 	grpcaccesslogv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/access_loggers/grpc/v3"
 	ratelimitv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ratelimit/v3"
 	hcmv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/network/http_connection_manager/v3"
 	tlsv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/transport_sockets/tls/v3"
-
 	cachetypes "github.com/envoyproxy/go-control-plane/pkg/cache/types"
-
 	cachev3 "github.com/envoyproxy/go-control-plane/pkg/cache/v3"
 	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
 	"github.com/google/go-cmp/cmp"
@@ -26,6 +23,7 @@ import (
 	"google.golang.org/protobuf/testing/protocmp"
 
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
 // resourceSet 保存参考测试构造的资源集合。
@@ -528,4 +526,44 @@ func checkHCMClusterReferences(filter *listenerv3.Filter, clusters map[string]ca
 	}
 
 	return nil
+}
+
+func TestPublishRetainsTranslationAfterRejectedCandidate(t *testing.T) {
+	config := twoPortConfig()
+	publisher := NewPublisher("", "")
+	first := publishTestSnapshot(t, publisher, config)
+	previousRoute := getTestResource(t, publisher, resourcev3.RouteType, "route/8080")
+	previousBackend := getTestResource(t, publisher, resourcev3.ClusterType, "backend/operations")
+
+	// 同批修改两份 RDS，其中一份无法转换时应保留旧快照。
+	config.Listeners[0].Hosts[0].Routes[0].Path = "/changed"
+	config.Listeners[1].Hosts[0].Routes[0].PathType = "Unknown"
+
+	if err := publisher.Publish(t.Context(), config); err == nil {
+		t.Fatal("Publish(invalid route) error = nil, want candidate rejected")
+	}
+
+	if getTestResource(t, publisher, resourcev3.RouteType, "route/8080") != previousRoute || getTestResource(t, publisher, resourcev3.ClusterType, "backend/operations") != previousBackend {
+		t.Error("failed conversion partially replaced HTTP translation cache")
+	}
+
+	emptyAI := aidataplane.Config{
+		FormatVersion:   aidataplane.FormatVersionV1,
+		Listeners:       []aidataplane.Listener{},
+		Backends:        []aidataplane.Backend{},
+		NetworkBackends: []aidataplane.NetworkBackend{},
+	}
+
+	if err := publisher.PublishAI(t.Context(), emptyAI); err != nil {
+		t.Fatalf("PublishAI(after rejected HTTP) error = %v, want original HTTP state usable", err)
+	}
+
+	current, err := publisher.cache.GetSnapshot(sharedDataPlaneCluster)
+	if err != nil {
+		t.Fatalf("GetSnapshot(after rejected candidates) error = %v", err)
+	}
+
+	if current != first {
+		t.Error("rejected candidates changed the previous valid snapshot")
+	}
 }

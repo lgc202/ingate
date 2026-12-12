@@ -1,4 +1,14 @@
-// Package sinkworker 将 Kafka 访问日志去重后写入 ClickHouse。
+// Package sinkworker 消费 Kafka 访问日志主题，按分区顺序完成校验、去重并批量写入 ClickHouse。
+//
+// 启动与消费链路：
+//
+//	Run() [app.go]
+//	  ├─ loadConfig()       [config.go]  加载启动 YAML
+//	  ├─ redisclient.New()  + Ping       打开去重存储并探活
+//	  ├─ clickhouse.Open()  + Ping       打开 ClickHouse 并探活
+//	  └─ consume()          [app.go]     建 Kafka 消费者组（失去分区所有权时自动重连）
+//	       └─ worker.run()  [worker.go]  拉取批次 -> 各分区并发处理：
+//	            decode/分流死信 -> Redis 查重 -> 写 ClickHouse -> 标 Redis 已写 -> 发死信 -> 提交位点
 package sinkworker
 
 import (
@@ -74,12 +84,11 @@ func Run(ctx context.Context, path string) (runErr error) {
 	}
 
 	clickHouseProbe, cancelClickHouseProbe := context.WithTimeout(ctx, 5*time.Second)
-	if err := database.Ping(clickHouseProbe); err != nil {
-		cancelClickHouseProbe()
+	err = database.Ping(clickHouseProbe)
+	cancelClickHouseProbe()
+	if err != nil {
 		return fmt.Errorf("ping ClickHouse: %w", err)
 	}
-
-	cancelClickHouseProbe()
 
 	options = append(options,
 		kgo.ConsumerGroup(consumerGroup),

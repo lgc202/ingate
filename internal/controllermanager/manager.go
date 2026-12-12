@@ -1,4 +1,12 @@
-// Package controllermanager 组装 Namespace 清理、共享数据面、资源查询投影与 xDS 服务。
+// Package controllermanager 组装 Namespace 清理、共享数据面编译、MySQL 查询投影与 Delta ADS 服务。
+//
+// 启动与调谐链路：
+//
+//	Command() [command.go] -> Options.Config() [options.go] -> Config.New() [manager.go]
+//	  ├─ xds.NewPublisher + xds.NewServer   [dataplane/xds, dataplane/envoy] Delta ADS gRPC 服务
+//	  ├─ gatewaycontroller.New              [controller/gateway]             编译 Gateway/HTTP/AI/MCP 拓扑并发布 xDS
+//	  ├─ setupNamespaceController           [controller/namespace]           级联清理终结态 Namespace
+//	  └─ projection.SetupAll                [controller/projection]          7 类网关资源同步到 MySQL 查询表
 package controllermanager
 
 import (
@@ -39,15 +47,9 @@ type Config struct {
 
 // New 创建并配置 Manager，但不启动 Controller 或网络监听。
 func (c *Config) New(store *mysqlstore.Store) (ctrl.Manager, error) {
-	if err := validateAISockets(c.AIIngressSocket, c.AIEgressSocket); err != nil {
-		return nil, err
-	}
-
-	if err := validatePolicyRLSSocket(c.PolicyRLSSocket, c.AIIngressSocket, c.AIEgressSocket, c.AccessLogSocket); err != nil {
-		return nil, err
-	}
-
-	if err := validateAccessLogSocket(c.AccessLogSocket, c.AIIngressSocket, c.AIEgressSocket); err != nil {
+	if err := validateSockets(
+		c.AIIngressSocket, c.AIEgressSocket, c.AccessLogSocket, c.PolicyRLSSocket,
+	); err != nil {
 		return nil, err
 	}
 
@@ -84,32 +86,8 @@ func (c *Config) New(store *mysqlstore.Store) (ctrl.Manager, error) {
 		return nil, fmt.Errorf("setup Namespace controller: %w", err)
 	}
 
-	if err := projection.NewGateway(manager.GetClient(), store).SetupWithManager(manager); err != nil {
-		return nil, fmt.Errorf("setup Gateway projection controller: %w", err)
-	}
-
-	if err := projection.NewHTTPRoute(manager.GetClient(), store).SetupWithManager(manager); err != nil {
-		return nil, fmt.Errorf("setup HTTPRoute projection controller: %w", err)
-	}
-
-	if err := projection.NewBackend(manager.GetClient(), store).SetupWithManager(manager); err != nil {
-		return nil, fmt.Errorf("setup Backend projection controller: %w", err)
-	}
-
-	if err := projection.NewAIBackend(manager.GetClient(), store).SetupWithManager(manager); err != nil {
-		return nil, fmt.Errorf("setup AIBackend projection controller: %w", err)
-	}
-
-	if err := projection.NewModelRoute(manager.GetClient(), store).SetupWithManager(manager); err != nil {
-		return nil, fmt.Errorf("setup ModelRoute projection controller: %w", err)
-	}
-
-	if err := projection.NewMCPBackend(manager.GetClient(), store).SetupWithManager(manager); err != nil {
-		return nil, fmt.Errorf("setup MCPBackend projection controller: %w", err)
-	}
-
-	if err := projection.NewMCPRoute(manager.GetClient(), store).SetupWithManager(manager); err != nil {
-		return nil, fmt.Errorf("setup MCPRoute projection controller: %w", err)
+	if err := projection.SetupAll(manager, store); err != nil {
+		return nil, err
 	}
 
 	if err := manager.AddReadyzCheck("xds", xdsServer.CheckReady); err != nil {

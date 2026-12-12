@@ -2,6 +2,7 @@ package xds
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
+	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 )
 
 func TestAIProxyDeltaADSUpdatesDeletesAndResumes(t *testing.T) {
@@ -221,38 +223,72 @@ func TestAIProxyADSRejectsUninitializedAndAcceptsValidEmpty(t *testing.T) {
 func TestAIResourceCacheOwnsAndReusesResources(t *testing.T) {
 	resources := aiTestResources()
 	cache := newAIResourceCache()
-	if err := cache.publish(t.Context(), resources); err != nil {
-		t.Fatalf("publish(initial AI Proxy resources) error = %v", err)
+	if err := cache.apply(aiResourceMap(resources), nil, true); err != nil {
+		t.Fatalf("apply(initial AI Proxy resources) error = %v", err)
 	}
 
 	before := cache.cache.GetResources()
 	want := proto.Clone(before[resources[1].Name])
 	resources[1].GetModelRule().Matches[0].Condition = &aidataplanev1.ModelMatch_Exact{Exact: "caller mutation"}
 	if diff := cmp.Diff(want, before[resources[1].Name], protocmp.Transform()); diff != "" {
-		t.Errorf("publish() retained caller storage (-want +got):\n%s", diff)
+		t.Errorf("apply() retained caller storage (-want +got):\n%s", diff)
 	}
 
 	resources = aiTestResources()
-	slices.Reverse(resources)
-	if err := cache.publish(t.Context(), resources); err != nil {
-		t.Fatalf("publish(equal resources) error = %v", err)
+	if err := cache.apply(aiResourceMap(resources), nil, true); err != nil {
+		t.Fatalf("apply(equal resources) error = %v", err)
 	}
 
 	after := cache.cache.GetResources()
 	for name, resource := range before {
 		if after[name] != resource {
-			t.Errorf("publish(equal resources) replaced %q", name)
+			t.Errorf("apply(equal resources) replaced %q", name)
 		}
 	}
 
-	duplicate := []*aidataplanev1.Resource{resources[0], resources[0]}
-	if err := cache.publish(t.Context(), duplicate); err == nil {
-		t.Error("publish(duplicate candidate) error = nil, want failure")
+	invalid := map[string]dataplane.AIResource{
+		"broken": failingAIResource{err: errors.New("compile failed")},
+	}
+	if err := cache.apply(invalid, nil, true); err == nil {
+		t.Error("apply(compile failure) error = nil, want failure")
 	}
 
 	if diff := cmp.Diff(before, cache.cache.GetResources(), protocmp.Transform()); diff != "" {
-		t.Errorf("publish(duplicate candidate) changed cache (-want +got):\n%s", diff)
+		t.Errorf("apply(compile failure) changed cache (-want +got):\n%s", diff)
 	}
+}
+
+type testAIResource struct {
+	message *aidataplanev1.Resource
+}
+
+func (r testAIResource) Equal(other dataplane.AIResource) bool {
+	value, ok := other.(testAIResource)
+
+	return ok && proto.Equal(r.message, value.message)
+}
+
+func (r testAIResource) Compile(_ string) (*aidataplanev1.Resource, error) {
+	return proto.CloneOf(r.message), nil
+}
+
+type failingAIResource struct {
+	err error
+}
+
+func (failingAIResource) Equal(dataplane.AIResource) bool { return false }
+
+func (r failingAIResource) Compile(_ string) (*aidataplanev1.Resource, error) {
+	return nil, r.err
+}
+
+func aiResourceMap(resources []*aidataplanev1.Resource) map[string]dataplane.AIResource {
+	result := make(map[string]dataplane.AIResource, len(resources))
+	for _, resource := range resources {
+		result[resource.GetName()] = testAIResource{message: proto.CloneOf(resource)}
+	}
+
+	return result
 }
 
 func aiTestResources() []*aidataplanev1.Resource {
@@ -278,8 +314,8 @@ func aiTestResources() []*aidataplanev1.Resource {
 
 func publishTestAIResources(t *testing.T, publisher *Publisher, resources []*aidataplanev1.Resource) {
 	t.Helper()
-	if err := publisher.aiResources.publish(t.Context(), resources); err != nil {
-		t.Fatalf("publish(AI Proxy resources) error = %v", err)
+	if err := publisher.aiResources.apply(aiResourceMap(resources), nil, true); err != nil {
+		t.Fatalf("apply(AI Proxy resources) error = %v", err)
 	}
 }
 

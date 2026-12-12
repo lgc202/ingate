@@ -1,4 +1,14 @@
-// Package policy 运行数据面私有策略服务并管理其 Redis 连接。
+// Package policy 运行数据面私有策略服务（Envoy RateLimitService），基于 Redis 执行 HTTP 路由限流判定。
+//
+// 启动与请求链路：
+//
+//	Run() [app.go]
+//	  ├─ loadConfig()        [config.go]         加载并校验启动 YAML
+//	  ├─ redisclient.New() + Ping                连接并探测 Redis
+//	  ├─ unixsocket.Listen()                     监听 Envoy RLS UDS
+//	  ├─ rls.New()           [rls/server.go]     注册 Envoy v3 RateLimitService
+//	  │    └─ ShouldRateLimit -> parseRequest [rls/descriptor.go] -> ratelimit.AllowRequests (Redis)
+//	  └─ serve()             [app.go]            运行 gRPC Server 并在退出时限时排空在途 RPC
 package policy
 
 import (

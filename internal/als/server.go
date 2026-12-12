@@ -53,22 +53,8 @@ func newServer(enqueue func([]*kgo.Record) bool, logger *slog.Logger) *grpc.Serv
 
 // StreamAccessLogs 接收公网 Envoy 上报。协议没有逐批持久化应答。
 func (r *receiver) StreamAccessLogs(stream envoyalsv3.AccessLogService_StreamAccessLogsServer) error {
-	first, err := stream.Recv()
-	if errors.Is(err, io.EOF) {
-		return nil
-	}
-
-	if err != nil {
-		return err
-	}
-
-	if first.GetIdentifier().GetLogName() != accesslog.PublicLogName {
-		return status.Error(codes.InvalidArgument, "invalid Envoy access log stream")
-	}
-
-	for batch := first; ; {
-		r.receiveHTTP(batch)
-		batch, err = stream.Recv()
+	for first := true; ; first = false {
+		batch, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
@@ -76,91 +62,28 @@ func (r *receiver) StreamAccessLogs(stream envoyalsv3.AccessLogService_StreamAcc
 		if err != nil {
 			return err
 		}
+
+		if first && batch.GetIdentifier().GetLogName() != accesslog.PublicLogName {
+			return status.Error(codes.InvalidArgument, "invalid Envoy access log stream")
+		}
+
+		r.receiveHTTP(batch)
 	}
 }
 
-// ReportModelLogs 原子接收整批，队列积压时允许上报方重试。
+// ReportModelLogs 原子接收整批模型日志，队列积压时返回 Unavailable。
 func (r *receiver) ReportModelLogs(_ context.Context, request *alsv1.ReportModelLogsRequest) (*alsv1.ReportModelLogsResponse, error) {
-	logs := request.GetLogs()
-	if len(logs) == 0 || len(logs) > accesslog.MaxBatchSize {
-		return nil, status.Error(codes.InvalidArgument, "invalid model access log batch size")
-	}
-
-	records := make([]*kgo.Record, 0, len(logs))
-	for _, log := range logs {
-		if log == nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid model access log event")
-		}
-
-		event := &alsv1.AccessEvent{
-			Namespace: log.GetNamespace(),
-			RequestId: log.GetRequestId(),
-			StartTime: normalizedTime(log.GetStartTime()),
-			Payload: &alsv1.AccessEvent_ModelLog{ModelLog: &alsv1.ModelAccessLog{
-				RouteName:      accesslog.Truncate(log.GetRouteName(), 768),
-				ConsumerName:   accesslog.Truncate(log.GetConsumerName(), 253),
-				BackendName:    accesslog.Truncate(log.GetBackendName(), 768),
-				RequestedModel: accesslog.Truncate(log.GetRequestedModel(), accesslog.MaxModelNameRunes),
-				UpstreamModel:  accesslog.Truncate(log.GetUpstreamModel(), accesslog.MaxModelNameRunes),
-				InputTokens:    log.InputTokens,
-				OutputTokens:   log.OutputTokens,
-				Interrupted:    log.GetInterrupted(),
-				Reason:         accesslog.Truncate(log.GetReason(), 64),
-			}},
-		}
-		record, err := kafkaRecord(event)
-		if err != nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid model access log event")
-		}
-
-		records = append(records, record)
-	}
-
-	if !r.enqueue(records) {
-		return nil, status.Error(codes.Unavailable, "access log queue is full")
+	if err := enqueueBatch(r, request.GetLogs(), "model", buildModelEvent); err != nil {
+		return nil, err
 	}
 
 	return &alsv1.ReportModelLogsResponse{}, nil
 }
 
-// ReportMCPLogs 原子接收整批 MCP 日志，队列积压时允许上报方重试。
+// ReportMCPLogs 原子接收整批 MCP 日志，队列积压时返回 Unavailable。
 func (r *receiver) ReportMCPLogs(_ context.Context, request *alsv1.ReportMCPLogsRequest) (*alsv1.ReportMCPLogsResponse, error) {
-	logs := request.GetLogs()
-	if len(logs) == 0 || len(logs) > accesslog.MaxBatchSize {
-		return nil, status.Error(codes.InvalidArgument, "invalid MCP access log batch size")
-	}
-
-	records := make([]*kgo.Record, 0, len(logs))
-	for _, log := range logs {
-		if log == nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid MCP access log event")
-		}
-
-		event := &alsv1.AccessEvent{
-			Namespace: log.GetNamespace(),
-			RequestId: log.GetRequestId(),
-			StartTime: normalizedTime(log.GetStartTime()),
-			Payload: &alsv1.AccessEvent_McpLog{McpLog: &alsv1.MCPAccessLog{
-				RouteName:    accesslog.Truncate(log.GetRouteName(), 768),
-				ConsumerName: accesslog.Truncate(log.GetConsumerName(), 253),
-				BackendName:  accesslog.Truncate(log.GetBackendName(), 768),
-				McpMethod:    accesslog.Truncate(log.GetMcpMethod(), accesslog.MaxMCPMethodRunes),
-				McpName:      accesslog.Truncate(log.GetMcpName(), accesslog.MaxMCPNameRunes),
-				Interrupted:  log.GetInterrupted(),
-				Reason:       accesslog.Truncate(log.GetReason(), 64),
-				StatusCode:   log.GetStatusCode(),
-			}},
-		}
-		record, err := kafkaRecord(event)
-		if err != nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid MCP access log event")
-		}
-
-		records = append(records, record)
-	}
-
-	if !r.enqueue(records) {
-		return nil, status.Error(codes.Unavailable, "access log queue is full")
+	if err := enqueueBatch(r, request.GetLogs(), "MCP", buildMCPEvent); err != nil {
+		return nil, err
 	}
 
 	return &alsv1.ReportMCPLogsResponse{}, nil
@@ -210,6 +133,78 @@ func (r *receiver) receiveHTTP(batch *envoyalsv3.StreamAccessLogsMessage) {
 			r.logger.Warn("drop Envoy access logs", "count", len(records), "reason", "queue_full")
 		}
 	}
+}
+
+func enqueueBatch[T any](r *receiver, items []T, kind string, build func(T) (*alsv1.AccessEvent, bool)) error {
+	if len(items) == 0 || len(items) > accesslog.MaxBatchSize {
+		return status.Errorf(codes.InvalidArgument, "invalid %s access log batch size", kind)
+	}
+
+	records := make([]*kgo.Record, 0, len(items))
+	for _, item := range items {
+		event, ok := build(item)
+		if !ok {
+			return status.Errorf(codes.InvalidArgument, "invalid %s access log event", kind)
+		}
+
+		record, err := kafkaRecord(event)
+		if err != nil {
+			return status.Errorf(codes.InvalidArgument, "invalid %s access log event", kind)
+		}
+
+		records = append(records, record)
+	}
+
+	if !r.enqueue(records) {
+		return status.Error(codes.Unavailable, "access log queue is full")
+	}
+
+	return nil
+}
+
+func buildModelEvent(log *alsv1.ModelLog) (*alsv1.AccessEvent, bool) {
+	if log == nil {
+		return nil, false
+	}
+
+	return &alsv1.AccessEvent{
+		Namespace: log.GetNamespace(),
+		RequestId: log.GetRequestId(),
+		StartTime: normalizedTime(log.GetStartTime()),
+		Payload: &alsv1.AccessEvent_ModelLog{ModelLog: &alsv1.ModelAccessLog{
+			RouteName:      accesslog.Truncate(log.GetRouteName(), 768),
+			ConsumerName:   accesslog.Truncate(log.GetConsumerName(), 253),
+			BackendName:    accesslog.Truncate(log.GetBackendName(), 768),
+			RequestedModel: accesslog.Truncate(log.GetRequestedModel(), accesslog.MaxModelNameRunes),
+			UpstreamModel:  accesslog.Truncate(log.GetUpstreamModel(), accesslog.MaxModelNameRunes),
+			InputTokens:    log.InputTokens,
+			OutputTokens:   log.OutputTokens,
+			Interrupted:    log.GetInterrupted(),
+			Reason:         accesslog.Truncate(log.GetReason(), 64),
+		}},
+	}, true
+}
+
+func buildMCPEvent(log *alsv1.MCPLog) (*alsv1.AccessEvent, bool) {
+	if log == nil {
+		return nil, false
+	}
+
+	return &alsv1.AccessEvent{
+		Namespace: log.GetNamespace(),
+		RequestId: log.GetRequestId(),
+		StartTime: normalizedTime(log.GetStartTime()),
+		Payload: &alsv1.AccessEvent_McpLog{McpLog: &alsv1.MCPAccessLog{
+			RouteName:    accesslog.Truncate(log.GetRouteName(), 768),
+			ConsumerName: accesslog.Truncate(log.GetConsumerName(), 253),
+			BackendName:  accesslog.Truncate(log.GetBackendName(), 768),
+			McpMethod:    accesslog.Truncate(log.GetMcpMethod(), accesslog.MaxMCPMethodRunes),
+			McpName:      accesslog.Truncate(log.GetMcpName(), accesslog.MaxMCPNameRunes),
+			Interrupted:  log.GetInterrupted(),
+			Reason:       accesslog.Truncate(log.GetReason(), 64),
+			StatusCode:   log.GetStatusCode(),
+		}},
+	}, true
 }
 
 func httpRateLimitRule(log *envoylogv3.HTTPAccessLogEntry, detail string) string {

@@ -34,10 +34,11 @@ type responseState struct {
 	systemVersion string
 }
 
-func newCallbacks(logger logr.Logger) *callbacks {
+func newCallbacks(logger logr.Logger, security *Security) *callbacks {
 	return &callbacks{
-		logger:  logger,
-		streams: make(map[int64]*streamState),
+		logger:   logger,
+		security: security,
+		streams:  make(map[int64]*streamState),
 	}
 }
 

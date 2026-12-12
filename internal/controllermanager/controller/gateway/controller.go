@@ -1,4 +1,14 @@
 // Package gateway 按资源作用域解析引用，编译共享 HTTP 与 AI 数据面配置。
+//
+// 协调与编译流程：
+//
+//	Informer 事件 (source.go)
+//	  ├─ Backend 仅端点变更   ──► PublishBackend (增量更新 Envoy CDS/EDS)
+//	  ├─ Consumer/Key 变更    ──► PublishConsumerKeys (增量更新 AI Proxy 密钥)
+//	  └─ 拓扑资源/Secret 变更 ──► compilePublication (publication.go)
+//	                                ├─ resolve HTTP (gateway.go / httproute.go) ──► dataplane.Config
+//	                                └─ resolve AI   (ai_compile.go / modelroute.go / mcproute.go)
+//	                                     └─ aiResources (ai_resources.go) ──► PublishTopology ──► 状态回写
 package gateway
 
 import (
@@ -144,13 +154,17 @@ func enqueueInitialReconcile(
 	queue workqueue.TypedRateLimitingInterface[reconcile.Request],
 ) error {
 	queue.Add(sharedRequest())
-	queue.Add(consumerRequest[gatewayv1alpha1.ConsumerKey](nil, nil))
+	queue.Add(consumerKeysRequest())
 
 	return nil
 }
 
 func sharedRequest() reconcile.Request {
 	return reconcile.Request{NamespacedName: types.NamespacedName{Name: sharedRequestName}}
+}
+
+func consumerKeysRequest() reconcile.Request {
+	return reconcile.Request{NamespacedName: types.NamespacedName{Name: consumerRequestName}}
 }
 
 func acceptedCondition(generation int64) metav1.Condition {

@@ -123,7 +123,7 @@ ModelRoute 只追加已确认的父引用、rules/matches/headers、单个 AIBac
 
 ### ModelRoute 管理与查询投影的本轮证据
 
-[管理协议](../api/admin/v1/modelroute.proto)、现有认证链、Handler → Service → Repository、[单表查询模型](../internal/pkg/projection/mysql/modelroute.go)与 [Manager 投影](../internal/controllermanager/controller/projection/modelroute.go)已接通。后台生成 name，展示名称可重复，完整 PUT 按 version 更新 spec 并保留 metadata/status。查询支持展示名称字面包含、Gateway 声明引用和分页，默认 50、上限 200；Get/List 仅使用异步 MySQL 模型。parents/rules JSON 保留规则顺序、Header 原值、模型覆盖和 catch-all；没有运行时模型匹配或 Header 提取。
+[管理协议](../api/admin/v1/modelroute.proto)、现有认证链、Handler → Service → Repository、[单表查询模型](../internal/pkg/projection/mysql/modelroute.go)与 [Manager 投影](../internal/controllermanager/controller/projection/resources.go)已接通。后台生成 name，展示名称可重复，完整 PUT 按 version 更新 spec 并保留 metadata/status。查询支持展示名称字面包含、Gateway 声明引用和分页，默认 50、上限 200；Get/List 仅使用异步 MySQL 模型。parents/rules JSON 保留规则顺序、Header 原值、模型覆盖和 catch-all；没有运行时模型匹配或 Header 提取。
 
 管理测试使用真实本地 HTTP 往返和 bufconn gRPC，后端为 fake Client/sqlmock：覆盖 API 保存后的默认值与版本、完整 PUT 清空配置、陈旧版本、重复展示名、非法 Header/正则/空模型、拒绝认证及错误脱敏。Repository 另验证预读之后的 API 更新竞争仍返回冲突并保留原因链，读取视图不与源对象共享切片。SQL 测试覆盖 JSON 顺序、坏 JSON 不返回部分结果、更新清空、失败回滚、组合筛选与不匹配结果；只读 Repeatable Read 事务选项有断言。五个入口的拒绝中间件测试只证明注册到管理链，真实 RequireSession 沿用已有独立回归测试。
 
@@ -133,7 +133,7 @@ ModelRoute 纳入既有投影恢复契约，覆盖创建/更新/删除、status-
 
 ### MCPRoute 管理与查询投影的本轮证据
 
-[管理协议](../api/admin/v1/mcproute.proto)、现有认证链、Handler → Service → Repository、[单表查询模型](../internal/pkg/projection/mysql/mcproute.go)与 [Manager 投影](../internal/controllermanager/controller/projection/mcproute.go)已实现。后台生成 name，展示名称可重复；完整 PUT 按 version 替换 spec，保留 metadata/status。protobuf optional 保留路径省略与显式空值的区别，默认值来自 API Server；完整 PUT 省略两端路径会重置 /mcp。查询只有稳定 name、展示名称字面包含、Gateway 声明引用及分页，Get/List 不回退 API Server。mcproutes 仅父引用用 JSON，单后端标识与路径用普通列；00002 当前共八张资源查询表，尚未运行实库迁移。
+[管理协议](../api/admin/v1/mcproute.proto)、现有认证链、Handler → Service → Repository、[单表查询模型](../internal/pkg/projection/mysql/mcproute.go)与 [Manager 投影](../internal/controllermanager/controller/projection/resources.go)已实现。后台生成 name，展示名称可重复；完整 PUT 按 version 替换 spec，保留 metadata/status。protobuf optional 保留路径省略与显式空值的区别，默认值来自 API Server；完整 PUT 省略两端路径会重置 /mcp。查询只有稳定 name、展示名称字面包含、Gateway 声明引用及分页，Get/List 不回退 API Server。mcproutes 仅父引用用 JSON，单后端标识与路径用普通列；00002 当前共八张资源查询表，尚未运行实库迁移。
 
 [管理测试](../internal/adminapi/server/mcproute_test.go)使用本机 HTTP 往返及 bufconn gRPC，后端为 fake Client/sqlmock，覆盖两端独立默认、显式路径/编码/Unicode/尾斜杠、1024 字符上限及超限/显式空值、完整 PUT 重置、陈旧版本、重复展示名、参数拒绝、标准错误转换和内部错误脱敏。五个入口的拒绝中间件断言验证注册，真实 RequireSession 沿用既有独立回归测试。Repository 验证预读后的 API 更新竞争仍保留冲突原因链，返回数据不共享源对象的路径指针与引用切片。SQL 测试核对完整字段、坏 JSON 不返回部分结果、未找到原因、配置替换与清空、失败回滚、组合筛选 SQL 和不匹配分页；只读 Repeatable Read 事务选项有断言，但不证明实库筛选与隔离效果。
 

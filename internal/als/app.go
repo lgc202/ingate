@@ -1,4 +1,14 @@
-// Package als 接收本地访问日志并异步投递到 Kafka。
+// Package als 接收本机 Envoy 和 AI Proxy 上报的访问日志，经内存缓冲与磁盘队列异步投递到 Kafka。
+//
+// 启动与数据链路：
+//
+//	Run() [app.go]
+//	  ├─ loadConfig()        [config.go]      加载并校验启动 YAML
+//	  ├─ kgo.NewClient()                      创建 Kafka 幂等生产者
+//	  ├─ unixsocket.Listen()                  监听本机 ALS UDS
+//	  ├─ openSpool()         [spool.go]       打开本地磁盘缓冲队列（go-diskqueue）
+//	  ├─ newPublisher()      [publisher.go]   后台协程：直发 Kafka，失败/积压落盘并按序回放
+//	  └─ newServer()         [server.go]      接收 Envoy StreamAccessLogs + AI Proxy ReportModelLogs/ReportMCPLogs
 package als
 
 import (
@@ -74,12 +84,12 @@ func Run(ctx context.Context, path string) (runErr error) {
 	}
 
 	defer func() {
-		if err := queue.queue.Close(); err != nil {
+		if err := queue.close(); err != nil {
 			runErr = errors.Join(runErr, fmt.Errorf("close access log queue: %w", err))
 		}
 	}()
 
-	sender := &publisher{produce: client.TryProduce, spool: queue, logger: logger, queue: make(chan []*kgo.Record, memoryBatches)}
+	sender := newPublisher(client.TryProduce, queue, logger)
 	server := newServer(sender.enqueue, logger)
 
 	publishCtx, cancelPublish := context.WithCancel(context.WithoutCancel(ctx))

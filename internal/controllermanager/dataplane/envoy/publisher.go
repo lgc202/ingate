@@ -10,7 +10,6 @@ import (
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
-	"github.com/lgc202/ingate/internal/controllermanager/dataplane/ir"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
@@ -19,7 +18,7 @@ const sharedDataPlaneCluster = aidataplanev1.SharedDataPlaneCluster
 // Publisher 编译变更的 Envoy IR 并将完整视图安装到原生 SnapshotCache。
 type Publisher struct {
 	cache             cachev3.SnapshotCache
-	resources         ir.Map[resourceKey, resourceIR]
+	resources         dataplane.IRMap[resourceKey, resourceIR]
 	aiEgressSocket    string
 	aiIngressSocket   string
 	accessLogSocket   string
@@ -39,10 +38,13 @@ type PublisherOption func(*Publisher)
 // NewPublisher 创建按 Envoy node.cluster 分组的 ADS Snapshot Cache。
 func NewPublisher(aiIngressSocket, aiEgressSocket string, options ...PublisherOption) *Publisher {
 	p := &Publisher{
-		cache:          cachev3.NewSnapshotCache(true, clusterHash{}, nil),
-		aiEgressSocket: aiEgressSocket, aiIngressSocket: aiIngressSocket,
-		systemCABundle: defaultSystemCABundle,
-		rlsConnect:     time.Second, rlsOpen: 50 * time.Millisecond, rlsClosed: 100 * time.Millisecond,
+		cache:           cachev3.NewSnapshotCache(true, clusterHash{}, nil),
+		aiEgressSocket:  aiEgressSocket,
+		aiIngressSocket: aiIngressSocket,
+		systemCABundle:  defaultSystemCABundle,
+		rlsConnect:      time.Second,
+		rlsOpen:         50 * time.Millisecond,
+		rlsClosed:       100 * time.Millisecond,
 	}
 	for _, option := range options {
 		option(p)
@@ -158,7 +160,7 @@ func (p *Publisher) CheckReady() error {
 
 func (p *Publisher) apply(ctx context.Context, edit func(map[resourceKey]resourceIR) error) (bool, error) {
 	var applied bool
-	err := p.resources.Apply(edit, func(changes []ir.Update[resourceKey, resourceIR]) (bool, error) {
+	err := p.resources.Apply(edit, func(changes []dataplane.IRUpdate[resourceKey, resourceIR]) (bool, error) {
 		current, _ := p.cache.GetSnapshot(sharedDataPlaneCluster)
 		if len(changes) == 0 && current != nil && !p.retryNotification {
 			return true, nil

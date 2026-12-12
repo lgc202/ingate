@@ -24,13 +24,6 @@ type aiCompilation struct {
 	networkBackends  map[string]bool
 }
 
-func resolveAI(snapshot resources) (*aiCompilation, error) {
-	var accepted resolution
-	accepted.selectGateways(snapshot.gateways.Items)
-
-	return resolveAIForGateways(snapshot, accepted.gateways)
-}
-
 func resolveAIForGateways(snapshot resources, gateways []*gatewayv1alpha1.Gateway) (*aiCompilation, error) {
 	c := aiCompilation{
 		gateways:         gateways,

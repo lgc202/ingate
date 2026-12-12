@@ -129,53 +129,34 @@ func (o *Options) Config() (*Config, error) {
 	}, nil
 }
 
-// validateAISockets 允许尚未配置模型链路；发布器在存在模型路由时检查必需地址。
-// 此路径指向 Envoy 主机，不在 Controller 主机检查文件存在或创建目录。
-func validateAISockets(ingress, egress string) error {
-	if ingress != "" && !filepath.IsAbs(ingress) {
-		return errors.New("AI ingress socket must be an absolute path")
+// validateSockets 校验所有已配置的 Envoy 本地 UDS 路径均为绝对路径且两两不重复。
+// 这些路径位于 Envoy 主机，不在 Controller 主机检查文件存在或创建目录。
+func validateSockets(aiIngress, aiEgress, accessLog, policyRLS string) error {
+	sockets := []struct {
+		name string
+		path string
+	}{
+		{name: "AI ingress", path: aiIngress},
+		{name: "AI egress", path: aiEgress},
+		{name: "access log", path: accessLog},
+		{name: "policy RLS", path: policyRLS},
 	}
+	seen := make(map[string]string, len(sockets))
+	for _, s := range sockets {
+		if s.path == "" {
+			continue
+		}
 
-	if egress != "" && !filepath.IsAbs(egress) {
-		return errors.New("AI egress socket must be an absolute path")
-	}
+		if !filepath.IsAbs(s.path) {
+			return fmt.Errorf("%s socket must be an absolute path", s.name)
+		}
 
-	if ingress != "" && filepath.Clean(ingress) == filepath.Clean(egress) {
-		return errors.New("AI ingress and egress sockets must differ")
-	}
+		cleaned := filepath.Clean(s.path)
+		if other, exists := seen[cleaned]; exists {
+			return fmt.Errorf("%s and %s sockets must differ", other, s.name)
+		}
 
-	return nil
-}
-
-func validatePolicyRLSSocket(socket, aiIngress, aiEgress, accessLog string) error {
-	if socket == "" {
-		return nil
-	}
-
-	if !filepath.IsAbs(socket) {
-		return errors.New("policy RLS socket must be an absolute path")
-	}
-
-	path := filepath.Clean(socket)
-	if path == filepath.Clean(aiIngress) || path == filepath.Clean(aiEgress) || path == filepath.Clean(accessLog) {
-		return errors.New("policy RLS socket must differ from the AI and access log sockets")
-	}
-
-	return nil
-}
-
-func validateAccessLogSocket(socket, aiIngress, aiEgress string) error {
-	if socket == "" {
-		return nil
-	}
-
-	if !filepath.IsAbs(socket) {
-		return errors.New("access log socket must be an absolute path")
-	}
-
-	path := filepath.Clean(socket)
-	if path == filepath.Clean(aiIngress) || path == filepath.Clean(aiEgress) {
-		return errors.New("access log socket must differ from both AI sockets")
+		seen[cleaned] = s.name
 	}
 
 	return nil

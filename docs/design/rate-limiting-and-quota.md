@@ -221,7 +221,7 @@ Redis 操作失败时停止后续判定，已完成的扣减会保留。写入�
      - `DynamicMetadata`：`ingate.ratelimit` 命名空间下写入 `decision="over_limit"`、`rule="<hitRuleName>"`、`route="<ns>/<routeName>"`（供 ALS 提取归因）。
   5. **Redis 错误**：记录错误类别及路由，省略底层错误内容，返回 gRPC `Unavailable`（由 Envoy 根据路由所在 `stage` 决定 `FailOpen` 放行或 `FailClosed` 返回 `503`）。
 
-### 3. ALS 访问日志 429 归因（`internal/als/` & `internal/controllermanager/dataplane/envoy/accesslog.go`）
+### 3. ALS 访问日志 429 归因（`internal/als/` & `internal/controllermanager/dataplane/envoy/filters.go`）
 
 - 现有 ALS 已采集 Envoy `ResponseCodeDetails`：
   - `request_rate_limited` → 明确为**网关限流 429**（与上游业务返回的 `429` 天然区分）；

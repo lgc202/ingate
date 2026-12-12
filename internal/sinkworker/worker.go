@@ -29,6 +29,15 @@ const (
 	lastAccessLogYear = 2105
 )
 
+var (
+	errEventTooLarge          = errors.New("event_too_large")
+	errInvalidProtobuf        = errors.New("invalid_protobuf")
+	errInvalidEvent           = errors.New("invalid_event")
+	errInvalidPartitionKey    = errors.New("invalid_partition_key")
+	errOutsideDetailRetention = errors.New("outside_detail_retention")
+	errFutureStartTime        = errors.New("future_start_time")
+)
+
 type worker struct {
 	kafka       consumer
 	writeEvents func(context.Context, []*alsv1.AccessEvent) error
@@ -167,6 +176,11 @@ func (w *worker) processPartition(ctx context.Context, records []*kgo.Record) er
 	return nil
 }
 
+// processBatch 按固定顺序提交单个分区的一批记录，保证失败重试可幂等续跑：
+// 1. Redis 查重并批量写入 ClickHouse；
+// 2. 回写 Redis 去重标记；
+// 3. 将本批非法记录发往死信主题；
+// 4. 提交该分区末尾位点。
 func (w *worker) processBatch(ctx context.Context, batch *partitionBatch) error {
 	if !batch.written {
 		if err := w.writeBatch(ctx, batch); err != nil {
@@ -301,11 +315,11 @@ func partitionEvents(records []*kgo.Record, now time.Time) ([]pendingEvent, []*k
 	cutoff := now.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1-accesslog.DetailRetentionDays)
 	latest := now.Add(maxClockSkew)
 	for _, record := range records {
-		event, reason := decodeRecord(record, cutoff, latest)
-		if reason != "" {
+		event, err := decodeRecord(record, cutoff, latest)
+		if err != nil {
 			// 死信保留源坐标，避免又存储一份无效载荷。
 			rejection := &alsv1.RejectedAccessEvent{
-				Topic: record.Topic, Partition: record.Partition, Offset: record.Offset, Reason: reason,
+				Topic: record.Topic, Partition: record.Partition, Offset: record.Offset, Reason: err.Error(),
 			}
 			data, err := proto.Marshal(rejection)
 			if err != nil {
@@ -329,34 +343,34 @@ func partitionEvents(records []*kgo.Record, now time.Time) ([]pendingEvent, []*k
 	return events, rejected, nil
 }
 
-func decodeRecord(record *kgo.Record, cutoff, latest time.Time) (*alsv1.AccessEvent, string) {
+func decodeRecord(record *kgo.Record, cutoff, latest time.Time) (*alsv1.AccessEvent, error) {
 	if len(record.Value) > accesslog.MaxEventBytes {
-		return nil, "event_too_large"
+		return nil, errEventTooLarge
 	}
 
 	event := new(alsv1.AccessEvent)
 	if err := proto.Unmarshal(record.Value, event); err != nil {
-		return nil, "invalid_protobuf"
+		return nil, errInvalidProtobuf
 	}
 
 	if err := accesslog.ValidateEvent(event); err != nil {
-		return nil, "invalid_event"
+		return nil, errInvalidEvent
 	}
 
 	if accesslog.PartitionKey(event.GetNamespace(), event.GetRequestId()) != string(record.Key) {
-		return nil, "invalid_partition_key"
+		return nil, errInvalidPartitionKey
 	}
 
 	start := event.GetStartTime().AsTime()
 	if start.Before(cutoff) || start.Year() > lastAccessLogYear {
-		return nil, "outside_detail_retention"
+		return nil, errOutsideDetailRetention
 	}
 
 	if start.After(latest) {
-		return nil, "future_start_time"
+		return nil, errFutureStartTime
 	}
 
-	return event, ""
+	return event, nil
 }
 
 func groupOwnershipLost(err error) bool {

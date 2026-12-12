@@ -293,7 +293,7 @@ func TestCallbacksStreamIsolationAndCleanup(t *testing.T) {
 }
 
 func TestCallbacksResponseStateBounded(t *testing.T) {
-	callback := newCallbacks(logr.Discard())
+	callback := newCallbacks(logr.Discard(), nil)
 	if err := callback.OnDeltaStreamOpen(t.Context(), 1, resourcev3.AnyType); err != nil {
 		t.Fatalf("OnDeltaStreamOpen() = %v", err)
 	}
@@ -335,7 +335,7 @@ func TestCallbacksResponseStateBounded(t *testing.T) {
 }
 
 func TestCallbacksConcurrentStreams(t *testing.T) {
-	callback := newCallbacks(logr.Discard())
+	callback := newCallbacks(logr.Discard(), nil)
 	var workers sync.WaitGroup
 	for streamID := int64(1); streamID <= 32; streamID++ {
 		workers.Go(func() {
@@ -373,7 +373,7 @@ func newTestCallbacks(t *testing.T) (*callbacks, *bytes.Buffer) {
 	var logs bytes.Buffer
 	logger := logr.FromSlogHandler(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	return newCallbacks(logger), &logs
+	return newCallbacks(logger, nil), &logs
 }
 
 func readCallbackLog(t *testing.T, logs *bytes.Buffer) map[string]any {
