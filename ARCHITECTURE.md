@@ -1,6 +1,6 @@
 # Architecture
 
-Ingate manages gateway configuration through a control plane and serves traffic through Envoy with small Go data-plane services. The Admin API writes desired resources to the Ingate API Server. The Controller watches those resources, builds runtime configuration, publishes it over Delta ADS, and maintains the MySQL query projection. The Console calls the Admin API; it does not access storage directly.
+Ingate manages gateway configuration through a control plane and serves traffic through Envoy with small Go data-plane services. The Admin API writes desired resources to the Ingate API Server. The Controller watches those resources, builds runtime configuration, publishes it over Delta ADS, and maintains the PostgreSQL query projection. The Console calls the Admin API; it does not access storage directly.
 
 ```mermaid
 flowchart LR
@@ -10,8 +10,8 @@ flowchart LR
     API -->|List / Watch| Controller[ingate-controller-manager]
     Controller -->|Delta ADS| Envoy[Envoy]
     Controller -->|Delta ADS| Proxy[ingate-ai-proxy]
-    Controller -->|query projection| MySQL[(MySQL)]
-    Admin -->|resource queries| MySQL
+    Controller -->|query projection| PG[(PostgreSQL)]
+    Admin -->|resource queries| PG
     Admin -->|access-log queries| CH[(ClickHouse)]
 
     Client[Clients] --> Envoy
@@ -29,11 +29,11 @@ flowchart LR
     Sink --> CH
 ```
 
-The seven Go components are `ingate-apiserver`, `ingate-controller-manager`, `ingate-admin-api`, `ingate-ai-proxy`, `ingate-policy`, `ingate-als`, and `ingate-sink-worker`. Envoy handles network routing and egress; the Console is the browser UI. Ordinary HTTP routes go through Envoy to their backend. Model and MCP requests use the AI Proxy for protocol handling. Access events flow through ALS and Kafka to the sink worker; the Admin API reads the MySQL resource projection and ClickHouse observability data.
+The seven Go components are `ingate-apiserver`, `ingate-controller-manager`, `ingate-admin-api`, `ingate-ai-proxy`, `ingate-policy`, `ingate-als`, and `ingate-sink-worker`. Envoy handles network routing and egress; the Console is the browser UI. Ordinary HTTP routes go through Envoy to their backend. Model and MCP requests use the AI Proxy for protocol handling. Access events flow through ALS and Kafka to the sink worker; the Admin API reads the PostgreSQL resource projection and ClickHouse observability data.
 
 ## Dependency boundaries
 
-`.golangci.yml` uses `depguard` to keep component packages from importing one another's `internal` implementations. Components may use their own package tree and shared code under `internal/pkg/`. Within Admin API, dependencies flow strictly downward (`server → handler → service → store / discovery`, sharing leaf packages `types` and `errno`): `types` holds pure shared data structs and query parameters with zero third-party imports; `errno` centralizes sentinel errors, public error codes, and mapping; `server` owns Kratos HTTP/gRPC setup, middleware, codec, and browser session handling; `handler` owns thin protobuf adapters registered via `handler.Register` without touching `store` or `discovery`; `service` holds all business rules without Kratos, protobuf, or database drivers; `store` encapsulates API Server, MySQL, Redis, and ClickHouse persistence; and `discovery` isolates stateless outbound HTTP/OpenAI/MCP discovery. Kubernetes API dependencies belong to the API Server and Controller Manager. The four data-plane binaries (`ingate-ai-proxy`, `ingate-policy`, `ingate-als`, and `ingate-sink-worker`) do not depend on `k8s.io/*` at runtime.
+`.golangci.yml` uses `depguard` to keep component packages from importing one another's `internal` implementations. Components may use their own package tree and shared code under `internal/pkg/`. Within Admin API, dependencies flow strictly downward (`server → handler → service → store / discovery`, sharing leaf packages `types` and `errno`): `types` holds pure shared data structs and query parameters with zero third-party imports; `errno` centralizes sentinel errors, public error codes, and mapping; `server` owns Kratos HTTP/gRPC setup, middleware, codec, and browser session handling; `handler` owns thin protobuf adapters registered via `handler.Register` without touching `store` or `discovery`; `service` holds all business rules without Kratos, protobuf, or database drivers; `store` encapsulates API Server, PostgreSQL, Redis, and ClickHouse persistence; and `discovery` isolates stateless outbound HTTP/OpenAI/MCP discovery. Kubernetes API dependencies belong to the API Server and Controller Manager. The four data-plane binaries (`ingate-ai-proxy`, `ingate-policy`, `ingate-als`, and `ingate-sink-worker`) do not depend on `k8s.io/*` at runtime.
 
 ## Package map
 
@@ -43,7 +43,7 @@ The seven Go components are `ingate-apiserver`, `ingate-controller-manager`, `in
 | `cmd/` | One executable entry point per Go component. |
 | `pkg/apis/gateway/` | Public gateway resource types, versions, and generated Kubernetes support code. |
 | `internal/<component>/` | Component-owned startup, handlers, services, storage adapters, and runtime logic. |
-| `internal/pkg/` | Shared infrastructure such as MySQL, Redis, access-log, projection, and data-plane contracts. |
+| `internal/pkg/` | Shared infrastructure such as PostgreSQL, sqlc `db` migrations & queries, Redis, ClickHouse, Kafka, access-log, and data-plane contracts. |
 | `web/console/src/` | React application, API client and generated ProtoJSON declarations, domain helpers, and feature modules. |
 
 ## How to extend

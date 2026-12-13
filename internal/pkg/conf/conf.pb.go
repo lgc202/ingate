@@ -187,15 +187,15 @@ func (x *LogFile) GetCompress() bool {
 	return false
 }
 
-// MySQL 配置 MySQL 连接池与组件启动探测。
-type MySQL struct {
+// Postgres 配置 PostgreSQL 连接池与组件启动探测。
+type Postgres struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// dsn 是 MySQL Driver 使用的连接字符串。
+	// dsn 是 pgx 使用的 PostgreSQL 连接串。
 	Dsn string `protobuf:"bytes,1,opt,name=dsn,proto3" json:"dsn,omitempty"`
-	// max_open_connections 限制本组件的数据库连接总数。
-	MaxOpenConnections int32 `protobuf:"varint,2,opt,name=max_open_connections,json=maxOpenConnections,proto3" json:"max_open_connections,omitempty"`
-	// max_idle_connections 是允许保留的空闲连接数，零值不保留。
-	MaxIdleConnections int32 `protobuf:"varint,3,opt,name=max_idle_connections,json=maxIdleConnections,proto3" json:"max_idle_connections,omitempty"`
+	// max_connections 限制本组件的数据库连接总数。
+	MaxConnections int32 `protobuf:"varint,2,opt,name=max_connections,json=maxConnections,proto3" json:"max_connections,omitempty"`
+	// min_connections 是连接池保持的最小连接数，零值不预建连接。
+	MinConnections int32 `protobuf:"varint,3,opt,name=min_connections,json=minConnections,proto3" json:"min_connections,omitempty"`
 	// connection_max_lifetime 限制连接总存活时间。
 	ConnectionMaxLifetime *durationpb.Duration `protobuf:"bytes,4,opt,name=connection_max_lifetime,json=connectionMaxLifetime,proto3" json:"connection_max_lifetime,omitempty"`
 	// connection_max_idle_time 限制空闲连接的存活时间。
@@ -206,20 +206,20 @@ type MySQL struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *MySQL) Reset() {
-	*x = MySQL{}
+func (x *Postgres) Reset() {
+	*x = Postgres{}
 	mi := &file_pkg_conf_conf_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *MySQL) String() string {
+func (x *Postgres) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*MySQL) ProtoMessage() {}
+func (*Postgres) ProtoMessage() {}
 
-func (x *MySQL) ProtoReflect() protoreflect.Message {
+func (x *Postgres) ProtoReflect() protoreflect.Message {
 	mi := &file_pkg_conf_conf_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -231,47 +231,47 @@ func (x *MySQL) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use MySQL.ProtoReflect.Descriptor instead.
-func (*MySQL) Descriptor() ([]byte, []int) {
+// Deprecated: Use Postgres.ProtoReflect.Descriptor instead.
+func (*Postgres) Descriptor() ([]byte, []int) {
 	return file_pkg_conf_conf_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *MySQL) GetDsn() string {
+func (x *Postgres) GetDsn() string {
 	if x != nil {
 		return x.Dsn
 	}
 	return ""
 }
 
-func (x *MySQL) GetMaxOpenConnections() int32 {
+func (x *Postgres) GetMaxConnections() int32 {
 	if x != nil {
-		return x.MaxOpenConnections
+		return x.MaxConnections
 	}
 	return 0
 }
 
-func (x *MySQL) GetMaxIdleConnections() int32 {
+func (x *Postgres) GetMinConnections() int32 {
 	if x != nil {
-		return x.MaxIdleConnections
+		return x.MinConnections
 	}
 	return 0
 }
 
-func (x *MySQL) GetConnectionMaxLifetime() *durationpb.Duration {
+func (x *Postgres) GetConnectionMaxLifetime() *durationpb.Duration {
 	if x != nil {
 		return x.ConnectionMaxLifetime
 	}
 	return nil
 }
 
-func (x *MySQL) GetConnectionMaxIdleTime() *durationpb.Duration {
+func (x *Postgres) GetConnectionMaxIdleTime() *durationpb.Duration {
 	if x != nil {
 		return x.ConnectionMaxIdleTime
 	}
 	return nil
 }
 
-func (x *MySQL) GetPingTimeout() *durationpb.Duration {
+func (x *Postgres) GetPingTimeout() *durationpb.Duration {
 	if x != nil {
 		return x.PingTimeout
 	}
@@ -635,15 +635,15 @@ const file_pkg_conf_conf_proto_rawDesc = "" +
 	"maxBackups\x12)\n" +
 	"\fmax_age_days\x18\x04 \x01(\x05B\a\xbaH\x04\x1a\x02(\x00R\n" +
 	"maxAgeDays\x12\x1a\n" +
-	"\bcompress\x18\x05 \x01(\bR\bcompress\"\xb2\x04\n" +
-	"\x05MySQL\x12\x19\n" +
-	"\x03dsn\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x03dsn\x129\n" +
-	"\x14max_open_connections\x18\x02 \x01(\x05B\a\xbaH\x04\x1a\x02 \x00R\x12maxOpenConnections\x129\n" +
-	"\x14max_idle_connections\x18\x03 \x01(\x05B\a\xbaH\x04\x1a\x02(\x00R\x12maxIdleConnections\x12^\n" +
+	"\bcompress\x18\x05 \x01(\bR\bcompress\"\x8f\x04\n" +
+	"\bPostgres\x12\x19\n" +
+	"\x03dsn\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x03dsn\x120\n" +
+	"\x0fmax_connections\x18\x02 \x01(\x05B\a\xbaH\x04\x1a\x02 \x00R\x0emaxConnections\x120\n" +
+	"\x0fmin_connections\x18\x03 \x01(\x05B\a\xbaH\x04\x1a\x02(\x00R\x0eminConnections\x12^\n" +
 	"\x17connection_max_lifetime\x18\x04 \x01(\v2\x19.google.protobuf.DurationB\v\xbaH\b\xc8\x01\x01\xaa\x01\x02*\x00R\x15connectionMaxLifetime\x12_\n" +
 	"\x18connection_max_idle_time\x18\x05 \x01(\v2\x19.google.protobuf.DurationB\v\xbaH\b\xc8\x01\x01\xaa\x01\x02*\x00R\x15connectionMaxIdleTime\x12I\n" +
-	"\fping_timeout\x18\x06 \x01(\v2\x19.google.protobuf.DurationB\v\xbaH\b\xc8\x01\x01\xaa\x01\x02*\x00R\vpingTimeout:\x8b\x01\xbaH\x87\x01\x1a\x84\x01\n" +
-	"\x0fmysql.pool_size\x129max_idle_connections must not exceed max_open_connections\x1a6this.max_idle_connections <= this.max_open_connections\"\x89\v\n" +
+	"\fping_timeout\x18\x06 \x01(\v2\x19.google.protobuf.DurationB\v\xbaH\b\xc8\x01\x01\xaa\x01\x02*\x00R\vpingTimeout:x\xbaHu\x1as\n" +
+	"\x12postgres.pool_size\x12/min_connections must not exceed max_connections\x1a,this.min_connections <= this.max_connections\"\x89\v\n" +
 	"\x05Redis\x12\x1e\n" +
 	"\x05addrs\x18\x02 \x03(\tB\b\xbaH\x05\x92\x01\x02\b\x01R\x05addrs\x12\x1a\n" +
 	"\busername\x18\x03 \x01(\tR\busername\x12\x1a\n" +
@@ -698,7 +698,7 @@ var file_pkg_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_pkg_conf_conf_proto_goTypes = []any{
 	(*Log)(nil),                 // 0: pkg.conf.Log
 	(*LogFile)(nil),             // 1: pkg.conf.LogFile
-	(*MySQL)(nil),               // 2: pkg.conf.MySQL
+	(*Postgres)(nil),            // 2: pkg.conf.Postgres
 	(*Redis)(nil),               // 3: pkg.conf.Redis
 	(*Kafka)(nil),               // 4: pkg.conf.Kafka
 	(*ClickHouse)(nil),          // 5: pkg.conf.ClickHouse
@@ -706,9 +706,9 @@ var file_pkg_conf_conf_proto_goTypes = []any{
 }
 var file_pkg_conf_conf_proto_depIdxs = []int32{
 	1, // 0: pkg.conf.Log.file:type_name -> pkg.conf.LogFile
-	6, // 1: pkg.conf.MySQL.connection_max_lifetime:type_name -> google.protobuf.Duration
-	6, // 2: pkg.conf.MySQL.connection_max_idle_time:type_name -> google.protobuf.Duration
-	6, // 3: pkg.conf.MySQL.ping_timeout:type_name -> google.protobuf.Duration
+	6, // 1: pkg.conf.Postgres.connection_max_lifetime:type_name -> google.protobuf.Duration
+	6, // 2: pkg.conf.Postgres.connection_max_idle_time:type_name -> google.protobuf.Duration
+	6, // 3: pkg.conf.Postgres.ping_timeout:type_name -> google.protobuf.Duration
 	6, // 4: pkg.conf.Redis.dial_timeout:type_name -> google.protobuf.Duration
 	6, // 5: pkg.conf.Redis.read_timeout:type_name -> google.protobuf.Duration
 	6, // 6: pkg.conf.Redis.write_timeout:type_name -> google.protobuf.Duration

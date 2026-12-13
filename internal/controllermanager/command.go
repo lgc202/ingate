@@ -2,13 +2,11 @@ package controllermanager
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
 
-	mysqlclient "github.com/lgc202/ingate/internal/pkg/mysql"
-	"github.com/lgc202/ingate/internal/pkg/projection"
+	"github.com/lgc202/ingate/internal/pkg/postgres"
 	"github.com/lgc202/ingate/internal/pkg/version"
 )
 
@@ -31,7 +29,7 @@ func NewCommand(ctx context.Context, options *Options) *cobra.Command {
 }
 
 // Run 组装并启动 Manager，直到 ctx 取消或运行失败。
-func (o *Options) Run(ctx context.Context) (runErr error) {
+func (o *Options) Run(ctx context.Context) error {
 	bootstrap, err := loadConfig(o.ConfigFile)
 	if err != nil {
 		return err
@@ -48,32 +46,21 @@ func (o *Options) Run(ctx context.Context) (runErr error) {
 		return err
 	}
 
-	db, err := mysqlclient.Open(bootstrap.GetMysql())
+	pool, err := postgres.Open(ctx, bootstrap.GetPostgres())
 	if err != nil {
-		return fmt.Errorf("open MySQL projection store: %w", err)
+		return fmt.Errorf("open PostgreSQL projection store: %w", err)
 	}
 
-	sqlDB, err := db.DB()
-	if err != nil {
-		return fmt.Errorf("get MySQL connection pool: %w", err)
-	}
-
-	defer func() {
-		if err := sqlDB.Close(); err != nil {
-			runErr = errors.Join(runErr, fmt.Errorf("close MySQL projection store: %w", err))
-		}
-	}()
+	defer pool.Close()
 
 	// 保留数据库不可用时拒绝启动的产品策略，不把探测放回共享客户端。
-	pingCtx, cancelPing := context.WithTimeout(ctx, bootstrap.GetMysql().GetPingTimeout().AsDuration())
+	pingCtx, cancelPing := context.WithTimeout(ctx, bootstrap.GetPostgres().GetPingTimeout().AsDuration())
 	defer cancelPing()
-	if err := sqlDB.PingContext(pingCtx); err != nil {
-		return fmt.Errorf("verify MySQL projection connection: %w", err)
+	if err := pool.Ping(pingCtx); err != nil {
+		return fmt.Errorf("verify PostgreSQL projection connection: %w", err)
 	}
 
-	store := projection.New(db)
-
-	manager, err := config.New(store)
+	manager, err := config.New(pool)
 	if err != nil {
 		return err
 	}

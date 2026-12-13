@@ -15,15 +15,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/alicebob/miniredis/v2"
 	kratoserrors "github.com/go-kratos/kratos/v3/errors"
 	kratosmiddleware "github.com/go-kratos/kratos/v3/middleware"
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
+	"github.com/pashagolub/pgxmock/v5"
 	goredis "github.com/redis/go-redis/v9"
 	"golang.org/x/crypto/bcrypt"
-	gormmysql "gorm.io/driver/mysql"
-	"gorm.io/gorm"
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
@@ -116,7 +114,7 @@ func TestMiddlewareRecoversPanicWithoutLoggingRequest(t *testing.T) {
 }
 
 func TestSanitizeErrors(t *testing.T) {
-	rawErr := errors.New("mysql://user:secret@127.0.0.1/ingate")
+	rawErr := errors.New("postgres://user:secret@127.0.0.1/ingate")
 	publicErr := errno.Gateway.NotFound.WithCause(errors.New("not found"))
 
 	for _, tt := range []struct {
@@ -205,29 +203,17 @@ func TestRequireSession(t *testing.T) {
 		{name: "Redis unavailable", header: "Bearer " + token, redisFailure: true, wantStatus: http.StatusServiceUnavailable},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			db, mock, err := sqlmock.New()
+			mock, err := pgxmock.NewPool()
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			t.Cleanup(func() {
-				mock.ExpectClose()
-				if err := db.Close(); err != nil {
-					t.Error(err)
-				}
-
+				mock.Close()
 				if err := mock.ExpectationsWereMet(); err != nil {
 					t.Error(err)
 				}
 			})
-
-			gormDB, err := gorm.Open(gormmysql.New(gormmysql.Config{
-				Conn:                      db,
-				SkipInitializeWithVersion: true,
-			}), &gorm.Config{DisableAutomaticPing: true})
-			if err != nil {
-				t.Fatal(err)
-			}
 
 			redisServer := miniredis.RunT(t)
 			client := goredis.NewClient(&goredis.Options{Addr: redisServer.Addr()})
@@ -253,7 +239,7 @@ func TestRequireSession(t *testing.T) {
 				redisServer.SetError("test Redis failure")
 			}
 
-			accounts := service.NewAccount(store.NewAccounts(gormDB, sessions), sessions)
+			accounts := service.NewAccount(store.NewAccounts(mock, sessions), sessions)
 			httpServer := kratoshttp.NewServer(kratoshttp.Middleware(requireSession(accounts)))
 			calls := 0
 			httpServer.Route("/").GET("/session", func(ctx kratoshttp.Context) error {
@@ -321,10 +307,10 @@ func TestBearerToken(t *testing.T) {
 	}
 }
 
-func checkSessionVersionRevocation(t *testing.T, mock sqlmock.Sqlmock, accounts *service.Account, token string) {
+func checkSessionVersionRevocation(t *testing.T, mock pgxmock.PgxPoolIface, accounts *service.Account, token string) {
 	t.Helper()
 
-	// 命中缓存时不应再访问 MySQL。
+	// 命中缓存时不应再访问 PostgreSQL。
 	if _, err := accounts.Authenticate(t.Context(), token); err != nil {
 		t.Fatalf("Authenticate(cached session version) error = %v, want nil without SQL", err)
 	}
@@ -334,10 +320,15 @@ func checkSessionVersionRevocation(t *testing.T, mock sqlmock.Sqlmock, accounts 
 		t.Fatalf("generate test password hash: %v", err)
 	}
 
-	mock.ExpectQuery("SELECT .* FROM `accounts`").WithArgs(uint64(1), 1).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "password_hash", "session_version"}).AddRow(1, string(oldHash), 7))
+	now := time.Now().UTC()
+	mock.ExpectQuery("SELECT id, username, password_hash, session_version, created_at, updated_at FROM accounts").
+		WithArgs(int64(1)).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "username", "password_hash", "session_version", "created_at", "updated_at"}).
+			AddRow(int64(1), "admin", string(oldHash), int64(7), now, now))
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE `accounts` SET .*session_version").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE accounts").
+		WithArgs(pgxmock.AnyArg(), int64(1), string(oldHash)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	mock.ExpectCommit()
 
 	if err := accounts.ChangePassword(t.Context(), 1, "current-password", "new-password"); err != nil {
@@ -350,9 +341,10 @@ func checkSessionVersionRevocation(t *testing.T, mock sqlmock.Sqlmock, accounts 
 	}
 }
 
-func expectSessionVersionLoad(mock sqlmock.Sqlmock, version uint64) {
+func expectSessionVersionLoad(mock pgxmock.PgxPoolIface, version uint64) {
 	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT `session_version` FROM `accounts` .*FOR UPDATE").WithArgs(uint64(1), 1).
-		WillReturnRows(sqlmock.NewRows([]string{"session_version"}).AddRow(version))
+	mock.ExpectQuery("SELECT session_version FROM accounts").
+		WithArgs(int64(1)).
+		WillReturnRows(pgxmock.NewRows([]string{"session_version"}).AddRow(int64(version)))
 	mock.ExpectCommit()
 }

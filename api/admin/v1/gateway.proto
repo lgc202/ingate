@@ -78,7 +78,7 @@ message GetGatewayRequest {
 
 // GetGatewayReply 表示读取到的网关。
 message GetGatewayReply {
-  // gateway 是 MySQL 查询模型中最近同步的网关。
+  // gateway 是 PostgreSQL 查询模型中最近同步的网关。
   Gateway gateway = 1;
 }
 
@@ -100,7 +100,7 @@ message ListGatewaysRequest {
 
 // ListGatewaysReply 表示一页网关。
 message ListGatewaysReply {
-  // gateways 是 MySQL 查询模型中当前页的资源。
+  // gateways 是 PostgreSQL 查询模型中当前页的资源。
   repeated Gateway gateways = 1;
   // total_count 是查询模型中的资源总数。
   int64 total_count = 2;

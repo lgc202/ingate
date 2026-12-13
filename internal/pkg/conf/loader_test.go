@@ -36,7 +36,7 @@ func TestLoadYAMLProtoWrapsDecodeErrors(t *testing.T) {
 		{
 			name:  "invalid duration",
 			input: "ping_timeout: not-a-duration\n",
-			dst:   new(MySQL), stage: "unmarshal config", detail: "not-a-duration",
+			dst:   new(Postgres), stage: "unmarshal config", detail: "not-a-duration",
 		},
 	}
 	for _, tt := range tests {

@@ -34,6 +34,11 @@ jobs:
           go run github.com/bufbuild/buf/cmd/buf@v1.73.0 generate
           git diff --exit-code -- api ':(glob)internal/**/*.pb.go'
           test -z "$(git ls-files --others --exclude-standard api ':(glob)internal/**/*.pb.go')"
+      - name: PostgreSQL sqlc generated code
+        run: |
+          make generate-sqlc
+          git diff --exit-code -- internal/pkg/db/gen
+          test -z "$(git ls-files --others --exclude-standard internal/pkg/db/gen)"
 
   web-verify:
     runs-on: ubuntu-latest

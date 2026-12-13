@@ -7,9 +7,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
-
-	mysqldriver "github.com/go-sql-driver/mysql"
 
 	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/store"
@@ -62,20 +61,15 @@ func TestRunPreservesStartupError(t *testing.T) {
 		t.Fatalf("read example config: %v", err)
 	}
 
-	data = bytes.Replace(data, []byte("ingate:change-me@tcp(127.0.0.1:3306)/ingate"), []byte("invalid-dsn"), 1)
+	data = bytes.Replace(data, []byte("postgres://ingate:change-me@127.0.0.1:5432/ingate?sslmode=disable"), []byte("://invalid-dsn"), 1)
 	data = bytes.Replace(data, []byte("/etc/ingate/admin-api.kubeconfig"), []byte(writeTestKubeconfig(t)), 1)
 	path := filepath.Join(t.TempDir(), "admin-api.yaml")
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatalf("write failed startup config: %v", err)
 	}
 
-	_, wantCause := mysqldriver.ParseDSN("invalid-dsn")
-	if wantCause == nil {
-		t.Fatal("ParseDSN(invalid-dsn) error = nil, want invalid DSN")
-	}
-
-	if err := Run(t.Context(), path); !errors.Is(err, wantCause) {
-		t.Errorf("Run(invalid DSN) error = %v, want original DSN cause %v", err, wantCause)
+	if err := Run(t.Context(), path); err == nil || !strings.Contains(err.Error(), "parse PostgreSQL DSN") {
+		t.Errorf("Run(invalid DSN) error = %v, want parse PostgreSQL DSN error", err)
 	}
 }
 
@@ -88,14 +82,14 @@ func TestRunRejectsKubeconfigBeforeOpeningDatabase(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing.kubeconfig")
 	data = bytes.Replace(data, []byte("/etc/ingate/admin-api.kubeconfig"), []byte(missing), 1)
 	// 即使启动顺序回归，也只会遇到 DSN 解析错误，不会连接真实数据库。
-	data = bytes.Replace(data, []byte("ingate:change-me@tcp(127.0.0.1:3306)/ingate"), []byte("invalid-dsn"), 1)
+	data = bytes.Replace(data, []byte("postgres://ingate:change-me@127.0.0.1:5432/ingate?sslmode=disable"), []byte("://invalid-dsn"), 1)
 	configFile := filepath.Join(t.TempDir(), "admin-api.yaml")
 	if err := os.WriteFile(configFile, data, 0o600); err != nil {
 		t.Fatalf("write failed startup config: %v", err)
 	}
 
 	if err := Run(t.Context(), configFile); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("Run(missing kubeconfig) error = %v, want file error before MySQL initialization", err)
+		t.Errorf("Run(missing kubeconfig) error = %v, want file error before PostgreSQL initialization", err)
 	}
 }
 

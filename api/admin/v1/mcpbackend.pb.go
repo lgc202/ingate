@@ -219,7 +219,7 @@ func (x *GetMCPBackendRequest) GetIncludeSummary() bool {
 // GetMCPBackendReply 表示读取到的 MCP 服务。
 type GetMCPBackendReply struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// backend 是 MySQL 查询模型中最近同步的资源。
+	// backend 是 PostgreSQL 查询模型中最近同步的资源。
 	Backend       *MCPBackend `protobuf:"bytes,1,opt,name=backend,proto3" json:"backend,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -347,7 +347,7 @@ func (x *ListMCPBackendsRequest) GetIncludeSummary() bool {
 // ListMCPBackendsReply 表示一页 MCP 服务。
 type ListMCPBackendsReply struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// backends 是 MySQL 查询模型中当前页的资源。
+	// backends 是 PostgreSQL 查询模型中当前页的资源。
 	Backends []*MCPBackend `protobuf:"bytes,1,rep,name=backends,proto3" json:"backends,omitempty"`
 	// total_count 是查询模型中的资源总数。
 	TotalCount    int64 `protobuf:"varint,2,opt,name=total_count,json=totalCount,proto3" json:"total_count,omitempty"`

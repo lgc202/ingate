@@ -25,16 +25,16 @@ func TestExampleConfig(t *testing.T) {
 		t.Error("loadConfig(configs/admin-api.yaml) kubeconfig is empty, want example path")
 	}
 
-	wantMySQL := &pkgconf.MySQL{
-		Dsn:                   config.GetMysql().GetDsn(),
-		MaxOpenConnections:    20,
-		MaxIdleConnections:    10,
+	wantPostgres := &pkgconf.Postgres{
+		Dsn:                   config.GetPostgres().GetDsn(),
+		MaxConnections:        20,
+		MinConnections:        2,
 		ConnectionMaxLifetime: durationpb.New(30 * time.Minute),
 		ConnectionMaxIdleTime: durationpb.New(5 * time.Minute),
 		PingTimeout:           durationpb.New(3 * time.Second),
 	}
-	if diff := cmp.Diff(wantMySQL, config.GetMysql(), protocmp.Transform()); diff != "" {
-		t.Errorf("example MySQL config mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff(wantPostgres, config.GetPostgres(), protocmp.Transform()); diff != "" {
+		t.Errorf("example PostgreSQL config mismatch (-want +got):\n%s", diff)
 	}
 
 	if diff := cmp.Diff([]string{"127.0.0.1:6379"}, config.GetRedis().GetAddrs()); diff != "" {
@@ -89,11 +89,11 @@ func TestLoadConfigRejectsInvalidPoolAndProbeSettings(t *testing.T) {
 		old  string
 		new  string
 	}{
-		{name: "unbounded pool", old: "max_open_connections: 20", new: "max_open_connections: 0"},
-		{name: "idle exceeds open", old: "max_idle_connections: 10", new: "max_idle_connections: 21"},
+		{name: "unbounded pool", old: "max_connections: 20", new: "max_connections: 0"},
+		{name: "min exceeds max", old: "min_connections: 2", new: "min_connections: 21"},
 		{name: "nonpositive lifetime", old: "connection_max_lifetime: 1800s", new: "connection_max_lifetime: 0s"},
-		{name: "missing MySQL probe timeout", old: "  ping_timeout: 3s\n"},
-		{name: "nonpositive MySQL probe timeout", old: "ping_timeout: 3s", new: "ping_timeout: 0s"},
+		{name: "missing PostgreSQL probe timeout", old: "  ping_timeout: 3s\n"},
+		{name: "nonpositive PostgreSQL probe timeout", old: "ping_timeout: 3s", new: "ping_timeout: 0s"},
 		{name: "missing Redis probe timeout", old: "  db: 0\n  ping_timeout: 3s\n", new: "  db: 0\n"},
 		{name: "nonpositive Redis probe timeout", old: "  db: 0\n  ping_timeout: 3s", new: "  db: 0\n  ping_timeout: 0s"},
 	}

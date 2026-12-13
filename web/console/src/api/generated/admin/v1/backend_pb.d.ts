@@ -185,7 +185,7 @@ export declare const GetBackendRequestSchema: GenMessage<
  */
 export declare type GetBackendReply = Message<'admin.v1.GetBackendReply'> & {
   /**
-   * backend 是 MySQL 查询模型中最近同步的资源。
+   * backend 是 PostgreSQL 查询模型中最近同步的资源。
    *
    * @generated from field: admin.v1.Backend backend = 1;
    */
@@ -199,7 +199,7 @@ export declare type GetBackendReply = Message<'admin.v1.GetBackendReply'> & {
  */
 export declare type GetBackendReplyJson = {
   /**
-   * backend 是 MySQL 查询模型中最近同步的资源。
+   * backend 是 PostgreSQL 查询模型中最近同步的资源。
    *
    * @generated from field: admin.v1.Backend backend = 1;
    */
@@ -301,7 +301,7 @@ export declare const ListBackendsRequestSchema: GenMessage<
  */
 export declare type ListBackendsReply = Message<'admin.v1.ListBackendsReply'> & {
   /**
-   * backends 是 MySQL 查询模型中当前页的资源。
+   * backends 是 PostgreSQL 查询模型中当前页的资源。
    *
    * @generated from field: repeated admin.v1.Backend backends = 1;
    */
@@ -322,7 +322,7 @@ export declare type ListBackendsReply = Message<'admin.v1.ListBackendsReply'> & 
  */
 export declare type ListBackendsReplyJson = {
   /**
-   * backends 是 MySQL 查询模型中当前页的资源。
+   * backends 是 PostgreSQL 查询模型中当前页的资源。
    *
    * @generated from field: repeated admin.v1.Backend backends = 1;
    */

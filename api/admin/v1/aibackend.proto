@@ -92,7 +92,7 @@ message GetAIBackendRequest {
 
 // GetAIBackendReply 表示读取到的模型服务。
 message GetAIBackendReply {
-  // backend 是 MySQL 查询模型中最近同步的资源。
+  // backend 是 PostgreSQL 查询模型中最近同步的资源。
   AIBackend backend = 1;
 }
 
@@ -116,7 +116,7 @@ message ListAIBackendsRequest {
 
 // ListAIBackendsReply 表示一页模型服务。
 message ListAIBackendsReply {
-  // backends 是 MySQL 查询模型中当前页的资源。
+  // backends 是 PostgreSQL 查询模型中当前页的资源。
   repeated AIBackend backends = 1;
   // total_count 是查询模型中的资源总数。
   int64 total_count = 2;

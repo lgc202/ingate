@@ -2,25 +2,33 @@ package store
 
 import (
 	"context"
+	"slices"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection"
+	"github.com/lgc202/ingate/internal/pkg/db"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
 
 // Backend 负责 Backend 资源的读写、实时探测读取与批量名称查询。
 type Backend struct {
-	client    gatewayclient.BackendsGetter
-	projected *projection.Store
+	client  gatewayclient.BackendsGetter
+	pool    db.Pool
+	queries *dbgen.Queries
 }
 
 // NewBackends 创建 Backend 存储门面。
-func NewBackends(client gatewayclient.BackendsGetter, projected *projection.Store) *Backend {
-	return &Backend{client: client, projected: projected}
+func NewBackends(client gatewayclient.BackendsGetter, pool db.Pool) *Backend {
+	var queries *dbgen.Queries
+	if pool != nil {
+		queries = dbgen.New(pool)
+	}
+
+	return &Backend{client: client, pool: pool, queries: queries}
 }
 
 // Create 在 API Server 创建 Backend 并返回服务端保存后的状态。
@@ -38,29 +46,52 @@ func (b *Backend) Create(ctx context.Context, namespace, name string, spec gatew
 	return resourceFromObject(created, *created.Spec.DeepCopy()), nil
 }
 
-// Get 从 MySQL 查询模型读取单个 Backend。
+// Get 从 PostgreSQL 查询模型读取单个 Backend。
 func (b *Backend) Get(ctx context.Context, namespace, name string) (types.Resource[gatewayv1alpha1.BackendSpec], error) {
-	row, err := b.projected.GetBackend(ctx, namespace, name)
+	row, err := b.queries.GetBackend(ctx, dbgen.GetBackendParams{Namespace: namespace, Name: name})
 	if err != nil {
-		return types.Resource[gatewayv1alpha1.BackendSpec]{}, translateProjectedError(err)
+		return types.Resource[gatewayv1alpha1.BackendSpec]{}, translateDBError(err)
 	}
 
-	return backendFromMySQL(row), nil
+	return backendFromDB(row), nil
 }
 
-// List 从 MySQL 查询模型分页列出 Backend。
+// List 从 PostgreSQL 查询模型分页列出 Backend。
 func (b *Backend) List(ctx context.Context, params types.ListParams) (types.Page[types.Resource[gatewayv1alpha1.BackendSpec]], error) {
-	result, err := b.projected.ListBackends(ctx, toMySQLListParams(params))
+	displayName := db.LikePattern(params.DisplayName)
+	limit, offset := db.PageBounds(params.PageSize, params.PageNum)
+
+	var total int64
+	var rows []dbgen.Backend
+	err := db.ReadOnlyTx(ctx, b.pool, func(q *dbgen.Queries) error {
+		var err error
+		total, err = q.CountBackends(ctx, dbgen.CountBackendsParams{
+			Namespace:   params.Namespace,
+			DisplayName: displayName,
+		})
+		if err != nil {
+			return err
+		}
+
+		rows, err = q.ListBackends(ctx, dbgen.ListBackendsParams{
+			Namespace:   params.Namespace,
+			DisplayName: displayName,
+			PageLimit:   limit,
+			PageOffset:  offset,
+		})
+
+		return err
+	})
 	if err != nil {
 		return types.Page[types.Resource[gatewayv1alpha1.BackendSpec]]{}, err
 	}
 
-	items := make([]types.Resource[gatewayv1alpha1.BackendSpec], len(result.Items))
-	for i, row := range result.Items {
-		items[i] = backendFromMySQL(row)
+	items := make([]types.Resource[gatewayv1alpha1.BackendSpec], len(rows))
+	for i, row := range rows {
+		items[i] = backendFromDB(row)
 	}
 
-	return types.Page[types.Resource[gatewayv1alpha1.BackendSpec]]{Items: items, TotalCount: result.TotalCount}, nil
+	return types.Page[types.Resource[gatewayv1alpha1.BackendSpec]]{Items: items, TotalCount: total}, nil
 }
 
 // Update 核对当前版本并在 API Server 完整替换 Backend Spec。
@@ -100,26 +131,43 @@ func (b *Backend) GetFromAPI(ctx context.Context, namespace, name string) (*gate
 	return backend, nil
 }
 
-// GetByNames 从 MySQL 查询模型按名称批量读取指定命名空间的 Backend。
+// GetByNames 从 PostgreSQL 查询模型按名称批量读取指定命名空间的 Backend。
 func (b *Backend) GetByNames(
 	ctx context.Context,
 	namespace string,
 	names []string,
 ) (map[string]types.Resource[gatewayv1alpha1.BackendSpec], error) {
-	items, err := b.projected.GetBackendsByNames(ctx, namespace, names)
+	unique := make([]string, 0, len(names))
+	for _, name := range names {
+		if name != "" {
+			unique = append(unique, name)
+		}
+	}
+
+	if len(unique) == 0 {
+		return map[string]types.Resource[gatewayv1alpha1.BackendSpec]{}, nil
+	}
+
+	slices.Sort(unique)
+	unique = slices.Compact(unique)
+
+	rows, err := b.queries.GetBackendsByNames(ctx, dbgen.GetBackendsByNamesParams{
+		Namespace: namespace,
+		Names:     unique,
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	result := make(map[string]types.Resource[gatewayv1alpha1.BackendSpec], len(items))
-	for name, item := range items {
-		result[name] = backendFromMySQL(item)
+	result := make(map[string]types.Resource[gatewayv1alpha1.BackendSpec], len(rows))
+	for _, row := range rows {
+		result[row.Name] = backendFromDB(row)
 	}
 
 	return result, nil
 }
 
-func backendFromMySQL(backend projection.Backend) types.Resource[gatewayv1alpha1.BackendSpec] {
+func backendFromDB(backend dbgen.Backend) types.Resource[gatewayv1alpha1.BackendSpec] {
 	var tls *gatewayv1alpha1.BackendTLSSettings
 	if backend.TLS != nil {
 		tls = &gatewayv1alpha1.BackendTLSSettings{

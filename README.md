@@ -8,13 +8,13 @@ AI Proxy 负责已实现的模型请求适配与流式响应，不替代 Envoy �
 
 | 二进制 | 作用 |
 | --- | --- |
-| `ingate-admin-api` | HTTP/gRPC 产品接口、管理员认证和 MySQL 查询模型读取 |
+| `ingate-admin-api` | HTTP/gRPC 产品接口、管理员认证和 PostgreSQL 查询模型读取 |
 | `ingate-apiserver` | 期望状态的权威存储入口，复用 Kubernetes API 机制和 etcd |
-| `ingate-controller-manager` | 资源协调、MySQL 查询投影、共享配置和 xDS 发布 |
+| `ingate-controller-manager` | 资源协调、PostgreSQL 查询投影、共享配置和 xDS 发布 |
 | `ingate-ai-proxy` | 受保护 Unix Socket 上的模型与 MCP 代理、不可变配置视图与流式响应 |
 
-写入路径是 Admin API → API Server → etcd；Controller 将资源投影到 MySQL，
-Get/List 查询 MySQL，不回退读取 API Server。该查询链是最终一致，创建或更新成功
+写入路径是 Admin API → API Server → etcd；Controller 将资源投影到 PostgreSQL，
+Get/List 查询 PostgreSQL，不回退读取 API Server。该查询链是最终一致，创建或更新成功
 后立即查询可能读到旧视图。Controller 基于 krt 计算受影响的派生结果，通过同一
 Delta ADS 服务分别向 Envoy 和 AI Proxy 下发独立资源；不再通过 ConfigMap 交换
 运行配置。这些输出之间不是一个事务，发布成功不等于代理已 ACK。
@@ -26,7 +26,7 @@ Delta ADS 服务分别向 Envoy 和 AI Proxy 下发独立资源；不再通过 C
               Controller Manager / krt
                       ├─ Delta ADS → Envoy
                       ├─ Delta ADS → Go AI Proxy
-                      └─ 异步查询投影 → MySQL
+                      └─ 异步查询投影 → PostgreSQL
 
 请求：客户端 → Envoy
                 ├─ HTTPRoute → Backend
@@ -68,7 +68,7 @@ Go 组件和前端在本机运行。`make dev-up` 一键准备并启动，`make 
 前端控制台位于 [`web/console`](web/console/README.md)，采用 React/TypeScript。
 本地开发、当前接口接入范围与浏览器认证缺口见其 README；前端构建不属于 `make build`。
 
-完整运行需要 etcd、MySQL、Redis 和 Envoy，以及明确指向 Ingate API Server 的
+完整运行需要 etcd、PostgreSQL、Redis 和 Envoy，以及明确指向 Ingate API Server 的
 kubeconfig；不应把宿主 Kubernetes 集群的连接误用为 Ingate 连接。
 `configs/` 是配置示例，部署时按环境配置。ADS 支持 mTLS 和角色授权，开发环境默认启用。
 AI Proxy 的入口和出口使用两个不同的 UDS。
@@ -81,7 +81,7 @@ AI Proxy 的入口和出口使用两个不同的 UDS。
 ./bin/ingate-ai-proxy --conf /absolute/path/to/ai-proxy.yaml
 ```
 
-先准备和迁移 MySQL，再启动依赖查询模型的组件。Admin API 当前只允许监听回环地址，
+先准备和迁移 PostgreSQL，再启动依赖查询模型的组件。Admin API 当前只允许监听回环地址，
 首次启动创建 `admin` 账户。通过 Admin API 进程环境变量 `INGATE_INITIAL_ADMIN_PASSWORD`
 设置初始密码。变量未设置时使用开发默认值 `admin`，设置为空会使首次启动失败。
 已有账户的密码保持不变。外部入口必须使用 HTTPS。AI Proxy 的 Socket 目录及 Envoy 连接由部署方预先保护。

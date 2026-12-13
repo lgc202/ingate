@@ -8,7 +8,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
-	"github.com/lgc202/ingate/internal/pkg/projection"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
+	"github.com/lgc202/ingate/internal/pkg/db/jsonb"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -26,7 +27,7 @@ func TestAIBackendProjectionCopiesSecurityPolicyPrefix(t *testing.T) {
 		},
 	}
 
-	policy := aiBackendToMySQL(backend).SecurityPolicy
+	policy := aiBackendToProjection(backend).SecurityPolicy
 	if policy == nil || policy.Type != "APIKey" || policy.APIKey == nil || policy.APIKey.SecretName != "models-key" ||
 		policy.APIKey.Header != "X-API-Key" || policy.APIKey.Prefix == nil || *policy.APIKey.Prefix != "" {
 		t.Fatalf("projected policy = %+v, want X-API-Key with explicit empty prefix", policy)
@@ -53,7 +54,7 @@ func TestMCPBackendProjectionPreservesPathAndOptionalPolicy(t *testing.T) {
 		},
 	}
 
-	got := mcpBackendToMySQL(backend)
+	got := mcpBackendToProjection(backend)
 	if got.BackendName != "tools-network" || got.Path != "/tools/%2F/" ||
 		got.SecurityPolicy == nil || got.SecurityPolicy.APIKey == nil || got.SecurityPolicy.APIKey.SecretName != "tools-key" {
 		t.Fatalf("MCPBackend projection = %+v, want network, escaped path and credential reference", got)
@@ -64,7 +65,7 @@ func TestMCPBackendProjectionPreservesPathAndOptionalPolicy(t *testing.T) {
 		t.Error("MCPBackend projection did not copy prefix")
 	}
 
-	if defaults := mcpBackendToMySQL(&gatewayv1alpha1.MCPBackend{}); defaults.Path != "/mcp" || defaults.SecurityPolicy != nil {
+	if defaults := mcpBackendToProjection(&gatewayv1alpha1.MCPBackend{}); defaults.Path != "/mcp" || defaults.SecurityPolicy != nil {
 		t.Errorf("empty MCPBackend projection = %+v, want /mcp and nil policy", defaults)
 	}
 }
@@ -95,41 +96,41 @@ func TestModelRouteProjectionPreservesOrderAndCatchAll(t *testing.T) {
 		},
 	}
 	before := route.DeepCopy()
-	got := modelRouteToMySQL(route)
-	want := projection.ModelRoute{
+	got := modelRouteToProjection(route)
+	want := dbgen.UpsertModelRouteParams{
 		Namespace: "team-a",
 		Name:      "models",
-		Parents: []projection.RouteParent{
+		Parents: []jsonb.RouteParent{
 			{Name: "edge", SectionName: "z"},
 			{Name: "edge", SectionName: "a"},
 		},
-		Rules: []projection.ModelRouteRule{
+		Rules: []jsonb.ModelRouteRule{
 			{
 				Name: "z-rule",
-				Matches: []projection.ModelRouteMatch{
-					{Headers: []projection.ModelRouteHeaderMatch{{
+				Matches: []jsonb.ModelRouteMatch{
+					{Headers: []jsonb.ModelRouteHeaderMatch{{
 						Name:  "X-Ai-Eg-Model",
 						Type:  "Exact",
 						Value: " Model-Z ",
 					}}},
 					{},
 				},
-				BackendRefs: []projection.ModelRouteBackendRef{{Name: "models-z", ModelNameOverride: "provider-model"}},
+				BackendRefs: []jsonb.ModelRouteBackendRef{{Name: "models-z", ModelNameOverride: "provider-model"}},
 			},
-			{Name: "a-rule", BackendRefs: []projection.ModelRouteBackendRef{{Name: "models-a"}}},
+			{Name: "a-rule", BackendRefs: []jsonb.ModelRouteBackendRef{{Name: "models-a"}}},
 		},
 		Version: "9",
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("modelRouteToMySQL(order, catch-all and model override) mismatch (-want +got):\n%s", diff)
+		t.Errorf("modelRouteToProjection(order, catch-all and model override) mismatch (-want +got):\n%s", diff)
 	}
 
 	if diff := cmp.Diff(before, route); diff != "" {
-		t.Errorf("modelRouteToMySQL() changed input (-want +got):\n%s", diff)
+		t.Errorf("modelRouteToProjection() changed input (-want +got):\n%s", diff)
 	}
 }
 
-func TestMCPRouteToMySQLPreservesConfig(t *testing.T) {
+func TestMCPRouteToProjectionPreservesConfig(t *testing.T) {
 	createdAt := time.Date(2026, 10, 12, 9, 2, 3, 0, time.FixedZone("UTC+8", 8*60*60))
 	route := &gatewayv1alpha1.MCPRoute{
 		ObjectMeta: metav1.ObjectMeta{
@@ -157,43 +158,43 @@ func TestMCPRouteToMySQLPreservesConfig(t *testing.T) {
 	}
 	unchanged := route.DeepCopy()
 
-	got := mcpRouteToMySQL(route)
+	got := mcpRouteToProjection(route)
 
-	want := projection.MCPRoute{
+	want := dbgen.UpsertMCPRouteParams{
 		Namespace:   "team-a",
 		Name:        "tools",
 		DisplayName: "工具路由",
 		Version:     "9",
 		CreatedAt:   createdAt.UTC(),
-		Parents: []projection.RouteParent{
+		Parents: []jsonb.RouteParent{
 			{Name: "edge", SectionName: "z"},
 			{Name: "edge", SectionName: "a"},
 		},
 		Path: "/工具/%2F/",
-		BackendRefs: []projection.MCPRouteBackendRef{
+		BackendRefs: []jsonb.MCPRouteBackendRef{
 			{Name: "mcp-search", ToolPrefix: "search", Tools: []string{"find"}},
 			{Name: "mcp-docs", ToolPrefix: "docs", Tools: []string{"get", "find"}},
 		},
-		Authentication: &projection.MCPRouteAuthentication{
+		Authentication: &jsonb.MCPRouteAuthentication{
 			Mode:   "Required",
-			Grants: []projection.MCPRouteGrant{{ConsumerName: "caller"}},
+			Grants: []jsonb.MCPRouteGrant{{ConsumerName: "caller"}},
 		},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
-		t.Fatalf("mcpRouteToMySQL(config) mismatch (-want +got):\n%s", diff)
+		t.Fatalf("mcpRouteToProjection(config) mismatch (-want +got):\n%s", diff)
 	}
 
 	if diff := cmp.Diff(unchanged, route); diff != "" {
-		t.Errorf("mcpRouteToMySQL changed the API object (-want +got):\n%s", diff)
+		t.Errorf("mcpRouteToProjection changed the API object (-want +got):\n%s", diff)
 	}
 }
 
 func TestMCPRouteProjectionDefaultsOmittedPath(t *testing.T) {
 	route := &gatewayv1alpha1.MCPRoute{}
 
-	got := mcpRouteToMySQL(route)
+	got := mcpRouteToProjection(route)
 
 	if got.Path != "/mcp" || route.Spec.Path != nil {
-		t.Errorf("mcpRouteToMySQL(omitted path) path = %q, input path = %v, want /mcp and nil", got.Path, route.Spec.Path)
+		t.Errorf("mcpRouteToProjection(omitted path) path = %q, input path = %v, want /mcp and nil", got.Path, route.Spec.Path)
 	}
 }

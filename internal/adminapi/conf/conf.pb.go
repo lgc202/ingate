@@ -31,8 +31,8 @@ type Bootstrap struct {
 	Server *Server `protobuf:"bytes,1,opt,name=server,proto3" json:"server,omitempty"`
 	// api_server 配置声明式 API Server 客户端。
 	ApiServer *APIServer `protobuf:"bytes,2,opt,name=api_server,json=apiServer,proto3" json:"api_server,omitempty"`
-	// mysql 配置管理员账户与资源查询模型使用的 MySQL。
-	Mysql *conf.MySQL `protobuf:"bytes,3,opt,name=mysql,proto3" json:"mysql,omitempty"`
+	// postgres 配置管理员账户与资源查询模型使用的 PostgreSQL。
+	Postgres *conf.Postgres `protobuf:"bytes,3,opt,name=postgres,proto3" json:"postgres,omitempty"`
 	// redis 配置管理员登录态使用的 Redis。
 	Redis *conf.Redis `protobuf:"bytes,4,opt,name=redis,proto3" json:"redis,omitempty"`
 	// log 配置普通运行日志；省略时使用 info、JSON 和 stdout。
@@ -87,9 +87,9 @@ func (x *Bootstrap) GetApiServer() *APIServer {
 	return nil
 }
 
-func (x *Bootstrap) GetMysql() *conf.MySQL {
+func (x *Bootstrap) GetPostgres() *conf.Postgres {
 	if x != nil {
-		return x.Mysql
+		return x.Postgres
 	}
 	return nil
 }
@@ -348,12 +348,12 @@ var File_adminapi_conf_conf_proto protoreflect.FileDescriptor
 
 const file_adminapi_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x18adminapi/conf/conf.proto\x12\radminapi.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x13pkg/conf/conf.proto\"\xb8\x02\n" +
+	"\x18adminapi/conf/conf.proto\x12\radminapi.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x13pkg/conf/conf.proto\"\xc1\x02\n" +
 	"\tBootstrap\x125\n" +
 	"\x06server\x18\x01 \x01(\v2\x15.adminapi.conf.ServerB\x06\xbaH\x03\xc8\x01\x01R\x06server\x12?\n" +
 	"\n" +
-	"api_server\x18\x02 \x01(\v2\x18.adminapi.conf.APIServerB\x06\xbaH\x03\xc8\x01\x01R\tapiServer\x12-\n" +
-	"\x05mysql\x18\x03 \x01(\v2\x0f.pkg.conf.MySQLB\x06\xbaH\x03\xc8\x01\x01R\x05mysql\x12-\n" +
+	"api_server\x18\x02 \x01(\v2\x18.adminapi.conf.APIServerB\x06\xbaH\x03\xc8\x01\x01R\tapiServer\x126\n" +
+	"\bpostgres\x18\x03 \x01(\v2\x12.pkg.conf.PostgresB\x06\xbaH\x03\xc8\x01\x01R\bpostgres\x12-\n" +
 	"\x05redis\x18\x04 \x01(\v2\x0f.pkg.conf.RedisB\x06\xbaH\x03\xc8\x01\x01R\x05redis\x12\x1f\n" +
 	"\x03log\x18\x05 \x01(\v2\r.pkg.conf.LogR\x03log\x124\n" +
 	"\n" +
@@ -394,7 +394,7 @@ var file_adminapi_conf_conf_proto_goTypes = []any{
 	(*APIServer)(nil),           // 2: adminapi.conf.APIServer
 	(*Server_HTTP)(nil),         // 3: adminapi.conf.Server.HTTP
 	(*Server_GRPC)(nil),         // 4: adminapi.conf.Server.GRPC
-	(*conf.MySQL)(nil),          // 5: pkg.conf.MySQL
+	(*conf.Postgres)(nil),       // 5: pkg.conf.Postgres
 	(*conf.Redis)(nil),          // 6: pkg.conf.Redis
 	(*conf.Log)(nil),            // 7: pkg.conf.Log
 	(*conf.ClickHouse)(nil),     // 8: pkg.conf.ClickHouse
@@ -403,7 +403,7 @@ var file_adminapi_conf_conf_proto_goTypes = []any{
 var file_adminapi_conf_conf_proto_depIdxs = []int32{
 	1,  // 0: adminapi.conf.Bootstrap.server:type_name -> adminapi.conf.Server
 	2,  // 1: adminapi.conf.Bootstrap.api_server:type_name -> adminapi.conf.APIServer
-	5,  // 2: adminapi.conf.Bootstrap.mysql:type_name -> pkg.conf.MySQL
+	5,  // 2: adminapi.conf.Bootstrap.postgres:type_name -> pkg.conf.Postgres
 	6,  // 3: adminapi.conf.Bootstrap.redis:type_name -> pkg.conf.Redis
 	7,  // 4: adminapi.conf.Bootstrap.log:type_name -> pkg.conf.Log
 	8,  // 5: adminapi.conf.Bootstrap.clickhouse:type_name -> pkg.conf.ClickHouse

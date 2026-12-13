@@ -66,20 +66,20 @@ message LogFile {
   bool compress = 5;
 }
 
-// MySQL 配置 MySQL 连接池与组件启动探测。
-message MySQL {
+// Postgres 配置 PostgreSQL 连接池与组件启动探测。
+message Postgres {
   option (buf.validate.message).cel = {
-    id: "mysql.pool_size"
-    message: "max_idle_connections must not exceed max_open_connections"
-    expression: "this.max_idle_connections <= this.max_open_connections"
+    id: "postgres.pool_size"
+    message: "min_connections must not exceed max_connections"
+    expression: "this.min_connections <= this.max_connections"
   };
 
-  // dsn 是 MySQL Driver 使用的连接字符串。
+  // dsn 是 pgx 使用的 PostgreSQL 连接串。
   string dsn = 1 [(buf.validate.field).string.min_len = 1];
-  // max_open_connections 限制本组件的数据库连接总数。
-  int32 max_open_connections = 2 [(buf.validate.field).int32.gt = 0];
-  // max_idle_connections 是允许保留的空闲连接数，零值不保留。
-  int32 max_idle_connections = 3 [(buf.validate.field).int32.gte = 0];
+  // max_connections 限制本组件的数据库连接总数。
+  int32 max_connections = 2 [(buf.validate.field).int32.gt = 0];
+  // min_connections 是连接池保持的最小连接数，零值不预建连接。
+  int32 min_connections = 3 [(buf.validate.field).int32.gte = 0];
   // connection_max_lifetime 限制连接总存活时间。
   google.protobuf.Duration connection_max_lifetime = 4 [
     (buf.validate.field).required = true,

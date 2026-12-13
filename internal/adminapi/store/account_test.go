@@ -4,10 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/alicebob/miniredis/v2"
-	gormmysql "gorm.io/driver/mysql"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pashagolub/pgxmock/v5"
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
@@ -16,32 +15,22 @@ import (
 )
 
 func TestAccountCreateTranslatesDuplicateKey(t *testing.T) {
-	db, mock, err := sqlmock.New()
+	mock, err := pgxmock.NewPool()
 	if err != nil {
-		t.Fatalf("sqlmock.New() error = %v, want nil", err)
+		t.Fatalf("pgxmock.NewPool() error = %v, want nil", err)
 	}
 
 	t.Cleanup(func() {
-		mock.ExpectClose()
-		if err := db.Close(); err != nil {
-			t.Errorf("Close() error = %v, want nil", err)
-		}
-
+		mock.Close()
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Errorf("SQL expectations error = %v, want nil", err)
 		}
 	})
 
-	gormDB, err := gorm.Open(gormmysql.New(gormmysql.Config{
-		Conn:                      db,
-		SkipInitializeWithVersion: true,
-	}), &gorm.Config{SkipDefaultTransaction: true})
-	if err != nil {
-		t.Fatalf("gorm.Open() error = %v, want nil", err)
-	}
-
-	accounts := NewAccounts(gormDB, nil)
-	mock.ExpectExec("INSERT INTO `accounts`").WillReturnError(gorm.ErrDuplicatedKey)
+	accounts := NewAccounts(mock, nil)
+	mock.ExpectExec("INSERT INTO accounts").
+		WithArgs(int64(1), "admin", "hash", int64(1)).
+		WillReturnError(&pgconn.PgError{Code: pgUniqueViolation})
 
 	err = accounts.Create(t.Context(), types.Account{ID: 1, Username: "admin", PasswordHash: "hash", SessionVersion: 1})
 	if !errors.Is(err, errno.ErrAlreadyExists) {
@@ -50,29 +39,17 @@ func TestAccountCreateTranslatesDuplicateKey(t *testing.T) {
 }
 
 func TestAccountUpdatePasswordChangesHashAndSessionVersionTogether(t *testing.T) {
-	db, mock, err := sqlmock.New()
+	mock, err := pgxmock.NewPool()
 	if err != nil {
-		t.Fatalf("sqlmock.New() error = %v, want nil", err)
+		t.Fatalf("pgxmock.NewPool() error = %v, want nil", err)
 	}
 
 	t.Cleanup(func() {
-		mock.ExpectClose()
-		if err := db.Close(); err != nil {
-			t.Errorf("Close() error = %v, want nil", err)
-		}
-
+		mock.Close()
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Errorf("SQL expectations error = %v, want nil", err)
 		}
 	})
-
-	gormDB, err := gorm.Open(gormmysql.New(gormmysql.Config{
-		Conn:                      db,
-		SkipInitializeWithVersion: true,
-	}), &gorm.Config{})
-	if err != nil {
-		t.Fatalf("gorm.Open() error = %v, want nil", err)
-	}
 
 	redisServer := miniredis.RunT(t)
 	client, err := redisclient.New(&pkgconf.Redis{Addrs: []string{redisServer.Addr()}})
@@ -82,18 +59,18 @@ func TestAccountUpdatePasswordChangesHashAndSessionVersionTogether(t *testing.T)
 
 	t.Cleanup(func() { _ = client.Close() })
 
-	accounts := NewAccounts(gormDB, NewSessions(client))
-	query := "UPDATE `accounts` SET .*`session_version`=session_version \\+ 1.* WHERE id = \\? AND password_hash = \\?"
+	accounts := NewAccounts(mock, NewSessions(client))
+	const query = "UPDATE accounts"
 
 	mock.ExpectBegin()
-	mock.ExpectExec(query).WithArgs("new-hash", sqlmock.AnyArg(), 1, "old-hash").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(query).WithArgs("new-hash", int64(1), "old-hash").WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	mock.ExpectCommit()
 	if err := accounts.UpdatePassword(t.Context(), 1, "old-hash", "new-hash"); err != nil {
 		t.Errorf("UpdatePassword() error = %v, want nil", err)
 	}
 
 	mock.ExpectBegin()
-	mock.ExpectExec(query).WithArgs("new-hash", sqlmock.AnyArg(), 1, "old-hash").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(query).WithArgs("new-hash", int64(1), "old-hash").WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 	mock.ExpectRollback()
 	if err := accounts.UpdatePassword(t.Context(), 1, "old-hash", "new-hash"); !errors.Is(err, errno.ErrConflict) {
 		t.Errorf("UpdatePassword(conflict) error = %v, want errno.ErrConflict", err)

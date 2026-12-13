@@ -45,7 +45,7 @@ func TestBusinessHTTPDoesNotExposeDefaultMux(t *testing.T) {
 }
 
 func TestGRPCServerSanitizesUnmappedErrors(t *testing.T) {
-	const rawSecret = "mysql://root:super-secret@127.0.0.1/ingate"
+	const rawSecret = "postgres://ingate:super-secret@127.0.0.1/ingate"
 	middlewares := newMiddlewareChain(
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		func(next kratosmiddleware.Handler) kratosmiddleware.Handler { return next },

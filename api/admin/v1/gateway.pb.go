@@ -245,7 +245,7 @@ func (x *GetGatewayRequest) GetNamespace() string {
 // GetGatewayReply 表示读取到的网关。
 type GetGatewayReply struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// gateway 是 MySQL 查询模型中最近同步的网关。
+	// gateway 是 PostgreSQL 查询模型中最近同步的网关。
 	Gateway       *Gateway `protobuf:"bytes,1,opt,name=gateway,proto3" json:"gateway,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -364,7 +364,7 @@ func (x *ListGatewaysRequest) GetNamespace() string {
 // ListGatewaysReply 表示一页网关。
 type ListGatewaysReply struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// gateways 是 MySQL 查询模型中当前页的资源。
+	// gateways 是 PostgreSQL 查询模型中当前页的资源。
 	Gateways []*Gateway `protobuf:"bytes,1,rep,name=gateways,proto3" json:"gateways,omitempty"`
 	// total_count 是查询模型中的资源总数。
 	TotalCount    int64 `protobuf:"varint,2,opt,name=total_count,json=totalCount,proto3" json:"total_count,omitempty"`

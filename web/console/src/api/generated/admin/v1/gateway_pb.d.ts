@@ -171,7 +171,7 @@ export declare const GetGatewayRequestSchema: GenMessage<
  */
 export declare type GetGatewayReply = Message<'admin.v1.GetGatewayReply'> & {
   /**
-   * gateway 是 MySQL 查询模型中最近同步的网关。
+   * gateway 是 PostgreSQL 查询模型中最近同步的网关。
    *
    * @generated from field: admin.v1.Gateway gateway = 1;
    */
@@ -185,7 +185,7 @@ export declare type GetGatewayReply = Message<'admin.v1.GetGatewayReply'> & {
  */
 export declare type GetGatewayReplyJson = {
   /**
-   * gateway 是 MySQL 查询模型中最近同步的网关。
+   * gateway 是 PostgreSQL 查询模型中最近同步的网关。
    *
    * @generated from field: admin.v1.Gateway gateway = 1;
    */
@@ -287,7 +287,7 @@ export declare const ListGatewaysRequestSchema: GenMessage<
  */
 export declare type ListGatewaysReply = Message<'admin.v1.ListGatewaysReply'> & {
   /**
-   * gateways 是 MySQL 查询模型中当前页的资源。
+   * gateways 是 PostgreSQL 查询模型中当前页的资源。
    *
    * @generated from field: repeated admin.v1.Gateway gateways = 1;
    */
@@ -308,7 +308,7 @@ export declare type ListGatewaysReply = Message<'admin.v1.ListGatewaysReply'> & 
  */
 export declare type ListGatewaysReplyJson = {
   /**
-   * gateways 是 MySQL 查询模型中当前页的资源。
+   * gateways 是 PostgreSQL 查询模型中当前页的资源。
    *
    * @generated from field: repeated admin.v1.Gateway gateways = 1;
    */

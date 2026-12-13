@@ -39,7 +39,7 @@ func TestFallbackSanitizesUnmappedErrors(t *testing.T) {
 		},
 		{
 			name:       "plain error",
-			err:        errors.New("mysql dial 10.0.0.1:3306 refused"),
+			err:        errors.New("postgres dial 10.0.0.1:5432 refused"),
 			wantCode:   http.StatusInternalServerError,
 			wantReason: "INTERNAL_SERVER_ERROR",
 			wantMsg:    "服务器内部错误",

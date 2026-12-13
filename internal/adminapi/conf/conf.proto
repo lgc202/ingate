@@ -14,8 +14,8 @@ message Bootstrap {
   Server server = 1 [(buf.validate.field).required = true];
   // api_server 配置声明式 API Server 客户端。
   APIServer api_server = 2 [(buf.validate.field).required = true];
-  // mysql 配置管理员账户与资源查询模型使用的 MySQL。
-  pkg.conf.MySQL mysql = 3 [(buf.validate.field).required = true];
+  // postgres 配置管理员账户与资源查询模型使用的 PostgreSQL。
+  pkg.conf.Postgres postgres = 3 [(buf.validate.field).required = true];
   // redis 配置管理员登录态使用的 Redis。
   pkg.conf.Redis redis = 4 [(buf.validate.field).required = true];
   // log 配置普通运行日志；省略时使用 info、JSON 和 stdout。

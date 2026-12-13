@@ -7,20 +7,27 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection"
+	"github.com/lgc202/ingate/internal/pkg/db"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
 
-// ModelRoute 负责 ModelRoute 资源的写入（API Server）与投影读取（MySQL）。
+// ModelRoute 负责 ModelRoute 资源的写入（API Server）与投影读取（PostgreSQL）。
 type ModelRoute struct {
-	client    gatewayclient.ModelRoutesGetter
-	projected *projection.Store
+	client  gatewayclient.ModelRoutesGetter
+	pool    db.Pool
+	queries *dbgen.Queries
 }
 
 // NewModelRoutes 创建 ModelRoute 存储门面。
-func NewModelRoutes(client gatewayclient.ModelRoutesGetter, projected *projection.Store) *ModelRoute {
-	return &ModelRoute{client: client, projected: projected}
+func NewModelRoutes(client gatewayclient.ModelRoutesGetter, pool db.Pool) *ModelRoute {
+	var queries *dbgen.Queries
+	if pool != nil {
+		queries = dbgen.New(pool)
+	}
+
+	return &ModelRoute{client: client, pool: pool, queries: queries}
 }
 
 // Create 在 API Server 创建 ModelRoute 并返回服务端保存后的状态。
@@ -38,36 +45,66 @@ func (r *ModelRoute) Create(ctx context.Context, namespace, name string, spec ga
 	return resourceFromObject(created, *created.Spec.DeepCopy()), nil
 }
 
-// Get 从 MySQL 查询模型读取单个 ModelRoute。
+// Get 从 PostgreSQL 查询模型读取单个 ModelRoute。
 func (r *ModelRoute) Get(ctx context.Context, namespace, name string) (types.Resource[gatewayv1alpha1.ModelRouteSpec], error) {
-	row, err := r.projected.GetModelRoute(ctx, namespace, name)
+	row, err := r.queries.GetModelRoute(ctx, dbgen.GetModelRouteParams{Namespace: namespace, Name: name})
 	if err != nil {
-		return types.Resource[gatewayv1alpha1.ModelRouteSpec]{}, translateProjectedError(err)
+		return types.Resource[gatewayv1alpha1.ModelRouteSpec]{}, translateDBError(err)
 	}
 
-	return modelRouteFromMySQL(row), nil
+	return modelRouteFromDB(row), nil
 }
 
-// List 从 MySQL 查询模型分页列出 ModelRoute。
+// List 从 PostgreSQL 查询模型分页列出 ModelRoute。
 func (r *ModelRoute) List(ctx context.Context, params types.RouteListParams) (types.Page[types.Resource[gatewayv1alpha1.ModelRouteSpec]], error) {
-	result, err := r.projected.ListModelRoutes(ctx, projection.RouteListParams{
-		Namespace:   params.Namespace,
-		PageSize:    params.PageSize,
-		PageNum:     params.PageNum,
-		DisplayName: params.DisplayName,
-		GatewayName: params.GatewayName,
-		BackendName: params.BackendName,
+	gatewayFilter, err := db.GatewayFilter(params.GatewayName)
+	if err != nil {
+		return types.Page[types.Resource[gatewayv1alpha1.ModelRouteSpec]]{}, err
+	}
+
+	backendFilter, err := db.RuleBackendFilter(params.BackendName)
+	if err != nil {
+		return types.Page[types.Resource[gatewayv1alpha1.ModelRouteSpec]]{}, err
+	}
+
+	displayName := db.LikePattern(params.DisplayName)
+	limit, offset := db.PageBounds(params.PageSize, params.PageNum)
+
+	var total int64
+	var rows []dbgen.ModelRoute
+	err = db.ReadOnlyTx(ctx, r.pool, func(q *dbgen.Queries) error {
+		var err error
+		total, err = q.CountModelRoutes(ctx, dbgen.CountModelRoutesParams{
+			Namespace:     params.Namespace,
+			DisplayName:   displayName,
+			GatewayFilter: gatewayFilter,
+			BackendFilter: backendFilter,
+		})
+		if err != nil {
+			return err
+		}
+
+		rows, err = q.ListModelRoutes(ctx, dbgen.ListModelRoutesParams{
+			Namespace:     params.Namespace,
+			DisplayName:   displayName,
+			GatewayFilter: gatewayFilter,
+			BackendFilter: backendFilter,
+			PageLimit:     limit,
+			PageOffset:    offset,
+		})
+
+		return err
 	})
 	if err != nil {
 		return types.Page[types.Resource[gatewayv1alpha1.ModelRouteSpec]]{}, err
 	}
 
-	items := make([]types.Resource[gatewayv1alpha1.ModelRouteSpec], len(result.Items))
-	for i, row := range result.Items {
-		items[i] = modelRouteFromMySQL(row)
+	items := make([]types.Resource[gatewayv1alpha1.ModelRouteSpec], len(rows))
+	for i, row := range rows {
+		items[i] = modelRouteFromDB(row)
 	}
 
-	return types.Page[types.Resource[gatewayv1alpha1.ModelRouteSpec]]{Items: items, TotalCount: result.TotalCount}, nil
+	return types.Page[types.Resource[gatewayv1alpha1.ModelRouteSpec]]{Items: items, TotalCount: total}, nil
 }
 
 // Update 核对当前版本并在 API Server 完整替换 ModelRoute Spec。
@@ -97,7 +134,7 @@ func (r *ModelRoute) Delete(ctx context.Context, namespace, name string) error {
 	return translateK8sError(r.client.ModelRoutes(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
 }
 
-func modelRouteFromMySQL(route projection.ModelRoute) types.Resource[gatewayv1alpha1.ModelRouteSpec] {
+func modelRouteFromDB(route dbgen.ModelRoute) types.Resource[gatewayv1alpha1.ModelRouteSpec] {
 	result := types.Resource[gatewayv1alpha1.ModelRouteSpec]{
 		Namespace:  route.Namespace,
 		Name:       route.Name,

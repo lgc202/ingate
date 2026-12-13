@@ -215,7 +215,7 @@ export declare const GetMCPRouteRequestSchema: GenMessage<
  */
 export declare type GetMCPRouteReply = Message<'admin.v1.GetMCPRouteReply'> & {
   /**
-   * route 是 MySQL 查询模型中最近同步的路由。
+   * route 是 PostgreSQL 查询模型中最近同步的路由。
    *
    * @generated from field: admin.v1.MCPRoute route = 1;
    */
@@ -229,7 +229,7 @@ export declare type GetMCPRouteReply = Message<'admin.v1.GetMCPRouteReply'> & {
  */
 export declare type GetMCPRouteReplyJson = {
   /**
-   * route 是 MySQL 查询模型中最近同步的路由。
+   * route 是 PostgreSQL 查询模型中最近同步的路由。
    *
    * @generated from field: admin.v1.MCPRoute route = 1;
    */
@@ -359,7 +359,7 @@ export declare const ListMCPRoutesRequestSchema: GenMessage<
  */
 export declare type ListMCPRoutesReply = Message<'admin.v1.ListMCPRoutesReply'> & {
   /**
-   * routes 是 MySQL 查询模型中当前页的资源。
+   * routes 是 PostgreSQL 查询模型中当前页的资源。
    *
    * @generated from field: repeated admin.v1.MCPRoute routes = 1;
    */
@@ -380,7 +380,7 @@ export declare type ListMCPRoutesReply = Message<'admin.v1.ListMCPRoutesReply'> 
  */
 export declare type ListMCPRoutesReplyJson = {
   /**
-   * routes 是 MySQL 查询模型中当前页的资源。
+   * routes 是 PostgreSQL 查询模型中当前页的资源。
    *
    * @generated from field: repeated admin.v1.MCPRoute routes = 1;
    */

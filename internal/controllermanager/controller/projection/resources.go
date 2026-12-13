@@ -3,14 +3,15 @@ package projection
 import (
 	"k8s.io/utils/ptr"
 
-	"github.com/lgc202/ingate/internal/pkg/projection"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
+	"github.com/lgc202/ingate/internal/pkg/db/jsonb"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-func gatewayToMySQL(gateway *gatewayv1alpha1.Gateway) projection.Gateway {
-	listeners := make([]projection.GatewayListener, len(gateway.Spec.Listeners))
+func gatewayToProjection(gateway *gatewayv1alpha1.Gateway) dbgen.UpsertGatewayParams {
+	listeners := make([]jsonb.GatewayListener, len(gateway.Spec.Listeners))
 	for i, listener := range gateway.Spec.Listeners {
-		listeners[i] = projection.GatewayListener{
+		listeners[i] = jsonb.GatewayListener{
 			Name:     listener.Name,
 			Protocol: string(listener.Protocol),
 			Port:     uint16(listener.Port),
@@ -21,151 +22,138 @@ func gatewayToMySQL(gateway *gatewayv1alpha1.Gateway) projection.Gateway {
 		}
 	}
 
-	return projection.Gateway{
+	return dbgen.UpsertGatewayParams{
 		Namespace:   gateway.Namespace,
 		Name:        gateway.Name,
 		DisplayName: gateway.Spec.DisplayName,
+		Listeners:   listeners,
 		Version:     gateway.ResourceVersion,
 		CreatedAt:   gateway.CreationTimestamp.UTC(),
-		Listeners:   listeners,
 	}
 }
 
-func routeToMySQL(route *gatewayv1alpha1.HTTPRoute) projection.HTTPRoute {
+func routeToProjection(route *gatewayv1alpha1.HTTPRoute) dbgen.UpsertHTTPRouteParams {
 	// 投影使用本轮 Get 或 List 取得的对象副本。
 	gatewayv1alpha1.SetDefaultsHTTPRoute(route)
 
-	result := projection.HTTPRoute{
-		Namespace:   route.Namespace,
-		Name:        route.Name,
-		DisplayName: route.Spec.DisplayName,
-		Version:     route.ResourceVersion,
-		CreatedAt:   route.CreationTimestamp.UTC(),
-		RateLimit:   httpRouteRateLimitToMySQL(route.Spec.RateLimit),
-	}
-
+	parents := make([]jsonb.RouteParent, 0, len(route.Spec.ParentRefs))
 	for _, ref := range route.Spec.ParentRefs {
-		result.Parents = append(result.Parents, projection.RouteParent{Name: ref.Name, SectionName: ref.SectionName})
+		parents = append(parents, jsonb.RouteParent{Name: ref.Name, SectionName: ref.SectionName})
 	}
 
+	rules := make([]jsonb.HTTPRouteRule, 0, len(route.Spec.Rules))
 	for _, rule := range route.Spec.Rules {
-		target := projection.HTTPRouteRule{Name: rule.Name}
+		target := jsonb.HTTPRouteRule{Name: rule.Name}
 		for _, match := range rule.Matches {
-			target.Matches = append(target.Matches, projection.HTTPRouteMatch{
+			target.Matches = append(target.Matches, jsonb.HTTPRouteMatch{
 				PathType:  string(match.Path.Type),
 				PathValue: match.Path.Value,
 			})
 		}
 
 		for _, ref := range rule.BackendRefs {
-			target.BackendRefs = append(target.BackendRefs, projection.HTTPRouteBackendRef{Name: ref.Name})
+			target.BackendRefs = append(target.BackendRefs, jsonb.HTTPRouteBackendRef{Name: ref.Name})
 		}
 
-		result.Rules = append(result.Rules, target)
+		rules = append(rules, target)
 	}
 
-	return result
+	return dbgen.UpsertHTTPRouteParams{
+		Namespace:   route.Namespace,
+		Name:        route.Name,
+		DisplayName: route.Spec.DisplayName,
+		Parents:     parents,
+		Rules:       rules,
+		RateLimit:   httpRouteRateLimitToProjection(route.Spec.RateLimit),
+		Version:     route.ResourceVersion,
+		CreatedAt:   route.CreationTimestamp.UTC(),
+	}
 }
 
-func httpRouteRateLimitToMySQL(config *gatewayv1alpha1.RouteRateLimitConfig) *projection.HTTPRouteRateLimit {
+func httpRouteRateLimitToProjection(config *gatewayv1alpha1.RouteRateLimitConfig) *jsonb.HTTPRouteRateLimit {
 	if config == nil {
 		return nil
 	}
 
-	rules := make([]projection.HTTPRouteRateLimitRule, len(config.Rules))
+	rules := make([]jsonb.HTTPRouteRateLimitRule, len(config.Rules))
 	for i, rule := range config.Rules {
-		rules[i] = projection.HTTPRouteRateLimitRule{
+		rules[i] = jsonb.HTTPRouteRateLimitRule{
 			Name: rule.Name, Metric: string(rule.Metric), Window: string(rule.Window), Limit: rule.Limit,
 		}
 	}
 
-	return &projection.HTTPRouteRateLimit{FailureMode: string(config.FailureMode), Rules: rules}
+	return &jsonb.HTTPRouteRateLimit{FailureMode: string(config.FailureMode), Rules: rules}
 }
 
-func backendToMySQL(backend *gatewayv1alpha1.Backend) projection.Backend {
-	var tls *projection.BackendTLSSettings
+func backendToProjection(backend *gatewayv1alpha1.Backend) dbgen.UpsertBackendParams {
+	var tls *jsonb.BackendTLSSettings
 	if backend.Spec.TLS != nil {
-		tls = &projection.BackendTLSSettings{
+		tls = &jsonb.BackendTLSSettings{
 			SNI:                     backend.Spec.TLS.SNI,
 			WellKnownCACertificates: backend.Spec.TLS.WellKnownCACertificates,
 		}
 	}
 
-	endpoints := make([]projection.BackendEndpoint, len(backend.Spec.Endpoints))
+	endpoints := make([]jsonb.BackendEndpoint, len(backend.Spec.Endpoints))
 	for i, endpoint := range backend.Spec.Endpoints {
-		endpoints[i] = projection.BackendEndpoint{
+		endpoints[i] = jsonb.BackendEndpoint{
 			Address: endpoint.Address,
 			Port:    uint16(endpoint.Port),
 			Weight:  endpoint.Weight,
 		}
 	}
 
-	return projection.Backend{
+	return dbgen.UpsertBackendParams{
 		Namespace:   backend.Namespace,
 		Name:        backend.Name,
 		DisplayName: backend.Spec.DisplayName,
-		Version:     backend.ResourceVersion,
-		CreatedAt:   backend.CreationTimestamp.UTC(),
 		Endpoints:   endpoints,
 		TLS:         tls,
+		Version:     backend.ResourceVersion,
+		CreatedAt:   backend.CreationTimestamp.UTC(),
 	}
 }
 
-func aiBackendToMySQL(backend *gatewayv1alpha1.AIBackend) projection.AIBackend {
-	return projection.AIBackend{
+func aiBackendToProjection(backend *gatewayv1alpha1.AIBackend) dbgen.UpsertAIBackendParams {
+	return dbgen.UpsertAIBackendParams{
 		Namespace:      backend.Namespace,
 		Name:           backend.Name,
 		DisplayName:    backend.Spec.DisplayName,
 		BackendName:    backend.Spec.BackendRef.Name,
 		SchemaName:     string(backend.Spec.Schema.Name),
 		SchemaPrefix:   backend.Spec.Schema.Prefix,
-		SecurityPolicy: upstreamSecurityPolicyToMySQL(backend.Spec.SecurityPolicy),
+		SecurityPolicy: upstreamSecurityPolicyToProjection(backend.Spec.SecurityPolicy),
 		Version:        backend.ResourceVersion,
 		CreatedAt:      backend.CreationTimestamp.UTC(),
 	}
 }
 
-func mcpBackendToMySQL(backend *gatewayv1alpha1.MCPBackend) projection.MCPBackend {
-	return projection.MCPBackend{
+func mcpBackendToProjection(backend *gatewayv1alpha1.MCPBackend) dbgen.UpsertMCPBackendParams {
+	return dbgen.UpsertMCPBackendParams{
 		Namespace:      backend.Namespace,
 		Name:           backend.Name,
 		DisplayName:    backend.Spec.DisplayName,
 		BackendName:    backend.Spec.BackendRef.Name,
 		Path:           ptr.Deref(backend.Spec.Path, "/mcp"),
-		SecurityPolicy: upstreamSecurityPolicyToMySQL(backend.Spec.SecurityPolicy),
+		SecurityPolicy: upstreamSecurityPolicyToProjection(backend.Spec.SecurityPolicy),
 		Version:        backend.ResourceVersion,
 		CreatedAt:      backend.CreationTimestamp.UTC(),
 	}
 }
 
-func modelRouteToMySQL(route *gatewayv1alpha1.ModelRoute) projection.ModelRoute {
-	result := projection.ModelRoute{
-		Namespace:   route.Namespace,
-		Name:        route.Name,
-		DisplayName: route.Spec.DisplayName,
-		Version:     route.ResourceVersion,
-		CreatedAt:   route.CreationTimestamp.UTC(),
-	}
-	if authentication := route.Spec.Authentication; authentication != nil {
-		result.Authentication = &projection.ModelRouteAuthentication{Mode: string(authentication.Mode)}
-		for _, grant := range authentication.Grants {
-			result.Authentication.Grants = append(result.Authentication.Grants, projection.ModelRouteGrant{
-				ConsumerName: grant.ConsumerName,
-				Models:       grant.Models,
-			})
-		}
-	}
-
+func modelRouteToProjection(route *gatewayv1alpha1.ModelRoute) dbgen.UpsertModelRouteParams {
+	parents := make([]jsonb.RouteParent, 0, len(route.Spec.ParentRefs))
 	for _, ref := range route.Spec.ParentRefs {
-		result.Parents = append(result.Parents, projection.RouteParent{Name: ref.Name, SectionName: ref.SectionName})
+		parents = append(parents, jsonb.RouteParent{Name: ref.Name, SectionName: ref.SectionName})
 	}
 
+	rules := make([]jsonb.ModelRouteRule, 0, len(route.Spec.Rules))
 	for _, rule := range route.Spec.Rules {
-		target := projection.ModelRouteRule{Name: rule.Name}
+		target := jsonb.ModelRouteRule{Name: rule.Name}
 		for _, match := range rule.Matches {
-			condition := projection.ModelRouteMatch{}
+			condition := jsonb.ModelRouteMatch{}
 			for _, header := range match.Headers {
-				condition.Headers = append(condition.Headers, projection.ModelRouteHeaderMatch{
+				condition.Headers = append(condition.Headers, jsonb.ModelRouteHeaderMatch{
 					Name:  header.Name,
 					Type:  string(header.Type),
 					Value: header.Value,
@@ -176,48 +164,70 @@ func modelRouteToMySQL(route *gatewayv1alpha1.ModelRoute) projection.ModelRoute 
 		}
 
 		for _, ref := range rule.BackendRefs {
-			target.BackendRefs = append(target.BackendRefs, projection.ModelRouteBackendRef{
+			target.BackendRefs = append(target.BackendRefs, jsonb.ModelRouteBackendRef{
 				Name:              ref.Name,
 				ModelNameOverride: ref.ModelNameOverride,
 			})
 		}
 
-		result.Rules = append(result.Rules, target)
+		rules = append(rules, target)
+	}
+
+	result := dbgen.UpsertModelRouteParams{
+		Namespace:   route.Namespace,
+		Name:        route.Name,
+		DisplayName: route.Spec.DisplayName,
+		Parents:     parents,
+		Rules:       rules,
+		Version:     route.ResourceVersion,
+		CreatedAt:   route.CreationTimestamp.UTC(),
+	}
+	if authentication := route.Spec.Authentication; authentication != nil {
+		result.Authentication = &jsonb.ModelRouteAuthentication{Mode: string(authentication.Mode)}
+		for _, grant := range authentication.Grants {
+			result.Authentication.Grants = append(result.Authentication.Grants, jsonb.ModelRouteGrant{
+				ConsumerName: grant.ConsumerName,
+				Models:       grant.Models,
+			})
+		}
 	}
 
 	return result
 }
 
-// mcpRouteToMySQL 借用只在本次同步期间读取的工具列表。
-func mcpRouteToMySQL(route *gatewayv1alpha1.MCPRoute) projection.MCPRoute {
-	result := projection.MCPRoute{
-		Namespace:   route.Namespace,
-		Name:        route.Name,
-		DisplayName: route.Spec.DisplayName,
-		Path:        ptr.Deref(route.Spec.Path, "/mcp"),
-		Version:     route.ResourceVersion,
-		CreatedAt:   route.CreationTimestamp.UTC(),
-	}
-
+// mcpRouteToProjection 借用只在本次同步期间读取的工具列表。
+func mcpRouteToProjection(route *gatewayv1alpha1.MCPRoute) dbgen.UpsertMCPRouteParams {
+	parents := make([]jsonb.RouteParent, 0, len(route.Spec.ParentRefs))
 	for _, parent := range route.Spec.ParentRefs {
-		result.Parents = append(result.Parents, projection.RouteParent{
+		parents = append(parents, jsonb.RouteParent{
 			Name:        parent.Name,
 			SectionName: parent.SectionName,
 		})
 	}
 
+	backendRefs := make([]jsonb.MCPRouteBackendRef, 0, len(route.Spec.BackendRefs))
 	for _, ref := range route.Spec.BackendRefs {
-		result.BackendRefs = append(result.BackendRefs, projection.MCPRouteBackendRef{
+		backendRefs = append(backendRefs, jsonb.MCPRouteBackendRef{
 			Name:       ref.Name,
 			ToolPrefix: ref.ToolPrefix,
 			Tools:      ref.Tools,
 		})
 	}
 
+	result := dbgen.UpsertMCPRouteParams{
+		Namespace:   route.Namespace,
+		Name:        route.Name,
+		DisplayName: route.Spec.DisplayName,
+		Parents:     parents,
+		Path:        ptr.Deref(route.Spec.Path, "/mcp"),
+		BackendRefs: backendRefs,
+		Version:     route.ResourceVersion,
+		CreatedAt:   route.CreationTimestamp.UTC(),
+	}
 	if auth := route.Spec.Authentication; auth != nil {
-		result.Authentication = &projection.MCPRouteAuthentication{Mode: string(auth.Mode)}
+		result.Authentication = &jsonb.MCPRouteAuthentication{Mode: string(auth.Mode)}
 		for _, grant := range auth.Grants {
-			result.Authentication.Grants = append(result.Authentication.Grants, projection.MCPRouteGrant{
+			result.Authentication.Grants = append(result.Authentication.Grants, jsonb.MCPRouteGrant{
 				ConsumerName: grant.ConsumerName,
 				Tools:        grant.Tools,
 			})
@@ -227,14 +237,14 @@ func mcpRouteToMySQL(route *gatewayv1alpha1.MCPRoute) projection.MCPRoute {
 	return result
 }
 
-func upstreamSecurityPolicyToMySQL(policy *gatewayv1alpha1.UpstreamSecurityPolicy) *projection.UpstreamSecurityPolicy {
+func upstreamSecurityPolicyToProjection(policy *gatewayv1alpha1.UpstreamSecurityPolicy) *jsonb.UpstreamSecurityPolicy {
 	if policy == nil {
 		return nil
 	}
 
-	result := &projection.UpstreamSecurityPolicy{Type: string(policy.Type)}
+	result := &jsonb.UpstreamSecurityPolicy{Type: string(policy.Type)}
 	if auth := policy.APIKey; auth != nil {
-		result.APIKey = &projection.UpstreamAPIKeyAuth{
+		result.APIKey = &jsonb.UpstreamAPIKeyAuth{
 			SecretName: auth.SecretRef.Name,
 			Header:     auth.Header,
 		}

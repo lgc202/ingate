@@ -1,26 +1,22 @@
 # 仅用于本机开发。宿主端口限定回环；数据卷随 Compose 项目隔离。
 services:
-  mysql:
-    image: mysql:8.4.11
+  postgres:
+    image: postgres:17-bookworm
     pull_policy: missing
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run make dev-init first}
-      MYSQL_DATABASE: ingate
-      MYSQL_USER: ingate
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?run make dev-init first}
+      POSTGRES_DB: ingate
+      POSTGRES_USER: ingate
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make dev-init first}
     ports:
-      - "127.0.0.1:13306:3306"
+      - "127.0.0.1:15432:5432"
     volumes:
-      - mysql-data:/var/lib/mysql
+      - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      # mysqladmin ping 在 Access denied 时仍可能成功；实际执行 SQL 验证初始化已完成。
-      test:
-        - CMD-SHELL
-        - MYSQL_PWD=$$MYSQL_PASSWORD mysql --protocol=TCP -h 127.0.0.1 -u ingate -D ingate -Nse 'SELECT 1'
+      test: ["CMD-SHELL", "pg_isready -U ingate -d ingate"]
       interval: 3s
       timeout: 3s
-      retries: 40
-      start_period: 20s
+      retries: 30
+      start_period: 10s
 
   redis:
     image: redis:7.4.9-bookworm
@@ -239,7 +235,7 @@ services:
     stop_grace_period: 35s
 
 volumes:
-  mysql-data:
+  postgres-data:
   redis-data:
   etcd-data:
   ingate-run:

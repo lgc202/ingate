@@ -4,49 +4,49 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
+	"github.com/lgc202/ingate/internal/pkg/db"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
 )
 
-// Account 提供管理员账户的 MySQL 持久化与会话版本缓存一致性操作。
+const pgUniqueViolation = "23505"
+
+// Account 提供管理员账户的 PostgreSQL 持久化与会话版本缓存一致性操作。
 type Account struct {
-	db       *gorm.DB
+	pool     db.Pool
+	queries  *dbgen.Queries
 	sessions *Session
 }
 
-type accountRow struct {
-	ID             uint64    `gorm:"column:id;primaryKey;autoIncrement"`
-	Username       string    `gorm:"column:username"`
-	PasswordHash   string    `gorm:"column:password_hash"`
-	SessionVersion uint64    `gorm:"column:session_version"`
-	CreatedAt      time.Time `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt      time.Time `gorm:"column:updated_at;autoCreateTime;autoUpdateTime"`
-}
-
-func (accountRow) TableName() string {
-	return "accounts"
-}
-
 // NewAccounts 创建 Account 存储门面。
-func NewAccounts(db *gorm.DB, sessions *Session) *Account {
-	return &Account{db: db, sessions: sessions}
+func NewAccounts(pool db.Pool, sessions *Session) *Account {
+	return &Account{pool: pool, queries: dbgen.New(pool), sessions: sessions}
 }
 
 // Create 创建账户。
 func (a *Account) Create(ctx context.Context, account types.Account) error {
-	row := accountRow{
-		ID:             account.ID,
-		Username:       account.Username,
-		PasswordHash:   account.PasswordHash,
-		SessionVersion: account.SessionVersion,
+	var err error
+	if account.ID != 0 {
+		err = a.queries.CreateAccountWithID(ctx, dbgen.CreateAccountWithIDParams{
+			ID:             int64(account.ID),
+			Username:       account.Username,
+			PasswordHash:   account.PasswordHash,
+			SessionVersion: int64(account.SessionVersion),
+		})
+	} else {
+		err = a.queries.CreateAccount(ctx, dbgen.CreateAccountParams{
+			Username:       account.Username,
+			PasswordHash:   account.PasswordHash,
+			SessionVersion: int64(account.SessionVersion),
+		})
 	}
-	if err := a.db.WithContext(ctx).Create(&row).Error; err != nil {
-		if errors.Is(err, gorm.ErrDuplicatedKey) {
+
+	if err != nil {
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == pgUniqueViolation {
 			return fmt.Errorf("%w: %w", errno.ErrAlreadyExists, err)
 		}
 
@@ -58,22 +58,22 @@ func (a *Account) Create(ctx context.Context, account types.Account) error {
 
 // Get 按主键读取账户。
 func (a *Account) Get(ctx context.Context, id uint64) (types.Account, error) {
-	var row accountRow
-	if err := a.db.WithContext(ctx).First(&row, "id = ?", id).Error; err != nil {
-		return types.Account{}, accountReadError(err)
+	row, err := a.queries.GetAccount(ctx, int64(id))
+	if err != nil {
+		return types.Account{}, translateDBError(err)
 	}
 
-	return accountFromRow(row), nil
+	return accountFromDB(row), nil
 }
 
 // GetByUsername 按登录名读取账户。
 func (a *Account) GetByUsername(ctx context.Context, username string) (types.Account, error) {
-	var row accountRow
-	if err := a.db.WithContext(ctx).Where("username = ?", username).First(&row).Error; err != nil {
-		return types.Account{}, accountReadError(err)
+	row, err := a.queries.GetAccountByUsername(ctx, username)
+	if err != nil {
+		return types.Account{}, translateDBError(err)
 	}
 
-	return accountFromRow(row), nil
+	return accountFromDB(row), nil
 }
 
 // SessionVersion 从 Redis 读取当前版本，缓存缺失时锁定账户行再填充。
@@ -83,18 +83,15 @@ func (a *Account) SessionVersion(ctx context.Context, id uint64) (uint64, error)
 		return version, err
 	}
 
-	err = a.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var row accountRow
-		err := tx.Select("session_version").
-			Clauses(clause.Locking{Strength: "UPDATE"}).
-			Take(&row, "id = ?", id).Error
+	err = db.InTx(ctx, a.pool, func(q *dbgen.Queries) error {
+		locked, err := q.LockAccountSessionVersion(ctx, int64(id))
 		if err != nil {
-			return accountReadError(err)
+			return translateDBError(err)
 		}
 
-		version = row.SessionVersion
+		version = uint64(locked)
 
-		return a.sessions.setAccountVersion(ctx, id, row.SessionVersion)
+		return a.sessions.setAccountVersion(ctx, id, version)
 	})
 	if err != nil {
 		return 0, err
@@ -105,40 +102,31 @@ func (a *Account) SessionVersion(ctx context.Context, id uint64) (uint64, error)
 
 // UpdatePassword 原子更新密码哈希和会话版本并撤销缓存；并发修改时返回 errno.ErrConflict。
 func (a *Account) UpdatePassword(ctx context.Context, id uint64, oldHash, newHash string) error {
-	return a.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Model(&accountRow{}).
-			Where("id = ? AND password_hash = ?", id, oldHash).
-			Updates(map[string]any{
-				"password_hash":   newHash,
-				"session_version": gorm.Expr("session_version + 1"),
-			})
-		if result.Error != nil {
-			return result.Error
+	return db.InTx(ctx, a.pool, func(q *dbgen.Queries) error {
+		affected, err := q.UpdateAccountPassword(ctx, dbgen.UpdateAccountPasswordParams{
+			NewHash: newHash,
+			ID:      int64(id),
+			OldHash: oldHash,
+		})
+		if err != nil {
+			return err
 		}
 
-		if result.RowsAffected != 1 {
+		if affected != 1 {
 			return errno.ErrConflict
 		}
 
-		// 提交前撤销缓存。并发填充需先获取同一个 MySQL 行锁，
+		// 提交前撤销缓存。并发填充需先获取同一个 PostgreSQL 行锁，
 		// 因此不会在撤销后重新写入旧版本。Redis 失败时回滚改密。
 		return a.sessions.deleteAccountVersion(ctx, id)
 	})
 }
 
-func accountReadError(err error) error {
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return fmt.Errorf("%w: %w", errno.ErrNotFound, err)
-	}
-
-	return err
-}
-
-func accountFromRow(row accountRow) types.Account {
+func accountFromDB(row dbgen.Account) types.Account {
 	return types.Account{
-		ID:             row.ID,
+		ID:             uint64(row.ID),
 		Username:       row.Username,
 		PasswordHash:   row.PasswordHash,
-		SessionVersion: row.SessionVersion,
+		SessionVersion: uint64(row.SessionVersion),
 	}
 }

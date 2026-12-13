@@ -9,7 +9,7 @@ trap 'rm -rf "$test_dir"' EXIT
 source "$source_dir/scripts/dev/discovery.sh"
 config_dir="$test_dir/config with spaces"
 mkdir "$config_dir"
-printf 'mysql:\n  dsn: test-only\n' > "$config_dir/controller-manager.yaml"
+printf 'postgres:\n  dsn: test-only\n' > "$config_dir/controller-manager.yaml"
 
 init_discovery "$config_dir"
 for role in controller envoy ai-proxy; do
@@ -44,7 +44,7 @@ echo 'PASS: repeated initialization preserves certificates and configuration'
 
 concurrent_dir="$test_dir/concurrent"
 mkdir "$concurrent_dir" "$concurrent_dir/.discovery-init.lock"
-printf 'mysql:\n  dsn: test-only\n' > "$concurrent_dir/controller-manager.yaml"
+printf 'postgres:\n  dsn: test-only\n' > "$concurrent_dir/controller-manager.yaml"
 init_discovery "$concurrent_dir" 2>"$test_dir/first-init.log" &
 first_init=$!
 init_discovery "$concurrent_dir" 2>"$test_dir/second-init.log" &
@@ -60,7 +60,7 @@ echo 'PASS: concurrent initialization publishes a single complete certificate se
 
 failure_dir="$test_dir/failure"
 mkdir "$failure_dir"
-printf 'mysql:\n  dsn: unchanged\n' > "$failure_dir/controller-manager.yaml"
+printf 'postgres:\n  dsn: unchanged\n' > "$failure_dir/controller-manager.yaml"
 # 在新 Bash 中注入失败，确保 set -e 仍按正式调用路径执行。
 if bash -c 'source "$1"; openssl() { echo "injected OpenSSL failure" >&2; return 1; }; init_discovery "$2"' \
     _ "$source_dir/scripts/dev/discovery.sh" "$failure_dir" 2>"$test_dir/openssl-error.log"; then
@@ -70,5 +70,5 @@ fi
 grep -Fxq 'injected OpenSSL failure' "$test_dir/openssl-error.log"
 [[ ! -e "$failure_dir/discovery" ]]
 [[ $(find "$failure_dir" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ') == 1 ]]
-[[ $(cat "$failure_dir/controller-manager.yaml") == $'mysql:\n  dsn: unchanged' ]]
+[[ $(cat "$failure_dir/controller-manager.yaml") == $'postgres:\n  dsn: unchanged' ]]
 echo 'PASS: generation failure preserves configuration and cleans staging files'

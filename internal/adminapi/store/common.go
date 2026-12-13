@@ -4,12 +4,13 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection"
+	"github.com/lgc202/ingate/internal/pkg/db/jsonb"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -40,24 +41,15 @@ func translateK8sError(err error) error {
 	}
 }
 
-func translateProjectedError(err error) error {
-	if errors.Is(err, projection.ErrNotFound) {
+func translateDBError(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("%w: %w", errno.ErrNotFound, err)
 	}
 
 	return err
 }
 
-func toMySQLListParams(params types.ListParams) projection.ResourceListParams {
-	return projection.ResourceListParams{
-		Namespace:   params.Namespace,
-		PageSize:    params.PageSize,
-		PageNum:     params.PageNum,
-		DisplayName: params.DisplayName,
-	}
-}
-
-func upstreamSecurityPolicyFromMySQL(policy *projection.UpstreamSecurityPolicy) *gatewayv1alpha1.UpstreamSecurityPolicy {
+func upstreamSecurityPolicyFromDB(policy *jsonb.UpstreamSecurityPolicy) *gatewayv1alpha1.UpstreamSecurityPolicy {
 	if policy == nil {
 		return nil
 	}

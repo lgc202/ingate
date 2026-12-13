@@ -8,20 +8,27 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection"
+	"github.com/lgc202/ingate/internal/pkg/db"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
 
 // MCPBackend 负责 MCPBackend 资源的读写、权威状态观察与实时探测读取。
 type MCPBackend struct {
-	client    gatewayclient.MCPBackendsGetter
-	projected *projection.Store
+	client  gatewayclient.MCPBackendsGetter
+	pool    db.Pool
+	queries *dbgen.Queries
 }
 
 // NewMCPBackends 创建 MCPBackend 存储门面。
-func NewMCPBackends(client gatewayclient.MCPBackendsGetter, projected *projection.Store) *MCPBackend {
-	return &MCPBackend{client: client, projected: projected}
+func NewMCPBackends(client gatewayclient.MCPBackendsGetter, pool db.Pool) *MCPBackend {
+	var queries *dbgen.Queries
+	if pool != nil {
+		queries = dbgen.New(pool)
+	}
+
+	return &MCPBackend{client: client, pool: pool, queries: queries}
 }
 
 // Create 在 API Server 创建 MCPBackend 并返回服务端保存后的状态。
@@ -39,29 +46,52 @@ func (b *MCPBackend) Create(ctx context.Context, namespace, name string, spec ga
 	return resourceFromObject(created, *created.Spec.DeepCopy()), nil
 }
 
-// Get 从 MySQL 查询模型读取单个 MCPBackend。
+// Get 从 PostgreSQL 查询模型读取单个 MCPBackend。
 func (b *MCPBackend) Get(ctx context.Context, namespace, name string) (types.Resource[gatewayv1alpha1.MCPBackendSpec], error) {
-	row, err := b.projected.GetMCPBackend(ctx, namespace, name)
+	row, err := b.queries.GetMCPBackend(ctx, dbgen.GetMCPBackendParams{Namespace: namespace, Name: name})
 	if err != nil {
-		return types.Resource[gatewayv1alpha1.MCPBackendSpec]{}, translateProjectedError(err)
+		return types.Resource[gatewayv1alpha1.MCPBackendSpec]{}, translateDBError(err)
 	}
 
-	return mcpBackendFromMySQL(row), nil
+	return mcpBackendFromDB(row), nil
 }
 
-// List 从 MySQL 查询模型分页列出 MCPBackend。
+// List 从 PostgreSQL 查询模型分页列出 MCPBackend。
 func (b *MCPBackend) List(ctx context.Context, params types.ListParams) (types.Page[types.Resource[gatewayv1alpha1.MCPBackendSpec]], error) {
-	result, err := b.projected.ListMCPBackends(ctx, toMySQLListParams(params))
+	displayName := db.LikePattern(params.DisplayName)
+	limit, offset := db.PageBounds(params.PageSize, params.PageNum)
+
+	var total int64
+	var rows []dbgen.MCPBackend
+	err := db.ReadOnlyTx(ctx, b.pool, func(q *dbgen.Queries) error {
+		var err error
+		total, err = q.CountMCPBackends(ctx, dbgen.CountMCPBackendsParams{
+			Namespace:   params.Namespace,
+			DisplayName: displayName,
+		})
+		if err != nil {
+			return err
+		}
+
+		rows, err = q.ListMCPBackends(ctx, dbgen.ListMCPBackendsParams{
+			Namespace:   params.Namespace,
+			DisplayName: displayName,
+			PageLimit:   limit,
+			PageOffset:  offset,
+		})
+
+		return err
+	})
 	if err != nil {
 		return types.Page[types.Resource[gatewayv1alpha1.MCPBackendSpec]]{}, err
 	}
 
-	items := make([]types.Resource[gatewayv1alpha1.MCPBackendSpec], len(result.Items))
-	for i, row := range result.Items {
-		items[i] = mcpBackendFromMySQL(row)
+	items := make([]types.Resource[gatewayv1alpha1.MCPBackendSpec], len(rows))
+	for i, row := range rows {
+		items[i] = mcpBackendFromDB(row)
 	}
 
-	return types.Page[types.Resource[gatewayv1alpha1.MCPBackendSpec]]{Items: items, TotalCount: result.TotalCount}, nil
+	return types.Page[types.Resource[gatewayv1alpha1.MCPBackendSpec]]{Items: items, TotalCount: total}, nil
 }
 
 // Update 核对当前版本并在 API Server 完整替换 MCPBackend Spec。
@@ -130,7 +160,7 @@ func (b *MCPBackend) ListObservations(ctx context.Context, namespace string) (ma
 	return result, nil
 }
 
-func mcpBackendFromMySQL(backend projection.MCPBackend) types.Resource[gatewayv1alpha1.MCPBackendSpec] {
+func mcpBackendFromDB(backend dbgen.MCPBackend) types.Resource[gatewayv1alpha1.MCPBackendSpec] {
 	return types.Resource[gatewayv1alpha1.MCPBackendSpec]{
 		Namespace:  backend.Namespace,
 		Name:       backend.Name,
@@ -140,7 +170,7 @@ func mcpBackendFromMySQL(backend projection.MCPBackend) types.Resource[gatewayv1
 			DisplayName:    backend.DisplayName,
 			BackendRef:     gatewayv1alpha1.BackendReference{Name: backend.BackendName},
 			Path:           ptr.To(backend.Path),
-			SecurityPolicy: upstreamSecurityPolicyFromMySQL(backend.SecurityPolicy),
+			SecurityPolicy: upstreamSecurityPolicyFromDB(backend.SecurityPolicy),
 		},
 	}
 }

@@ -87,7 +87,7 @@ message GetHTTPRouteRequest {
 
 // GetHTTPRouteReply 表示读取到的路由。
 message GetHTTPRouteReply {
-  // route 是 MySQL 查询模型中最近同步的路由。
+  // route 是 PostgreSQL 查询模型中最近同步的路由。
   HTTPRoute route = 1;
 }
 
@@ -113,7 +113,7 @@ message ListHTTPRoutesRequest {
 
 // ListHTTPRoutesReply 表示一页路由。
 message ListHTTPRoutesReply {
-  // routes 是 MySQL 查询模型中当前页的资源。
+  // routes 是 PostgreSQL 查询模型中当前页的资源。
   repeated HTTPRoute routes = 1;
   // total_count 是查询模型中的资源总数。
   int64 total_count = 2;

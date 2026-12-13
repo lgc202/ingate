@@ -26,8 +26,8 @@ const (
 // Bootstrap 保存 Controller Manager 的组件配置。
 type Bootstrap struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// mysql 配置资源查询模型使用的 MySQL。
-	Mysql *conf.MySQL `protobuf:"bytes,1,opt,name=mysql,proto3" json:"mysql,omitempty"`
+	// postgres 配置资源查询模型使用的 PostgreSQL。
+	Postgres *conf.Postgres `protobuf:"bytes,1,opt,name=postgres,proto3" json:"postgres,omitempty"`
 	// discovery_security 配置 ADS 的 mTLS 与证书身份授权；省略时为无敏感资源的开发通道。
 	DiscoverySecurity *DiscoverySecurity `protobuf:"bytes,2,opt,name=discovery_security,json=discoverySecurity,proto3" json:"discovery_security,omitempty"`
 	unknownFields     protoimpl.UnknownFields
@@ -64,9 +64,9 @@ func (*Bootstrap) Descriptor() ([]byte, []int) {
 	return file_controllermanager_conf_conf_proto_rawDescGZIP(), []int{0}
 }
 
-func (x *Bootstrap) GetMysql() *conf.MySQL {
+func (x *Bootstrap) GetPostgres() *conf.Postgres {
 	if x != nil {
-		return x.Mysql
+		return x.Postgres
 	}
 	return nil
 }
@@ -152,9 +152,9 @@ var File_controllermanager_conf_conf_proto protoreflect.FileDescriptor
 
 const file_controllermanager_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"!controllermanager/conf/conf.proto\x12\x16controllermanager.conf\x1a\x1bbuf/validate/validate.proto\x1a\x13pkg/conf/conf.proto\"\x94\x01\n" +
-	"\tBootstrap\x12-\n" +
-	"\x05mysql\x18\x01 \x01(\v2\x0f.pkg.conf.MySQLB\x06\xbaH\x03\xc8\x01\x01R\x05mysql\x12X\n" +
+	"!controllermanager/conf/conf.proto\x12\x16controllermanager.conf\x1a\x1bbuf/validate/validate.proto\x1a\x13pkg/conf/conf.proto\"\x9d\x01\n" +
+	"\tBootstrap\x126\n" +
+	"\bpostgres\x18\x01 \x01(\v2\x12.pkg.conf.PostgresB\x06\xbaH\x03\xc8\x01\x01R\bpostgres\x12X\n" +
 	"\x12discovery_security\x18\x02 \x01(\v2).controllermanager.conf.DiscoverySecurityR\x11discoverySecurity\"\xed\x03\n" +
 	"\x11DiscoverySecurity\x122\n" +
 	"\x10certificate_file\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x0fcertificateFile\x121\n" +
@@ -183,10 +183,10 @@ var file_controllermanager_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),         // 0: controllermanager.conf.Bootstrap
 	(*DiscoverySecurity)(nil), // 1: controllermanager.conf.DiscoverySecurity
 	nil,                       // 2: controllermanager.conf.DiscoverySecurity.ClientsEntry
-	(*conf.MySQL)(nil),        // 3: pkg.conf.MySQL
+	(*conf.Postgres)(nil),     // 3: pkg.conf.Postgres
 }
 var file_controllermanager_conf_conf_proto_depIdxs = []int32{
-	3, // 0: controllermanager.conf.Bootstrap.mysql:type_name -> pkg.conf.MySQL
+	3, // 0: controllermanager.conf.Bootstrap.postgres:type_name -> pkg.conf.Postgres
 	1, // 1: controllermanager.conf.Bootstrap.discovery_security:type_name -> controllermanager.conf.DiscoverySecurity
 	2, // 2: controllermanager.conf.DiscoverySecurity.clients:type_name -> controllermanager.conf.DiscoverySecurity.ClientsEntry
 	3, // [3:3] is the sub-list for method output_type

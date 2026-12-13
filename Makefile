@@ -9,7 +9,7 @@ include scripts/make-rules/dev.mk
 
 .PHONY: generate lint verify web-verify dev-script-test
 
-generate: $(GENERATE_TARGETS) ## 重新生成 protobuf 与 Kubernetes API 代码
+generate: $(GENERATE_TARGETS) ## 重新生成 protobuf、sqlc 与 Kubernetes API 代码
 
 lint: go-lint $(LINT_TARGETS) ## 执行 Go 与 protobuf 静态检查
 

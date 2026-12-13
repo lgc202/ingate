@@ -2,12 +2,12 @@
 //
 // 启动与请求链路：
 //
-//	Run() [app.go] -> loadConfig() -> Open API Server / MySQL / Redis / (ClickHouse)
+//	Run() [app.go] -> loadConfig() -> Open API Server / PostgreSQL / Redis / (ClickHouse)
 //	  └─ store.NewSet() -> service.NewSet() -> Bootstrap admin -> server.New() [HTTP + gRPC]
 //	       └─ server [Logging / SanitizeErrors / Recovery / Auth / Validate / Codec / Browser]
 //	            └─ handler [Protobuf HTTP/gRPC adapters]
 //	                 └─ service [CRUD / Account / Credential / ConsumerKey / Upstream / AccessLog]
-//	                      ├─ store [API Server / MySQL / Redis / ClickHouse]
+//	                      ├─ store [API Server / PostgreSQL / Redis / ClickHouse]
 //	                      └─ discovery [Outbound OpenAI / MCP discovery]
 package adminapi
 
@@ -26,9 +26,9 @@ import (
 	"github.com/lgc202/ingate/internal/adminapi/store"
 	accesslogstore "github.com/lgc202/ingate/internal/pkg/accesslog/store"
 	"github.com/lgc202/ingate/internal/pkg/clickhouse"
+	"github.com/lgc202/ingate/internal/pkg/db"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
-	mysqlclient "github.com/lgc202/ingate/internal/pkg/mysql"
-	"github.com/lgc202/ingate/internal/pkg/projection"
+	"github.com/lgc202/ingate/internal/pkg/postgres"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
 	"github.com/lgc202/ingate/internal/pkg/version"
 )
@@ -64,27 +64,18 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		return fmt.Errorf("create API server store: %w", err)
 	}
 
-	db, err := mysqlclient.Open(config.GetMysql())
+	pool, err := postgres.Open(ctx, config.GetPostgres())
 	if err != nil {
-		return fmt.Errorf("open MySQL store: %w", err)
+		return fmt.Errorf("open PostgreSQL store: %w", err)
 	}
 
-	sqlDB, err := db.DB()
-	if err != nil {
-		return fmt.Errorf("get MySQL connection pool: %w", err)
-	}
-
-	defer func() {
-		if err := sqlDB.Close(); err != nil {
-			runErr = errors.Join(runErr, fmt.Errorf("close MySQL store: %w", err))
-		}
-	}()
+	defer pool.Close()
 
 	// 初始化不访问数据库；启动前可用性由组件以独立期限确认。
-	mysqlPingCtx, cancelMySQLPing := context.WithTimeout(ctx, config.GetMysql().GetPingTimeout().AsDuration())
-	defer cancelMySQLPing()
-	if err := sqlDB.PingContext(mysqlPingCtx); err != nil {
-		return fmt.Errorf("verify MySQL connection: %w", err)
+	pgPingCtx, cancelPGPing := context.WithTimeout(ctx, config.GetPostgres().GetPingTimeout().AsDuration())
+	defer cancelPGPing()
+	if err := pool.Ping(pgPingCtx); err != nil {
+		return fmt.Errorf("verify PostgreSQL connection: %w", err)
 	}
 
 	redisClient, err := redisclient.New(config.GetRedis())
@@ -123,8 +114,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		Gateway:    apiServer.Gateway(),
 		Core:       apiServer.Core(),
 		Metadata:   apiServer.Metadata(),
-		DB:         db,
-		Projected:  projection.New(db),
+		DB:         db.Pool(pool),
 		Redis:      redisClient,
 		AccessLogs: accessLogReader,
 	})

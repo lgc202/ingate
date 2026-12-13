@@ -200,7 +200,7 @@ export declare const GetModelRouteRequestSchema: GenMessage<
  */
 export declare type GetModelRouteReply = Message<'admin.v1.GetModelRouteReply'> & {
   /**
-   * route 是 MySQL 查询模型中最近同步的路由。
+   * route 是 PostgreSQL 查询模型中最近同步的路由。
    *
    * @generated from field: admin.v1.ModelRoute route = 1;
    */
@@ -214,7 +214,7 @@ export declare type GetModelRouteReply = Message<'admin.v1.GetModelRouteReply'> 
  */
 export declare type GetModelRouteReplyJson = {
   /**
-   * route 是 MySQL 查询模型中最近同步的路由。
+   * route 是 PostgreSQL 查询模型中最近同步的路由。
    *
    * @generated from field: admin.v1.ModelRoute route = 1;
    */
@@ -344,7 +344,7 @@ export declare const ListModelRoutesRequestSchema: GenMessage<
  */
 export declare type ListModelRoutesReply = Message<'admin.v1.ListModelRoutesReply'> & {
   /**
-   * routes 是 MySQL 查询模型中当前页的资源。
+   * routes 是 PostgreSQL 查询模型中当前页的资源。
    *
    * @generated from field: repeated admin.v1.ModelRoute routes = 1;
    */
@@ -365,7 +365,7 @@ export declare type ListModelRoutesReply = Message<'admin.v1.ListModelRoutesRepl
  */
 export declare type ListModelRoutesReplyJson = {
   /**
-   * routes 是 MySQL 查询模型中当前页的资源。
+   * routes 是 PostgreSQL 查询模型中当前页的资源。
    *
    * @generated from field: repeated admin.v1.ModelRoute routes = 1;
    */

@@ -30,7 +30,7 @@ dev-init: ## 生成本地开发证书、kubeconfig 和连接配置，不启动�
 dev-discovery-init: ## 为已有 .dev 补齐 ADS mTLS 开发证书与 Controller 配置
 	bash scripts/dev.sh discovery-init
 
-dev-deps-up: ## 启动开发用 MySQL、Redis、etcd，等待健康检查通过
+dev-deps-up: ## 启动开发用 PostgreSQL、Redis、etcd，等待健康检查通过
 	bash scripts/dev.sh deps-up
 
 dev-deps-down: ## 停止本检出目录的开发依赖，保留数据卷

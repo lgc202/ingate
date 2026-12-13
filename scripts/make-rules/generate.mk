@@ -1,12 +1,18 @@
 BUF_VERSION := v1.73.0
 BUF = $(GO) run github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION)
-GENERATE_TARGETS += generate-proto generate-kubernetes
+SQLC_VERSION := v1.31.1
+SQLC = $(GO) run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
+GENERATE_TARGETS += generate-proto generate-sqlc generate-kubernetes
 LINT_TARGETS += proto-lint
 
-.PHONY: generate-proto generate-kubernetes generate-console-proto proto-lint
+.PHONY: generate-proto generate-sqlc generate-kubernetes generate-console-proto proto-lint
 
 generate-proto: generate-console-proto ## 重新生成 protobuf Go 和控制台类型
 	$(BUF) generate
+
+generate-sqlc: ## 重新生成 PostgreSQL sqlc 访问代码
+	rm -rf internal/pkg/db/gen
+	$(SQLC) generate
 
 generate-console-proto: ## 重新生成控制台 ProtoJSON 类型
 	$(BUF) generate --template buf.gen.console.yaml

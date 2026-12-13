@@ -36,9 +36,8 @@ init_config() {
     umask 077
     config_dir=$(mktemp -d "$repo_dir/.ingate-dev.XXXXXX")
     trap 'rm -rf "$config_dir"' EXIT
-    local mysql_password root_password clickhouse_setup_password clickhouse_reader_password clickhouse_writer_password
-    mysql_password=$(openssl rand -hex 24)
-    root_password=$(openssl rand -hex 24)
+    local postgres_password clickhouse_setup_password clickhouse_reader_password clickhouse_writer_password
+    postgres_password=$(openssl rand -hex 24)
     clickhouse_setup_password=$(openssl rand -hex 24)
     clickhouse_reader_password=$(openssl rand -hex 24)
     clickhouse_writer_password=$(openssl rand -hex 24)
@@ -105,8 +104,7 @@ contexts:
 current-context: ingate-dev
 EOF
     cat > "$config_dir/compose.env" <<EOF
-MYSQL_ROOT_PASSWORD=$root_password
-MYSQL_PASSWORD=$mysql_password
+POSTGRES_PASSWORD=$postgres_password
 CLICKHOUSE_SETUP_PASSWORD=$clickhouse_setup_password
 CLICKHOUSE_READER_PASSWORD=$clickhouse_reader_password
 CLICKHOUSE_WRITER_PASSWORD=$clickhouse_writer_password
@@ -117,10 +115,10 @@ server:
   grpc: {network: tcp, addr: '127.0.0.1:9000', timeout: 5s}
 api_server:
   kubeconfig: .dev/ingate.kubeconfig
-mysql:
-  dsn: 'ingate:$mysql_password@tcp(127.0.0.1:13306)/ingate'
-  max_open_connections: 20
-  max_idle_connections: 10
+postgres:
+  dsn: 'postgres://ingate:$postgres_password@127.0.0.1:15432/ingate?sslmode=disable'
+  max_connections: 20
+  min_connections: 2
   connection_max_lifetime: 1800s
   connection_max_idle_time: 300s
   ping_timeout: 3s
@@ -153,10 +151,10 @@ redis:
 dedup_ttl: 900s
 EOF
     cat > "$config_dir/controller-manager.yaml" <<EOF
-mysql:
-  dsn: 'ingate:$mysql_password@tcp(127.0.0.1:13306)/ingate'
-  max_open_connections: 20
-  max_idle_connections: 10
+postgres:
+  dsn: 'postgres://ingate:$postgres_password@127.0.0.1:15432/ingate?sslmode=disable'
+  max_connections: 20
+  min_connections: 2
   connection_max_lifetime: 1800s
   connection_max_idle_time: 300s
   ping_timeout: 3s

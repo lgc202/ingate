@@ -260,7 +260,7 @@ func (x *GetModelRouteRequest) GetNamespace() string {
 // GetModelRouteReply 表示读取到的路由。
 type GetModelRouteReply struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// route 是 MySQL 查询模型中最近同步的路由。
+	// route 是 PostgreSQL 查询模型中最近同步的路由。
 	Route         *ModelRoute `protobuf:"bytes,1,opt,name=route,proto3" json:"route,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -397,7 +397,7 @@ func (x *ListModelRoutesRequest) GetBackendName() string {
 // ListModelRoutesReply 表示一页路由。
 type ListModelRoutesReply struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// routes 是 MySQL 查询模型中当前页的资源。
+	// routes 是 PostgreSQL 查询模型中当前页的资源。
 	Routes []*ModelRoute `protobuf:"bytes,1,rep,name=routes,proto3" json:"routes,omitempty"`
 	// total_count 是查询模型中的资源总数。
 	TotalCount    int64 `protobuf:"varint,2,opt,name=total_count,json=totalCount,proto3" json:"total_count,omitempty"`

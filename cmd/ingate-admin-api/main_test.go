@@ -78,7 +78,7 @@ func TestCommandMigrateUsesConfiguration(t *testing.T) {
 	}
 
 	path := filepath.Join(t.TempDir(), "migration.yaml")
-	malformedDSN := strings.Replace(string(example), "ingate:change-me@tcp(127.0.0.1:3306)/ingate", "malformed-dsn", 1)
+	malformedDSN := strings.Replace(string(example), "postgres://ingate:change-me@127.0.0.1:5432/ingate?sslmode=disable", "://malformed-dsn", 1)
 	if malformedDSN == string(example) {
 		t.Fatal("could not replace the example DSN with an invalid value")
 	}

@@ -9,8 +9,8 @@ option go_package = "github.com/lgc202/ingate/internal/controllermanager/conf;co
 
 // Bootstrap 保存 Controller Manager 的组件配置。
 message Bootstrap {
-  // mysql 配置资源查询模型使用的 MySQL。
-  pkg.conf.MySQL mysql = 1 [(buf.validate.field).required = true];
+  // postgres 配置资源查询模型使用的 PostgreSQL。
+  pkg.conf.Postgres postgres = 1 [(buf.validate.field).required = true];
   // discovery_security 配置 ADS 的 mTLS 与证书身份授权；省略时为无敏感资源的开发通道。
   DiscoverySecurity discovery_security = 2;
 }

@@ -1,4 +1,4 @@
-// Package controllermanager 组装 Namespace 清理、共享数据面编译、MySQL 查询投影与 Delta ADS 服务。
+// Package controllermanager 组装 Namespace 清理、共享数据面编译、PostgreSQL 查询投影与 Delta ADS 服务。
 //
 // 启动与调谐链路：
 //
@@ -6,7 +6,7 @@
 //	  ├─ xds.NewPublisher + xds.NewServer   [dataplane/xds, dataplane/envoy] Delta ADS gRPC 服务
 //	  ├─ gatewaycontroller.New              [controller/gateway]             编译 Gateway/HTTP/AI/MCP 拓扑并发布 xDS
 //	  ├─ setupNamespaceController           [controller/namespace]           级联清理终结态 Namespace
-//	  └─ projection.SetupAll                [controller/projection]          7 类网关资源同步到 MySQL 查询表
+//	  └─ projection.SetupAll                [controller/projection]          7 类网关资源同步到 PostgreSQL 查询表
 package controllermanager
 
 import (
@@ -26,7 +26,7 @@ import (
 	projectioncontroller "github.com/lgc202/ingate/internal/controllermanager/controller/projection"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/envoy"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/xds"
-	"github.com/lgc202/ingate/internal/pkg/projection"
+	"github.com/lgc202/ingate/internal/pkg/db"
 )
 
 // Config 保存 Controller Manager 的 API 连接和运行选项。
@@ -46,7 +46,7 @@ type Config struct {
 }
 
 // New 创建并配置 Manager，但不启动 Controller 或网络监听。
-func (c *Config) New(store *projection.Store) (ctrl.Manager, error) {
+func (c *Config) New(pool db.Pool) (ctrl.Manager, error) {
 	if err := validateSockets(
 		c.AIIngressSocket, c.AIEgressSocket, c.AccessLogSocket, c.PolicyRLSSocket,
 	); err != nil {
@@ -86,7 +86,7 @@ func (c *Config) New(store *projection.Store) (ctrl.Manager, error) {
 		return nil, fmt.Errorf("setup Namespace controller: %w", err)
 	}
 
-	if err := projectioncontroller.SetupAll(manager, store); err != nil {
+	if err := projectioncontroller.SetupAll(manager, pool); err != nil {
 		return nil, err
 	}
 

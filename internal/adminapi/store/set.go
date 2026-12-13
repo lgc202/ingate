@@ -2,11 +2,10 @@ package store
 
 import (
 	goredis "github.com/redis/go-redis/v9"
-	"gorm.io/gorm"
 	coreclient "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/metadata"
 
-	"github.com/lgc202/ingate/internal/pkg/projection"
+	"github.com/lgc202/ingate/internal/pkg/db"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
 
@@ -33,8 +32,7 @@ type SetDeps struct {
 	Gateway    gatewayclient.GatewayV1alpha1Interface
 	Core       coreclient.CoreV1Interface
 	Metadata   metadata.Interface
-	DB         *gorm.DB
-	Projected  *projection.Store
+	DB         db.Pool
 	Redis      goredis.UniversalClient
 	AccessLogs AccessLogReader
 }
@@ -52,13 +50,13 @@ func NewSet(deps SetDeps) Set {
 	}
 
 	return Set{
-		Gateways:     NewGateways(deps.Gateway, deps.Projected),
-		Backends:     NewBackends(deps.Gateway, deps.Projected),
-		HTTPRoutes:   NewHTTPRoutes(deps.Gateway, deps.Projected),
-		AIBackends:   NewAIBackends(deps.Gateway, deps.Projected),
-		ModelRoutes:  NewModelRoutes(deps.Gateway, deps.Projected),
-		MCPBackends:  NewMCPBackends(deps.Gateway, deps.Projected),
-		MCPRoutes:    NewMCPRoutes(deps.Gateway, deps.Projected),
+		Gateways:     NewGateways(deps.Gateway, deps.DB),
+		Backends:     NewBackends(deps.Gateway, deps.DB),
+		HTTPRoutes:   NewHTTPRoutes(deps.Gateway, deps.DB),
+		AIBackends:   NewAIBackends(deps.Gateway, deps.DB),
+		ModelRoutes:  NewModelRoutes(deps.Gateway, deps.DB),
+		MCPBackends:  NewMCPBackends(deps.Gateway, deps.DB),
+		MCPRoutes:    NewMCPRoutes(deps.Gateway, deps.DB),
 		Consumers:    NewConsumers(deps.Gateway),
 		ConsumerKeys: NewConsumerKeys(deps.Gateway),
 		Credentials:  NewCredentials(deps.Core, deps.Metadata),

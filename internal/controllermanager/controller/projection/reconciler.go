@@ -1,4 +1,4 @@
-// Package projection 将 7 类网关声明式资源同步到面向产品查询的 MySQL 投影表。
+// Package projection 将 7 类网关声明式资源同步到面向产品查询的 PostgreSQL 投影表。
 // 启动时执行一次全量对账并清理过期记录，随后按 controller-runtime 事件增量同步。
 package projection
 
@@ -16,13 +16,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
-	"github.com/lgc202/ingate/internal/pkg/projection"
+	"github.com/lgc202/ingate/internal/pkg/db"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
 const initialSyncName = "_initial-sync"
 
-// Reconciler 同步单个声明式资源到 MySQL 查询表，并在启动时清理过期记录。
+// Reconciler 同步单个声明式资源到 PostgreSQL 查询表，并在启动时清理过期记录。
 type Reconciler[T client.Object, L client.ObjectList, M any] struct {
 	client   client.Client
 	name     string
@@ -34,20 +35,21 @@ type Reconciler[T client.Object, L client.ObjectList, M any] struct {
 	listKeys func(context.Context) ([]client.ObjectKey, error)
 }
 
-// SetupAll 向 Manager 注册全部 7 类网关资源的 MySQL 查询投影控制器。
-func SetupAll(manager ctrl.Manager, store *projection.Store) error {
+// SetupAll 向 Manager 注册全部 7 类网关资源的 PostgreSQL 查询投影控制器。
+func SetupAll(manager ctrl.Manager, pool db.Pool) error {
 	c := manager.GetClient()
+	q := dbgen.New(pool)
 	setups := []struct {
 		name  string
 		setup func(ctrl.Manager) error
 	}{
-		{name: "Gateway", setup: newGateway(c, store).setupWithManager},
-		{name: "HTTPRoute", setup: newHTTPRoute(c, store).setupWithManager},
-		{name: "Backend", setup: newBackend(c, store).setupWithManager},
-		{name: "AIBackend", setup: newAIBackend(c, store).setupWithManager},
-		{name: "ModelRoute", setup: newModelRoute(c, store).setupWithManager},
-		{name: "MCPBackend", setup: newMCPBackend(c, store).setupWithManager},
-		{name: "MCPRoute", setup: newMCPRoute(c, store).setupWithManager},
+		{name: "Gateway", setup: newGateway(c, q).setupWithManager},
+		{name: "HTTPRoute", setup: newHTTPRoute(c, q).setupWithManager},
+		{name: "Backend", setup: newBackend(c, q).setupWithManager},
+		{name: "AIBackend", setup: newAIBackend(c, q).setupWithManager},
+		{name: "ModelRoute", setup: newModelRoute(c, q).setupWithManager},
+		{name: "MCPBackend", setup: newMCPBackend(c, q).setupWithManager},
+		{name: "MCPRoute", setup: newMCPRoute(c, q).setupWithManager},
 	}
 	for _, item := range setups {
 		if err := item.setup(manager); err != nil {
@@ -156,52 +158,171 @@ func newReconciler[T client.Object, L client.ObjectList, M any](
 	}
 }
 
-func newGateway(apiClient client.Client, store *projection.Store) *Reconciler[*gatewayv1alpha1.Gateway, *gatewayv1alpha1.GatewayList, projection.Gateway] {
+func newGateway(apiClient client.Client, q *dbgen.Queries) *Reconciler[*gatewayv1alpha1.Gateway, *gatewayv1alpha1.GatewayList, dbgen.UpsertGatewayParams] {
 	return newReconciler(
 		apiClient, "gateway-projection", &gatewayv1alpha1.Gateway{}, &gatewayv1alpha1.GatewayList{},
-		gatewayToMySQL, store.UpsertGateway, store.DeleteGateway, store.ListGatewayKeys,
+		gatewayToProjection,
+		q.UpsertGateway,
+		func(ctx context.Context, namespace, name string) error {
+			return q.DeleteGateway(ctx, dbgen.DeleteGatewayParams{Namespace: namespace, Name: name})
+		},
+		func(ctx context.Context) ([]client.ObjectKey, error) {
+			rows, err := q.ListGatewayKeys(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			keys := make([]client.ObjectKey, len(rows))
+			for i, row := range rows {
+				keys[i] = client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
+			}
+
+			return keys, nil
+		},
 	)
 }
 
-func newHTTPRoute(apiClient client.Client, store *projection.Store) *Reconciler[*gatewayv1alpha1.HTTPRoute, *gatewayv1alpha1.HTTPRouteList, projection.HTTPRoute] {
+func newHTTPRoute(apiClient client.Client, q *dbgen.Queries) *Reconciler[*gatewayv1alpha1.HTTPRoute, *gatewayv1alpha1.HTTPRouteList, dbgen.UpsertHTTPRouteParams] {
 	return newReconciler(
 		apiClient, "httproute-projection", &gatewayv1alpha1.HTTPRoute{}, &gatewayv1alpha1.HTTPRouteList{},
-		routeToMySQL, store.UpsertHTTPRoute, store.DeleteHTTPRoute, store.ListHTTPRouteKeys,
+		routeToProjection,
+		q.UpsertHTTPRoute,
+		func(ctx context.Context, namespace, name string) error {
+			return q.DeleteHTTPRoute(ctx, dbgen.DeleteHTTPRouteParams{Namespace: namespace, Name: name})
+		},
+		func(ctx context.Context) ([]client.ObjectKey, error) {
+			rows, err := q.ListHTTPRouteKeys(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			keys := make([]client.ObjectKey, len(rows))
+			for i, row := range rows {
+				keys[i] = client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
+			}
+
+			return keys, nil
+		},
 	)
 }
 
-func newBackend(apiClient client.Client, store *projection.Store) *Reconciler[*gatewayv1alpha1.Backend, *gatewayv1alpha1.BackendList, projection.Backend] {
+func newBackend(apiClient client.Client, q *dbgen.Queries) *Reconciler[*gatewayv1alpha1.Backend, *gatewayv1alpha1.BackendList, dbgen.UpsertBackendParams] {
 	return newReconciler(
 		apiClient, "backend-projection", &gatewayv1alpha1.Backend{}, &gatewayv1alpha1.BackendList{},
-		backendToMySQL, store.UpsertBackend, store.DeleteBackend, store.ListBackendKeys,
+		backendToProjection,
+		q.UpsertBackend,
+		func(ctx context.Context, namespace, name string) error {
+			return q.DeleteBackend(ctx, dbgen.DeleteBackendParams{Namespace: namespace, Name: name})
+		},
+		func(ctx context.Context) ([]client.ObjectKey, error) {
+			rows, err := q.ListBackendKeys(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			keys := make([]client.ObjectKey, len(rows))
+			for i, row := range rows {
+				keys[i] = client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
+			}
+
+			return keys, nil
+		},
 	)
 }
 
-func newAIBackend(apiClient client.Client, store *projection.Store) *Reconciler[*gatewayv1alpha1.AIBackend, *gatewayv1alpha1.AIBackendList, projection.AIBackend] {
+func newAIBackend(apiClient client.Client, q *dbgen.Queries) *Reconciler[*gatewayv1alpha1.AIBackend, *gatewayv1alpha1.AIBackendList, dbgen.UpsertAIBackendParams] {
 	return newReconciler(
 		apiClient, "aibackend-projection", &gatewayv1alpha1.AIBackend{}, &gatewayv1alpha1.AIBackendList{},
-		aiBackendToMySQL, store.UpsertAIBackend, store.DeleteAIBackend, store.ListAIBackendKeys,
+		aiBackendToProjection,
+		q.UpsertAIBackend,
+		func(ctx context.Context, namespace, name string) error {
+			return q.DeleteAIBackend(ctx, dbgen.DeleteAIBackendParams{Namespace: namespace, Name: name})
+		},
+		func(ctx context.Context) ([]client.ObjectKey, error) {
+			rows, err := q.ListAIBackendKeys(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			keys := make([]client.ObjectKey, len(rows))
+			for i, row := range rows {
+				keys[i] = client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
+			}
+
+			return keys, nil
+		},
 	)
 }
 
-func newModelRoute(apiClient client.Client, store *projection.Store) *Reconciler[*gatewayv1alpha1.ModelRoute, *gatewayv1alpha1.ModelRouteList, projection.ModelRoute] {
+func newModelRoute(apiClient client.Client, q *dbgen.Queries) *Reconciler[*gatewayv1alpha1.ModelRoute, *gatewayv1alpha1.ModelRouteList, dbgen.UpsertModelRouteParams] {
 	return newReconciler(
 		apiClient, "modelroute-projection", &gatewayv1alpha1.ModelRoute{}, &gatewayv1alpha1.ModelRouteList{},
-		modelRouteToMySQL, store.UpsertModelRoute, store.DeleteModelRoute, store.ListModelRouteKeys,
+		modelRouteToProjection,
+		q.UpsertModelRoute,
+		func(ctx context.Context, namespace, name string) error {
+			return q.DeleteModelRoute(ctx, dbgen.DeleteModelRouteParams{Namespace: namespace, Name: name})
+		},
+		func(ctx context.Context) ([]client.ObjectKey, error) {
+			rows, err := q.ListModelRouteKeys(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			keys := make([]client.ObjectKey, len(rows))
+			for i, row := range rows {
+				keys[i] = client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
+			}
+
+			return keys, nil
+		},
 	)
 }
 
-func newMCPBackend(apiClient client.Client, store *projection.Store) *Reconciler[*gatewayv1alpha1.MCPBackend, *gatewayv1alpha1.MCPBackendList, projection.MCPBackend] {
+func newMCPBackend(apiClient client.Client, q *dbgen.Queries) *Reconciler[*gatewayv1alpha1.MCPBackend, *gatewayv1alpha1.MCPBackendList, dbgen.UpsertMCPBackendParams] {
 	return newReconciler(
 		apiClient, "mcpbackend-projection", &gatewayv1alpha1.MCPBackend{}, &gatewayv1alpha1.MCPBackendList{},
-		mcpBackendToMySQL, store.UpsertMCPBackend, store.DeleteMCPBackend, store.ListMCPBackendKeys,
+		mcpBackendToProjection,
+		q.UpsertMCPBackend,
+		func(ctx context.Context, namespace, name string) error {
+			return q.DeleteMCPBackend(ctx, dbgen.DeleteMCPBackendParams{Namespace: namespace, Name: name})
+		},
+		func(ctx context.Context) ([]client.ObjectKey, error) {
+			rows, err := q.ListMCPBackendKeys(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			keys := make([]client.ObjectKey, len(rows))
+			for i, row := range rows {
+				keys[i] = client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
+			}
+
+			return keys, nil
+		},
 	)
 }
 
-func newMCPRoute(apiClient client.Client, store *projection.Store) *Reconciler[*gatewayv1alpha1.MCPRoute, *gatewayv1alpha1.MCPRouteList, projection.MCPRoute] {
+func newMCPRoute(apiClient client.Client, q *dbgen.Queries) *Reconciler[*gatewayv1alpha1.MCPRoute, *gatewayv1alpha1.MCPRouteList, dbgen.UpsertMCPRouteParams] {
 	return newReconciler(
 		apiClient, "mcproute-projection", &gatewayv1alpha1.MCPRoute{}, &gatewayv1alpha1.MCPRouteList{},
-		mcpRouteToMySQL, store.UpsertMCPRoute, store.DeleteMCPRoute, store.ListMCPRouteKeys,
+		mcpRouteToProjection,
+		q.UpsertMCPRoute,
+		func(ctx context.Context, namespace, name string) error {
+			return q.DeleteMCPRoute(ctx, dbgen.DeleteMCPRouteParams{Namespace: namespace, Name: name})
+		},
+		func(ctx context.Context) ([]client.ObjectKey, error) {
+			rows, err := q.ListMCPRouteKeys(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			keys := make([]client.ObjectKey, len(rows))
+			for i, row := range rows {
+				keys[i] = client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
+			}
+
+			return keys, nil
+		},
 	)
 }
 

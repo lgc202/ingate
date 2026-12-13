@@ -20,20 +20,20 @@ func TestExampleConfig(t *testing.T) {
 		t.Fatalf("loadConfig(example) error = %v, want nil", err)
 	}
 
-	if config.GetMysql().GetDsn() == "" {
-		t.Error("loadConfig(example) MySQL DSN is empty")
+	if config.GetPostgres().GetDsn() == "" {
+		t.Error("loadConfig(example) PostgreSQL DSN is empty")
 	}
 
-	want := &pkgconf.MySQL{
-		Dsn:                   config.GetMysql().GetDsn(),
-		MaxOpenConnections:    20,
-		MaxIdleConnections:    10,
+	want := &pkgconf.Postgres{
+		Dsn:                   config.GetPostgres().GetDsn(),
+		MaxConnections:        20,
+		MinConnections:        2,
 		ConnectionMaxLifetime: durationpb.New(30 * time.Minute),
 		ConnectionMaxIdleTime: durationpb.New(5 * time.Minute),
 		PingTimeout:           durationpb.New(3 * time.Second),
 	}
-	if diff := cmp.Diff(want, config.GetMysql(), protocmp.Transform()); diff != "" {
-		t.Errorf("example MySQL config mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff(want, config.GetPostgres(), protocmp.Transform()); diff != "" {
+		t.Errorf("example PostgreSQL config mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -48,7 +48,7 @@ func TestLoadConfigRejectsInvalidPoolAndProbeSettings(t *testing.T) {
 		old  string
 		new  string
 	}{
-		{name: "idle exceeds open", old: "max_idle_connections: 10", new: "max_idle_connections: 21"},
+		{name: "min exceeds max", old: "min_connections: 2", new: "min_connections: 21"},
 		{name: "missing probe timeout", old: "  ping_timeout: 3s\n"},
 		{name: "nonpositive probe timeout", old: "ping_timeout: 3s", new: "ping_timeout: 0s"},
 	}
@@ -71,14 +71,14 @@ func TestLoadConfigRejectsInvalidPoolAndProbeSettings(t *testing.T) {
 	}
 }
 
-func TestLoadConfigRejectsMissingMySQL(t *testing.T) {
+func TestLoadConfigRejectsMissingPostgres(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "controller-manager.yaml")
 	if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
 
 	if _, err := loadConfig(path); err == nil {
-		t.Error("loadConfig(missing MySQL) error = nil, want validation error")
+		t.Error("loadConfig(missing PostgreSQL) error = nil, want validation error")
 	}
 }
 

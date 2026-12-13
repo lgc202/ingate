@@ -25,8 +25,8 @@ linters:
               desc: types 必须保持零内部依赖的纯数据结构与分页参数叶子包
             - pkg: "github.com/go-kratos/"
               desc: types 不得依赖传输框架
-            - pkg: "gorm.io/"
-              desc: types 不得依赖数据库框架
+            - pkg: "github.com/jackc/pgx/"
+              desc: types 不得依赖数据库驱动
             - pkg: "k8s.io/"
               desc: types 不得依赖 Kubernetes 客户端或类型
             - pkg: "github.com/redis/"
@@ -39,8 +39,8 @@ linters:
           deny:
             - pkg: "github.com/lgc202/ingate/internal/adminapi/"
               desc: errno 必须保持零内部依赖的统一错误叶子包
-            - pkg: "gorm.io/"
-              desc: errno 不得依赖数据库框架
+            - pkg: "github.com/jackc/pgx/"
+              desc: errno 不得依赖数据库驱动
             - pkg: "k8s.io/"
               desc: errno 不得依赖 Kubernetes 客户端或类型
             - pkg: "github.com/redis/"
@@ -57,17 +57,19 @@ linters:
               desc: 传输层只能通过 service 触发上游发现，不得直接依赖 discovery
             - pkg: "database/sql$"
               desc: 传输层不得直接访问存储驱动
-            - pkg: "gorm.io/gorm$"
+            - pkg: "github.com/jackc/pgx/"
               desc: 传输层不得直接访问存储驱动
             - pkg: "github.com/redis/go-redis/"
               desc: 传输层不得直接访问存储驱动
             - pkg: "github.com/ClickHouse/clickhouse-go/"
               desc: 传输层不得直接访问存储驱动
-            - pkg: "github.com/lgc202/ingate/internal/pkg/projection$"
+            - pkg: "github.com/lgc202/ingate/internal/pkg/db$"
+              desc: 传输层不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/internal/pkg/db/"
               desc: 传输层不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/internal/pkg/accesslog/store$"
               desc: 传输层不得直接访问存储实现
-            - pkg: "github.com/lgc202/ingate/internal/pkg/mysql$"
+            - pkg: "github.com/lgc202/ingate/internal/pkg/postgres$"
               desc: 传输层不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/internal/pkg/redis$"
               desc: 传输层不得直接访问存储实现
@@ -91,17 +93,19 @@ linters:
               desc: handler 只能通过 service 触发上游发现，不得直接依赖 discovery
             - pkg: "database/sql$"
               desc: handler 不得直接访问存储驱动
-            - pkg: "gorm.io/gorm$"
+            - pkg: "github.com/jackc/pgx/"
               desc: handler 不得直接访问存储驱动
             - pkg: "github.com/redis/go-redis/"
               desc: handler 不得直接访问存储驱动
             - pkg: "github.com/ClickHouse/clickhouse-go/"
               desc: handler 不得直接访问存储驱动
-            - pkg: "github.com/lgc202/ingate/internal/pkg/projection$"
+            - pkg: "github.com/lgc202/ingate/internal/pkg/db$"
+              desc: handler 不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/internal/pkg/db/"
               desc: handler 不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/internal/pkg/accesslog/store$"
               desc: handler 不得直接访问存储实现
-            - pkg: "github.com/lgc202/ingate/internal/pkg/mysql$"
+            - pkg: "github.com/lgc202/ingate/internal/pkg/postgres$"
               desc: handler 不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/internal/pkg/redis$"
               desc: handler 不得直接访问存储实现
@@ -127,17 +131,19 @@ linters:
               desc: 业务层不得依赖 Admin API Protobuf 传输对象
             - pkg: "database/sql$"
               desc: 业务层通过 store 门面访问存储
-            - pkg: "gorm.io/gorm$"
+            - pkg: "github.com/jackc/pgx/"
               desc: 业务层通过 store 门面访问存储
             - pkg: "github.com/redis/go-redis/"
               desc: 业务层通过 store 门面访问存储
             - pkg: "github.com/ClickHouse/clickhouse-go/"
               desc: 业务层通过 store 门面访问存储
-            - pkg: "github.com/lgc202/ingate/internal/pkg/projection$"
+            - pkg: "github.com/lgc202/ingate/internal/pkg/db$"
+              desc: 业务层通过 store 门面访问存储
+            - pkg: "github.com/lgc202/ingate/internal/pkg/db/"
               desc: 业务层通过 store 门面访问存储
             - pkg: "github.com/lgc202/ingate/internal/pkg/accesslog/store$"
               desc: 业务层通过 store 门面访问存储
-            - pkg: "github.com/lgc202/ingate/internal/pkg/mysql$"
+            - pkg: "github.com/lgc202/ingate/internal/pkg/postgres$"
               desc: 业务层通过 store 门面访问存储
             - pkg: "github.com/lgc202/ingate/internal/pkg/redis$"
               desc: 业务层通过 store 门面访问存储
@@ -157,7 +163,11 @@ linters:
               desc: discovery 必须保持无状态出站发现客户端，不得依赖业务或存储包
             - pkg: "database/sql$"
               desc: discovery 不得访问数据库
-            - pkg: "gorm.io/gorm$"
+            - pkg: "github.com/jackc/pgx/"
+              desc: discovery 不得访问数据库
+            - pkg: "github.com/lgc202/ingate/internal/pkg/db$"
+              desc: discovery 不得访问数据库
+            - pkg: "github.com/lgc202/ingate/internal/pkg/db/"
               desc: discovery 不得访问数据库
             - pkg: "github.com/lgc202/ingate/pkg/generated/clientset/"
               desc: discovery 不得访问 Kubernetes 客户端

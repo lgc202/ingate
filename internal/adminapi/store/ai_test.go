@@ -13,7 +13,8 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
+	"github.com/lgc202/ingate/internal/pkg/db/jsonb"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
 )
@@ -58,7 +59,7 @@ func TestModelRouteUpdatePreservesAPIConflictCause(t *testing.T) {
 	}
 }
 
-func TestMCPRouteUpdatePreservesAPIConflictAndDoesNotAliasMySQLTools(t *testing.T) {
+func TestMCPRouteUpdatePreservesAPIConflictAndDoesNotAliasProjectionTools(t *testing.T) {
 	seed := &gatewayv1alpha1.MCPRoute{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "tools", ResourceVersion: "7"},
 		Spec: gatewayv1alpha1.MCPRouteSpec{
@@ -87,13 +88,13 @@ func TestMCPRouteUpdatePreservesAPIConflictAndDoesNotAliasMySQLTools(t *testing.
 		t.Errorf("MCPRoute.Update(API race) returned partial result (-want +got):\n%s", diff)
 	}
 
-	projected := projection.MCPRoute{BackendRefs: []projection.MCPRouteBackendRef{
+	projected := dbgen.MCPRoute{BackendRefs: []jsonb.MCPRouteBackendRef{
 		{Name: "mcp-docs", ToolPrefix: "docs", Tools: []string{"get"}},
 		{Name: "mcp-search", ToolPrefix: "search", Tools: []string{"find"}},
 	}}
-	info := mcpRouteFromMySQL(projected)
+	info := mcpRouteFromDB(projected)
 	info.Spec.BackendRefs[1].Tools[0] = "other-tool"
 	if got := projected.BackendRefs[1].Tools[0]; got != "find" {
-		t.Errorf("MySQL projection tool after mutating MCPRoute = %q, want find", got)
+		t.Errorf("PostgreSQL projection tool after mutating MCPRoute = %q, want find", got)
 	}
 }

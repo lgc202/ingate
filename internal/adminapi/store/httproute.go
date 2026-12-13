@@ -7,20 +7,28 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection"
+	"github.com/lgc202/ingate/internal/pkg/db"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
+	"github.com/lgc202/ingate/internal/pkg/db/jsonb"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
 
-// HTTPRoute 负责 HTTPRoute 资源的写入（API Server）与投影读取（MySQL）。
+// HTTPRoute 负责 HTTPRoute 资源的写入（API Server）与投影读取（PostgreSQL）。
 type HTTPRoute struct {
-	client    gatewayclient.HTTPRoutesGetter
-	projected *projection.Store
+	client  gatewayclient.HTTPRoutesGetter
+	pool    db.Pool
+	queries *dbgen.Queries
 }
 
 // NewHTTPRoutes 创建 HTTPRoute 存储门面。
-func NewHTTPRoutes(client gatewayclient.HTTPRoutesGetter, projected *projection.Store) *HTTPRoute {
-	return &HTTPRoute{client: client, projected: projected}
+func NewHTTPRoutes(client gatewayclient.HTTPRoutesGetter, pool db.Pool) *HTTPRoute {
+	var queries *dbgen.Queries
+	if pool != nil {
+		queries = dbgen.New(pool)
+	}
+
+	return &HTTPRoute{client: client, pool: pool, queries: queries}
 }
 
 // Create 在 API Server 创建 HTTPRoute 并返回服务端保存后的状态。
@@ -38,36 +46,66 @@ func (r *HTTPRoute) Create(ctx context.Context, namespace, name string, spec gat
 	return resourceFromObject(created, *created.Spec.DeepCopy()), nil
 }
 
-// Get 从 MySQL 查询模型读取单个 HTTPRoute。
+// Get 从 PostgreSQL 查询模型读取单个 HTTPRoute。
 func (r *HTTPRoute) Get(ctx context.Context, namespace, name string) (types.Resource[gatewayv1alpha1.HTTPRouteSpec], error) {
-	row, err := r.projected.GetHTTPRoute(ctx, namespace, name)
+	row, err := r.queries.GetHTTPRoute(ctx, dbgen.GetHTTPRouteParams{Namespace: namespace, Name: name})
 	if err != nil {
-		return types.Resource[gatewayv1alpha1.HTTPRouteSpec]{}, translateProjectedError(err)
+		return types.Resource[gatewayv1alpha1.HTTPRouteSpec]{}, translateDBError(err)
 	}
 
-	return httpRouteFromMySQL(row), nil
+	return httpRouteFromDB(row), nil
 }
 
-// List 从 MySQL 查询模型分页列出 HTTPRoute。
+// List 从 PostgreSQL 查询模型分页列出 HTTPRoute。
 func (r *HTTPRoute) List(ctx context.Context, params types.RouteListParams) (types.Page[types.Resource[gatewayv1alpha1.HTTPRouteSpec]], error) {
-	result, err := r.projected.ListHTTPRoutes(ctx, projection.RouteListParams{
-		Namespace:   params.Namespace,
-		PageSize:    params.PageSize,
-		PageNum:     params.PageNum,
-		DisplayName: params.DisplayName,
-		GatewayName: params.GatewayName,
-		BackendName: params.BackendName,
+	gatewayFilter, err := db.GatewayFilter(params.GatewayName)
+	if err != nil {
+		return types.Page[types.Resource[gatewayv1alpha1.HTTPRouteSpec]]{}, err
+	}
+
+	backendFilter, err := db.RuleBackendFilter(params.BackendName)
+	if err != nil {
+		return types.Page[types.Resource[gatewayv1alpha1.HTTPRouteSpec]]{}, err
+	}
+
+	displayName := db.LikePattern(params.DisplayName)
+	limit, offset := db.PageBounds(params.PageSize, params.PageNum)
+
+	var total int64
+	var rows []dbgen.HTTPRoute
+	err = db.ReadOnlyTx(ctx, r.pool, func(q *dbgen.Queries) error {
+		var err error
+		total, err = q.CountHTTPRoutes(ctx, dbgen.CountHTTPRoutesParams{
+			Namespace:     params.Namespace,
+			DisplayName:   displayName,
+			GatewayFilter: gatewayFilter,
+			BackendFilter: backendFilter,
+		})
+		if err != nil {
+			return err
+		}
+
+		rows, err = q.ListHTTPRoutes(ctx, dbgen.ListHTTPRoutesParams{
+			Namespace:     params.Namespace,
+			DisplayName:   displayName,
+			GatewayFilter: gatewayFilter,
+			BackendFilter: backendFilter,
+			PageLimit:     limit,
+			PageOffset:    offset,
+		})
+
+		return err
 	})
 	if err != nil {
 		return types.Page[types.Resource[gatewayv1alpha1.HTTPRouteSpec]]{}, err
 	}
 
-	items := make([]types.Resource[gatewayv1alpha1.HTTPRouteSpec], len(result.Items))
-	for i, row := range result.Items {
-		items[i] = httpRouteFromMySQL(row)
+	items := make([]types.Resource[gatewayv1alpha1.HTTPRouteSpec], len(rows))
+	for i, row := range rows {
+		items[i] = httpRouteFromDB(row)
 	}
 
-	return types.Page[types.Resource[gatewayv1alpha1.HTTPRouteSpec]]{Items: items, TotalCount: result.TotalCount}, nil
+	return types.Page[types.Resource[gatewayv1alpha1.HTTPRouteSpec]]{Items: items, TotalCount: total}, nil
 }
 
 // Update 核对当前版本并在 API Server 完整替换 HTTPRoute Spec。
@@ -97,7 +135,7 @@ func (r *HTTPRoute) Delete(ctx context.Context, namespace, name string) error {
 	return translateK8sError(r.client.HTTPRoutes(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
 }
 
-func httpRouteFromMySQL(route projection.HTTPRoute) types.Resource[gatewayv1alpha1.HTTPRouteSpec] {
+func httpRouteFromDB(route dbgen.HTTPRoute) types.Resource[gatewayv1alpha1.HTTPRouteSpec] {
 	result := types.Resource[gatewayv1alpha1.HTTPRouteSpec]{
 		Namespace:  route.Namespace,
 		Name:       route.Name,
@@ -105,7 +143,7 @@ func httpRouteFromMySQL(route projection.HTTPRoute) types.Resource[gatewayv1alph
 		Version:    route.Version,
 	}
 	result.Spec.DisplayName = route.DisplayName
-	result.Spec.RateLimit = httpRouteRateLimitFromMySQL(route.RateLimit)
+	result.Spec.RateLimit = httpRouteRateLimitFromDB(route.RateLimit)
 
 	for _, ref := range route.Parents {
 		result.Spec.ParentRefs = append(result.Spec.ParentRefs, gatewayv1alpha1.ParentReference{
@@ -135,7 +173,7 @@ func httpRouteFromMySQL(route projection.HTTPRoute) types.Resource[gatewayv1alph
 	return result
 }
 
-func httpRouteRateLimitFromMySQL(config *projection.HTTPRouteRateLimit) *gatewayv1alpha1.RouteRateLimitConfig {
+func httpRouteRateLimitFromDB(config *jsonb.HTTPRouteRateLimit) *gatewayv1alpha1.RouteRateLimitConfig {
 	if config == nil {
 		return nil
 	}

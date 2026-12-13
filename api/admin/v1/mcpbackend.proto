@@ -92,7 +92,7 @@ message GetMCPBackendRequest {
 
 // GetMCPBackendReply 表示读取到的 MCP 服务。
 message GetMCPBackendReply {
-  // backend 是 MySQL 查询模型中最近同步的资源。
+  // backend 是 PostgreSQL 查询模型中最近同步的资源。
   MCPBackend backend = 1;
 }
 
@@ -116,7 +116,7 @@ message ListMCPBackendsRequest {
 
 // ListMCPBackendsReply 表示一页 MCP 服务。
 message ListMCPBackendsReply {
-  // backends 是 MySQL 查询模型中当前页的资源。
+  // backends 是 PostgreSQL 查询模型中当前页的资源。
   repeated MCPBackend backends = 1;
   // total_count 是查询模型中的资源总数。
   int64 total_count = 2;

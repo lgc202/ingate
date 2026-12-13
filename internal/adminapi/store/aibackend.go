@@ -7,7 +7,8 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection"
+	"github.com/lgc202/ingate/internal/pkg/db"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -21,13 +22,19 @@ type UpstreamObservation struct {
 
 // AIBackend 负责 AIBackend 资源的读写、权威状态观察与实时探测读取。
 type AIBackend struct {
-	client    gatewayclient.AIBackendsGetter
-	projected *projection.Store
+	client  gatewayclient.AIBackendsGetter
+	pool    db.Pool
+	queries *dbgen.Queries
 }
 
 // NewAIBackends 创建 AIBackend 存储门面。
-func NewAIBackends(client gatewayclient.AIBackendsGetter, projected *projection.Store) *AIBackend {
-	return &AIBackend{client: client, projected: projected}
+func NewAIBackends(client gatewayclient.AIBackendsGetter, pool db.Pool) *AIBackend {
+	var queries *dbgen.Queries
+	if pool != nil {
+		queries = dbgen.New(pool)
+	}
+
+	return &AIBackend{client: client, pool: pool, queries: queries}
 }
 
 // Create 在 API Server 创建 AIBackend 并返回服务端保存后的状态。
@@ -45,29 +52,52 @@ func (b *AIBackend) Create(ctx context.Context, namespace, name string, spec gat
 	return resourceFromObject(created, *created.Spec.DeepCopy()), nil
 }
 
-// Get 从 MySQL 查询模型读取单个 AIBackend。
+// Get 从 PostgreSQL 查询模型读取单个 AIBackend。
 func (b *AIBackend) Get(ctx context.Context, namespace, name string) (types.Resource[gatewayv1alpha1.AIBackendSpec], error) {
-	row, err := b.projected.GetAIBackend(ctx, namespace, name)
+	row, err := b.queries.GetAIBackend(ctx, dbgen.GetAIBackendParams{Namespace: namespace, Name: name})
 	if err != nil {
-		return types.Resource[gatewayv1alpha1.AIBackendSpec]{}, translateProjectedError(err)
+		return types.Resource[gatewayv1alpha1.AIBackendSpec]{}, translateDBError(err)
 	}
 
-	return aiBackendFromMySQL(row), nil
+	return aiBackendFromDB(row), nil
 }
 
-// List 从 MySQL 查询模型分页列出 AIBackend。
+// List 从 PostgreSQL 查询模型分页列出 AIBackend。
 func (b *AIBackend) List(ctx context.Context, params types.ListParams) (types.Page[types.Resource[gatewayv1alpha1.AIBackendSpec]], error) {
-	result, err := b.projected.ListAIBackends(ctx, toMySQLListParams(params))
+	displayName := db.LikePattern(params.DisplayName)
+	limit, offset := db.PageBounds(params.PageSize, params.PageNum)
+
+	var total int64
+	var rows []dbgen.AIBackend
+	err := db.ReadOnlyTx(ctx, b.pool, func(q *dbgen.Queries) error {
+		var err error
+		total, err = q.CountAIBackends(ctx, dbgen.CountAIBackendsParams{
+			Namespace:   params.Namespace,
+			DisplayName: displayName,
+		})
+		if err != nil {
+			return err
+		}
+
+		rows, err = q.ListAIBackends(ctx, dbgen.ListAIBackendsParams{
+			Namespace:   params.Namespace,
+			DisplayName: displayName,
+			PageLimit:   limit,
+			PageOffset:  offset,
+		})
+
+		return err
+	})
 	if err != nil {
 		return types.Page[types.Resource[gatewayv1alpha1.AIBackendSpec]]{}, err
 	}
 
-	items := make([]types.Resource[gatewayv1alpha1.AIBackendSpec], len(result.Items))
-	for i, row := range result.Items {
-		items[i] = aiBackendFromMySQL(row)
+	items := make([]types.Resource[gatewayv1alpha1.AIBackendSpec], len(rows))
+	for i, row := range rows {
+		items[i] = aiBackendFromDB(row)
 	}
 
-	return types.Page[types.Resource[gatewayv1alpha1.AIBackendSpec]]{Items: items, TotalCount: result.TotalCount}, nil
+	return types.Page[types.Resource[gatewayv1alpha1.AIBackendSpec]]{Items: items, TotalCount: total}, nil
 }
 
 // Update 核对当前版本并在 API Server 完整替换 AIBackend Spec。
@@ -136,7 +166,7 @@ func (b *AIBackend) ListObservations(ctx context.Context, namespace string) (map
 	return result, nil
 }
 
-func aiBackendFromMySQL(backend projection.AIBackend) types.Resource[gatewayv1alpha1.AIBackendSpec] {
+func aiBackendFromDB(backend dbgen.AIBackend) types.Resource[gatewayv1alpha1.AIBackendSpec] {
 	return types.Resource[gatewayv1alpha1.AIBackendSpec]{
 		Namespace:  backend.Namespace,
 		Name:       backend.Name,
@@ -149,7 +179,7 @@ func aiBackendFromMySQL(backend projection.AIBackend) types.Resource[gatewayv1al
 				Name:   gatewayv1alpha1.APISchemaName(backend.SchemaName),
 				Prefix: backend.SchemaPrefix,
 			},
-			SecurityPolicy: upstreamSecurityPolicyFromMySQL(backend.SecurityPolicy),
+			SecurityPolicy: upstreamSecurityPolicyFromDB(backend.SecurityPolicy),
 		},
 	}
 }

@@ -11,7 +11,7 @@ import (
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
 
-// Consumer 直接读写 API Server 中的 Consumer 资源，不经过 MySQL 异步投影。
+// Consumer 直接读写 API Server 中的 Consumer 资源，不经过 PostgreSQL 异步投影。
 type Consumer struct {
 	client gatewayclient.ConsumersGetter
 }

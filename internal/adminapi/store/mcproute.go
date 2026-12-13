@@ -9,20 +9,27 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection"
+	"github.com/lgc202/ingate/internal/pkg/db"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
 
-// MCPRoute 负责 MCPRoute 资源的写入（API Server）与投影读取（MySQL）。
+// MCPRoute 负责 MCPRoute 资源的写入（API Server）与投影读取（PostgreSQL）。
 type MCPRoute struct {
-	client    gatewayclient.MCPRoutesGetter
-	projected *projection.Store
+	client  gatewayclient.MCPRoutesGetter
+	pool    db.Pool
+	queries *dbgen.Queries
 }
 
 // NewMCPRoutes 创建 MCPRoute 存储门面。
-func NewMCPRoutes(client gatewayclient.MCPRoutesGetter, projected *projection.Store) *MCPRoute {
-	return &MCPRoute{client: client, projected: projected}
+func NewMCPRoutes(client gatewayclient.MCPRoutesGetter, pool db.Pool) *MCPRoute {
+	var queries *dbgen.Queries
+	if pool != nil {
+		queries = dbgen.New(pool)
+	}
+
+	return &MCPRoute{client: client, pool: pool, queries: queries}
 }
 
 // Create 在 API Server 创建 MCPRoute 并返回服务端保存后的状态。
@@ -40,36 +47,66 @@ func (r *MCPRoute) Create(ctx context.Context, namespace, name string, spec gate
 	return resourceFromObject(created, *created.Spec.DeepCopy()), nil
 }
 
-// Get 从 MySQL 查询模型读取单个 MCPRoute。
+// Get 从 PostgreSQL 查询模型读取单个 MCPRoute。
 func (r *MCPRoute) Get(ctx context.Context, namespace, name string) (types.Resource[gatewayv1alpha1.MCPRouteSpec], error) {
-	row, err := r.projected.GetMCPRoute(ctx, namespace, name)
+	row, err := r.queries.GetMCPRoute(ctx, dbgen.GetMCPRouteParams{Namespace: namespace, Name: name})
 	if err != nil {
-		return types.Resource[gatewayv1alpha1.MCPRouteSpec]{}, translateProjectedError(err)
+		return types.Resource[gatewayv1alpha1.MCPRouteSpec]{}, translateDBError(err)
 	}
 
-	return mcpRouteFromMySQL(row), nil
+	return mcpRouteFromDB(row), nil
 }
 
-// List 从 MySQL 查询模型分页列出 MCPRoute。
+// List 从 PostgreSQL 查询模型分页列出 MCPRoute。
 func (r *MCPRoute) List(ctx context.Context, params types.RouteListParams) (types.Page[types.Resource[gatewayv1alpha1.MCPRouteSpec]], error) {
-	result, err := r.projected.ListMCPRoutes(ctx, projection.RouteListParams{
-		Namespace:   params.Namespace,
-		PageSize:    params.PageSize,
-		PageNum:     params.PageNum,
-		DisplayName: params.DisplayName,
-		GatewayName: params.GatewayName,
-		BackendName: params.BackendName,
+	gatewayFilter, err := db.GatewayFilter(params.GatewayName)
+	if err != nil {
+		return types.Page[types.Resource[gatewayv1alpha1.MCPRouteSpec]]{}, err
+	}
+
+	backendFilter, err := db.BackendRefFilter(params.BackendName)
+	if err != nil {
+		return types.Page[types.Resource[gatewayv1alpha1.MCPRouteSpec]]{}, err
+	}
+
+	displayName := db.LikePattern(params.DisplayName)
+	limit, offset := db.PageBounds(params.PageSize, params.PageNum)
+
+	var total int64
+	var rows []dbgen.MCPRoute
+	err = db.ReadOnlyTx(ctx, r.pool, func(q *dbgen.Queries) error {
+		var err error
+		total, err = q.CountMCPRoutes(ctx, dbgen.CountMCPRoutesParams{
+			Namespace:     params.Namespace,
+			DisplayName:   displayName,
+			GatewayFilter: gatewayFilter,
+			BackendFilter: backendFilter,
+		})
+		if err != nil {
+			return err
+		}
+
+		rows, err = q.ListMCPRoutes(ctx, dbgen.ListMCPRoutesParams{
+			Namespace:     params.Namespace,
+			DisplayName:   displayName,
+			GatewayFilter: gatewayFilter,
+			BackendFilter: backendFilter,
+			PageLimit:     limit,
+			PageOffset:    offset,
+		})
+
+		return err
 	})
 	if err != nil {
 		return types.Page[types.Resource[gatewayv1alpha1.MCPRouteSpec]]{}, err
 	}
 
-	items := make([]types.Resource[gatewayv1alpha1.MCPRouteSpec], len(result.Items))
-	for i, row := range result.Items {
-		items[i] = mcpRouteFromMySQL(row)
+	items := make([]types.Resource[gatewayv1alpha1.MCPRouteSpec], len(rows))
+	for i, row := range rows {
+		items[i] = mcpRouteFromDB(row)
 	}
 
-	return types.Page[types.Resource[gatewayv1alpha1.MCPRouteSpec]]{Items: items, TotalCount: result.TotalCount}, nil
+	return types.Page[types.Resource[gatewayv1alpha1.MCPRouteSpec]]{Items: items, TotalCount: total}, nil
 }
 
 // Update 核对当前版本并在 API Server 完整替换 MCPRoute Spec。
@@ -99,7 +136,7 @@ func (r *MCPRoute) Delete(ctx context.Context, namespace, name string) error {
 	return translateK8sError(r.client.MCPRoutes(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
 }
 
-func mcpRouteFromMySQL(route projection.MCPRoute) types.Resource[gatewayv1alpha1.MCPRouteSpec] {
+func mcpRouteFromDB(route dbgen.MCPRoute) types.Resource[gatewayv1alpha1.MCPRouteSpec] {
 	result := types.Resource[gatewayv1alpha1.MCPRouteSpec]{
 		Namespace:  route.Namespace,
 		Name:       route.Name,

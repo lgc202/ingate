@@ -78,7 +78,7 @@ message GetBackendRequest {
 
 // GetBackendReply 表示读取到的后端资源。
 message GetBackendReply {
-  // backend 是 MySQL 查询模型中最近同步的资源。
+  // backend 是 PostgreSQL 查询模型中最近同步的资源。
   Backend backend = 1;
 }
 
@@ -103,7 +103,7 @@ message ListBackendsRequest {
 
 // ListBackendsReply 表示一页后端资源。
 message ListBackendsReply {
-  // backends 是 MySQL 查询模型中当前页的资源。
+  // backends 是 PostgreSQL 查询模型中当前页的资源。
   repeated Backend backends = 1;
   // total_count 是查询模型中的资源总数。
   int64 total_count = 2;
