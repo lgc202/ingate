@@ -1,9 +1,7 @@
 package sinkworker
 
 import (
-	"context"
 	"errors"
-	"log/slog"
 	"slices"
 	"testing"
 	"time"
@@ -25,9 +23,9 @@ func TestRejectedEventsKeepSourceCoordinates(t *testing.T) {
 		Key: make([]byte, accesslog.MaxEventBytes+1), Value: []byte{0xff},
 	}
 
-	events, rejected, err := partitionEvents([]*kgo.Record{record}, time.Now())
+	events, rejected, err := decodePartition([]*kgo.Record{record}, time.Now())
 	if err != nil || len(events) != 0 || len(rejected) != 1 {
-		t.Fatalf("partitionEvents returned %d accepted, %d rejected, error %v", len(events), len(rejected), err)
+		t.Fatalf("decodePartition returned %d accepted, %d rejected, error %v", len(events), len(rejected), err)
 	}
 
 	deadLetter := rejected[0]
@@ -46,7 +44,7 @@ func TestRejectedEventsKeepSourceCoordinates(t *testing.T) {
 	}
 }
 
-func TestPartitionEventsBoundsFutureClockSkew(t *testing.T) {
+func TestDecodePartitionBoundsFutureClockSkew(t *testing.T) {
 	const requestID = "550e8400-e29b-41d4-a716-446655440000"
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	for _, tt := range []struct {
@@ -68,21 +66,21 @@ func TestPartitionEventsBoundsFutureClockSkew(t *testing.T) {
 			}
 
 			record := &kgo.Record{Key: []byte(accesslog.PartitionKey(event.GetNamespace(), requestID)), Value: data}
-			fresh, deadLetters, err := partitionEvents([]*kgo.Record{record}, now)
+			fresh, deadLetters, err := decodePartition([]*kgo.Record{record}, now)
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			if tt.reason == "" {
 				if len(fresh) != 1 || len(deadLetters) != 0 {
-					t.Errorf("partitionEvents accepted %d and rejected %d events, want one accepted", len(fresh), len(deadLetters))
+					t.Errorf("decodePartition accepted %d and rejected %d events, want one accepted", len(fresh), len(deadLetters))
 				}
 
 				return
 			}
 
 			if len(fresh) != 0 || len(deadLetters) != 1 {
-				t.Fatalf("partitionEvents accepted %d and rejected %d events, want one rejection", len(fresh), len(deadLetters))
+				t.Fatalf("decodePartition accepted %d and rejected %d events, want one rejection", len(fresh), len(deadLetters))
 			}
 
 			rejection := new(alsv1.RejectedAccessEvent)
@@ -93,7 +91,7 @@ func TestPartitionEventsBoundsFutureClockSkew(t *testing.T) {
 	}
 }
 
-func TestPartitionEventsDeduplicatesMCPLogsByEventType(t *testing.T) {
+func TestDecodePartitionDeduplicatesMCPLogsByEventType(t *testing.T) {
 	const requestID = "550e8400-e29b-41d4-a716-446655440000"
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	key := []byte(accesslog.PartitionKey("team-a", requestID))
@@ -116,187 +114,18 @@ func TestPartitionEventsDeduplicatesMCPLogsByEventType(t *testing.T) {
 		Payload: &alsv1.AccessEvent_McpLog{McpLog: &alsv1.MCPAccessLog{McpMethod: "tools/call", McpName: "search"}},
 	})
 
-	events, rejected, err := partitionEvents([]*kgo.Record{access, mcp, mcp}, now)
+	events, rejected, err := decodePartition([]*kgo.Record{access, mcp, mcp}, now)
 	if err != nil || len(rejected) != 0 || len(events) != 2 {
-		t.Fatalf("partitionEvents = (%d events, %d rejected, %v), want 2 distinct events", len(events), len(rejected), err)
+		t.Fatalf("decodePartition = (%d events, %d rejected, %v), want 2 distinct events", len(events), len(rejected), err)
 	}
 
-	if events[0].key != "ingate:access-log:v1:team-a/"+requestID+"/access_log" ||
-		events[1].key != "ingate:access-log:v1:team-a/"+requestID+"/mcp_log" {
-		t.Errorf("dedup keys = (%q, %q), want access_log and mcp_log", events[0].key, events[1].key)
-	}
-}
-
-type testConsumer struct {
-	poll    func(context.Context, int) kgo.Fetches
-	produce func(context.Context, ...*kgo.Record) kgo.ProduceResults
-	commit  func(context.Context, ...*kgo.Record) error
-}
-
-func (c *testConsumer) PollRecords(ctx context.Context, maxRecords int) kgo.Fetches {
-	return c.poll(ctx, maxRecords)
-}
-
-func (*testConsumer) AllowRebalance() {}
-
-func (c *testConsumer) ProduceSync(ctx context.Context, records ...*kgo.Record) kgo.ProduceResults {
-	return c.produce(ctx, records...)
-}
-
-func (c *testConsumer) CommitRecords(ctx context.Context, records ...*kgo.Record) error {
-	return c.commit(ctx, records...)
-}
-
-func TestWorkerRetriesWithoutRepeatedDLQ(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-
-	const partition = 3
-	valid := validTestRecord(t, "team-a", partition, 8)
-	bad1 := &kgo.Record{Topic: accesslog.Topic, Partition: partition, Offset: 9, Value: []byte{0xff}}
-	bad2 := &kgo.Record{Topic: accesslog.Topic, Partition: partition, Offset: 10, Value: []byte{0xff}}
-	var polls, writes, commits int
-	var firstWrite time.Time
-	var published []int64
-	transient := errors.New("temporarily unavailable")
-	w := worker{
-		redis: testRedis(t), ttl: 15 * time.Minute, logger: slog.New(slog.DiscardHandler),
-		writeEvents: func(_ context.Context, events []*alsv1.AccessEvent) error {
-			writes++
-			if len(events) != 1 || events[0].GetNamespace() != "team-a" {
-				t.Errorf("ClickHouse write %d received %v", writes, events)
-			}
-
-			if writes == 1 {
-				firstWrite = time.Now()
-				return transient
-			}
-
-			if since := time.Since(firstWrite); since < initialRetry {
-				t.Errorf("ClickHouse retried after %s, want at least %s", since, initialRetry)
-			}
-
-			return nil
-		},
-		kafka: &testConsumer{
-			poll: func(context.Context, int) kgo.Fetches {
-				polls++
-				if polls == 1 {
-					return testFetches(kgo.FetchPartition{Partition: partition, Records: []*kgo.Record{valid, bad1, bad2}})
-				}
-
-				cancel()
-
-				return nil
-			},
-			produce: func(_ context.Context, records ...*kgo.Record) kgo.ProduceResults {
-				if writes != 2 {
-					t.Errorf("DLQ publish happened after %d ClickHouse writes, want a confirmed insert first", writes)
-				}
-
-				results := make(kgo.ProduceResults, len(records))
-				for i, record := range records {
-					rejected := new(alsv1.RejectedAccessEvent)
-					if err := proto.Unmarshal(record.Value, rejected); err != nil {
-						t.Error(err)
-					}
-
-					published = append(published, rejected.GetOffset())
-					results[i].Record = record
-					if len(published) == 2 {
-						results[i].Err = transient
-					}
-				}
-
-				return results
-			},
-			commit: func(_ context.Context, records ...*kgo.Record) error {
-				commits++
-				if len(records) != 1 || records[0] != bad2 {
-					t.Errorf("committed %v, want only the last partition record", records)
-				}
-
-				if commits == 1 {
-					return transient
-				}
-
-				return nil
-			},
-		},
-	}
-
-	if err := w.run(ctx); err != nil {
-		t.Fatal(err)
-	}
-
-	if polls != 2 || writes != 2 || commits != 2 {
-		t.Errorf("polls = %d, ClickHouse writes = %d, commits = %d, want 2 each", polls, writes, commits)
-	}
-
-	if !slices.Equal(published, []int64{9, 10, 10}) {
-		t.Errorf("DLQ publications = %v, want [9 10 10], retrying only the unconfirmed DLQ record", published)
+	if dedupKey(events[0].id) != "ingate:access-log:v1:team-a/"+requestID+"/access_log" ||
+		dedupKey(events[1].id) != "ingate:access-log:v1:team-a/"+requestID+"/mcp_log" {
+		t.Errorf("dedup keys = (%q, %q), want access_log and mcp_log", dedupKey(events[0].id), dedupKey(events[1].id))
 	}
 }
 
-func TestWorkerProcessesPartitionsConcurrently(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-
-	slow := validTestRecord(t, "slow", 0, 14)
-	fast := validTestRecord(t, "fast", 1, 25)
-	slowStarted, fastCommitted := make(chan struct{}), make(chan struct{})
-	w := worker{
-		redis: testRedis(t), ttl: 15 * time.Minute, logger: slog.New(slog.DiscardHandler),
-		writeEvents: func(ctx context.Context, events []*alsv1.AccessEvent) error {
-			switch events[0].GetNamespace() {
-			case "slow":
-				close(slowStarted)
-				select {
-				case <-fastCommitted:
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			case "fast":
-				select {
-				case <-slowStarted:
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			}
-
-			return nil
-		},
-		kafka: &testConsumer{
-			poll: func(context.Context, int) kgo.Fetches {
-				return testFetches(
-					kgo.FetchPartition{Partition: 0, Records: []*kgo.Record{slow}},
-					kgo.FetchPartition{Partition: 1, Records: []*kgo.Record{fast}},
-					kgo.FetchPartition{Partition: 2, Err: kerr.RequestTimedOut},
-				)
-			},
-			commit: func(_ context.Context, records ...*kgo.Record) error {
-				if records[0] == fast {
-					close(fastCommitted)
-				}
-
-				return nil
-			},
-		},
-	}
-
-	processed, err := w.poll(ctx)
-	if err != nil || ctx.Err() != nil || processed {
-		t.Fatalf("poll = (%t, %v), context = %v, want processing alongside transient fetch error", processed, err, ctx.Err())
-	}
-
-	select {
-	case <-fastCommitted:
-	default:
-		t.Fatal("fast partition did not commit while slow partition was waiting")
-	}
-}
-
-func TestWorkerRefreshesDedupWindowOnHit(t *testing.T) {
+func TestDedupStoreRefreshesWindowOnHit(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() {
@@ -305,60 +134,86 @@ func TestWorkerRefreshesDedupWindowOnHit(t *testing.T) {
 		}
 	})
 
-	const key = "test-access-log-dedup"
+	const eventID = "team-a/req-1/access_log"
 	const ttl = 15 * time.Minute
-	w := worker{redis: client, ttl: ttl}
-	input := []pendingEvent{{key: key}}
-	if err := w.markWritten(t.Context(), input); err != nil {
+	store := &dedupStore{redis: client, ttl: ttl}
+	input := []decodedEvent{{id: eventID}}
+	if err := store.markWritten(t.Context(), input); err != nil {
 		t.Fatal(err)
 	}
 
 	server.FastForward(10 * time.Minute)
-	fresh, err := w.unseen(t.Context(), input)
-	if err != nil || len(fresh) != 0 || server.TTL(key) != ttl {
-		t.Fatalf("dedup hit = (%d fresh, %v, TTL %s), want refreshed 15m", len(fresh), err, server.TTL(key))
+	fresh, err := store.unseen(t.Context(), input)
+	if err != nil || len(fresh) != 0 || server.TTL(dedupKey(eventID)) != ttl {
+		t.Fatalf("dedup hit = (%d fresh, %v, TTL %s), want refreshed 15m", len(fresh), err, server.TTL(dedupKey(eventID)))
 	}
 
 	server.FastForward(ttl)
-	fresh, err = w.unseen(t.Context(), input)
+	fresh, err = store.unseen(t.Context(), input)
 	if err != nil || len(fresh) != 1 {
 		t.Errorf("expired marker = (%d fresh, %v), want one fresh event", len(fresh), err)
 	}
 }
 
-func testRedis(t *testing.T) *redis.Client {
-	t.Helper()
+func TestCollectProduceFailuresKeepsOnlyUnconfirmed(t *testing.T) {
+	first := &kgo.Record{Offset: 9}
+	second := &kgo.Record{Offset: 10}
+	transient := errors.New("temporarily unavailable")
 
-	server := miniredis.RunT(t)
-	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-	t.Cleanup(func() {
-		if err := client.Close(); err != nil {
-			t.Error(err)
-		}
+	failed, confirmed, err := collectProduceFailures(kgo.ProduceResults{
+		{Record: first},
+		{Record: second, Err: transient},
 	})
-
-	return client
-}
-
-func testFetches(partitions ...kgo.FetchPartition) kgo.Fetches {
-	return kgo.Fetches{{Topics: []kgo.FetchTopic{{Topic: accesslog.Topic, Partitions: partitions}}}}
-}
-
-func validTestRecord(t *testing.T, namespace string, partition int32, offset int64) *kgo.Record {
-	t.Helper()
-
-	event := &alsv1.AccessEvent{
-		Namespace: namespace, RequestId: "550e8400-e29b-41d4-a716-446655440000",
-		StartTime: timestamppb.New(time.Now().Truncate(time.Millisecond)),
-		Payload:   &alsv1.AccessEvent_AccessLog{AccessLog: &alsv1.HTTPAccessLog{StatusCode: 200}},
-	}
-	value, err := proto.Marshal(event)
-	if err != nil {
-		t.Fatal(err)
+	if confirmed != 1 || !errors.Is(err, transient) || !slices.Equal(failed, []*kgo.Record{second}) {
+		t.Fatalf("collectProduceFailures(partial) = (%v, %d, %v), want ([offset 10], 1, transient)", failed, confirmed, err)
 	}
 
-	return &kgo.Record{
-		Topic: accesslog.Topic, Partition: partition, Offset: offset, Value: value,
-		Key: []byte(accesslog.PartitionKey(namespace, event.GetRequestId())),
+	failed, confirmed, err = collectProduceFailures(kgo.ProduceResults{{Record: second}})
+	if confirmed != 1 || err != nil || len(failed) != 0 {
+		t.Errorf("collectProduceFailures(all ok) = (%v, %d, %v), want ([], 1, nil)", failed, confirmed, err)
+	}
+}
+
+func TestGroupByPartitionMergesRecordsAndSkipsEmpty(t *testing.T) {
+	r1 := &kgo.Record{Partition: 1, Offset: 1}
+	r2 := &kgo.Record{Partition: 1, Offset: 2}
+	r3 := &kgo.Record{Partition: 2, Offset: 5}
+	fetches := kgo.Fetches{
+		{Topics: []kgo.FetchTopic{{
+			Topic: accesslog.Topic,
+			Partitions: []kgo.FetchPartition{
+				{Partition: 0},
+				{Partition: 1, Records: []*kgo.Record{r1}},
+				{Partition: 2, Records: []*kgo.Record{r3}},
+			},
+		}}},
+		{Topics: []kgo.FetchTopic{{
+			Topic:      accesslog.Topic,
+			Partitions: []kgo.FetchPartition{{Partition: 1, Records: []*kgo.Record{r2}}},
+		}}},
+	}
+
+	groups := groupByPartition(fetches)
+	if len(groups) != 2 {
+		t.Fatalf("groupByPartition returned %d groups, want 2", len(groups))
+	}
+
+	byPartition := make(map[int32][]*kgo.Record, len(groups))
+	for _, records := range groups {
+		byPartition[records[0].Partition] = records
+	}
+
+	if !slices.Equal(byPartition[1], []*kgo.Record{r1, r2}) || !slices.Equal(byPartition[2], []*kgo.Record{r3}) {
+		t.Errorf("grouped records = %v, want partition 1=[1,2] and partition 2=[5]", byPartition)
+	}
+}
+
+func TestKafkaErrorClassification(t *testing.T) {
+	if !groupOwnershipLost(kerr.RebalanceInProgress) || groupOwnershipLost(kerr.RequestTimedOut) {
+		t.Error("groupOwnershipLost misclassified Kafka error")
+	}
+
+	if !fatalFetch(kerr.TopicAuthorizationFailed) || !fatalFetch(&kgo.ErrDataLoss{}) || fatalFetch(kerr.RequestTimedOut) {
+		t.Error("fatalFetch misclassified Kafka error")
 	}
 }

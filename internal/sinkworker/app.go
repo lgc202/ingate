@@ -4,11 +4,10 @@
 //
 //	Run() [app.go]
 //	  ├─ loadConfig()       [config.go]  加载启动 YAML
-//	  ├─ redisclient.New()  + Ping       打开去重存储并探活
-//	  ├─ clickhouse.Open()  + Ping       打开 ClickHouse 并探活
+//	  ├─ pingDependencies() [app.go]     校验 Redis 与 ClickHouse 连通性
 //	  └─ consume()          [app.go]     建 Kafka 消费者组（失去分区所有权时自动重连）
 //	       └─ worker.run()  [worker.go]  拉取批次 -> 各分区并发处理：
-//	            decode/分流死信 -> Redis 查重 -> 写 ClickHouse -> 标 Redis 已写 -> 发死信 -> 提交位点
+//	            decodePartition [decode.go] -> dedupStore [dedup.go] -> 写 ClickHouse -> 发死信 -> 提交位点
 package sinkworker
 
 import (
@@ -17,18 +16,22 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/redis/go-redis/v9"
 	"github.com/twmb/franz-go/pkg/kgo"
 
-	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
-	accesslogstore "github.com/lgc202/ingate/internal/pkg/accesslog/store"
 	"github.com/lgc202/ingate/internal/pkg/clickhouse"
 	"github.com/lgc202/ingate/internal/pkg/kafka"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
+	"github.com/lgc202/ingate/internal/sinkworker/conf"
 )
 
-const consumerGroup = "ingate-sink-worker"
+const (
+	consumerGroup         = "ingate-sink-worker"
+	clickHousePingTimeout = 5 * time.Second
+)
 
 // Run 创建依赖并并发消费各分区，同一分区按位点顺序处理。
 func Run(ctx context.Context, path string) (runErr error) {
@@ -49,18 +52,18 @@ func Run(ctx context.Context, path string) (runErr error) {
 	}()
 	logger = logger.With("service", consumerGroup)
 
-	options, err := kafka.Options(config.GetKafka())
+	kafkaOpts, err := kafkaConsumerOptions(config)
 	if err != nil {
 		return err
 	}
 
-	redis, err := redisclient.New(config.GetRedis())
+	dedupClient, err := redisclient.New(config.GetRedis())
 	if err != nil {
 		return fmt.Errorf("open access log deduplication store: %w", err)
 	}
 
 	defer func() {
-		if err := redis.Close(); err != nil {
+		if err := dedupClient.Close(); err != nil {
 			runErr = errors.Join(runErr, fmt.Errorf("close access log deduplication store: %w", err))
 		}
 	}()
@@ -76,21 +79,29 @@ func Run(ctx context.Context, path string) (runErr error) {
 		}
 	}()
 
-	redisProbe, cancelRedisProbe := context.WithTimeout(ctx, config.GetRedis().GetPingTimeout().AsDuration())
-	redisPing := redis.Ping(redisProbe)
-	cancelRedisProbe()
-	if err := redisPing.Err(); err != nil {
-		return fmt.Errorf("ping access log deduplication store: %w", err)
+	if err := pingDependencies(ctx, dedupClient, config.GetRedis().GetPingTimeout().AsDuration(), database); err != nil {
+		return err
 	}
 
-	clickHouseProbe, cancelClickHouseProbe := context.WithTimeout(ctx, 5*time.Second)
-	err = database.Ping(clickHouseProbe)
-	cancelClickHouseProbe()
+	w := &worker{
+		dedup: &dedupStore{
+			redis: dedupClient,
+			ttl:   config.GetDedupTtl().AsDuration(),
+		},
+		clickhouse: database,
+		logger:     logger,
+	}
+
+	return consume(ctx, kafkaOpts, w)
+}
+
+func kafkaConsumerOptions(config *conf.Bootstrap) ([]kgo.Opt, error) {
+	options, err := kafka.Options(config.GetKafka())
 	if err != nil {
-		return fmt.Errorf("ping ClickHouse: %w", err)
+		return nil, err
 	}
 
-	options = append(options,
+	return append(options,
 		kgo.MaxBufferedRecords(2*accesslog.MaxBatchSize),
 		kgo.MaxBufferedBytes(2*accesslog.MaxBatchSize*accesslog.MaxEventBytes),
 		kgo.ConsumerGroup(consumerGroup),
@@ -99,15 +110,25 @@ func Run(ctx context.Context, path string) (runErr error) {
 		kgo.ConsumeResetOffset(kgo.NoResetOffset()),
 		kgo.DisableAutoCommit(),
 		kgo.BlockRebalanceOnPoll(),
-	)
-	w := worker{
-		redis: redis, ttl: config.GetDedupTtl().AsDuration(), logger: logger,
-		writeEvents: func(ctx context.Context, events []*alsv1.AccessEvent) error {
-			return accesslogstore.WriteEvents(ctx, database, events)
-		},
+	), nil
+}
+
+func pingDependencies(ctx context.Context, dedupClient redis.UniversalClient, redisPingTimeout time.Duration, database driver.Conn) error {
+	redisProbe, cancelRedis := context.WithTimeout(ctx, redisPingTimeout)
+	defer cancelRedis()
+
+	if err := dedupClient.Ping(redisProbe).Err(); err != nil {
+		return fmt.Errorf("ping access log deduplication store: %w", err)
 	}
 
-	return consume(ctx, options, &w)
+	clickHouseProbe, cancelClickHouse := context.WithTimeout(ctx, clickHousePingTimeout)
+	defer cancelClickHouse()
+
+	if err := database.Ping(clickHouseProbe); err != nil {
+		return fmt.Errorf("ping ClickHouse: %w", err)
+	}
+
+	return nil
 }
 
 func consume(ctx context.Context, options []kgo.Opt, w *worker) error {
@@ -117,8 +138,7 @@ func consume(ctx context.Context, options []kgo.Opt, w *worker) error {
 			return fmt.Errorf("create Kafka consumer: %w", err)
 		}
 
-		w.kafka = client
-		err = w.run(ctx)
+		err = w.run(ctx, client)
 		client.CloseAllowingRebalance()
 
 		if !groupOwnershipLost(err) {
