@@ -48,6 +48,10 @@ func TestParseRequestValidation(t *testing.T) {
 		{name: "fractional id", body: strings.Replace(valid, `"id":7`, `"id":1.5`, 1), code: codeInvalidRequest},
 		{name: "response envelope", body: `{"jsonrpc":"2.0","id":7,"result":{}}`, code: codeInvalidRequest},
 		{name: "mixed request response", body: strings.Replace(valid, `"id":7`, `"id":7,"result":{}`, 1), code: codeInvalidRequest},
+		{name: "duplicate top-level key", body: strings.Replace(valid, `"method":"tools/call"`, `"method":"tools/list","method":"tools/call"`, 1), code: codeInvalidRequest},
+		{name: "duplicate params key", body: strings.Replace(valid, `"name":"weather"`, `"name":"unrelated","name":"weather"`, 1), code: codeInvalidRequest},
+		{name: "duplicate metadata key", body: strings.Replace(valid, `"2026-07-28"`, `"2026-07-28","io.modelcontextprotocol/protocolVersion":"2026-07-28"`, 1), code: codeInvalidRequest},
+		{name: "null payload", body: "null", code: codeInvalidRequest},
 		{name: "batch", body: "[" + valid + "]", code: codeInvalidRequest},
 		{name: "invalid json", body: "{", code: codeParseError},
 	} {
@@ -85,7 +89,7 @@ func TestParseRequestValidation(t *testing.T) {
 }
 
 func TestRewriteToolCallPreservesRequestFieldsAndMirrorsName(t *testing.T) {
-	const original = `{"jsonrpc":"2.0","id":9007199254740993,"method":"tools/list","method":"tools/call","extensions":[1],"params":{"name":"unrelated","name":"team__天气","arguments":{"number":9007199254740993},"_meta":{"io.modelcontextprotocol/protocolVersion":"invalid","io.modelcontextprotocol/protocolVersion":"2026-07-28","trace":"kept"}}}`
+	const original = `{"jsonrpc":"2.0","id":9007199254740993,"method":"tools/call","extensions":[1],"params":{"name":"team__天气","arguments":{"number":9007199254740993},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","trace":"kept"}}}`
 	for _, name := range []string{"search", "天气", " padded ", "=?base64?literal?="} {
 		headers := http.Header{}
 		headers.Set("MCP-Protocol-Version", Version)
@@ -105,12 +109,6 @@ func TestRewriteToolCallPreservesRequestFieldsAndMirrorsName(t *testing.T) {
 		msg, err := parseRequest(headers, body)
 		if err != nil || msg.name != name || string(msg.id) != "9007199254740993" {
 			t.Errorf("parseRequest(rewritten %q) = %+v, %v, want preserved ID and rewritten name", name, msg, err)
-		}
-
-		for _, field := range []string{`"tools/list"`, `"unrelated"`, `"invalid"`} {
-			if strings.Contains(string(body), field) {
-				t.Errorf("rewriteToolCall(%q) kept shadowed value %s", name, field)
-			}
 		}
 
 		for _, field := range []string{`"extensions":[1]`, `"arguments":{"number":9007199254740993}`, `"trace":"kept"`} {

@@ -24,6 +24,7 @@ const (
 	maxToolsPages           = 10
 	maxTargetTools          = 512
 	maxExposedToolNameBytes = 128
+	maxCatalogConcurrency   = 8
 	// 聚合目录需要读完每个目标的分页，给单个目标设置独立的总时限。
 	targetCatalogTimeout = 10 * time.Second
 )
@@ -50,6 +51,7 @@ type catalogTool struct {
 func (p *Proxy) aggregateTools(ctx context.Context, route xds.MCPRoute) ([]json.RawMessage, error) {
 	// 每个工作协程独占一个结果槽位，全部退出后按后端声明顺序合并。
 	var group sync.WaitGroup
+	sem := make(chan struct{}, min(max(len(route.Targets), 1), maxCatalogConcurrency))
 	catalogs := make([][]json.RawMessage, len(route.Targets))
 	attempts := 0
 	for i, target := range route.Targets {
@@ -61,6 +63,13 @@ func (p *Proxy) aggregateTools(ctx context.Context, route xds.MCPRoute) ([]json.
 
 		attempts++
 		group.Go(func() {
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
+
 			tools, err := p.listTargetTools(ctx, route, target)
 			if err != nil {
 				p.logger.WarnContext(ctx, "MCP target catalog request failed",

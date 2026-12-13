@@ -144,21 +144,39 @@ func (r *accessLogReporter) enqueue(event reportEvent) {
 	}
 }
 
-// run 持续聚合日志：单类攒满 MaxBatchSize 立即发，否则每秒定时发；收到 stop 后排空退出。
+// run 持续聚合日志：单类攒满 MaxBatchSize 立即发，否则在有待发日志时按 flushInterval 定时发；
+// 空闲时不启动定时器，收到 stop 后排空退出。
 func (r *accessLogReporter) run(ctx context.Context) {
 	defer close(r.done)
 	defer r.logDropped()
 
-	ticker := time.NewTicker(flushInterval)
-	defer ticker.Stop()
+	flushTimer := time.NewTimer(flushInterval)
+	flushTimer.Stop()
+	timerActive := false
+	defer flushTimer.Stop()
 
 	modelBatch := make([]*alsv1.ModelLog, 0, accesslog.MaxBatchSize)
 	mcpBatch := make([]*alsv1.MCPLog, 0, accesslog.MaxBatchSize)
 	for {
+		hasPending := len(modelBatch) > 0 || len(mcpBatch) > 0
+		if hasPending && !timerActive {
+			flushTimer.Reset(flushInterval)
+			timerActive = true
+		} else if !hasPending && timerActive {
+			flushTimer.Stop()
+			timerActive = false
+		}
+
+		var flushCh <-chan time.Time
+		if timerActive {
+			flushCh = flushTimer.C
+		}
+
 		select {
 		case event := <-r.queue:
 			modelBatch, mcpBatch = r.appendEvent(ctx, event, modelBatch, mcpBatch)
-		case <-ticker.C:
+		case <-flushCh:
+			timerActive = false
 			modelBatch = r.flushModels(ctx, modelBatch)
 			mcpBatch = r.flushMCP(ctx, mcpBatch)
 			r.logDropped()

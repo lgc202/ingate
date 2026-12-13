@@ -17,13 +17,12 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
+	"github.com/lgc202/ingate/internal/aiproxy/httpproxy"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	"github.com/lgc202/ingate/internal/pkg/version"
 )
-
-const statusClientClosedRequest = 499
 
 var (
 	errInvalidEntry        = &httpError{status: http.StatusBadRequest, reason: "INVALID_MCP_ENTRY", message: "invalid MCP entry"}
@@ -37,7 +36,7 @@ var (
 	errRouteNotFound       = &httpError{status: http.StatusNotFound, reason: "MCP_ROUTE_NOT_FOUND", message: "MCP route is not available at this entry"}
 	errUnavailable         = &httpError{status: http.StatusServiceUnavailable, reason: "MCP_UNAVAILABLE", message: "MCP service is unavailable"}
 	errForwardFailed       = &httpError{status: http.StatusBadGateway, reason: "MCP_FORWARD_FAILED", message: "MCP forwarding failed"}
-	errCanceled            = &httpError{status: statusClientClosedRequest, reason: "REQUEST_CANCELED", message: "request was canceled"}
+	errCanceled            = &httpError{status: httpproxy.StatusClientClosedRequest, reason: "REQUEST_CANCELED", message: "request was canceled"}
 	errDeadlineExceeded    = &httpError{status: http.StatusGatewayTimeout, reason: "DEADLINE_EXCEEDED", message: "request deadline exceeded"}
 	errInternal            = &httpError{status: http.StatusInternalServerError, reason: "INTERNAL_SERVER_ERROR", message: "internal server error"}
 )
@@ -146,7 +145,7 @@ func (p *Proxy) finishRequest(
 	completed bool,
 ) {
 	if !completed {
-		record.reason = interruptionReason(ctx)
+		record.reason = httpproxy.InterruptionReason(ctx)
 	}
 
 	if p.reporter != nil {
@@ -195,7 +194,7 @@ func (p *Proxy) handleRequest(ctx context.Context, w http.ResponseWriter, r *htt
 		return errMethodNotAllowed
 	}
 
-	if !identityEncoding(r.Header) {
+	if !httpproxy.IdentityEncoding(r.Header) {
 		return errUnsupportedEncoding
 	}
 
@@ -296,7 +295,7 @@ func (p *Proxy) dispatch(
 		}
 
 		record.statusCode = upstream.StatusCode
-		if err := writeUpstreamResponse(ctx, w, upstream, p.logger); err != nil {
+		if err := httpproxy.WriteUpstreamResponse(ctx, w, upstream, p.logger); err != nil {
 			// defer 记录中断结果；net/http 负责终止已经开始的响应。
 			panic(http.ErrAbortHandler)
 		}
@@ -334,24 +333,21 @@ func (e *httpError) withID(id json.RawMessage) *httpError {
 }
 
 func readRequestBody(ctx context.Context, w http.ResponseWriter, body io.ReadCloser, limit int64) ([]byte, error) {
-	data, err := io.ReadAll(http.MaxBytesReader(w, body, limit))
+	data, err := httpproxy.ReadRequestBody(ctx, w, body, limit)
 	if err == nil {
 		return data, nil
 	}
 
-	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+	switch {
+	case errors.Is(err, httpproxy.ErrRequestTooLarge):
 		return nil, errRequestTooLarge
-	}
-
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		if errors.Is(ctxErr, context.DeadlineExceeded) {
-			return nil, errDeadlineExceeded
-		}
-
+	case errors.Is(err, context.DeadlineExceeded):
+		return nil, errDeadlineExceeded
+	case errors.Is(err, context.Canceled):
 		return nil, errCanceled
+	default:
+		return nil, errRequestReadFailed
 	}
-
-	return nil, errRequestReadFailed
 }
 
 func writeHTTPError(w http.ResponseWriter, record *requestLog, err error) {
@@ -496,16 +492,6 @@ func httpAuthority(scheme, authority string) (string, uint64, bool) {
 	return host, port, true
 }
 
-func identityEncoding(headers http.Header) bool {
-	for _, encoding := range headers.Values("Content-Encoding") {
-		if value := strings.TrimSpace(encoding); value != "" && !strings.EqualFold(value, "identity") {
-			return false
-		}
-	}
-
-	return true
-}
-
 func logMCPRequest(
 	ctx context.Context,
 	logger *slog.Logger,
@@ -536,15 +522,4 @@ func logMCPRequest(
 		slog.Bool("interrupted", interrupted),
 		slog.Float64("latency", time.Since(start).Seconds()),
 	)
-}
-
-func interruptionReason(ctx context.Context) string {
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return "DEADLINE_EXCEEDED"
-	case errors.Is(ctx.Err(), context.Canceled):
-		return "REQUEST_CANCELED"
-	default:
-		return "RESPONSE_INTERRUPTED"
-	}
 }

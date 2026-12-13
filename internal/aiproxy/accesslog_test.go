@@ -96,6 +96,39 @@ func TestReporterCloseCancelsStalledFlushAfterTimeout(t *testing.T) {
 	})
 }
 
+func TestReporterFlushesBufferedLogsOnTimer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reportedModel := make(chan *alsv1.ModelLog, 1)
+		reporter := startAccessLogReporter(
+			t.Context(),
+			nil,
+			modelLogReceiver{reported: reportedModel},
+			mcpLogReceiver{},
+			slog.New(slog.DiscardHandler),
+		)
+		defer func() {
+			if err := reporter.Close(); err != nil {
+				t.Errorf("Close() = %v", err)
+			}
+		}()
+
+		want := &alsv1.ModelLog{RequestedModel: "gpt-4o"}
+		reporter.EnqueueModel(want)
+
+		time.Sleep(flushInterval)
+		synctest.Wait()
+
+		select {
+		case got := <-reportedModel:
+			if got != want {
+				t.Fatalf("timer-flushed log = %v, want %v", got, want)
+			}
+		default:
+			t.Fatal("on-demand flush timer did not flush queued log")
+		}
+	})
+}
+
 func (r modelLogReceiver) ReportModelLogs(
 	ctx context.Context,
 	request *alsv1.ReportModelLogsRequest,

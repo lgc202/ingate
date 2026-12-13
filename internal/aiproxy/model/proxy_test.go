@@ -21,6 +21,7 @@ import (
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
+	"github.com/lgc202/ingate/internal/aiproxy/httpproxy"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
 	"github.com/lgc202/ingate/internal/aiproxy/xds/xdstest"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
@@ -278,7 +279,7 @@ func TestProxyReadFailures(t *testing.T) {
 					ctx, cancel := context.WithCancel(request.Context())
 					cancel()
 					request = request.WithContext(ctx)
-					wantStatus = statusClientClosedRequest
+					wantStatus = httpproxy.StatusClientClosedRequest
 				}
 
 				response := httptest.NewRecorder()
@@ -462,7 +463,7 @@ func TestWriteUpstreamResponseHeadersSSEAndTrailers(t *testing.T) {
 		upstream := &http.Response{StatusCode: http.StatusTooManyRequests, Header: headers, Body: body, ContentLength: 26}
 		response := httptest.NewRecorder()
 
-		if err := writeUpstreamResponse(t.Context(), response, upstream, slog.Default()); err != nil {
+		if err := httpproxy.WriteUpstreamResponse(t.Context(), response, upstream, slog.Default()); err != nil {
 			t.Fatal(err)
 		}
 
@@ -484,7 +485,7 @@ func TestWriteUpstreamResponseHeadersSSEAndTrailers(t *testing.T) {
 		upstream := upstreamResponse(http.StatusOK, "data: first\n\ndata: [DONE]\n\n", http.Header{"Content-Type": {"text/event-stream; charset=utf-8"}})
 		response := httptest.NewRecorder()
 
-		if err := writeUpstreamResponse(t.Context(), response, upstream, slog.Default()); err != nil {
+		if err := httpproxy.WriteUpstreamResponse(t.Context(), response, upstream, slog.Default()); err != nil {
 			t.Fatal(err)
 		}
 
@@ -502,7 +503,7 @@ func TestWriteUpstreamResponseHeadersSSEAndTrailers(t *testing.T) {
 		upstream := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Trailer: trailers, Body: body, ContentLength: -1}
 		response := httptest.NewRecorder()
 
-		if err := writeUpstreamResponse(t.Context(), response, upstream, slog.Default()); err != nil {
+		if err := httpproxy.WriteUpstreamResponse(t.Context(), response, upstream, slog.Default()); err != nil {
 			t.Fatal(err)
 		}
 
@@ -519,7 +520,7 @@ func TestWriteUpstreamResponseHeadersSSEAndTrailers(t *testing.T) {
 		upstream := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: body, ContentLength: -1}
 		response := httptest.NewRecorder()
 
-		err := writeUpstreamResponse(t.Context(), response, upstream, slog.Default())
+		err := httpproxy.WriteUpstreamResponse(t.Context(), response, upstream, slog.Default())
 		if !errors.Is(err, cause) || body.closes != 1 || response.Body.String() != "data: first\n\n" {
 			t.Errorf("interrupted error/closes/body = %v/%d/%q", err, body.closes, response.Body.String())
 		}
@@ -698,9 +699,9 @@ func TestModelAccessLogTruncatesModelNamesAndInterruptionReasons(t *testing.T) {
 	stop()
 	expired, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
-	if interruptionReason(canceled) != "REQUEST_CANCELED" ||
-		interruptionReason(expired) != "DEADLINE_EXCEEDED" ||
-		interruptionReason(t.Context()) != "RESPONSE_INTERRUPTED" {
+	if httpproxy.InterruptionReason(canceled) != "REQUEST_CANCELED" ||
+		httpproxy.InterruptionReason(expired) != "DEADLINE_EXCEEDED" ||
+		httpproxy.InterruptionReason(t.Context()) != "RESPONSE_INTERRUPTED" {
 		t.Error("interruptionReason did not distinguish cancellation, deadline, and upstream interruption")
 	}
 }

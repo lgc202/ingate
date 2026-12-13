@@ -5,7 +5,6 @@ package mcp
 import (
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	sigsjson "sigs.k8s.io/json"
 )
 
 // Version 是首版唯一支持的 MCP 协议版本；声明其他版本或缺失版本头按官方规范拒绝。
@@ -196,14 +196,9 @@ func parseMessage(body []byte) (message, messageMeta, error) {
 		return message{}, messageMeta{}, &protocolError{code: codeParseError, message: "invalid UTF-8 JSON payload"}
 	}
 
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(body, &fields); err != nil {
-		code := codeInvalidRequest
-		if _, ok := errors.AsType[*json.SyntaxError](err); ok {
-			code = codeParseError
-		}
-
-		return message{}, messageMeta{}, &protocolError{code: code, message: "invalid JSON-RPC message"}
+	fields, err := unmarshalStrictObject(body, "invalid JSON-RPC message")
+	if err != nil {
+		return message{}, messageMeta{}, err
 	}
 
 	var method, version string
@@ -239,31 +234,22 @@ func parseMessageParams(
 	msg *message,
 	meta *messageMeta,
 ) error {
-	var params map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &params); err != nil {
-		return &protocolError{code: codeInvalidRequest, message: "invalid JSON-RPC params"}
+	params, err := unmarshalStrictObject(raw, "invalid JSON-RPC params")
+	if err != nil {
+		return err
 	}
 
 	isToolCall := msg.method == methodCallTool && len(msg.id) != 0
 	if rawMeta := params["_meta"]; len(rawMeta) != 0 {
-		var bodyMeta map[string]json.RawMessage
-		if err := json.Unmarshal(rawMeta, &bodyMeta); err != nil {
-			return &protocolError{code: codeInvalidRequest, message: "invalid JSON-RPC metadata"}
+		bodyMeta, err := unmarshalStrictObject(rawMeta, "invalid JSON-RPC metadata")
+		if err != nil {
+			return err
 		}
 
 		if rawVersion := bodyMeta[mcpsdk.MetaKeyProtocolVersion]; len(rawVersion) != 0 {
 			if err := json.Unmarshal(rawVersion, &meta.bodyVersion); err != nil {
 				return &protocolError{code: codeInvalidRequest, message: "invalid JSON-RPC protocol version"}
 			}
-		}
-
-		if isToolCall {
-			canonicalMeta, err := json.Marshal(bodyMeta)
-			if err != nil {
-				return &protocolError{code: codeInvalidRequest, message: "invalid JSON-RPC metadata"}
-			}
-
-			params["_meta"] = canonicalMeta
 		}
 	}
 
@@ -285,6 +271,20 @@ func parseMessageParams(
 	}
 
 	return nil
+}
+
+func unmarshalStrictObject(data []byte, invalidMessage string) (map[string]json.RawMessage, error) {
+	if !json.Valid(data) {
+		return nil, &protocolError{code: codeParseError, message: invalidMessage}
+	}
+
+	var fields map[string]json.RawMessage
+	strictErrors, err := sigsjson.UnmarshalStrict(data, &fields, sigsjson.DisallowDuplicateFields)
+	if err != nil || len(strictErrors) != 0 || fields == nil {
+		return nil, &protocolError{code: codeInvalidRequest, message: invalidMessage}
+	}
+
+	return fields, nil
 }
 
 func validMessageID(id json.RawMessage) bool {

@@ -9,22 +9,19 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"mime"
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
+	"github.com/lgc202/ingate/internal/aiproxy/httpproxy"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
-
-const statusClientClosedRequest = 499
 
 var (
 	errInvalidEntry        = &httpError{status: http.StatusBadRequest, reason: "INVALID_MODEL_ENTRY", message: "invalid model entry"}
@@ -37,7 +34,7 @@ var (
 	errModelNotFound       = &httpError{status: http.StatusNotFound, reason: "MODEL_NOT_FOUND", message: "model is not available at this entry"}
 	errUnavailable         = &httpError{status: http.StatusServiceUnavailable, reason: "MODEL_UNAVAILABLE", message: "model service is unavailable"}
 	errForwardFailed       = &httpError{status: http.StatusBadGateway, reason: "MODEL_FORWARD_FAILED", message: "model forwarding failed"}
-	errCanceled            = &httpError{status: statusClientClosedRequest, reason: "REQUEST_CANCELED", message: "request was canceled"}
+	errCanceled            = &httpError{status: httpproxy.StatusClientClosedRequest, reason: "REQUEST_CANCELED", message: "request was canceled"}
 	errDeadlineExceeded    = &httpError{status: http.StatusGatewayTimeout, reason: "DEADLINE_EXCEEDED", message: "request deadline exceeded"}
 	errInternal            = &httpError{status: http.StatusInternalServerError, reason: "INTERNAL_SERVER_ERROR", message: "internal server error"}
 )
@@ -84,11 +81,6 @@ type requestLog struct {
 	statusCode     int
 	reason         string
 	usage          *tokenUsage
-}
-
-type streamWriter struct {
-	response   http.ResponseWriter
-	controller *http.ResponseController
 }
 
 // New 构造模型代理；xDS 客户端生命周期与出口连接池清理由组合根管理。
@@ -159,7 +151,7 @@ func (p *Proxy) finishOperation(
 	completed bool,
 ) {
 	if !completed {
-		record.reason = interruptionReason(ctx)
+		record.reason = httpproxy.InterruptionReason(ctx)
 	}
 
 	if p.reporter != nil {
@@ -208,7 +200,7 @@ func (p *Proxy) handleOperation(
 
 	record.entry = entry
 	record.namespace = accesslog.HostNamespace(entry.HostName)
-	if !identityEncoding(r.Header) {
+	if !httpproxy.IdentityEncoding(r.Header) {
 		return errUnsupportedEncoding
 	}
 
@@ -283,7 +275,7 @@ func (p *Proxy) handleOperation(
 		}
 	}
 
-	if err := writeUpstreamResponse(ctx, w, upstream, p.logger); err != nil {
+	if err := httpproxy.WriteUpstreamResponse(ctx, w, upstream, p.logger); err != nil {
 		panic(http.ErrAbortHandler)
 	}
 
@@ -299,7 +291,7 @@ func (p *Proxy) serveModels(w http.ResponseWriter, r *http.Request) {
 	completed := false
 	defer func() {
 		if !completed {
-			record.reason = interruptionReason(ctx)
+			record.reason = httpproxy.InterruptionReason(ctx)
 		}
 
 		logModelRequest(ctx, p.logger, aidataplane.ModelListPath, started, record, !completed)
@@ -354,39 +346,27 @@ func (e *httpError) Error() string {
 	return e.reason + ": " + e.message
 }
 
-func (w streamWriter) Write(data []byte) (int, error) {
-	n, err := w.response.Write(data)
-	if err != nil {
-		return n, err
-	}
-
-	return n, w.controller.Flush()
-}
-
 func writeMethodNotAllowed(w http.ResponseWriter, allow string) {
 	w.Header().Set("Allow", allow)
 	WriteError(w, http.StatusMethodNotAllowed, "MODEL_METHOD_NOT_ALLOWED", "HTTP method is not allowed for this model operation")
 }
 
 func readRequestBody(ctx context.Context, w http.ResponseWriter, body io.ReadCloser, limit int64) ([]byte, error) {
-	data, err := io.ReadAll(http.MaxBytesReader(w, body, limit))
+	data, err := httpproxy.ReadRequestBody(ctx, w, body, limit)
 	if err == nil {
 		return data, nil
 	}
 
-	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+	switch {
+	case errors.Is(err, httpproxy.ErrRequestTooLarge):
 		return nil, errRequestTooLarge
-	}
-
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		if errors.Is(ctxErr, context.DeadlineExceeded) {
-			return nil, errDeadlineExceeded
-		}
-
+	case errors.Is(err, context.DeadlineExceeded):
+		return nil, errDeadlineExceeded
+	case errors.Is(err, context.Canceled):
 		return nil, errCanceled
+	default:
+		return nil, errRequestReadFailed
 	}
-
-	return nil, errRequestReadFailed
 }
 
 func writeHTTPError(w http.ResponseWriter, record *requestLog, err error) {
@@ -415,16 +395,6 @@ func resolveError(err error) error {
 	}
 }
 
-func identityEncoding(headers http.Header) bool {
-	for _, encoding := range headers.Values("Content-Encoding") {
-		if value := strings.TrimSpace(encoding); value != "" && !strings.EqualFold(value, "identity") {
-			return false
-		}
-	}
-
-	return true
-}
-
 func newOutboundRequest(
 	ctx context.Context,
 	backend xds.ModelBackend,
@@ -450,78 +420,6 @@ func newOutboundRequest(
 	backend.ApplyAuthentication(req.Header)
 
 	return req, nil
-}
-
-func writeUpstreamResponse(
-	ctx context.Context,
-	response http.ResponseWriter,
-	upstream *http.Response,
-	logger *slog.Logger,
-) error {
-	defer func() {
-		if err := upstream.Body.Close(); err != nil && ctx.Err() == nil {
-			logger.WarnContext(ctx, "Failed to close upstream response body", "err", err)
-		}
-	}()
-
-	for name, values := range endToEndHeaders(upstream.Header) {
-		for _, value := range values {
-			response.Header().Add(name, value)
-		}
-	}
-
-	trailers := endToEndHeaders(upstream.Trailer)
-	for name := range trailers {
-		response.Header().Add("Trailer", name)
-	}
-
-	response.WriteHeader(upstream.StatusCode)
-
-	controller := http.NewResponseController(response)
-	var destination io.Writer = response
-	mediaType, _, mediaErr := mime.ParseMediaType(upstream.Header.Get("Content-Type"))
-	if (mediaErr == nil && strings.EqualFold(mediaType, "text/event-stream")) || upstream.ContentLength < 0 {
-		// 先交付响应头，即使上游尚未发送第一个事件也不会等待整条流结束。
-		if err := controller.Flush(); err != nil {
-			return err
-		}
-
-		destination = streamWriter{response: response, controller: controller}
-	}
-
-	if _, err := io.Copy(destination, upstream.Body); err != nil {
-		return err
-	}
-
-	// Trailer 在读取到 EOF 后才完整；未提前声明的字段使用原生 TrailerPrefix。
-	for name, values := range endToEndHeaders(upstream.Trailer) {
-		key := name
-		if _, announced := trailers[name]; !announced {
-			key = http.TrailerPrefix + name
-		}
-
-		response.Header()[key] = values
-	}
-
-	return nil
-}
-
-func endToEndHeaders(source http.Header) http.Header {
-	headers := source.Clone()
-	for _, connection := range source.Values("Connection") {
-		for name := range strings.SplitSeq(connection, ",") {
-			headers.Del(strings.TrimSpace(name))
-		}
-	}
-
-	for _, name := range [...]string{
-		"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate",
-		"Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade",
-	} {
-		headers.Del(name)
-	}
-
-	return headers
 }
 
 func logModelRequest(
@@ -565,15 +463,4 @@ func logModelRequest(
 		slog.Attr{Key: "input_tokens", Value: inputTokens},
 		slog.Attr{Key: "output_tokens", Value: outputTokens},
 	)
-}
-
-func interruptionReason(ctx context.Context) string {
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return "DEADLINE_EXCEEDED"
-	case errors.Is(ctx.Err(), context.Canceled):
-		return "REQUEST_CANCELED"
-	default:
-		return "RESPONSE_INTERRUPTED"
-	}
 }
