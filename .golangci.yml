@@ -63,11 +63,17 @@ linters:
               desc: 传输层不得直接访问存储驱动
             - pkg: "github.com/ClickHouse/clickhouse-go/"
               desc: 传输层不得直接访问存储驱动
-            - pkg: "github.com/lgc202/ingate/internal/pkg/projection/"
+            - pkg: "github.com/lgc202/ingate/internal/pkg/projection$"
+              desc: 传输层不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/internal/pkg/accesslog/store$"
               desc: 传输层不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/internal/pkg/mysql$"
               desc: 传输层不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/internal/pkg/redis$"
+              desc: 传输层不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/internal/pkg/clickhouse$"
+              desc: 传输层不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/internal/pkg/kafka$"
               desc: 传输层不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/pkg/generated/clientset/"
               desc: 传输层不得直接访问 Kubernetes 客户端
@@ -91,11 +97,17 @@ linters:
               desc: handler 不得直接访问存储驱动
             - pkg: "github.com/ClickHouse/clickhouse-go/"
               desc: handler 不得直接访问存储驱动
-            - pkg: "github.com/lgc202/ingate/internal/pkg/projection/"
+            - pkg: "github.com/lgc202/ingate/internal/pkg/projection$"
+              desc: handler 不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/internal/pkg/accesslog/store$"
               desc: handler 不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/internal/pkg/mysql$"
               desc: handler 不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/internal/pkg/redis$"
+              desc: handler 不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/internal/pkg/clickhouse$"
+              desc: handler 不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/internal/pkg/kafka$"
               desc: handler 不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/pkg/generated/clientset/"
               desc: handler 不得直接访问 Kubernetes 客户端
@@ -121,11 +133,17 @@ linters:
               desc: 业务层通过 store 门面访问存储
             - pkg: "github.com/ClickHouse/clickhouse-go/"
               desc: 业务层通过 store 门面访问存储
-            - pkg: "github.com/lgc202/ingate/internal/pkg/projection/"
+            - pkg: "github.com/lgc202/ingate/internal/pkg/projection$"
+              desc: 业务层通过 store 门面访问存储
+            - pkg: "github.com/lgc202/ingate/internal/pkg/accesslog/store$"
               desc: 业务层通过 store 门面访问存储
             - pkg: "github.com/lgc202/ingate/internal/pkg/mysql$"
               desc: 业务层通过 store 门面访问存储
             - pkg: "github.com/lgc202/ingate/internal/pkg/redis$"
+              desc: 业务层通过 store 门面访问存储
+            - pkg: "github.com/lgc202/ingate/internal/pkg/clickhouse$"
+              desc: 业务层通过 store 门面访问存储
+            - pkg: "github.com/lgc202/ingate/internal/pkg/kafka$"
               desc: 业务层通过 store 门面访问存储
             - pkg: "github.com/lgc202/ingate/pkg/generated/clientset/"
               desc: 业务层通过 store 门面访问存储

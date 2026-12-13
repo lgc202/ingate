@@ -1,15 +1,21 @@
 package validation
 
 import (
+	"errors"
+	"fmt"
+	"net/url"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
+
+// MaxPathLength 限制路由和上游代理路径的字符数。
+const MaxPathLength = 1024
 
 var httpRouteRateLimitWindows = map[gateway.RateLimitMetric][]gateway.RateLimitWindow{
 	gateway.RateLimitMetricRequests: {gateway.RateLimitWindowSecond, gateway.RateLimitWindowMinute},
@@ -165,16 +171,42 @@ func validatePathMatch(match gateway.PathMatch, path *field.Path) field.ErrorLis
 	return errs
 }
 
+// ValidatePath 校验不含 authority、查询参数和片段的绝对路径。
+func ValidatePath(value string) error {
+	if !strings.HasPrefix(value, "/") || strings.Contains(value, "//") {
+		return errors.New("must be an absolute path without consecutive slashes")
+	}
+
+	if utf8.RuneCountInString(value) > MaxPathLength {
+		return fmt.Errorf("path must contain at most %d characters", MaxPathLength)
+	}
+
+	if strings.ContainsFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return errors.New("path must not contain whitespace or control characters")
+	}
+
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return fmt.Errorf("parse path: %w", err)
+	}
+
+	if parsed.IsAbs() || parsed.Host != "" || parsed.User != nil || strings.ContainsAny(value, "?#") {
+		return errors.New("path must not contain an authority, query or fragment")
+	}
+
+	return nil
+}
+
 func validateAbsolutePath(value string, path *field.Path) field.ErrorList {
 	if value == "" {
 		return field.ErrorList{field.Required(path, "an absolute path is required")}
 	}
 
-	if utf8.RuneCountInString(value) > aidataplane.MaxPathLength {
-		return field.ErrorList{field.TooLongCharacters(path, value, aidataplane.MaxPathLength)}
+	if utf8.RuneCountInString(value) > MaxPathLength {
+		return field.ErrorList{field.TooLongCharacters(path, value, MaxPathLength)}
 	}
 
-	if err := aidataplane.ValidatePath(value); err != nil {
+	if err := ValidatePath(value); err != nil {
 		return field.ErrorList{field.Invalid(path, value, err.Error())}
 	}
 

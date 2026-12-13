@@ -26,8 +26,9 @@ import (
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/als"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
-	"github.com/lgc202/ingate/internal/pkg/accesslog/clickhouse"
-	"github.com/lgc202/ingate/internal/pkg/accesslog/conf"
+	accesslogstore "github.com/lgc202/ingate/internal/pkg/accesslog/store"
+	"github.com/lgc202/ingate/internal/pkg/clickhouse"
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	"github.com/lgc202/ingate/internal/sinkworker"
 )
 
@@ -76,7 +77,7 @@ func TestLogDelivery(t *testing.T) {
 		}
 	})
 
-	connection, err := clickhouse.Open(&conf.ClickHouse{
+	connection, err := clickhouse.Open(&pkgconf.ClickHouse{
 		Addresses: []string{databaseAddr}, Database: "ingate", Username: "ingate_reader",
 		Password: os.Getenv("INGATE_LOG_TEST_READER_PASSWORD"),
 	})
@@ -106,7 +107,7 @@ func TestLogDelivery(t *testing.T) {
 	query := accesslog.StatsQuery{
 		Namespace: namespace, StartTime: start.Truncate(time.Minute), EndTime: start.Truncate(time.Minute).Add(time.Minute),
 	}
-	reader := clickhouse.NewReader(connection)
+	reader := accesslogstore.NewReader(connection)
 	reporter := alsv1.NewModelLogServiceClient(client)
 	model := &alsv1.ReportModelLogsRequest{Logs: []*alsv1.ModelLog{{
 		RequestId: requestID, Namespace: namespace, StartTime: timestamppb.New(start),

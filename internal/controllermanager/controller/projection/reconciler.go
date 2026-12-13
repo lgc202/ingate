@@ -16,7 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
-	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -35,7 +35,7 @@ type Reconciler[T client.Object, L client.ObjectList, M any] struct {
 }
 
 // SetupAll 向 Manager 注册全部 7 类网关资源的 MySQL 查询投影控制器。
-func SetupAll(manager ctrl.Manager, store *mysql.Store) error {
+func SetupAll(manager ctrl.Manager, store *projection.Store) error {
 	c := manager.GetClient()
 	setups := []struct {
 		name  string
@@ -156,49 +156,49 @@ func newReconciler[T client.Object, L client.ObjectList, M any](
 	}
 }
 
-func newGateway(apiClient client.Client, store *mysql.Store) *Reconciler[*gatewayv1alpha1.Gateway, *gatewayv1alpha1.GatewayList, mysql.Gateway] {
+func newGateway(apiClient client.Client, store *projection.Store) *Reconciler[*gatewayv1alpha1.Gateway, *gatewayv1alpha1.GatewayList, projection.Gateway] {
 	return newReconciler(
 		apiClient, "gateway-projection", &gatewayv1alpha1.Gateway{}, &gatewayv1alpha1.GatewayList{},
 		gatewayToMySQL, store.UpsertGateway, store.DeleteGateway, store.ListGatewayKeys,
 	)
 }
 
-func newHTTPRoute(apiClient client.Client, store *mysql.Store) *Reconciler[*gatewayv1alpha1.HTTPRoute, *gatewayv1alpha1.HTTPRouteList, mysql.HTTPRoute] {
+func newHTTPRoute(apiClient client.Client, store *projection.Store) *Reconciler[*gatewayv1alpha1.HTTPRoute, *gatewayv1alpha1.HTTPRouteList, projection.HTTPRoute] {
 	return newReconciler(
 		apiClient, "httproute-projection", &gatewayv1alpha1.HTTPRoute{}, &gatewayv1alpha1.HTTPRouteList{},
 		routeToMySQL, store.UpsertHTTPRoute, store.DeleteHTTPRoute, store.ListHTTPRouteKeys,
 	)
 }
 
-func newBackend(apiClient client.Client, store *mysql.Store) *Reconciler[*gatewayv1alpha1.Backend, *gatewayv1alpha1.BackendList, mysql.Backend] {
+func newBackend(apiClient client.Client, store *projection.Store) *Reconciler[*gatewayv1alpha1.Backend, *gatewayv1alpha1.BackendList, projection.Backend] {
 	return newReconciler(
 		apiClient, "backend-projection", &gatewayv1alpha1.Backend{}, &gatewayv1alpha1.BackendList{},
 		backendToMySQL, store.UpsertBackend, store.DeleteBackend, store.ListBackendKeys,
 	)
 }
 
-func newAIBackend(apiClient client.Client, store *mysql.Store) *Reconciler[*gatewayv1alpha1.AIBackend, *gatewayv1alpha1.AIBackendList, mysql.AIBackend] {
+func newAIBackend(apiClient client.Client, store *projection.Store) *Reconciler[*gatewayv1alpha1.AIBackend, *gatewayv1alpha1.AIBackendList, projection.AIBackend] {
 	return newReconciler(
 		apiClient, "aibackend-projection", &gatewayv1alpha1.AIBackend{}, &gatewayv1alpha1.AIBackendList{},
 		aiBackendToMySQL, store.UpsertAIBackend, store.DeleteAIBackend, store.ListAIBackendKeys,
 	)
 }
 
-func newModelRoute(apiClient client.Client, store *mysql.Store) *Reconciler[*gatewayv1alpha1.ModelRoute, *gatewayv1alpha1.ModelRouteList, mysql.ModelRoute] {
+func newModelRoute(apiClient client.Client, store *projection.Store) *Reconciler[*gatewayv1alpha1.ModelRoute, *gatewayv1alpha1.ModelRouteList, projection.ModelRoute] {
 	return newReconciler(
 		apiClient, "modelroute-projection", &gatewayv1alpha1.ModelRoute{}, &gatewayv1alpha1.ModelRouteList{},
 		modelRouteToMySQL, store.UpsertModelRoute, store.DeleteModelRoute, store.ListModelRouteKeys,
 	)
 }
 
-func newMCPBackend(apiClient client.Client, store *mysql.Store) *Reconciler[*gatewayv1alpha1.MCPBackend, *gatewayv1alpha1.MCPBackendList, mysql.MCPBackend] {
+func newMCPBackend(apiClient client.Client, store *projection.Store) *Reconciler[*gatewayv1alpha1.MCPBackend, *gatewayv1alpha1.MCPBackendList, projection.MCPBackend] {
 	return newReconciler(
 		apiClient, "mcpbackend-projection", &gatewayv1alpha1.MCPBackend{}, &gatewayv1alpha1.MCPBackendList{},
 		mcpBackendToMySQL, store.UpsertMCPBackend, store.DeleteMCPBackend, store.ListMCPBackendKeys,
 	)
 }
 
-func newMCPRoute(apiClient client.Client, store *mysql.Store) *Reconciler[*gatewayv1alpha1.MCPRoute, *gatewayv1alpha1.MCPRouteList, mysql.MCPRoute] {
+func newMCPRoute(apiClient client.Client, store *projection.Store) *Reconciler[*gatewayv1alpha1.MCPRoute, *gatewayv1alpha1.MCPRouteList, projection.MCPRoute] {
 	return newReconciler(
 		apiClient, "mcproute-projection", &gatewayv1alpha1.MCPRoute{}, &gatewayv1alpha1.MCPRouteList{},
 		mcpRouteToMySQL, store.UpsertMCPRoute, store.DeleteMCPRoute, store.ListMCPRouteKeys,

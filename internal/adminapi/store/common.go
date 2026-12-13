@@ -9,7 +9,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -41,15 +41,15 @@ func translateK8sError(err error) error {
 }
 
 func translateProjectedError(err error) error {
-	if errors.Is(err, mysql.ErrNotFound) {
+	if errors.Is(err, projection.ErrNotFound) {
 		return fmt.Errorf("%w: %w", errno.ErrNotFound, err)
 	}
 
 	return err
 }
 
-func toMySQLListParams(params types.ListParams) mysql.ResourceListParams {
-	return mysql.ResourceListParams{
+func toMySQLListParams(params types.ListParams) projection.ResourceListParams {
+	return projection.ResourceListParams{
 		Namespace:   params.Namespace,
 		PageSize:    params.PageSize,
 		PageNum:     params.PageNum,
@@ -57,7 +57,7 @@ func toMySQLListParams(params types.ListParams) mysql.ResourceListParams {
 	}
 }
 
-func upstreamSecurityPolicyFromMySQL(policy *mysql.UpstreamSecurityPolicy) *gatewayv1alpha1.UpstreamSecurityPolicy {
+func upstreamSecurityPolicyFromMySQL(policy *projection.UpstreamSecurityPolicy) *gatewayv1alpha1.UpstreamSecurityPolicy {
 	if policy == nil {
 		return nil
 	}

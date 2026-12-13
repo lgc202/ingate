@@ -12,10 +12,12 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"golang.org/x/sync/errgroup"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/lgc202/ingate/internal/adminapi"
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	mysqlclient "github.com/lgc202/ingate/internal/pkg/mysql"
-	projection "github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 )
 
 type projectionRow struct {
@@ -47,9 +49,12 @@ func TestProjectionUpsertsMySQL(t *testing.T) {
 		t.Fatalf("Migrate(MySQL-only config) error = %v, want nil", err)
 	}
 
-	db, err := mysqlclient.Open(mysqlclient.Config{
-		DSN: dsn, MaxOpenConnections: 4, MaxIdleConnections: 2,
-		ConnectionMaxLifetime: time.Minute, ConnectionMaxIdleTime: time.Minute,
+	db, err := mysqlclient.Open(&pkgconf.MySQL{
+		Dsn:                   dsn,
+		MaxOpenConnections:    4,
+		MaxIdleConnections:    2,
+		ConnectionMaxLifetime: durationpb.New(time.Minute),
+		ConnectionMaxIdleTime: durationpb.New(time.Minute),
 	})
 	if err != nil {
 		t.Fatalf("mysql.Open() error = %v, want nil", err)
@@ -156,7 +161,7 @@ func checkHTTPRouteRateLimitProjection(t *testing.T, ctx context.Context, store 
 			t.Fatalf("UpsertHTTPRoute with rate limit %v: %v", want, err)
 		}
 
-		page, err := store.ListHTTPRoutes(ctx, projection.HTTPRouteListParams{Namespace: namespace, PageSize: 1, PageNum: 1})
+		page, err := store.ListHTTPRoutes(ctx, projection.RouteListParams{Namespace: namespace, PageSize: 1, PageNum: 1})
 		if err != nil {
 			t.Fatalf("ListHTTPRoutes after setting rate limit: %v", err)
 		}

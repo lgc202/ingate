@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +27,8 @@ const (
 	// 聚合目录需要读完每个目标的分页，给单个目标设置独立的总时限。
 	targetCatalogTimeout = 10 * time.Second
 )
+
+var mcpToolNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
 type catalogTransport struct {
 	upstream http.RoundTripper
@@ -185,7 +188,7 @@ func (p *Proxy) exposeTool(
 	seen map[string]bool,
 ) (json.RawMessage, error) {
 	name := tool.name
-	if !aidataplane.ValidMCPToolName(name) {
+	if !mcpToolNamePattern.MatchString(name) {
 		p.logger.WarnContext(ctx, "skipping MCP tool with an invalid name", "route", route.RouteName, "tool_prefix", target.ToolPrefix)
 
 		return nil, nil

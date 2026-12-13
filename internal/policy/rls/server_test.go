@@ -23,35 +23,35 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
-	"github.com/lgc202/ingate/internal/pkg/ratelimit"
 	"github.com/lgc202/ingate/internal/pkg/unixsocket"
+	"github.com/lgc202/ingate/internal/policy/limiter"
 )
 
-type engineFunc func(context.Context, ratelimit.Subject, []ratelimit.Rule) (ratelimit.Decision, error)
+type engineFunc func(context.Context, limiter.Subject, []limiter.Rule) (limiter.Decision, error)
 
 type synchronizedBuffer struct {
 	mu     sync.Mutex
 	buffer bytes.Buffer
 }
 
-func (f engineFunc) AllowRequests(ctx context.Context, subject ratelimit.Subject, rules []ratelimit.Rule) (ratelimit.Decision, error) {
+func (f engineFunc) AllowRequests(ctx context.Context, subject limiter.Subject, rules []limiter.Rule) (limiter.Decision, error) {
 	return f(ctx, subject, rules)
 }
 
 func TestShouldRateLimitReturnsStatusesAndGroupsDescriptors(t *testing.T) {
 	type admission struct {
-		subject ratelimit.Subject
-		rules   []ratelimit.Rule
+		subject limiter.Subject
+		rules   []limiter.Rule
 	}
 	calls := make(chan admission, 3)
-	engine := engineFunc(func(_ context.Context, subject ratelimit.Subject, rules []ratelimit.Rule) (ratelimit.Decision, error) {
+	engine := engineFunc(func(_ context.Context, subject limiter.Subject, rules []limiter.Rule) (limiter.Decision, error) {
 		calls <- admission{subject: subject, rules: rules}
-		results := make([]ratelimit.RuleResult, len(rules))
+		results := make([]limiter.RuleResult, len(rules))
 		for i, rule := range rules {
-			results[i] = ratelimit.RuleResult{Allowed: true, Remaining: rule.Limit - rule.Hits, ResetAfter: 500 * time.Millisecond}
+			results[i] = limiter.RuleResult{Allowed: true, Remaining: rule.Limit - rule.Hits, ResetAfter: 500 * time.Millisecond}
 		}
 
-		return ratelimit.Decision{Allowed: true, Results: results}, nil
+		return limiter.Decision{Allowed: true, Results: results}, nil
 	})
 	client := newTestClient(t, engine, slog.DiscardHandler, 1)
 
@@ -71,8 +71,8 @@ func TestShouldRateLimitReturnsStatusesAndGroupsDescriptors(t *testing.T) {
 	}
 
 	first, second := <-calls, <-calls
-	if first.subject.ID != "api" || first.subject.Namespace != "team-a" || first.subject.Scope != ratelimit.ScopeHTTPRoute ||
-		len(first.rules) != 2 || first.rules[0].Hits != 2 || first.rules[0].Limit != ratelimit.MaxLimit ||
+	if first.subject.ID != "api" || first.subject.Namespace != "team-a" || first.subject.Scope != limiter.ScopeHTTPRoute ||
+		len(first.rules) != 2 || first.rules[0].Hits != 2 || first.rules[0].Limit != limiter.MaxLimit ||
 		first.rules[1].Name != "steady" || second.subject.ID != "jobs" || len(second.rules) != 1 {
 		t.Errorf("engine calls = %+v and %+v, want grouped api and jobs calls in descriptor order", first, second)
 	}
@@ -93,11 +93,11 @@ func TestShouldRateLimitReturnsStatusesAndGroupsDescriptors(t *testing.T) {
 }
 
 func TestShouldRateLimitReturnsOverLimitResponse(t *testing.T) {
-	engine := engineFunc(func(_ context.Context, _ ratelimit.Subject, rules []ratelimit.Rule) (ratelimit.Decision, error) {
-		return ratelimit.Decision{
+	engine := engineFunc(func(_ context.Context, _ limiter.Subject, rules []limiter.Rule) (limiter.Decision, error) {
+		return limiter.Decision{
 			FirstDeniedRule: rules[0].Name,
 			RetryAfter:      13 * time.Second,
-			Results: []ratelimit.RuleResult{
+			Results: []limiter.RuleResult{
 				{ResetAfter: 100 * time.Millisecond},
 				{ResetAfter: 12*time.Second + 100*time.Millisecond},
 			},
@@ -151,8 +151,8 @@ func TestShouldRateLimitRoundsRetryAfterUp(t *testing.T) {
 	req := request(testDescriptor("api", "burst", "second", "1"))
 	for _, tt := range tests {
 		t.Run(tt.retry.String(), func(t *testing.T) {
-			engine := engineFunc(func(context.Context, ratelimit.Subject, []ratelimit.Rule) (ratelimit.Decision, error) {
-				return ratelimit.Decision{RetryAfter: tt.retry, Results: []ratelimit.RuleResult{{}}}, nil
+			engine := engineFunc(func(context.Context, limiter.Subject, []limiter.Rule) (limiter.Decision, error) {
+				return limiter.Decision{RetryAfter: tt.retry, Results: []limiter.RuleResult{{}}}, nil
 			})
 			server := New(engine, slog.New(slog.DiscardHandler), 1)
 
@@ -177,9 +177,9 @@ func TestShouldRateLimitRoundsRetryAfterUp(t *testing.T) {
 
 func TestShouldRateLimitRejectsInvalidDescriptorsBeforeEngine(t *testing.T) {
 	unexpected := errors.New("unexpected engine call for invalid descriptors")
-	engine := engineFunc(func(context.Context, ratelimit.Subject, []ratelimit.Rule) (ratelimit.Decision, error) {
+	engine := engineFunc(func(context.Context, limiter.Subject, []limiter.Rule) (limiter.Decision, error) {
 		t.Error(unexpected)
-		return ratelimit.Decision{}, unexpected
+		return limiter.Decision{}, unexpected
 	})
 	client := newTestClient(t, engine, slog.DiscardHandler, 1)
 
@@ -221,13 +221,13 @@ func TestShouldRateLimitRejectsInvalidDescriptorsBeforeEngine(t *testing.T) {
 func TestShouldRateLimitRejectsSaturationAndReleasesSlot(t *testing.T) {
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
-	engine := engineFunc(func(ctx context.Context, _ ratelimit.Subject, _ []ratelimit.Rule) (ratelimit.Decision, error) {
+	engine := engineFunc(func(ctx context.Context, _ limiter.Subject, _ []limiter.Rule) (limiter.Decision, error) {
 		entered <- struct{}{}
 		select {
 		case <-release:
-			return ratelimit.Decision{Allowed: true, Results: []ratelimit.RuleResult{{Allowed: true}}}, nil
+			return limiter.Decision{Allowed: true, Results: []limiter.RuleResult{{Allowed: true}}}, nil
 		case <-ctx.Done():
-			return ratelimit.Decision{}, ctx.Err()
+			return limiter.Decision{}, ctx.Err()
 		}
 	})
 	client := newTestClient(t, engine, slog.DiscardHandler, 1)
@@ -261,8 +261,8 @@ func TestShouldRateLimitRejectsSaturationAndReleasesSlot(t *testing.T) {
 
 func TestShouldRateLimitLogsRedisFailure(t *testing.T) {
 	const message = "READONLY replica rejected write"
-	engine := engineFunc(func(context.Context, ratelimit.Subject, []ratelimit.Rule) (ratelimit.Decision, error) {
-		return ratelimit.Decision{}, errors.New(message)
+	engine := engineFunc(func(context.Context, limiter.Subject, []limiter.Rule) (limiter.Decision, error) {
+		return limiter.Decision{}, errors.New(message)
 	})
 	var logs synchronizedBuffer
 	client := newTestClient(t, engine, slog.NewJSONHandler(&logs, nil), 1)

@@ -11,6 +11,9 @@ import (
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+	"google.golang.org/protobuf/types/known/durationpb"
+
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 )
 
 func TestOpenDefersConnectionUntilExplicitPing(t *testing.T) {
@@ -20,12 +23,12 @@ func TestOpenDefersConnectionUntilExplicitPing(t *testing.T) {
 		return nil, dialErr
 	})
 	t.Cleanup(func() { mysqldriver.DeregisterDialContext(network) })
-	config := Config{
-		DSN:                   "test@" + network + "(unused)/ingate",
+	config := &pkgconf.MySQL{
+		Dsn:                   "test@" + network + "(unused)/ingate",
 		MaxOpenConnections:    7,
 		MaxIdleConnections:    2,
-		ConnectionMaxLifetime: 11 * time.Minute,
-		ConnectionMaxIdleTime: time.Minute,
+		ConnectionMaxLifetime: durationpb.New(11 * time.Minute),
+		ConnectionMaxIdleTime: durationpb.New(time.Minute),
 	}
 
 	db, err := Open(config)
@@ -44,8 +47,8 @@ func TestOpenDefersConnectionUntilExplicitPing(t *testing.T) {
 		}
 	})
 
-	if got := pool.Stats().MaxOpenConnections; got != config.MaxOpenConnections {
-		t.Errorf("pool connection limit = %d, want %d", got, config.MaxOpenConnections)
+	if got := pool.Stats().MaxOpenConnections; got != int(config.GetMaxOpenConnections()) {
+		t.Errorf("pool connection limit = %d, want %d", got, config.GetMaxOpenConnections())
 	}
 
 	if err := pool.PingContext(t.Context()); !errors.Is(err, dialErr) {
@@ -207,12 +210,12 @@ func TestOpenRejectsInvalidDSN(t *testing.T) {
 		t.Fatal("ParseDSN(invalid DSN) error = nil, want driver parse failure")
 	}
 
-	db, err := Open(Config{
-		DSN:                   dsn,
+	db, err := Open(&pkgconf.MySQL{
+		Dsn:                   dsn,
 		MaxOpenConnections:    7,
 		MaxIdleConnections:    2,
-		ConnectionMaxLifetime: 11 * time.Minute,
-		ConnectionMaxIdleTime: time.Minute,
+		ConnectionMaxLifetime: durationpb.New(11 * time.Minute),
+		ConnectionMaxIdleTime: durationpb.New(time.Minute),
 	})
 	if !errors.Is(err, wantCause) {
 		t.Errorf("Open(invalid DSN) error = %v, want driver cause %v", err, wantCause)

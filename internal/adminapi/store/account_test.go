@@ -11,6 +11,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
 )
 
@@ -74,7 +75,7 @@ func TestAccountUpdatePasswordChangesHashAndSessionVersionTogether(t *testing.T)
 	}
 
 	redisServer := miniredis.RunT(t)
-	client, err := redisclient.New(redisclient.Config{Addrs: []string{redisServer.Addr()}})
+	client, err := redisclient.New(&pkgconf.Redis{Addrs: []string{redisServer.Addr()}})
 	if err != nil {
 		t.Fatalf("redisclient.New() error = %v, want nil", err)
 	}

@@ -4,7 +4,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -14,13 +13,16 @@ import (
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
 )
 
-// INGATE_REDIS_TEST_CONFIG 是 redisclient.Config 的 JSON；测试只清理自己创建的键。
+// INGATE_REDIS_TEST_CONFIG 是 pkgconf.Redis 的 ProtoJSON；测试只清理自己创建的键。
 func TestSessionIntegration(t *testing.T) {
 	config := integrationConfig(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
@@ -102,7 +104,7 @@ func TestSessionIntegration(t *testing.T) {
 
 func TestClusterRoutesSessionsAcrossMasters(t *testing.T) {
 	config := integrationConfig(t)
-	if config.MasterName != "" || (!config.IsClusterMode && len(config.Addrs) == 1) {
+	if config.GetMasterName() != "" || (!config.GetIsClusterMode() && len(config.GetAddrs()) == 1) {
 		t.Skip("requires Redis Cluster with at least two masters owning slots")
 	}
 
@@ -162,30 +164,24 @@ func TestIntegrationRejectsInvalidCredentials(t *testing.T) {
 	defer cancel()
 	newIntegrationClient(t, ctx, config)
 
-	tests := []struct {
-		name   string
-		config redisclient.Config
-	}{
-		{name: "data node", config: config},
-		{name: "Sentinel", config: config},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if tt.name == "Sentinel" {
-				if tt.config.MasterName == "" || tt.config.SentinelPassword == "" {
+	for _, name := range []string{"data node", "Sentinel"} {
+		t.Run(name, func(t *testing.T) {
+			candidate := proto.CloneOf(config)
+			if name == "Sentinel" {
+				if candidate.GetMasterName() == "" || candidate.GetSentinelPassword() == "" {
 					t.Skip("requires password-protected Sentinel")
 				}
 
-				tt.config.SentinelPassword += "-wrong"
+				candidate.SentinelPassword += "-wrong"
 			} else {
-				if tt.config.Password == "" {
+				if candidate.GetPassword() == "" {
 					t.Skip("requires password-protected Redis")
 				}
 
-				tt.config.Password += "-wrong"
+				candidate.Password += "-wrong"
 			}
 
-			client, err := redisclient.New(tt.config)
+			client, err := redisclient.New(candidate)
 			if err != nil {
 				t.Fatalf("New() error = %v, want nil before authentication", err)
 			}
@@ -230,24 +226,22 @@ func TestIntegrationNetworkReadUsesContextDeadline(t *testing.T) {
 	}
 }
 
-func integrationConfig(t *testing.T) redisclient.Config {
+func integrationConfig(t *testing.T) *pkgconf.Redis {
 	t.Helper()
 	raw := os.Getenv("INGATE_REDIS_TEST_CONFIG")
 	if raw == "" {
 		t.Skip("set INGATE_REDIS_TEST_CONFIG to test a dedicated Redis deployment")
 	}
 
-	var config redisclient.Config
-	decoder := json.NewDecoder(strings.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&config); err != nil {
+	config := &pkgconf.Redis{}
+	if err := protojson.Unmarshal([]byte(raw), config); err != nil {
 		t.Fatal("invalid INGATE_REDIS_TEST_CONFIG JSON")
 	}
 
 	return config
 }
 
-func newIntegrationClient(t *testing.T, ctx context.Context, config redisclient.Config) goredis.UniversalClient {
+func newIntegrationClient(t *testing.T, ctx context.Context, config *pkgconf.Redis) goredis.UniversalClient {
 	t.Helper()
 	client, err := redisclient.New(config)
 	if err != nil {

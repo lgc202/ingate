@@ -6,6 +6,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/conf"
 	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
+	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
 )
 
 func loadConfig(path string) (*conf.Bootstrap, error) {
@@ -18,7 +19,7 @@ func loadConfig(path string) (*conf.Bootstrap, error) {
 		return nil, fmt.Errorf("validate config file %q: %w", path, err)
 	}
 
-	if err := pkgconf.ToRedisConfig(config.GetRedis()).Validate(); err != nil {
+	if err := redisclient.Validate(config.GetRedis()); err != nil {
 		return nil, fmt.Errorf("validate Redis config file %q: %w", path, err)
 	}
 

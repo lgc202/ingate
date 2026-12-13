@@ -7,7 +7,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -15,11 +15,11 @@ import (
 // ModelRoute 负责 ModelRoute 资源的写入（API Server）与投影读取（MySQL）。
 type ModelRoute struct {
 	client    gatewayclient.ModelRoutesGetter
-	projected *mysql.Store
+	projected *projection.Store
 }
 
 // NewModelRoutes 创建 ModelRoute 存储门面。
-func NewModelRoutes(client gatewayclient.ModelRoutesGetter, projected *mysql.Store) *ModelRoute {
+func NewModelRoutes(client gatewayclient.ModelRoutesGetter, projected *projection.Store) *ModelRoute {
 	return &ModelRoute{client: client, projected: projected}
 }
 
@@ -50,7 +50,7 @@ func (r *ModelRoute) Get(ctx context.Context, namespace, name string) (types.Res
 
 // List 从 MySQL 查询模型分页列出 ModelRoute。
 func (r *ModelRoute) List(ctx context.Context, params types.RouteListParams) (types.Page[types.Resource[gatewayv1alpha1.ModelRouteSpec]], error) {
-	result, err := r.projected.ListModelRoutes(ctx, mysql.ModelRouteListParams{
+	result, err := r.projected.ListModelRoutes(ctx, projection.RouteListParams{
 		Namespace:   params.Namespace,
 		PageSize:    params.PageSize,
 		PageNum:     params.PageNum,
@@ -97,7 +97,7 @@ func (r *ModelRoute) Delete(ctx context.Context, namespace, name string) error {
 	return translateK8sError(r.client.ModelRoutes(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
 }
 
-func modelRouteFromMySQL(route mysql.ModelRoute) types.Resource[gatewayv1alpha1.ModelRouteSpec] {
+func modelRouteFromMySQL(route projection.ModelRoute) types.Resource[gatewayv1alpha1.ModelRouteSpec] {
 	result := types.Resource[gatewayv1alpha1.ModelRouteSpec]{
 		Namespace:  route.Namespace,
 		Name:       route.Name,

@@ -12,7 +12,6 @@ import (
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/store"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	"github.com/lgc202/ingate/pkg/apis/gateway/validation"
 )
@@ -105,7 +104,7 @@ func resolveUpstreamAuth(
 
 	header, prefix := validation.ResolveUpstreamAPIKeyHeader(policy.APIKey.Header, policy.APIKey.Prefix)
 	// 保护探测协议头，兼容在当前校验规则生效前写入的资源。
-	if aidataplane.ReservedUpstreamAPIKeyHeader(header) {
+	if validation.ReservedUpstreamAPIKeyHeader(header) {
 		return upstreamAuth{}, errCredentialUnavailable
 	}
 

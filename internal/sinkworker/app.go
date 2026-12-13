@@ -21,9 +21,9 @@ import (
 
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
-	"github.com/lgc202/ingate/internal/pkg/accesslog/clickhouse"
-	"github.com/lgc202/ingate/internal/pkg/accesslog/kafka"
-	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
+	accesslogstore "github.com/lgc202/ingate/internal/pkg/accesslog/store"
+	"github.com/lgc202/ingate/internal/pkg/clickhouse"
+	"github.com/lgc202/ingate/internal/pkg/kafka"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
 )
@@ -37,7 +37,7 @@ func Run(ctx context.Context, path string) (runErr error) {
 		return err
 	}
 
-	logger, closeLog, err := logconfig.New(pkgconf.ToLogConfig(config.GetLog()))
+	logger, closeLog, err := logconfig.New(config.GetLog())
 	if err != nil {
 		return fmt.Errorf("initialize sink worker log: %w", err)
 	}
@@ -54,7 +54,7 @@ func Run(ctx context.Context, path string) (runErr error) {
 		return err
 	}
 
-	redis, err := redisclient.New(pkgconf.ToRedisConfig(config.GetRedis()))
+	redis, err := redisclient.New(config.GetRedis())
 	if err != nil {
 		return fmt.Errorf("open access log deduplication store: %w", err)
 	}
@@ -91,18 +91,19 @@ func Run(ctx context.Context, path string) (runErr error) {
 	}
 
 	options = append(options,
+		kgo.MaxBufferedRecords(2*accesslog.MaxBatchSize),
+		kgo.MaxBufferedBytes(2*accesslog.MaxBatchSize*accesslog.MaxEventBytes),
 		kgo.ConsumerGroup(consumerGroup),
 		kgo.ConsumeTopics(accesslog.Topic),
 		kgo.ConsumeStartOffset(kgo.NewOffset().AtStart()),
 		kgo.ConsumeResetOffset(kgo.NoResetOffset()),
 		kgo.DisableAutoCommit(),
 		kgo.BlockRebalanceOnPoll(),
-		kgo.AllowIdempotentProduceCancellation(),
 	)
 	w := worker{
 		redis: redis, ttl: config.GetDedupTtl().AsDuration(), logger: logger,
 		writeEvents: func(ctx context.Context, events []*alsv1.AccessEvent) error {
-			return clickhouse.WriteEvents(ctx, database, events)
+			return accesslogstore.WriteEvents(ctx, database, events)
 		},
 	}
 

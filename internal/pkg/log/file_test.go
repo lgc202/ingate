@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 )
 
 type closeTrackingBuffer struct {
@@ -22,7 +24,7 @@ type closeTrackingBuffer struct {
 func TestFileOutputIsLazyAndMatchesStandardOutput(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "logs", "app.log")
 	var stdout, stderr bytes.Buffer
-	logger, closeLog, err := newLogger(Config{Outputs: []Output{OutputStdout, OutputFile}, File: FileConfig{Path: path}}, &stdout, &stderr)
+	logger, closeLog, err := newLogger(&pkgconf.Log{Outputs: []string{"stdout", "file"}, File: &pkgconf.LogFile{Path: path}}, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("newLogger(stdout, file) error = %v, want nil", err)
 	}
@@ -57,7 +59,7 @@ func TestFileOutputAppendsExistingFile(t *testing.T) {
 		t.Fatalf("write existing log: %v", err)
 	}
 
-	logger, closeLog, err := New(Config{Outputs: []Output{OutputFile}, File: FileConfig{Path: path}})
+	logger, closeLog, err := New(&pkgconf.Log{Outputs: []string{"file"}, File: &pkgconf.LogFile{Path: path}})
 	if err != nil {
 		t.Fatalf("New(existing file) error = %v, want nil", err)
 	}
@@ -76,7 +78,7 @@ func TestFileOutputAppendsExistingFile(t *testing.T) {
 
 func TestClosingLoggerDoesNotCloseStandardStreams(t *testing.T) {
 	var stdout, stderr closeTrackingBuffer
-	logger, closeLog, err := newLogger(Config{Outputs: []Output{OutputStdout, OutputStderr}}, &stdout, &stderr)
+	logger, closeLog, err := newLogger(&pkgconf.Log{Outputs: []string{"stdout", "stderr"}}, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("newLogger(standard streams) error = %v, want nil", err)
 	}
@@ -100,20 +102,20 @@ func TestNewRejectsUnsafeFilePathsAndRotationLimits(t *testing.T) {
 
 	tests := []struct {
 		name string
-		file FileConfig
+		file *pkgconf.LogFile
 	}{
 		{name: "missing path"},
-		{name: "directory", file: FileConfig{Path: dir}},
-		{name: "nonregular file", file: FileConfig{Path: os.DevNull}},
-		{name: "stat failure", file: FileConfig{Path: filepath.Join(parentFile, "app.log")}},
-		{name: "negative size", file: FileConfig{Path: filepath.Join(dir, "app.log"), MaxSizeMB: -1}},
-		{name: "negative backups", file: FileConfig{Path: filepath.Join(dir, "app.log"), MaxBackups: -1}},
-		{name: "negative age", file: FileConfig{Path: filepath.Join(dir, "app.log"), MaxAgeDays: -1}},
+		{name: "directory", file: &pkgconf.LogFile{Path: dir}},
+		{name: "nonregular file", file: &pkgconf.LogFile{Path: os.DevNull}},
+		{name: "stat failure", file: &pkgconf.LogFile{Path: filepath.Join(parentFile, "app.log")}},
+		{name: "negative size", file: &pkgconf.LogFile{Path: filepath.Join(dir, "app.log"), MaxSizeMb: -1}},
+		{name: "negative backups", file: &pkgconf.LogFile{Path: filepath.Join(dir, "app.log"), MaxBackups: -1}},
+		{name: "negative age", file: &pkgconf.LogFile{Path: filepath.Join(dir, "app.log"), MaxAgeDays: -1}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			logger, closeLog, err := New(Config{Outputs: []Output{OutputFile}, File: tt.file})
+			logger, closeLog, err := New(&pkgconf.Log{Outputs: []string{"file"}, File: tt.file})
 			if logger != nil || closeLog != nil || err == nil {
 				t.Errorf("New(%s) = %v, close present=%t, error=%v, want nil/nil/error", tt.name, logger, closeLog != nil, err)
 			}
@@ -127,9 +129,9 @@ func TestNewRejectsUnsafeFilePathsAndRotationLimits(t *testing.T) {
 }
 
 func TestLaterInvalidOutputDoesNotCreateLogFile(t *testing.T) {
-	for _, outputs := range [][]Output{{OutputFile, "invalid"}, {OutputFile, OutputFile}} {
+	for _, outputs := range [][]string{{"file", "invalid"}, {"file", "file"}} {
 		path := filepath.Join(t.TempDir(), "logs", "app.log")
-		logger, closeLog, err := New(Config{Outputs: outputs, File: FileConfig{Path: path}})
+		logger, closeLog, err := New(&pkgconf.Log{Outputs: outputs, File: &pkgconf.LogFile{Path: path}})
 		if logger != nil || closeLog != nil || err == nil {
 			t.Errorf("New(outputs=%v) = %v, close present=%t, error=%v, want nil/nil/error", outputs, logger, closeLog != nil, err)
 		}
@@ -148,7 +150,7 @@ func TestFileSizeRotation(t *testing.T) {
 		t.Fatalf("write full log: %v", err)
 	}
 
-	logger, closeLog, err := New(Config{Outputs: []Output{OutputFile}, File: FileConfig{Path: path, MaxSizeMB: 1}})
+	logger, closeLog, err := New(&pkgconf.Log{Outputs: []string{"file"}, File: &pkgconf.LogFile{Path: path, MaxSizeMb: 1}})
 	if err != nil {
 		t.Fatalf("New(size-limited file) error = %v, want nil", err)
 	}
@@ -176,13 +178,14 @@ func TestFileSizeRotation(t *testing.T) {
 
 func TestFileBackupRetentionAndCompression(t *testing.T) {
 	tests := []struct {
-		name    string
-		file    FileConfig
-		keepOld bool
+		name       string
+		maxBackups int32
+		maxAgeDays int32
+		keepOld    bool
 	}{
-		{name: "count", file: FileConfig{MaxBackups: 1, Compress: true}},
-		{name: "age", file: FileConfig{MaxAgeDays: 1, Compress: true}},
-		{name: "zero limits preserve all backups", file: FileConfig{Compress: true}, keepOld: true},
+		{name: "count", maxBackups: 1},
+		{name: "age", maxAgeDays: 1},
+		{name: "zero limits preserve all backups", keepOld: true},
 	}
 
 	for _, tt := range tests {
@@ -196,8 +199,13 @@ func TestFileBackupRetentionAndCompression(t *testing.T) {
 				}
 			}
 
-			tt.file.Path = filepath.Join(dir, "app.log")
-			logger, closeLog, err := New(Config{Outputs: []Output{OutputFile}, File: tt.file})
+			fileConfig := &pkgconf.LogFile{
+				Path:       filepath.Join(dir, "app.log"),
+				MaxBackups: tt.maxBackups,
+				MaxAgeDays: tt.maxAgeDays,
+				Compress:   true,
+			}
+			logger, closeLog, err := New(&pkgconf.Log{Outputs: []string{"file"}, File: fileConfig})
 			if err != nil {
 				t.Fatalf("New(%s retention) error = %v, want nil", tt.name, err)
 			}

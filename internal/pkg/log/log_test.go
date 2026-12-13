@@ -9,13 +9,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 )
 
 type failingWriter struct{}
 
 func TestNewDoesNotSetDefaultLogger(t *testing.T) {
 	before := slog.Default()
-	logger, _, err := New(Config{Level: "debug"})
+	logger, _, err := New(&pkgconf.Log{Level: "debug"})
 	if err != nil {
 		t.Fatalf("New(debug) error = %v, want nil", err)
 	}
@@ -31,7 +33,7 @@ func TestNewDoesNotSetDefaultLogger(t *testing.T) {
 
 func TestDefaultJSONOutputFiltersDebug(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	logger, _, err := newLogger(Config{}, &stdout, &stderr)
+	logger, _, err := newLogger(nil, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("newLogger(defaults) error = %v, want nil", err)
 	}
@@ -70,7 +72,7 @@ func TestConfiguredLevels(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.level, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			logger, _, err := newLogger(Config{Level: tt.level}, &stdout, &stderr)
+			logger, _, err := newLogger(&pkgconf.Log{Level: tt.level}, &stdout, &stderr)
 			if err != nil {
 				t.Fatalf("newLogger(level=%q) error = %v, want nil", tt.level, err)
 			}
@@ -91,7 +93,7 @@ func TestConfiguredLevels(t *testing.T) {
 
 func TestTextStderrAndSource(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	logger, _, err := newLogger(Config{Format: FormatText, Outputs: []Output{OutputStderr}, AddSource: true}, &stdout, &stderr)
+	logger, _, err := newLogger(&pkgconf.Log{Format: "text", Outputs: []string{"stderr"}, AddSource: true}, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("newLogger(text stderr, source) error = %v, want nil", err)
 	}
@@ -104,7 +106,7 @@ func TestTextStderrAndSource(t *testing.T) {
 
 func TestJSONSourceAndMultipleOutputs(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	logger, _, err := newLogger(Config{Outputs: []Output{OutputStdout, OutputStderr}, AddSource: true}, &stdout, &stderr)
+	logger, _, err := newLogger(&pkgconf.Log{Outputs: []string{"stdout", "stderr"}, AddSource: true}, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("newLogger(multiple outputs, source) error = %v, want nil", err)
 	}
@@ -128,7 +130,7 @@ func TestJSONSourceAndMultipleOutputs(t *testing.T) {
 
 func TestOutputFailureDoesNotStopOtherOutput(t *testing.T) {
 	var stderr bytes.Buffer
-	logger, _, err := newLogger(Config{Outputs: []Output{OutputStdout, OutputStderr}}, failingWriter{}, &stderr)
+	logger, _, err := newLogger(&pkgconf.Log{Outputs: []string{"stdout", "stderr"}}, failingWriter{}, &stderr)
 	if err != nil {
 		t.Fatalf("newLogger(multiple outputs) error = %v, want nil", err)
 	}
@@ -146,13 +148,13 @@ func TestOutputFailureDoesNotStopOtherOutput(t *testing.T) {
 func TestNewRejectsInvalidConfig(t *testing.T) {
 	tests := []struct {
 		name   string
-		config Config
+		config *pkgconf.Log
 	}{
-		{name: "level", config: Config{Level: "invalid"}},
-		{name: "format", config: Config{Format: "invalid"}},
-		{name: "output", config: Config{Outputs: []Output{"invalid"}}},
-		{name: "duplicate output", config: Config{Outputs: []Output{OutputStdout, OutputStdout}}},
-		{name: "missing file path", config: Config{Outputs: []Output{OutputFile}}},
+		{name: "level", config: &pkgconf.Log{Level: "invalid"}},
+		{name: "format", config: &pkgconf.Log{Format: "invalid"}},
+		{name: "output", config: &pkgconf.Log{Outputs: []string{"invalid"}}},
+		{name: "duplicate output", config: &pkgconf.Log{Outputs: []string{"stdout", "stdout"}}},
+		{name: "missing file path", config: &pkgconf.Log{Outputs: []string{"file"}}},
 	}
 
 	for _, tt := range tests {

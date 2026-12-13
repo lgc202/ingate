@@ -4,15 +4,14 @@ package sinkworker.conf;
 
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
-import "pkg/accesslog/conf/connections.proto";
 import "pkg/conf/conf.proto";
 
 option go_package = "github.com/lgc202/ingate/internal/sinkworker/conf;conf";
 
 // Bootstrap 配置访问日志消费的三个外部依赖及去重窗口。
 message Bootstrap {
-  pkg.accesslog.conf.Kafka kafka = 1 [(buf.validate.field).required = true];
-  pkg.accesslog.conf.ClickHouse clickhouse = 2 [(buf.validate.field).required = true];
+  pkg.conf.Kafka kafka = 1 [(buf.validate.field).required = true];
+  pkg.conf.ClickHouse clickhouse = 2 [(buf.validate.field).required = true];
   pkg.conf.Redis redis = 3 [(buf.validate.field).required = true];
   google.protobuf.Duration dedup_ttl = 4 [
     (buf.validate.field).required = true,

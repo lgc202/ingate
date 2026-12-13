@@ -24,11 +24,11 @@ import (
 	"github.com/lgc202/ingate/internal/adminapi/server"
 	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/store"
-	"github.com/lgc202/ingate/internal/pkg/accesslog/clickhouse"
-	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
+	accesslogstore "github.com/lgc202/ingate/internal/pkg/accesslog/store"
+	"github.com/lgc202/ingate/internal/pkg/clickhouse"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 	mysqlclient "github.com/lgc202/ingate/internal/pkg/mysql"
-	mysqlstore "github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
 	"github.com/lgc202/ingate/internal/pkg/version"
 )
@@ -46,7 +46,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		return fmt.Errorf("load Admin API config: %w", err)
 	}
 
-	logger, closeLog, err := logconfig.New(pkgconf.ToLogConfig(config.GetLog()))
+	logger, closeLog, err := logconfig.New(config.GetLog())
 	if err != nil {
 		return fmt.Errorf("initialize Admin API log: %w", err)
 	}
@@ -64,7 +64,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		return fmt.Errorf("create API server store: %w", err)
 	}
 
-	db, err := mysqlclient.Open(pkgconf.ToMySQLConfig(config.GetMysql()))
+	db, err := mysqlclient.Open(config.GetMysql())
 	if err != nil {
 		return fmt.Errorf("open MySQL store: %w", err)
 	}
@@ -87,7 +87,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		return fmt.Errorf("verify MySQL connection: %w", err)
 	}
 
-	redisClient, err := redisclient.New(pkgconf.ToRedisConfig(config.GetRedis()))
+	redisClient, err := redisclient.New(config.GetRedis())
 	if err != nil {
 		return fmt.Errorf("open session store: %w", err)
 	}
@@ -116,7 +116,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 				runErr = errors.Join(runErr, fmt.Errorf("close access log reader: %w", err))
 			}
 		}()
-		accessLogReader = clickhouse.NewReader(logDB)
+		accessLogReader = accesslogstore.NewReader(logDB)
 	}
 
 	stores := store.NewSet(store.SetDeps{
@@ -124,7 +124,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		Core:       apiServer.Core(),
 		Metadata:   apiServer.Metadata(),
 		DB:         db,
-		Projected:  mysqlstore.New(db),
+		Projected:  projection.New(db),
 		Redis:      redisClient,
 		AccessLogs: accessLogReader,
 	})

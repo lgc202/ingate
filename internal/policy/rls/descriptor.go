@@ -9,27 +9,27 @@ import (
 	envoyrls "github.com/envoyproxy/go-control-plane/envoy/service/ratelimit/v3"
 
 	"github.com/lgc202/ingate/internal/pkg/ratelimit"
-	"github.com/lgc202/ingate/internal/pkg/ratelimit/descriptor"
+	"github.com/lgc202/ingate/internal/policy/limiter"
 )
 
 type subjectRules struct {
-	subject ratelimit.Subject
-	rules   []ratelimit.Rule
+	subject limiter.Subject
+	rules   []limiter.Rule
 	indexes []int
 }
 
 func parseRequest(req *envoyrls.RateLimitRequest) ([]subjectRules, error) {
-	if req.GetDomain() != descriptor.Domain {
+	if req.GetDomain() != ratelimit.Domain {
 		return nil, errors.New("invalid rate limit domain")
 	}
 
 	descriptors := req.GetDescriptors()
-	if len(descriptors) == 0 || len(descriptors) > ratelimit.MaxRules {
-		return nil, fmt.Errorf("rate limit request must contain 1 to %d descriptors", ratelimit.MaxRules)
+	if len(descriptors) == 0 || len(descriptors) > limiter.MaxRules {
+		return nil, fmt.Errorf("rate limit request must contain 1 to %d descriptors", limiter.MaxRules)
 	}
 
 	hits := max(1, int64(req.GetHitsAddend()))
-	groupIndexes := make(map[ratelimit.Subject]int)
+	groupIndexes := make(map[limiter.Subject]int)
 	var groups []subjectRules
 
 	for i, entry := range descriptors {
@@ -55,7 +55,7 @@ func parseRequest(req *envoyrls.RateLimitRequest) ([]subjectRules, error) {
 	}
 
 	for _, group := range groups {
-		if err := ratelimit.ValidateRules(group.rules); err != nil {
+		if err := limiter.ValidateRules(group.rules); err != nil {
 			return nil, err
 		}
 	}
@@ -63,53 +63,53 @@ func parseRequest(req *envoyrls.RateLimitRequest) ([]subjectRules, error) {
 	return groups, nil
 }
 
-func parseDescriptor(desc *descriptorpb.RateLimitDescriptor, hits int64) (ratelimit.Subject, ratelimit.Rule, error) {
+func parseDescriptor(desc *descriptorpb.RateLimitDescriptor, hits int64) (limiter.Subject, limiter.Rule, error) {
 	entries := desc.GetEntries()
-	if len(entries) != descriptor.EntryCount || desc.GetLimit() != nil || desc.GetHitsAddend() != nil {
-		return ratelimit.Subject{}, ratelimit.Rule{}, errors.New("invalid rate limit descriptor structure")
+	if len(entries) != ratelimit.EntryCount || desc.GetLimit() != nil || desc.GetHitsAddend() != nil {
+		return limiter.Subject{}, limiter.Rule{}, errors.New("invalid rate limit descriptor structure")
 	}
 
 	var version, scope, namespace, route, ruleName, unit, limitText string
 	for _, entry := range entries {
 		var field *string
 		switch entry.GetKey() {
-		case descriptor.KeyVersion:
+		case ratelimit.KeyVersion:
 			field = &version
-		case descriptor.KeyScope:
+		case ratelimit.KeyScope:
 			field = &scope
-		case descriptor.KeyNamespace:
+		case ratelimit.KeyNamespace:
 			field = &namespace
-		case descriptor.KeyRoute:
+		case ratelimit.KeyRoute:
 			field = &route
-		case descriptor.KeyRule:
+		case ratelimit.KeyRule:
 			field = &ruleName
-		case descriptor.KeyUnit:
+		case ratelimit.KeyUnit:
 			field = &unit
-		case descriptor.KeyLimit:
+		case ratelimit.KeyLimit:
 			field = &limitText
 		default:
-			return ratelimit.Subject{}, ratelimit.Rule{}, errors.New("unknown rate limit descriptor key")
+			return limiter.Subject{}, limiter.Rule{}, errors.New("unknown rate limit descriptor key")
 		}
 
 		value := entry.GetValue()
 		if *field != "" || value == "" {
-			return ratelimit.Subject{}, ratelimit.Rule{}, errors.New("duplicate key or empty rate limit descriptor value")
+			return limiter.Subject{}, limiter.Rule{}, errors.New("duplicate key or empty rate limit descriptor value")
 		}
 
 		*field = value
 	}
 
-	if version != descriptor.Version || scope != descriptor.ScopeHTTPRoute {
-		return ratelimit.Subject{}, ratelimit.Rule{}, errors.New("invalid rate limit descriptor version or scope")
+	if version != ratelimit.Version || scope != ratelimit.ScopeHTTPRoute {
+		return limiter.Subject{}, limiter.Rule{}, errors.New("invalid rate limit descriptor version or scope")
 	}
 
-	subject := ratelimit.Subject{Scope: ratelimit.ScopeHTTPRoute, Namespace: namespace, ID: route}
+	subject := limiter.Subject{Scope: limiter.ScopeHTTPRoute, Namespace: namespace, ID: route}
 	limit, err := strconv.ParseUint(limitText, 10, 63)
 	if err != nil || len(limitText) > 13 {
-		return ratelimit.Subject{}, ratelimit.Rule{}, errors.New("invalid rate limit descriptor limit")
+		return limiter.Subject{}, limiter.Rule{}, errors.New("invalid rate limit descriptor limit")
 	}
 
-	rule := ratelimit.Rule{Name: ruleName, Window: ratelimit.Window(unit), Limit: int64(limit), Hits: hits}
+	rule := limiter.Rule{Name: ruleName, Window: limiter.Window(unit), Limit: int64(limit), Hits: hits}
 
 	return subject, rule, nil
 }

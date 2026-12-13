@@ -10,17 +10,15 @@ import (
 	"unicode/utf8"
 )
 
-// MaxPathLength 限制代理路径的字符数。
-const MaxPathLength = 1024
+const maxPathLength = 1024
 
-// ValidatePath 校验不含 authority、查询参数和片段的绝对路径。
-func ValidatePath(value string) error {
+func validatePath(value string) error {
 	if !strings.HasPrefix(value, "/") || strings.Contains(value, "//") {
 		return errors.New("must be an absolute path without consecutive slashes")
 	}
 
-	if utf8.RuneCountInString(value) > MaxPathLength {
-		return fmt.Errorf("path must contain at most %d characters", MaxPathLength)
+	if utf8.RuneCountInString(value) > maxPathLength {
+		return fmt.Errorf("path must contain at most %d characters", maxPathLength)
 	}
 
 	if strings.ContainsFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
@@ -83,7 +81,7 @@ func Validate(c Config) error {
 			return fmt.Errorf("backends[%d].schema.name must be OpenAI", i)
 		}
 
-		if err := ValidatePath(backend.Schema.Prefix); err != nil {
+		if err := validatePath(backend.Schema.Prefix); err != nil {
 			return fmt.Errorf("backends[%d].schema.prefix: %w", i, err)
 		}
 
@@ -239,7 +237,7 @@ func validateMCPRoutes(routes []MCPRoute, networkNames map[string]bool) error {
 			return fmt.Errorf("mcpRoutes[%d].name must be nonempty and unique", i)
 		}
 
-		if err := ValidatePath(route.Path); err != nil {
+		if err := validatePath(route.Path); err != nil {
 			return fmt.Errorf("mcpRoutes[%d].path: %w", i, err)
 		}
 
@@ -256,7 +254,7 @@ func validateMCPRoutes(routes []MCPRoute, networkNames map[string]bool) error {
 				return fmt.Errorf("mcpRoutes[%d].targets[%d] references a missing network backend", i, j)
 			}
 
-			if err := ValidatePath(target.BackendPath); err != nil {
+			if err := validatePath(target.BackendPath); err != nil {
 				return fmt.Errorf("mcpRoutes[%d].targets[%d].backendPath: %w", i, j, err)
 			}
 		}

@@ -11,25 +11,18 @@ import (
 	gormmysql "gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
-)
 
-// Config 配置 MySQL 连接和连接池。
-type Config struct {
-	DSN                   string
-	MaxOpenConnections    int
-	MaxIdleConnections    int
-	ConnectionMaxLifetime time.Duration
-	ConnectionMaxIdleTime time.Duration
-}
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
+)
 
 // Open 配置 MySQL 客户端和连接池，但不执行网络探测或数据库迁移。
 // 调用方通过 db.DB() 取得连接池，负责使用带超时的 Context 探测并在停止时关闭。
-func Open(config Config) (*gorm.DB, error) {
-	if err := config.validate(); err != nil {
+func Open(config *pkgconf.MySQL) (*gorm.DB, error) {
+	if err := validateConfig(config); err != nil {
 		return nil, err
 	}
 
-	driverConfig, err := ParseDSN(config.DSN)
+	driverConfig, err := ParseDSN(config.GetDsn())
 	if err != nil {
 		return nil, err
 	}
@@ -40,10 +33,10 @@ func Open(config Config) (*gorm.DB, error) {
 	}
 
 	sqlDB := sql.OpenDB(connector)
-	sqlDB.SetMaxOpenConns(config.MaxOpenConnections)
-	sqlDB.SetMaxIdleConns(config.MaxIdleConnections)
-	sqlDB.SetConnMaxLifetime(config.ConnectionMaxLifetime)
-	sqlDB.SetConnMaxIdleTime(config.ConnectionMaxIdleTime)
+	sqlDB.SetMaxOpenConns(int(config.GetMaxOpenConnections()))
+	sqlDB.SetMaxIdleConns(int(config.GetMaxIdleConnections()))
+	sqlDB.SetConnMaxLifetime(config.GetConnectionMaxLifetime().AsDuration())
+	sqlDB.SetConnMaxIdleTime(config.GetConnectionMaxIdleTime().AsDuration())
 
 	db, err := gorm.Open(
 		gormmysql.New(gormmysql.Config{
@@ -83,19 +76,19 @@ func ParseDSN(dsn string) (*mysqldriver.Config, error) {
 	return config, nil
 }
 
-func (c Config) validate() error {
+func validateConfig(config *pkgconf.MySQL) error {
 	switch {
-	case c.DSN == "":
+	case config.GetDsn() == "":
 		return errors.New("MySQL DSN is required")
-	case c.MaxOpenConnections <= 0:
+	case config.GetMaxOpenConnections() <= 0:
 		return errors.New("MySQL max open connections must be positive")
-	case c.MaxIdleConnections < 0:
+	case config.GetMaxIdleConnections() < 0:
 		return errors.New("MySQL max idle connections must not be negative")
-	case c.MaxIdleConnections > c.MaxOpenConnections:
+	case config.GetMaxIdleConnections() > config.GetMaxOpenConnections():
 		return errors.New("MySQL max idle connections must not exceed max open connections")
-	case c.ConnectionMaxLifetime <= 0:
+	case config.GetConnectionMaxLifetime().AsDuration() <= 0:
 		return errors.New("MySQL connection max lifetime must be positive")
-	case c.ConnectionMaxIdleTime <= 0:
+	case config.GetConnectionMaxIdleTime().AsDuration() <= 0:
 		return errors.New("MySQL connection max idle time must be positive")
 	default:
 		return nil

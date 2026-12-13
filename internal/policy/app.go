@@ -7,7 +7,7 @@
 //	  ├─ redisclient.New() + Ping                连接并探测 Redis
 //	  ├─ unixsocket.Listen()                     监听 Envoy RLS UDS
 //	  ├─ rls.New()           [rls/server.go]     注册 Envoy v3 RateLimitService
-//	  │    └─ ShouldRateLimit -> parseRequest [rls/descriptor.go] -> ratelimit.AllowRequests (Redis)
+//	  │    └─ ShouldRateLimit -> parseRequest [rls/descriptor.go] -> limiter.AllowRequests (Redis)
 //	  └─ serve()             [app.go]            运行 gRPC Server 并在退出时限时排空在途 RPC
 package policy
 
@@ -26,11 +26,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
-	"github.com/lgc202/ingate/internal/pkg/ratelimit"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
 	"github.com/lgc202/ingate/internal/pkg/unixsocket"
+	"github.com/lgc202/ingate/internal/policy/limiter"
 	"github.com/lgc202/ingate/internal/policy/rls"
 )
 
@@ -41,7 +40,7 @@ func Run(ctx context.Context, path string) (runErr error) {
 		return err
 	}
 
-	logger, closeLog, err := logconfig.New(pkgconf.ToLogConfig(config.GetLog()))
+	logger, closeLog, err := logconfig.New(config.GetLog())
 	if err != nil {
 		return fmt.Errorf("create policy logger: %w", err)
 	}
@@ -56,7 +55,7 @@ func Run(ctx context.Context, path string) (runErr error) {
 	serverConfig := config.GetServer()
 	socket := serverConfig.GetRlsSocket()
 
-	client, err := redisclient.New(pkgconf.ToRedisConfig(config.GetRedis()))
+	client, err := redisclient.New(config.GetRedis())
 	if err != nil {
 		return err
 	}
@@ -85,7 +84,7 @@ func Run(ctx context.Context, path string) (runErr error) {
 		}
 	}()
 
-	engine := ratelimit.New(client)
+	engine := limiter.New(client)
 	server := newServer(logger)
 	envoyrls.RegisterRateLimitServiceServer(server, rls.New(engine, logger, serverConfig.GetMaxConcurrentRls()))
 

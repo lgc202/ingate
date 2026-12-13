@@ -9,7 +9,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -17,11 +17,11 @@ import (
 // MCPRoute 负责 MCPRoute 资源的写入（API Server）与投影读取（MySQL）。
 type MCPRoute struct {
 	client    gatewayclient.MCPRoutesGetter
-	projected *mysql.Store
+	projected *projection.Store
 }
 
 // NewMCPRoutes 创建 MCPRoute 存储门面。
-func NewMCPRoutes(client gatewayclient.MCPRoutesGetter, projected *mysql.Store) *MCPRoute {
+func NewMCPRoutes(client gatewayclient.MCPRoutesGetter, projected *projection.Store) *MCPRoute {
 	return &MCPRoute{client: client, projected: projected}
 }
 
@@ -52,7 +52,7 @@ func (r *MCPRoute) Get(ctx context.Context, namespace, name string) (types.Resou
 
 // List 从 MySQL 查询模型分页列出 MCPRoute。
 func (r *MCPRoute) List(ctx context.Context, params types.RouteListParams) (types.Page[types.Resource[gatewayv1alpha1.MCPRouteSpec]], error) {
-	result, err := r.projected.ListMCPRoutes(ctx, mysql.MCPRouteListParams{
+	result, err := r.projected.ListMCPRoutes(ctx, projection.RouteListParams{
 		Namespace:   params.Namespace,
 		PageSize:    params.PageSize,
 		PageNum:     params.PageNum,
@@ -99,7 +99,7 @@ func (r *MCPRoute) Delete(ctx context.Context, namespace, name string) error {
 	return translateK8sError(r.client.MCPRoutes(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
 }
 
-func mcpRouteFromMySQL(route mysql.MCPRoute) types.Resource[gatewayv1alpha1.MCPRouteSpec] {
+func mcpRouteFromMySQL(route projection.MCPRoute) types.Resource[gatewayv1alpha1.MCPRouteSpec] {
 	result := types.Resource[gatewayv1alpha1.MCPRouteSpec]{
 		Namespace:  route.Namespace,
 		Name:       route.Name,

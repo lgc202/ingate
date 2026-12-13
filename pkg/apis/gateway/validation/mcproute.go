@@ -6,11 +6,13 @@ import (
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
 
-var mcpToolPrefixPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+var (
+	mcpToolNamePattern   = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+	mcpToolPrefixPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+)
 
 // ValidateMCPRoute 校验资源身份、父引用、路径和授权，不解析跨资源引用。
 func ValidateMCPRoute(route *gateway.MCPRoute) field.ErrorList {
@@ -48,7 +50,7 @@ func ValidateMCPRouteStatusUpdate(next, previous *gateway.MCPRoute) field.ErrorL
 
 // ValidMCPToolName 报告工具名是否符合 MCP 路由白名单和授权的格式。
 func ValidMCPToolName(name string) bool {
-	return aidataplane.ValidMCPToolName(name)
+	return mcpToolNamePattern.MatchString(name)
 }
 
 // ValidateMCPPath 校验可选的 MCP 绝对路径，供路由和目录探测复用。

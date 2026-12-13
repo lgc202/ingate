@@ -8,8 +8,7 @@ package conf
 
 import (
 	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
-	conf "github.com/lgc202/ingate/internal/pkg/accesslog/conf"
-	conf1 "github.com/lgc202/ingate/internal/pkg/conf"
+	conf "github.com/lgc202/ingate/internal/pkg/conf"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
@@ -30,9 +29,9 @@ type Bootstrap struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Kafka         *conf.Kafka            `protobuf:"bytes,1,opt,name=kafka,proto3" json:"kafka,omitempty"`
 	Clickhouse    *conf.ClickHouse       `protobuf:"bytes,2,opt,name=clickhouse,proto3" json:"clickhouse,omitempty"`
-	Redis         *conf1.Redis           `protobuf:"bytes,3,opt,name=redis,proto3" json:"redis,omitempty"`
+	Redis         *conf.Redis            `protobuf:"bytes,3,opt,name=redis,proto3" json:"redis,omitempty"`
 	DedupTtl      *durationpb.Duration   `protobuf:"bytes,4,opt,name=dedup_ttl,json=dedupTtl,proto3" json:"dedup_ttl,omitempty"`
-	Log           *conf1.Log             `protobuf:"bytes,5,opt,name=log,proto3" json:"log,omitempty"`
+	Log           *conf.Log              `protobuf:"bytes,5,opt,name=log,proto3" json:"log,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -81,7 +80,7 @@ func (x *Bootstrap) GetClickhouse() *conf.ClickHouse {
 	return nil
 }
 
-func (x *Bootstrap) GetRedis() *conf1.Redis {
+func (x *Bootstrap) GetRedis() *conf.Redis {
 	if x != nil {
 		return x.Redis
 	}
@@ -95,7 +94,7 @@ func (x *Bootstrap) GetDedupTtl() *durationpb.Duration {
 	return nil
 }
 
-func (x *Bootstrap) GetLog() *conf1.Log {
+func (x *Bootstrap) GetLog() *conf.Log {
 	if x != nil {
 		return x.Log
 	}
@@ -106,11 +105,11 @@ var File_sinkworker_conf_conf_proto protoreflect.FileDescriptor
 
 const file_sinkworker_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x1asinkworker/conf/conf.proto\x12\x0fsinkworker.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\x1a$pkg/accesslog/conf/connections.proto\x1a\x13pkg/conf/conf.proto\"\xa3\x02\n" +
-	"\tBootstrap\x127\n" +
-	"\x05kafka\x18\x01 \x01(\v2\x19.pkg.accesslog.conf.KafkaB\x06\xbaH\x03\xc8\x01\x01R\x05kafka\x12F\n" +
+	"\x1asinkworker/conf/conf.proto\x12\x0fsinkworker.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x13pkg/conf/conf.proto\"\x8f\x02\n" +
+	"\tBootstrap\x12-\n" +
+	"\x05kafka\x18\x01 \x01(\v2\x0f.pkg.conf.KafkaB\x06\xbaH\x03\xc8\x01\x01R\x05kafka\x12<\n" +
 	"\n" +
-	"clickhouse\x18\x02 \x01(\v2\x1e.pkg.accesslog.conf.ClickHouseB\x06\xbaH\x03\xc8\x01\x01R\n" +
+	"clickhouse\x18\x02 \x01(\v2\x14.pkg.conf.ClickHouseB\x06\xbaH\x03\xc8\x01\x01R\n" +
 	"clickhouse\x12-\n" +
 	"\x05redis\x18\x03 \x01(\v2\x0f.pkg.conf.RedisB\x06\xbaH\x03\xc8\x01\x01R\x05redis\x12E\n" +
 	"\tdedup_ttl\x18\x04 \x01(\v2\x19.google.protobuf.DurationB\r\xbaH\n" +
@@ -132,15 +131,15 @@ func file_sinkworker_conf_conf_proto_rawDescGZIP() []byte {
 var file_sinkworker_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
 var file_sinkworker_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),           // 0: sinkworker.conf.Bootstrap
-	(*conf.Kafka)(nil),          // 1: pkg.accesslog.conf.Kafka
-	(*conf.ClickHouse)(nil),     // 2: pkg.accesslog.conf.ClickHouse
-	(*conf1.Redis)(nil),         // 3: pkg.conf.Redis
+	(*conf.Kafka)(nil),          // 1: pkg.conf.Kafka
+	(*conf.ClickHouse)(nil),     // 2: pkg.conf.ClickHouse
+	(*conf.Redis)(nil),          // 3: pkg.conf.Redis
 	(*durationpb.Duration)(nil), // 4: google.protobuf.Duration
-	(*conf1.Log)(nil),           // 5: pkg.conf.Log
+	(*conf.Log)(nil),            // 5: pkg.conf.Log
 }
 var file_sinkworker_conf_conf_proto_depIdxs = []int32{
-	1, // 0: sinkworker.conf.Bootstrap.kafka:type_name -> pkg.accesslog.conf.Kafka
-	2, // 1: sinkworker.conf.Bootstrap.clickhouse:type_name -> pkg.accesslog.conf.ClickHouse
+	1, // 0: sinkworker.conf.Bootstrap.kafka:type_name -> pkg.conf.Kafka
+	2, // 1: sinkworker.conf.Bootstrap.clickhouse:type_name -> pkg.conf.ClickHouse
 	3, // 2: sinkworker.conf.Bootstrap.redis:type_name -> pkg.conf.Redis
 	4, // 3: sinkworker.conf.Bootstrap.dedup_ttl:type_name -> google.protobuf.Duration
 	5, // 4: sinkworker.conf.Bootstrap.log:type_name -> pkg.conf.Log

@@ -22,8 +22,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
-	"github.com/lgc202/ingate/internal/pkg/accesslog/kafka"
-	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
+	"github.com/lgc202/ingate/internal/pkg/kafka"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 	"github.com/lgc202/ingate/internal/pkg/unixsocket"
 )
@@ -37,7 +36,7 @@ func Run(ctx context.Context, path string) (runErr error) {
 		return err
 	}
 
-	logger, closeLog, err := logconfig.New(pkgconf.ToLogConfig(config.GetLog()))
+	logger, closeLog, err := logconfig.New(config.GetLog())
 	if err != nil {
 		return fmt.Errorf("initialize ALS log: %w", err)
 	}
@@ -58,7 +57,6 @@ func Run(ctx context.Context, path string) (runErr error) {
 	options = append(options,
 		kgo.MaxBufferedRecords(maxInFlight+accesslog.MaxBatchSize),
 		kgo.MaxBufferedBytes((maxInFlight+accesslog.MaxBatchSize)*(maxSpoolKeyBytes+accesslog.MaxEventBytes)),
-		kgo.AllowIdempotentProduceCancellation(),
 	)
 	client, err := kgo.NewClient(options...)
 	if err != nil {

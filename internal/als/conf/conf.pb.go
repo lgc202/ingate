@@ -8,8 +8,7 @@ package conf
 
 import (
 	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
-	conf "github.com/lgc202/ingate/internal/pkg/accesslog/conf"
-	conf1 "github.com/lgc202/ingate/internal/pkg/conf"
+	conf "github.com/lgc202/ingate/internal/pkg/conf"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -32,8 +31,8 @@ type Bootstrap struct {
 	// queue_path 是 ALS 独占的绝对目录，权限为 0700。
 	QueuePath string `protobuf:"bytes,3,opt,name=queue_path,json=queuePath,proto3" json:"queue_path,omitempty"`
 	// queue_bytes 限制队列数据分段的总字节数，包含消息帧开销。
-	QueueBytes    uint64     `protobuf:"varint,4,opt,name=queue_bytes,json=queueBytes,proto3" json:"queue_bytes,omitempty"`
-	Log           *conf1.Log `protobuf:"bytes,5,opt,name=log,proto3" json:"log,omitempty"`
+	QueueBytes    uint64    `protobuf:"varint,4,opt,name=queue_bytes,json=queueBytes,proto3" json:"queue_bytes,omitempty"`
+	Log           *conf.Log `protobuf:"bytes,5,opt,name=log,proto3" json:"log,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -96,7 +95,7 @@ func (x *Bootstrap) GetQueueBytes() uint64 {
 	return 0
 }
 
-func (x *Bootstrap) GetLog() *conf1.Log {
+func (x *Bootstrap) GetLog() *conf.Log {
 	if x != nil {
 		return x.Log
 	}
@@ -107,10 +106,10 @@ var File_als_conf_conf_proto protoreflect.FileDescriptor
 
 const file_als_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x13als/conf/conf.proto\x12\bals.conf\x1a\x1bbuf/validate/validate.proto\x1a$pkg/accesslog/conf/connections.proto\x1a\x13pkg/conf/conf.proto\"\xd8\x01\n" +
+	"\x13als/conf/conf.proto\x12\bals.conf\x1a\x1bbuf/validate/validate.proto\x1a\x13pkg/conf/conf.proto\"\xce\x01\n" +
 	"\tBootstrap\x12\x1f\n" +
-	"\x06socket\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06socket\x127\n" +
-	"\x05kafka\x18\x02 \x01(\v2\x19.pkg.accesslog.conf.KafkaB\x06\xbaH\x03\xc8\x01\x01R\x05kafka\x12&\n" +
+	"\x06socket\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06socket\x12-\n" +
+	"\x05kafka\x18\x02 \x01(\v2\x0f.pkg.conf.KafkaB\x06\xbaH\x03\xc8\x01\x01R\x05kafka\x12&\n" +
 	"\n" +
 	"queue_path\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tqueuePath\x12(\n" +
 	"\vqueue_bytes\x18\x04 \x01(\x04B\a\xbaH\x042\x02 \x00R\n" +
@@ -132,11 +131,11 @@ func file_als_conf_conf_proto_rawDescGZIP() []byte {
 var file_als_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
 var file_als_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),  // 0: als.conf.Bootstrap
-	(*conf.Kafka)(nil), // 1: pkg.accesslog.conf.Kafka
-	(*conf1.Log)(nil),  // 2: pkg.conf.Log
+	(*conf.Kafka)(nil), // 1: pkg.conf.Kafka
+	(*conf.Log)(nil),   // 2: pkg.conf.Log
 }
 var file_als_conf_conf_proto_depIdxs = []int32{
-	1, // 0: als.conf.Bootstrap.kafka:type_name -> pkg.accesslog.conf.Kafka
+	1, // 0: als.conf.Bootstrap.kafka:type_name -> pkg.conf.Kafka
 	2, // 1: als.conf.Bootstrap.log:type_name -> pkg.conf.Log
 	2, // [2:2] is the sub-list for method output_type
 	2, // [2:2] is the sub-list for method input_type

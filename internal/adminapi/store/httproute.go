@@ -7,7 +7,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -15,11 +15,11 @@ import (
 // HTTPRoute 负责 HTTPRoute 资源的写入（API Server）与投影读取（MySQL）。
 type HTTPRoute struct {
 	client    gatewayclient.HTTPRoutesGetter
-	projected *mysql.Store
+	projected *projection.Store
 }
 
 // NewHTTPRoutes 创建 HTTPRoute 存储门面。
-func NewHTTPRoutes(client gatewayclient.HTTPRoutesGetter, projected *mysql.Store) *HTTPRoute {
+func NewHTTPRoutes(client gatewayclient.HTTPRoutesGetter, projected *projection.Store) *HTTPRoute {
 	return &HTTPRoute{client: client, projected: projected}
 }
 
@@ -50,7 +50,7 @@ func (r *HTTPRoute) Get(ctx context.Context, namespace, name string) (types.Reso
 
 // List 从 MySQL 查询模型分页列出 HTTPRoute。
 func (r *HTTPRoute) List(ctx context.Context, params types.RouteListParams) (types.Page[types.Resource[gatewayv1alpha1.HTTPRouteSpec]], error) {
-	result, err := r.projected.ListHTTPRoutes(ctx, mysql.HTTPRouteListParams{
+	result, err := r.projected.ListHTTPRoutes(ctx, projection.RouteListParams{
 		Namespace:   params.Namespace,
 		PageSize:    params.PageSize,
 		PageNum:     params.PageNum,
@@ -97,7 +97,7 @@ func (r *HTTPRoute) Delete(ctx context.Context, namespace, name string) error {
 	return translateK8sError(r.client.HTTPRoutes(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
 }
 
-func httpRouteFromMySQL(route mysql.HTTPRoute) types.Resource[gatewayv1alpha1.HTTPRouteSpec] {
+func httpRouteFromMySQL(route projection.HTTPRoute) types.Resource[gatewayv1alpha1.HTTPRouteSpec] {
 	result := types.Resource[gatewayv1alpha1.HTTPRouteSpec]{
 		Namespace:  route.Namespace,
 		Name:       route.Name,
@@ -135,7 +135,7 @@ func httpRouteFromMySQL(route mysql.HTTPRoute) types.Resource[gatewayv1alpha1.HT
 	return result
 }
 
-func httpRouteRateLimitFromMySQL(config *mysql.HTTPRouteRateLimit) *gatewayv1alpha1.RouteRateLimitConfig {
+func httpRouteRateLimitFromMySQL(config *projection.HTTPRouteRateLimit) *gatewayv1alpha1.RouteRateLimitConfig {
 	if config == nil {
 		return nil
 	}

@@ -22,7 +22,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
-	"github.com/lgc202/ingate/internal/pkg/ratelimit/descriptor"
+	"github.com/lgc202/ingate/internal/pkg/ratelimit"
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
 
@@ -82,7 +82,7 @@ func newRateLimitFilters(openTimeout, closedTimeout time.Duration) ([]*hcmv3.Htt
 		}},
 	}
 	open, err := newRateLimitFilter(failOpenFilterName, &ratelimitv3.RateLimit{
-		Domain:            descriptor.Domain,
+		Domain:            ratelimit.Domain,
 		Stage:             failOpenStage,
 		Timeout:           durationpb.New(openTimeout),
 		RateLimitService:  service,
@@ -93,7 +93,7 @@ func newRateLimitFilters(openTimeout, closedTimeout time.Duration) ([]*hcmv3.Htt
 	}
 
 	closed, err := newRateLimitFilter(failClosedFilterName, &ratelimitv3.RateLimit{
-		Domain:            descriptor.Domain,
+		Domain:            ratelimit.Domain,
 		Stage:             failClosedStage,
 		Timeout:           durationpb.New(closedTimeout),
 		FailureModeDeny:   true,
@@ -133,13 +133,13 @@ func newRouteRateLimits(config *dataplane.RouteRateLimit) []*routev3.RateLimit {
 		limits = append(limits, &routev3.RateLimit{
 			Stage: wrapperspb.UInt32(stage),
 			Actions: []*routev3.RateLimit_Action{
-				genericRateLimitKey(descriptor.KeyVersion, descriptor.Version),
-				genericRateLimitKey(descriptor.KeyScope, descriptor.ScopeHTTPRoute),
-				genericRateLimitKey(descriptor.KeyNamespace, config.Namespace),
-				genericRateLimitKey(descriptor.KeyRoute, config.Name),
-				genericRateLimitKey(descriptor.KeyRule, rule.Name),
-				genericRateLimitKey(descriptor.KeyUnit, strings.ToLower(string(rule.Window))),
-				genericRateLimitKey(descriptor.KeyLimit, strconv.FormatInt(rule.Limit, 10)),
+				genericRateLimitKey(ratelimit.KeyVersion, ratelimit.Version),
+				genericRateLimitKey(ratelimit.KeyScope, ratelimit.ScopeHTTPRoute),
+				genericRateLimitKey(ratelimit.KeyNamespace, config.Namespace),
+				genericRateLimitKey(ratelimit.KeyRoute, config.Name),
+				genericRateLimitKey(ratelimit.KeyRule, rule.Name),
+				genericRateLimitKey(ratelimit.KeyUnit, strings.ToLower(string(rule.Window))),
+				genericRateLimitKey(ratelimit.KeyLimit, strconv.FormatInt(rule.Limit, 10)),
 			},
 		})
 	}

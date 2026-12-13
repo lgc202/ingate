@@ -1,4 +1,4 @@
-// Package conf 定义组件共享的启动配置及其向基础包配置的转换。
+// Package conf 定义组件共享的启动配置与 YAML/Proto 加载工具。
 package conf
 
 import (
@@ -12,7 +12,7 @@ import (
 )
 
 // LoadYAMLProto 严格读取、解码并校验 YAML 启动配置。
-func LoadYAMLProto[T proto.Message](path string, dst T) error {
+func LoadYAMLProto(path string, dst proto.Message) error {
 	if err := DecodeYAMLProto(path, dst); err != nil {
 		return err
 	}

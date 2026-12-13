@@ -10,68 +10,50 @@ import (
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
-)
 
-// Config 配置单节点、Sentinel 或 Redis Cluster 客户端。
-// 数值和 Duration 的零值沿用驱动默认值。
-type Config struct {
-	Addrs            []string
-	Username         string
-	Password         string
-	SentinelUsername string
-	SentinelPassword string
-	DB               int
-	MasterName       string
-	IsClusterMode    bool
-	PoolSize         int
-	MinIdleConns     int
-	DialTimeout      time.Duration
-	ReadTimeout      time.Duration
-	WriteTimeout     time.Duration
-	PoolTimeout      time.Duration
-	TLS              bool
-	TLSServerName    string
-}
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
+)
 
 // New 按原生 UniversalOptions 选择客户端；调用方负责启动探测和关闭。
 // 本函数不执行 Ping，驱动仍可能按 MinIdleConns 配置后台建连。
-func New(config Config) (goredis.UniversalClient, error) {
-	if err := config.Validate(); err != nil {
+func New(config *pkgconf.Redis) (goredis.UniversalClient, error) {
+	if err := Validate(config); err != nil {
 		return nil, fmt.Errorf("validate Redis config: %w", err)
 	}
 
-	return goredis.NewUniversalClient(config.options()), nil
+	return goredis.NewUniversalClient(buildOptions(config)), nil
 }
 
 // Validate 拒绝无效配置及会被原生工厂静默忽略的选项组合。
-func (c Config) Validate() error {
-	if len(c.Addrs) == 0 {
+func Validate(config *pkgconf.Redis) error {
+	addrs := config.GetAddrs()
+	if len(addrs) == 0 {
 		return errors.New("addresses are required")
 	}
 
-	for i, addr := range c.Addrs {
+	for i, addr := range addrs {
 		if strings.TrimSpace(addr) == "" {
 			return fmt.Errorf("address at index %d is empty", i)
 		}
 	}
 
-	if c.DB < 0 {
+	if config.GetDb() < 0 {
 		return errors.New("db must be non-negative")
 	}
 
-	if c.MasterName == "" && (len(c.Addrs) > 1 || c.IsClusterMode) && c.DB != 0 {
+	if config.GetMasterName() == "" && (len(addrs) > 1 || config.GetIsClusterMode()) && config.GetDb() != 0 {
 		return errors.New("cluster requires db 0")
 	}
 
-	if c.MasterName == "" && (c.SentinelUsername != "" || c.SentinelPassword != "") {
+	if config.GetMasterName() == "" && (config.GetSentinelUsername() != "" || config.GetSentinelPassword() != "") {
 		return errors.New("sentinel credentials require master_name")
 	}
 
-	if c.PoolSize > 0 && c.MinIdleConns > c.PoolSize {
+	if config.GetPoolSize() > 0 && config.GetMinIdleConns() > config.GetPoolSize() {
 		return errors.New("redis min idle connections must not exceed pool size")
 	}
 
-	if c.PoolSize < 0 || c.MinIdleConns < 0 {
+	if config.GetPoolSize() < 0 || config.GetMinIdleConns() < 0 {
 		return errors.New("pool sizes must be non-negative")
 	}
 
@@ -79,10 +61,10 @@ func (c Config) Validate() error {
 		name  string
 		value time.Duration
 	}{
-		{name: "dial_timeout", value: c.DialTimeout},
-		{name: "read_timeout", value: c.ReadTimeout},
-		{name: "write_timeout", value: c.WriteTimeout},
-		{name: "pool_timeout", value: c.PoolTimeout},
+		{name: "dial_timeout", value: config.GetDialTimeout().AsDuration()},
+		{name: "read_timeout", value: config.GetReadTimeout().AsDuration()},
+		{name: "write_timeout", value: config.GetWriteTimeout().AsDuration()},
+		{name: "pool_timeout", value: config.GetPoolTimeout().AsDuration()},
 	}
 	for _, timeout := range timeouts {
 		if timeout.value < 0 {
@@ -90,35 +72,35 @@ func (c Config) Validate() error {
 		}
 	}
 
-	if !c.TLS && c.TLSServerName != "" {
+	if !config.GetTls() && config.GetTlsServerName() != "" {
 		return errors.New("tls_server_name requires tls")
 	}
 
 	return nil
 }
 
-func (c Config) options() *goredis.UniversalOptions {
+func buildOptions(config *pkgconf.Redis) *goredis.UniversalOptions {
 	options := &goredis.UniversalOptions{
-		Addrs:                 slices.Clone(c.Addrs),
-		Username:              c.Username,
-		Password:              c.Password,
-		SentinelUsername:      c.SentinelUsername,
-		SentinelPassword:      c.SentinelPassword,
-		DB:                    c.DB,
-		MasterName:            c.MasterName,
-		IsClusterMode:         c.IsClusterMode,
-		PoolSize:              c.PoolSize,
-		MinIdleConns:          c.MinIdleConns,
-		DialTimeout:           c.DialTimeout,
-		ReadTimeout:           c.ReadTimeout,
-		WriteTimeout:          c.WriteTimeout,
-		PoolTimeout:           c.PoolTimeout,
+		Addrs:                 slices.Clone(config.GetAddrs()),
+		Username:              config.GetUsername(),
+		Password:              config.GetPassword(),
+		SentinelUsername:      config.GetSentinelUsername(),
+		SentinelPassword:      config.GetSentinelPassword(),
+		DB:                    int(config.GetDb()),
+		MasterName:            config.GetMasterName(),
+		IsClusterMode:         config.GetIsClusterMode(),
+		PoolSize:              int(config.GetPoolSize()),
+		MinIdleConns:          int(config.GetMinIdleConns()),
+		DialTimeout:           config.GetDialTimeout().AsDuration(),
+		ReadTimeout:           config.GetReadTimeout().AsDuration(),
+		WriteTimeout:          config.GetWriteTimeout().AsDuration(),
+		PoolTimeout:           config.GetPoolTimeout().AsDuration(),
 		ContextTimeoutEnabled: true,
 	}
-	if c.TLS {
+	if config.GetTls() {
 		options.TLSConfig = &tls.Config{
 			MinVersion: tls.VersionTLS12,
-			ServerName: c.TLSServerName,
+			ServerName: config.GetTlsServerName(),
 		}
 	}
 

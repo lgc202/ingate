@@ -7,7 +7,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -15,11 +15,11 @@ import (
 // Gateway 负责 Gateway 资源的写入（API Server）与投影读取（MySQL）。
 type Gateway struct {
 	client    gatewayclient.GatewaysGetter
-	projected *mysql.Store
+	projected *projection.Store
 }
 
 // NewGateways 创建 Gateway 存储门面。
-func NewGateways(client gatewayclient.GatewaysGetter, projected *mysql.Store) *Gateway {
+func NewGateways(client gatewayclient.GatewaysGetter, projected *projection.Store) *Gateway {
 	return &Gateway{client: client, projected: projected}
 }
 
@@ -90,7 +90,7 @@ func (g *Gateway) Delete(ctx context.Context, namespace, name string) error {
 	return translateK8sError(g.client.Gateways(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
 }
 
-func gatewayFromMySQL(gateway mysql.Gateway) types.Resource[gatewayv1alpha1.GatewaySpec] {
+func gatewayFromMySQL(gateway projection.Gateway) types.Resource[gatewayv1alpha1.GatewaySpec] {
 	listeners := make([]gatewayv1alpha1.Listener, len(gateway.Listeners))
 	for i, listener := range gateway.Listeners {
 		listeners[i] = gatewayv1alpha1.Listener{

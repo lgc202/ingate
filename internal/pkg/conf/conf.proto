@@ -170,3 +170,26 @@ message Redis {
     (buf.validate.field).duration.gt = {}
   ];
 }
+
+// Kafka 配置 Kafka broker 连接与认证。
+message Kafka {
+  repeated string brokers = 1 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.items.string.min_len = 1
+  ];
+  bool tls = 2;
+  string username = 3;
+  string password = 4;
+}
+
+// ClickHouse 配置原生协议连接，读写组件各自使用其服务账号。
+message ClickHouse {
+  repeated string addresses = 1 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.items.string.min_len = 1
+  ];
+  string database = 2 [(buf.validate.field).string.min_len = 1];
+  string username = 3;
+  string password = 4;
+  bool tls = 5;
+}

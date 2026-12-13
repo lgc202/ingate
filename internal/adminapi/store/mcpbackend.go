@@ -8,7 +8,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -16,11 +16,11 @@ import (
 // MCPBackend 负责 MCPBackend 资源的读写、权威状态观察与实时探测读取。
 type MCPBackend struct {
 	client    gatewayclient.MCPBackendsGetter
-	projected *mysql.Store
+	projected *projection.Store
 }
 
 // NewMCPBackends 创建 MCPBackend 存储门面。
-func NewMCPBackends(client gatewayclient.MCPBackendsGetter, projected *mysql.Store) *MCPBackend {
+func NewMCPBackends(client gatewayclient.MCPBackendsGetter, projected *projection.Store) *MCPBackend {
 	return &MCPBackend{client: client, projected: projected}
 }
 
@@ -130,7 +130,7 @@ func (b *MCPBackend) ListObservations(ctx context.Context, namespace string) (ma
 	return result, nil
 }
 
-func mcpBackendFromMySQL(backend mysql.MCPBackend) types.Resource[gatewayv1alpha1.MCPBackendSpec] {
+func mcpBackendFromMySQL(backend projection.MCPBackend) types.Resource[gatewayv1alpha1.MCPBackendSpec] {
 	return types.Resource[gatewayv1alpha1.MCPBackendSpec]{
 		Namespace:  backend.Namespace,
 		Name:       backend.Name,

@@ -17,24 +17,24 @@ import (
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/envoy"
-	"github.com/lgc202/ingate/internal/pkg/ratelimit"
+	"github.com/lgc202/ingate/internal/policy/limiter"
 	"github.com/lgc202/ingate/internal/policy/rls"
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
 
 type contractRateLimitEngine struct {
 	calls   int
-	subject ratelimit.Subject
-	rules   []ratelimit.Rule
+	subject limiter.Subject
+	rules   []limiter.Rule
 }
 
-func (e *contractRateLimitEngine) AllowRequests(_ context.Context, subject ratelimit.Subject, rules []ratelimit.Rule) (ratelimit.Decision, error) {
+func (e *contractRateLimitEngine) AllowRequests(_ context.Context, subject limiter.Subject, rules []limiter.Rule) (limiter.Decision, error) {
 	e.calls++
 	e.subject, e.rules = subject, rules
 
-	return ratelimit.Decision{
+	return limiter.Decision{
 		RetryAfter: 12 * time.Second,
-		Results:    []ratelimit.RuleResult{{Allowed: false}, {Allowed: true}},
+		Results:    []limiter.RuleResult{{Allowed: false}, {Allowed: true}},
 	}, nil
 }
 
@@ -116,10 +116,10 @@ func TestPolicyRLSDescriptorContract(t *testing.T) {
 		t.Fatalf("ShouldRateLimit(compiled descriptors) error = %v, want nil", err)
 	}
 
-	wantSubject := ratelimit.Subject{Scope: ratelimit.ScopeHTTPRoute, Namespace: "team-a", ID: "orders"}
-	wantRules := []ratelimit.Rule{
-		{Name: "steady", Window: ratelimit.WindowMinute, Limit: 1_000_000_000_000, Hits: 1},
-		{Name: "burst", Window: ratelimit.WindowSecond, Limit: 5, Hits: 1},
+	wantSubject := limiter.Subject{Scope: limiter.ScopeHTTPRoute, Namespace: "team-a", ID: "orders"}
+	wantRules := []limiter.Rule{
+		{Name: "steady", Window: limiter.WindowMinute, Limit: 1_000_000_000_000, Hits: 1},
+		{Name: "burst", Window: limiter.WindowSecond, Limit: 5, Hits: 1},
 	}
 	if engine.calls != 1 || engine.subject != wantSubject {
 		t.Errorf("ShouldRateLimit engine calls/subject = %d/%v, want 1/%v", engine.calls, engine.subject, wantSubject)

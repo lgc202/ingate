@@ -469,6 +469,152 @@ func (x *Redis) GetPingTimeout() *durationpb.Duration {
 	return nil
 }
 
+// Kafka 配置 Kafka broker 连接与认证。
+type Kafka struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Brokers       []string               `protobuf:"bytes,1,rep,name=brokers,proto3" json:"brokers,omitempty"`
+	Tls           bool                   `protobuf:"varint,2,opt,name=tls,proto3" json:"tls,omitempty"`
+	Username      string                 `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
+	Password      string                 `protobuf:"bytes,4,opt,name=password,proto3" json:"password,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Kafka) Reset() {
+	*x = Kafka{}
+	mi := &file_pkg_conf_conf_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Kafka) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Kafka) ProtoMessage() {}
+
+func (x *Kafka) ProtoReflect() protoreflect.Message {
+	mi := &file_pkg_conf_conf_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Kafka.ProtoReflect.Descriptor instead.
+func (*Kafka) Descriptor() ([]byte, []int) {
+	return file_pkg_conf_conf_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *Kafka) GetBrokers() []string {
+	if x != nil {
+		return x.Brokers
+	}
+	return nil
+}
+
+func (x *Kafka) GetTls() bool {
+	if x != nil {
+		return x.Tls
+	}
+	return false
+}
+
+func (x *Kafka) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *Kafka) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+// ClickHouse 配置原生协议连接，读写组件各自使用其服务账号。
+type ClickHouse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Addresses     []string               `protobuf:"bytes,1,rep,name=addresses,proto3" json:"addresses,omitempty"`
+	Database      string                 `protobuf:"bytes,2,opt,name=database,proto3" json:"database,omitempty"`
+	Username      string                 `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
+	Password      string                 `protobuf:"bytes,4,opt,name=password,proto3" json:"password,omitempty"`
+	Tls           bool                   `protobuf:"varint,5,opt,name=tls,proto3" json:"tls,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClickHouse) Reset() {
+	*x = ClickHouse{}
+	mi := &file_pkg_conf_conf_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClickHouse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClickHouse) ProtoMessage() {}
+
+func (x *ClickHouse) ProtoReflect() protoreflect.Message {
+	mi := &file_pkg_conf_conf_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClickHouse.ProtoReflect.Descriptor instead.
+func (*ClickHouse) Descriptor() ([]byte, []int) {
+	return file_pkg_conf_conf_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ClickHouse) GetAddresses() []string {
+	if x != nil {
+		return x.Addresses
+	}
+	return nil
+}
+
+func (x *ClickHouse) GetDatabase() string {
+	if x != nil {
+		return x.Database
+	}
+	return ""
+}
+
+func (x *ClickHouse) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ClickHouse) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+func (x *ClickHouse) GetTls() bool {
+	if x != nil {
+		return x.Tls
+	}
+	return false
+}
+
 var File_pkg_conf_conf_proto protoreflect.FileDescriptor
 
 const file_pkg_conf_conf_proto_rawDesc = "" +
@@ -522,7 +668,19 @@ const file_pkg_conf_conf_proto_rawDesc = "" +
 	"\x1aredis.sentinel_credentials\x12(sentinel credentials require master_name\x1aXthis.master_name != '' || (this.sentinel_username == '' && this.sentinel_password == '')\x1a\x85\x01\n" +
 	"\x10redis.cluster_db\x12\x15cluster requires db 0\x1aZthis.master_name != '' || (!this.is_cluster_mode && size(this.addrs) <= 1) || this.db == 0\x1ay\n" +
 	"\x0fredis.pool_size\x12(min_idle_conns must not exceed pool_size\x1a<this.pool_size == 0 || this.min_idle_conns <= this.pool_size\x1aY\n" +
-	"\vredis.addrs\x12!Redis addresses must not be blank\x1a'this.addrs.all(addr, addr.trim() != '')J\x04\b\x01\x10\x02R\x03urlB1Z/github.com/lgc202/ingate/internal/pkg/conf;confb\x06proto3"
+	"\vredis.addrs\x12!Redis addresses must not be blank\x1a'this.addrs.all(addr, addr.trim() != '')J\x04\b\x01\x10\x02R\x03url\"{\n" +
+	"\x05Kafka\x12(\n" +
+	"\abrokers\x18\x01 \x03(\tB\x0e\xbaH\v\x92\x01\b\b\x01\"\x04r\x02\x10\x01R\abrokers\x12\x10\n" +
+	"\x03tls\x18\x02 \x01(\bR\x03tls\x12\x1a\n" +
+	"\busername\x18\x03 \x01(\tR\busername\x12\x1a\n" +
+	"\bpassword\x18\x04 \x01(\tR\bpassword\"\xa9\x01\n" +
+	"\n" +
+	"ClickHouse\x12,\n" +
+	"\taddresses\x18\x01 \x03(\tB\x0e\xbaH\v\x92\x01\b\b\x01\"\x04r\x02\x10\x01R\taddresses\x12#\n" +
+	"\bdatabase\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\bdatabase\x12\x1a\n" +
+	"\busername\x18\x03 \x01(\tR\busername\x12\x1a\n" +
+	"\bpassword\x18\x04 \x01(\tR\bpassword\x12\x10\n" +
+	"\x03tls\x18\x05 \x01(\bR\x03tlsB1Z/github.com/lgc202/ingate/internal/pkg/conf;confb\x06proto3"
 
 var (
 	file_pkg_conf_conf_proto_rawDescOnce sync.Once
@@ -536,24 +694,26 @@ func file_pkg_conf_conf_proto_rawDescGZIP() []byte {
 	return file_pkg_conf_conf_proto_rawDescData
 }
 
-var file_pkg_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_pkg_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_pkg_conf_conf_proto_goTypes = []any{
 	(*Log)(nil),                 // 0: pkg.conf.Log
 	(*LogFile)(nil),             // 1: pkg.conf.LogFile
 	(*MySQL)(nil),               // 2: pkg.conf.MySQL
 	(*Redis)(nil),               // 3: pkg.conf.Redis
-	(*durationpb.Duration)(nil), // 4: google.protobuf.Duration
+	(*Kafka)(nil),               // 4: pkg.conf.Kafka
+	(*ClickHouse)(nil),          // 5: pkg.conf.ClickHouse
+	(*durationpb.Duration)(nil), // 6: google.protobuf.Duration
 }
 var file_pkg_conf_conf_proto_depIdxs = []int32{
 	1, // 0: pkg.conf.Log.file:type_name -> pkg.conf.LogFile
-	4, // 1: pkg.conf.MySQL.connection_max_lifetime:type_name -> google.protobuf.Duration
-	4, // 2: pkg.conf.MySQL.connection_max_idle_time:type_name -> google.protobuf.Duration
-	4, // 3: pkg.conf.MySQL.ping_timeout:type_name -> google.protobuf.Duration
-	4, // 4: pkg.conf.Redis.dial_timeout:type_name -> google.protobuf.Duration
-	4, // 5: pkg.conf.Redis.read_timeout:type_name -> google.protobuf.Duration
-	4, // 6: pkg.conf.Redis.write_timeout:type_name -> google.protobuf.Duration
-	4, // 7: pkg.conf.Redis.pool_timeout:type_name -> google.protobuf.Duration
-	4, // 8: pkg.conf.Redis.ping_timeout:type_name -> google.protobuf.Duration
+	6, // 1: pkg.conf.MySQL.connection_max_lifetime:type_name -> google.protobuf.Duration
+	6, // 2: pkg.conf.MySQL.connection_max_idle_time:type_name -> google.protobuf.Duration
+	6, // 3: pkg.conf.MySQL.ping_timeout:type_name -> google.protobuf.Duration
+	6, // 4: pkg.conf.Redis.dial_timeout:type_name -> google.protobuf.Duration
+	6, // 5: pkg.conf.Redis.read_timeout:type_name -> google.protobuf.Duration
+	6, // 6: pkg.conf.Redis.write_timeout:type_name -> google.protobuf.Duration
+	6, // 7: pkg.conf.Redis.pool_timeout:type_name -> google.protobuf.Duration
+	6, // 8: pkg.conf.Redis.ping_timeout:type_name -> google.protobuf.Duration
 	9, // [9:9] is the sub-list for method output_type
 	9, // [9:9] is the sub-list for method input_type
 	9, // [9:9] is the sub-list for extension type_name
@@ -572,7 +732,7 @@ func file_pkg_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_pkg_conf_conf_proto_rawDesc), len(file_pkg_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

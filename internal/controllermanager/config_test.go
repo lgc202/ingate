@@ -8,9 +8,10 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"google.golang.org/protobuf/testing/protocmp"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
-	mysqlclient "github.com/lgc202/ingate/internal/pkg/mysql"
 )
 
 func TestExampleConfig(t *testing.T) {
@@ -23,15 +24,16 @@ func TestExampleConfig(t *testing.T) {
 		t.Error("loadConfig(example) MySQL DSN is empty")
 	}
 
-	want := mysqlclient.Config{
-		DSN:                   config.GetMysql().GetDsn(),
+	want := &pkgconf.MySQL{
+		Dsn:                   config.GetMysql().GetDsn(),
 		MaxOpenConnections:    20,
 		MaxIdleConnections:    10,
-		ConnectionMaxLifetime: 30 * time.Minute,
-		ConnectionMaxIdleTime: 5 * time.Minute,
+		ConnectionMaxLifetime: durationpb.New(30 * time.Minute),
+		ConnectionMaxIdleTime: durationpb.New(5 * time.Minute),
+		PingTimeout:           durationpb.New(3 * time.Second),
 	}
-	if diff := cmp.Diff(want, pkgconf.ToMySQLConfig(config.GetMysql())); diff != "" {
-		t.Errorf("example MySQL client config mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff(want, config.GetMysql(), protocmp.Transform()); diff != "" {
+		t.Errorf("example MySQL config mismatch (-want +got):\n%s", diff)
 	}
 }
 

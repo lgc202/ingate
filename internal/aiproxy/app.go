@@ -42,7 +42,6 @@ import (
 	"github.com/lgc202/ingate/internal/aiproxy/mcp"
 	"github.com/lgc202/ingate/internal/aiproxy/model"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
-	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 	"github.com/lgc202/ingate/internal/pkg/unixsocket"
 	"github.com/lgc202/ingate/internal/pkg/version"
@@ -72,7 +71,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		return fmt.Errorf("load AI Proxy config: %w", err)
 	}
 
-	logger, closeLog, err := logconfig.New(pkgconf.ToLogConfig(config.GetLog()))
+	logger, closeLog, err := logconfig.New(config.GetLog())
 	if err != nil {
 		return fmt.Errorf("initialize AI Proxy log: %w", err)
 	}

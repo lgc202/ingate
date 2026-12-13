@@ -8,7 +8,6 @@ package conf
 
 import (
 	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
-	conf1 "github.com/lgc202/ingate/internal/pkg/accesslog/conf"
 	conf "github.com/lgc202/ingate/internal/pkg/conf"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -39,7 +38,7 @@ type Bootstrap struct {
 	// log 配置普通运行日志；省略时使用 info、JSON 和 stdout。
 	Log *conf.Log `protobuf:"bytes,5,opt,name=log,proto3" json:"log,omitempty"`
 	// clickhouse 配置访问日志的只读连接，省略时访问日志接口返回不可用。
-	Clickhouse    *conf1.ClickHouse `protobuf:"bytes,6,opt,name=clickhouse,proto3" json:"clickhouse,omitempty"`
+	Clickhouse    *conf.ClickHouse `protobuf:"bytes,6,opt,name=clickhouse,proto3" json:"clickhouse,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -109,7 +108,7 @@ func (x *Bootstrap) GetLog() *conf.Log {
 	return nil
 }
 
-func (x *Bootstrap) GetClickhouse() *conf1.ClickHouse {
+func (x *Bootstrap) GetClickhouse() *conf.ClickHouse {
 	if x != nil {
 		return x.Clickhouse
 	}
@@ -349,16 +348,16 @@ var File_adminapi_conf_conf_proto protoreflect.FileDescriptor
 
 const file_adminapi_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x18adminapi/conf/conf.proto\x12\radminapi.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\x1a$pkg/accesslog/conf/connections.proto\x1a\x13pkg/conf/conf.proto\"\xc2\x02\n" +
+	"\x18adminapi/conf/conf.proto\x12\radminapi.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x13pkg/conf/conf.proto\"\xb8\x02\n" +
 	"\tBootstrap\x125\n" +
 	"\x06server\x18\x01 \x01(\v2\x15.adminapi.conf.ServerB\x06\xbaH\x03\xc8\x01\x01R\x06server\x12?\n" +
 	"\n" +
 	"api_server\x18\x02 \x01(\v2\x18.adminapi.conf.APIServerB\x06\xbaH\x03\xc8\x01\x01R\tapiServer\x12-\n" +
 	"\x05mysql\x18\x03 \x01(\v2\x0f.pkg.conf.MySQLB\x06\xbaH\x03\xc8\x01\x01R\x05mysql\x12-\n" +
 	"\x05redis\x18\x04 \x01(\v2\x0f.pkg.conf.RedisB\x06\xbaH\x03\xc8\x01\x01R\x05redis\x12\x1f\n" +
-	"\x03log\x18\x05 \x01(\v2\r.pkg.conf.LogR\x03log\x12>\n" +
+	"\x03log\x18\x05 \x01(\v2\r.pkg.conf.LogR\x03log\x124\n" +
 	"\n" +
-	"clickhouse\x18\x06 \x01(\v2\x1e.pkg.accesslog.conf.ClickHouseR\n" +
+	"clickhouse\x18\x06 \x01(\v2\x14.pkg.conf.ClickHouseR\n" +
 	"clickhouse\"\xac\x03\n" +
 	"\x06Server\x126\n" +
 	"\x04http\x18\x01 \x01(\v2\x1a.adminapi.conf.Server.HTTPB\x06\xbaH\x03\xc8\x01\x01R\x04http\x126\n" +
@@ -398,7 +397,7 @@ var file_adminapi_conf_conf_proto_goTypes = []any{
 	(*conf.MySQL)(nil),          // 5: pkg.conf.MySQL
 	(*conf.Redis)(nil),          // 6: pkg.conf.Redis
 	(*conf.Log)(nil),            // 7: pkg.conf.Log
-	(*conf1.ClickHouse)(nil),    // 8: pkg.accesslog.conf.ClickHouse
+	(*conf.ClickHouse)(nil),     // 8: pkg.conf.ClickHouse
 	(*durationpb.Duration)(nil), // 9: google.protobuf.Duration
 }
 var file_adminapi_conf_conf_proto_depIdxs = []int32{
@@ -407,7 +406,7 @@ var file_adminapi_conf_conf_proto_depIdxs = []int32{
 	5,  // 2: adminapi.conf.Bootstrap.mysql:type_name -> pkg.conf.MySQL
 	6,  // 3: adminapi.conf.Bootstrap.redis:type_name -> pkg.conf.Redis
 	7,  // 4: adminapi.conf.Bootstrap.log:type_name -> pkg.conf.Log
-	8,  // 5: adminapi.conf.Bootstrap.clickhouse:type_name -> pkg.accesslog.conf.ClickHouse
+	8,  // 5: adminapi.conf.Bootstrap.clickhouse:type_name -> pkg.conf.ClickHouse
 	3,  // 6: adminapi.conf.Server.http:type_name -> adminapi.conf.Server.HTTP
 	4,  // 7: adminapi.conf.Server.grpc:type_name -> adminapi.conf.Server.GRPC
 	9,  // 8: adminapi.conf.Server.HTTP.timeout:type_name -> google.protobuf.Duration

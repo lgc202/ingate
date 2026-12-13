@@ -15,14 +15,14 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/lgc202/ingate/internal/pkg/ratelimit"
+	"github.com/lgc202/ingate/internal/policy/limiter"
 )
 
 const overLimitBody = `{"code":"RATE_LIMIT_EXCEEDED","message":"too many requests"}`
 
 // Engine 判定同一预算主体的一组规则，结果顺序与规则顺序一致。
 type Engine interface {
-	AllowRequests(context.Context, ratelimit.Subject, []ratelimit.Rule) (ratelimit.Decision, error)
+	AllowRequests(context.Context, limiter.Subject, []limiter.Rule) (limiter.Decision, error)
 }
 
 // Server 实现 Envoy v3 RateLimitService。
@@ -106,14 +106,14 @@ func (s *Server) ShouldRateLimit(ctx context.Context, req *envoyrls.RateLimitReq
 	return response, nil
 }
 
-func descriptorStatus(rule ratelimit.Rule, result ratelimit.RuleResult) *envoyrls.RateLimitResponse_DescriptorStatus {
+func descriptorStatus(rule limiter.Rule, result limiter.RuleResult) *envoyrls.RateLimitResponse_DescriptorStatus {
 	code := envoyrls.RateLimitResponse_OK
 	if !result.Allowed {
 		code = envoyrls.RateLimitResponse_OVER_LIMIT
 	}
 
 	unit := envoyrls.RateLimitResponse_RateLimit_SECOND
-	if rule.Window == ratelimit.WindowMinute {
+	if rule.Window == limiter.WindowMinute {
 		unit = envoyrls.RateLimitResponse_RateLimit_MINUTE
 	}
 

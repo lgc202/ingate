@@ -8,7 +8,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
-	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -96,27 +96,27 @@ func TestModelRouteProjectionPreservesOrderAndCatchAll(t *testing.T) {
 	}
 	before := route.DeepCopy()
 	got := modelRouteToMySQL(route)
-	want := mysql.ModelRoute{
+	want := projection.ModelRoute{
 		Namespace: "team-a",
 		Name:      "models",
-		Parents: []mysql.ModelRouteParent{
+		Parents: []projection.RouteParent{
 			{Name: "edge", SectionName: "z"},
 			{Name: "edge", SectionName: "a"},
 		},
-		Rules: []mysql.ModelRouteRule{
+		Rules: []projection.ModelRouteRule{
 			{
 				Name: "z-rule",
-				Matches: []mysql.ModelRouteMatch{
-					{Headers: []mysql.ModelRouteHeaderMatch{{
+				Matches: []projection.ModelRouteMatch{
+					{Headers: []projection.ModelRouteHeaderMatch{{
 						Name:  "X-Ai-Eg-Model",
 						Type:  "Exact",
 						Value: " Model-Z ",
 					}}},
 					{},
 				},
-				BackendRefs: []mysql.ModelRouteBackendRef{{Name: "models-z", ModelNameOverride: "provider-model"}},
+				BackendRefs: []projection.ModelRouteBackendRef{{Name: "models-z", ModelNameOverride: "provider-model"}},
 			},
-			{Name: "a-rule", BackendRefs: []mysql.ModelRouteBackendRef{{Name: "models-a"}}},
+			{Name: "a-rule", BackendRefs: []projection.ModelRouteBackendRef{{Name: "models-a"}}},
 		},
 		Version: "9",
 	}
@@ -159,24 +159,24 @@ func TestMCPRouteToMySQLPreservesConfig(t *testing.T) {
 
 	got := mcpRouteToMySQL(route)
 
-	want := mysql.MCPRoute{
+	want := projection.MCPRoute{
 		Namespace:   "team-a",
 		Name:        "tools",
 		DisplayName: "工具路由",
 		Version:     "9",
 		CreatedAt:   createdAt.UTC(),
-		Parents: []mysql.MCPRouteParent{
+		Parents: []projection.RouteParent{
 			{Name: "edge", SectionName: "z"},
 			{Name: "edge", SectionName: "a"},
 		},
 		Path: "/工具/%2F/",
-		BackendRefs: []mysql.MCPRouteBackendRef{
+		BackendRefs: []projection.MCPRouteBackendRef{
 			{Name: "mcp-search", ToolPrefix: "search", Tools: []string{"find"}},
 			{Name: "mcp-docs", ToolPrefix: "docs", Tools: []string{"get", "find"}},
 		},
-		Authentication: &mysql.MCPRouteAuthentication{
+		Authentication: &projection.MCPRouteAuthentication{
 			Mode:   "Required",
-			Grants: []mysql.MCPRouteGrant{{ConsumerName: "caller"}},
+			Grants: []projection.MCPRouteGrant{{ConsumerName: "caller"}},
 		},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {

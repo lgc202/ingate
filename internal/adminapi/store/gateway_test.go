@@ -17,7 +17,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
 )
@@ -76,7 +76,7 @@ func TestGatewayReadsQueryModelAndUpdatesAPIServer(t *testing.T) {
 		t.Fatalf("gorm.Open() error = %v, want nil", err)
 	}
 
-	gateways := NewGateways(client.GatewayV1alpha1(), mysql.New(gormDB))
+	gateways := NewGateways(client.GatewayV1alpha1(), projection.New(gormDB))
 
 	query.ExpectBegin()
 	query.ExpectQuery("FROM `gateways` WHERE namespace = \\? AND name = ").WithArgs("team-a", "edge", 1).WillReturnRows(

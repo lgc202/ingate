@@ -7,7 +7,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -22,11 +22,11 @@ type UpstreamObservation struct {
 // AIBackend 负责 AIBackend 资源的读写、权威状态观察与实时探测读取。
 type AIBackend struct {
 	client    gatewayclient.AIBackendsGetter
-	projected *mysql.Store
+	projected *projection.Store
 }
 
 // NewAIBackends 创建 AIBackend 存储门面。
-func NewAIBackends(client gatewayclient.AIBackendsGetter, projected *mysql.Store) *AIBackend {
+func NewAIBackends(client gatewayclient.AIBackendsGetter, projected *projection.Store) *AIBackend {
 	return &AIBackend{client: client, projected: projected}
 }
 
@@ -136,7 +136,7 @@ func (b *AIBackend) ListObservations(ctx context.Context, namespace string) (map
 	return result, nil
 }
 
-func aiBackendFromMySQL(backend mysql.AIBackend) types.Resource[gatewayv1alpha1.AIBackendSpec] {
+func aiBackendFromMySQL(backend projection.AIBackend) types.Resource[gatewayv1alpha1.AIBackendSpec] {
 	return types.Resource[gatewayv1alpha1.AIBackendSpec]{
 		Namespace:  backend.Namespace,
 		Name:       backend.Name,

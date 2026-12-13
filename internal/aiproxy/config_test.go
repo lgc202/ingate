@@ -14,7 +14,6 @@ import (
 
 	"github.com/lgc202/ingate/internal/aiproxy/conf"
 	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
-	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 )
 
 const validStartupYAML = `server:
@@ -173,14 +172,14 @@ func TestLoadConfigLogOptions(t *testing.T) {
     compress: true
 `
 	configFile := writeStartupConfig(t, data)
-	want := logconfig.Config{
+	want := &pkgconf.Log{
 		Level:     "warn",
-		Format:    logconfig.FormatText,
-		Outputs:   []logconfig.Output{logconfig.OutputStderr, logconfig.OutputStdout, logconfig.OutputFile},
+		Format:    "text",
+		Outputs:   []string{"stderr", "stdout", "file"},
 		AddSource: true,
-		File: logconfig.FileConfig{
+		File: &pkgconf.LogFile{
 			Path:       "ai-proxy.log",
-			MaxSizeMB:  11,
+			MaxSizeMb:  11,
 			MaxBackups: 3,
 			MaxAgeDays: 4,
 			Compress:   true,
@@ -192,23 +191,30 @@ func TestLoadConfigLogOptions(t *testing.T) {
 		t.Fatalf("loadConfig(log options) error = %v, want nil", err)
 	}
 
-	if diff := cmp.Diff(want, pkgconf.ToLogConfig(config.GetLog())); diff != "" {
-		t.Errorf("pkgconf.ToLogConfig(loaded options) mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff(want, config.GetLog(), protocmp.Transform()); diff != "" {
+		t.Errorf("loaded log config mismatch (-want +got):\n%s", diff)
 	}
 }
 
 func TestLoadConfigLogDefaults(t *testing.T) {
-	for _, suffix := range []string{"", "log: {}\n"} {
-		configFile := writeStartupConfig(t, validStartupYAML+suffix)
+	tests := []struct {
+		suffix string
+		want   *pkgconf.Log
+	}{
+		{suffix: "", want: nil},
+		{suffix: "log: {}\n", want: &pkgconf.Log{}},
+	}
+	for _, tt := range tests {
+		configFile := writeStartupConfig(t, validStartupYAML+tt.suffix)
 
 		config, err := loadConfig(configFile)
 		if err != nil {
-			t.Fatalf("loadConfig(%q) error = %v, want nil", suffix, err)
+			t.Fatalf("loadConfig(%q) error = %v, want nil", tt.suffix, err)
 		}
 
-		// 默认值由共享日志包确定；组件转换不覆盖默认值或制造文件输出。
-		if diff := cmp.Diff(logconfig.Config{}, pkgconf.ToLogConfig(config.GetLog())); diff != "" {
-			t.Errorf("pkgconf.ToLogConfig(%q) mismatch (-want +got):\n%s", suffix, diff)
+		// 默认值由共享日志包确定；组件加载不覆盖默认值或制造文件输出。
+		if diff := cmp.Diff(tt.want, config.GetLog(), protocmp.Transform()); diff != "" {
+			t.Errorf("loaded log config(%q) mismatch (-want +got):\n%s", tt.suffix, diff)
 		}
 	}
 }

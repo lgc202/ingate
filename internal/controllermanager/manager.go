@@ -23,10 +23,10 @@ import (
 	gatewaycontroller "github.com/lgc202/ingate/internal/controllermanager/controller/gateway"
 	namespacecontroller "github.com/lgc202/ingate/internal/controllermanager/controller/namespace"
 	"github.com/lgc202/ingate/internal/controllermanager/controller/namespace/deletion"
-	"github.com/lgc202/ingate/internal/controllermanager/controller/projection"
+	projectioncontroller "github.com/lgc202/ingate/internal/controllermanager/controller/projection"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/envoy"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/xds"
-	mysqlstore "github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 )
 
 // Config 保存 Controller Manager 的 API 连接和运行选项。
@@ -46,7 +46,7 @@ type Config struct {
 }
 
 // New 创建并配置 Manager，但不启动 Controller 或网络监听。
-func (c *Config) New(store *mysqlstore.Store) (ctrl.Manager, error) {
+func (c *Config) New(store *projection.Store) (ctrl.Manager, error) {
 	if err := validateSockets(
 		c.AIIngressSocket, c.AIEgressSocket, c.AccessLogSocket, c.PolicyRLSSocket,
 	); err != nil {
@@ -86,7 +86,7 @@ func (c *Config) New(store *mysqlstore.Store) (ctrl.Manager, error) {
 		return nil, fmt.Errorf("setup Namespace controller: %w", err)
 	}
 
-	if err := projection.SetupAll(manager, store); err != nil {
+	if err := projectioncontroller.SetupAll(manager, store); err != nil {
 		return nil, err
 	}
 

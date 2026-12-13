@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/lgc202/ingate/internal/adminapi/migration"
+	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	mysqlclient "github.com/lgc202/ingate/internal/pkg/mysql"
-	projectionstore "github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 )
 
 func TestMCPRouteBackendFilterMySQL(t *testing.T) {
@@ -28,12 +30,12 @@ func TestMCPRouteBackendFilterMySQL(t *testing.T) {
 		t.Fatalf("migration.Up() error = %v, want nil", err)
 	}
 
-	db, err := mysqlclient.Open(mysqlclient.Config{
-		DSN:                   dsn,
+	db, err := mysqlclient.Open(&pkgconf.MySQL{
+		Dsn:                   dsn,
 		MaxOpenConnections:    2,
 		MaxIdleConnections:    1,
-		ConnectionMaxLifetime: time.Minute,
-		ConnectionMaxIdleTime: time.Minute,
+		ConnectionMaxLifetime: durationpb.New(time.Minute),
+		ConnectionMaxIdleTime: durationpb.New(time.Minute),
 	})
 	if err != nil {
 		t.Fatalf("mysql.Open() error = %v, want nil", err)
@@ -49,18 +51,18 @@ func TestMCPRouteBackendFilterMySQL(t *testing.T) {
 			t.Errorf("pool.Close() error = %v, want nil", err)
 		}
 	})
-	store := projectionstore.New(db)
+	store := projection.New(db)
 	namespace := fmt.Sprintf("route-integration-%d", time.Now().UnixNano())
-	refs := []projectionstore.MCPRouteBackendRef{
+	refs := []projection.MCPRouteBackendRef{
 		{Name: "mcp-search", ToolPrefix: "search", Tools: []string{"find"}},
 		{Name: "mcp-docs", ToolPrefix: "docs", Tools: []string{"get", "find"}},
 	}
-	for _, route := range []projectionstore.MCPRoute{
+	for _, route := range []projection.MCPRoute{
 		{Namespace: namespace, Name: "aggregate", BackendRefs: refs},
-		{Namespace: namespace, Name: "single", BackendRefs: []projectionstore.MCPRouteBackendRef{{Name: "mcp-search", ToolPrefix: "mcp-search"}}},
+		{Namespace: namespace, Name: "single", BackendRefs: []projection.MCPRouteBackendRef{{Name: "mcp-search", ToolPrefix: "mcp-search"}}},
 		{Namespace: namespace + "-other", Name: "aggregate", BackendRefs: refs},
 	} {
-		route.Parents = []projectionstore.MCPRouteParent{{Name: "edge"}}
+		route.Parents = []projection.RouteParent{{Name: "edge"}}
 		route.Path = "/mcp"
 		route.Version = "1"
 		route.CreatedAt = time.Now().UTC().Truncate(time.Microsecond)
@@ -96,7 +98,7 @@ func TestMCPRouteBackendFilterMySQL(t *testing.T) {
 		{backend: "unrelated"},
 	} {
 		t.Run(tt.backend, func(t *testing.T) {
-			got, err := store.ListMCPRoutes(ctx, projectionstore.MCPRouteListParams{
+			got, err := store.ListMCPRoutes(ctx, projection.RouteListParams{
 				Namespace: namespace, PageSize: 10, PageNum: 1, GatewayName: "edge", BackendName: tt.backend,
 			})
 			if err != nil {

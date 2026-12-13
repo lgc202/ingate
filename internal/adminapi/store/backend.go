@@ -7,7 +7,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -15,11 +15,11 @@ import (
 // Backend 负责 Backend 资源的读写、实时探测读取与批量名称查询。
 type Backend struct {
 	client    gatewayclient.BackendsGetter
-	projected *mysql.Store
+	projected *projection.Store
 }
 
 // NewBackends 创建 Backend 存储门面。
-func NewBackends(client gatewayclient.BackendsGetter, projected *mysql.Store) *Backend {
+func NewBackends(client gatewayclient.BackendsGetter, projected *projection.Store) *Backend {
 	return &Backend{client: client, projected: projected}
 }
 
@@ -119,7 +119,7 @@ func (b *Backend) GetByNames(
 	return result, nil
 }
 
-func backendFromMySQL(backend mysql.Backend) types.Resource[gatewayv1alpha1.BackendSpec] {
+func backendFromMySQL(backend projection.Backend) types.Resource[gatewayv1alpha1.BackendSpec] {
 	var tls *gatewayv1alpha1.BackendTLSSettings
 	if backend.TLS != nil {
 		tls = &gatewayv1alpha1.BackendTLSSettings{

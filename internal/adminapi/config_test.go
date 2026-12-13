@@ -8,13 +8,11 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"google.golang.org/protobuf/testing/protocmp"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/lgc202/ingate/internal/adminapi/conf"
 	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
-	logconfig "github.com/lgc202/ingate/internal/pkg/log"
-	mysqlclient "github.com/lgc202/ingate/internal/pkg/mysql"
-	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
 )
 
 func TestExampleConfig(t *testing.T) {
@@ -27,23 +25,24 @@ func TestExampleConfig(t *testing.T) {
 		t.Error("loadConfig(configs/admin-api.yaml) kubeconfig is empty, want example path")
 	}
 
-	wantMySQL := mysqlclient.Config{
-		DSN:                   config.GetMysql().GetDsn(),
+	wantMySQL := &pkgconf.MySQL{
+		Dsn:                   config.GetMysql().GetDsn(),
 		MaxOpenConnections:    20,
 		MaxIdleConnections:    10,
-		ConnectionMaxLifetime: 30 * time.Minute,
-		ConnectionMaxIdleTime: 5 * time.Minute,
+		ConnectionMaxLifetime: durationpb.New(30 * time.Minute),
+		ConnectionMaxIdleTime: durationpb.New(5 * time.Minute),
+		PingTimeout:           durationpb.New(3 * time.Second),
 	}
-	if diff := cmp.Diff(wantMySQL, pkgconf.ToMySQLConfig(config.GetMysql())); diff != "" {
-		t.Errorf("example MySQL client config mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff(wantMySQL, config.GetMysql(), protocmp.Transform()); diff != "" {
+		t.Errorf("example MySQL config mismatch (-want +got):\n%s", diff)
 	}
 
 	if diff := cmp.Diff([]string{"127.0.0.1:6379"}, config.GetRedis().GetAddrs()); diff != "" {
 		t.Errorf("example Redis addresses mismatch (-want +got):\n%s", diff)
 	}
 
-	wantLog := logconfig.Config{Level: "info", Format: logconfig.FormatJSON, Outputs: []logconfig.Output{logconfig.OutputStdout}}
-	if diff := cmp.Diff(wantLog, pkgconf.ToLogConfig(config.GetLog())); diff != "" {
+	wantLog := &pkgconf.Log{Level: "info", Format: "json", Outputs: []string{"stdout"}}
+	if diff := cmp.Diff(wantLog, config.GetLog(), protocmp.Transform()); diff != "" {
 		t.Errorf("example log config mismatch (-want +got):\n%s", diff)
 	}
 }
@@ -165,24 +164,6 @@ func TestLoadConfigLogModesAndInvalidInputs(t *testing.T) {
 	}
 }
 
-func TestLogConfigPreservesFieldsAndDefaults(t *testing.T) {
-	input := &pkgconf.Log{
-		Level: "warn", Format: "text", Outputs: []string{"stderr", "stdout", "file"}, AddSource: true,
-		File: &pkgconf.LogFile{Path: "app.log", MaxSizeMb: 11, MaxBackups: 3, MaxAgeDays: 4, Compress: true},
-	}
-	want := logconfig.Config{
-		Level: "warn", Format: logconfig.FormatText, Outputs: []logconfig.Output{logconfig.OutputStderr, logconfig.OutputStdout, logconfig.OutputFile}, AddSource: true,
-		File: logconfig.FileConfig{Path: "app.log", MaxSizeMB: 11, MaxBackups: 3, MaxAgeDays: 4, Compress: true},
-	}
-	if diff := cmp.Diff(want, pkgconf.ToLogConfig(input)); diff != "" {
-		t.Errorf("pkgconf.ToLogConfig(configured) mismatch (-want +got):\n%s", diff)
-	}
-
-	if diff := cmp.Diff(logconfig.Config{}, pkgconf.ToLogConfig(nil)); diff != "" {
-		t.Errorf("pkgconf.ToLogConfig(nil) mismatch (-want +got):\n%s", diff)
-	}
-}
-
 func TestLoadConfigRedisModesAndInvalidInputs(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -214,29 +195,6 @@ func TestLoadConfigRedisModesAndInvalidInputs(t *testing.T) {
 				t.Errorf("loadConfig(%s) error = %v, want error %t", tt.name, err, tt.wantErr)
 			}
 		})
-	}
-}
-
-func TestRedisConfigPreservesStructuredFields(t *testing.T) {
-	input := &pkgconf.Redis{
-		Addrs:    []string{"sentinel-1:26379", "sentinel-2:26379"},
-		Username: "data-user", Password: "data-password", SentinelUsername: "sentinel-user", SentinelPassword: "sentinel-password",
-		Db: 3, MasterName: "ingate", IsClusterMode: true,
-		PoolSize: 7, MinIdleConns: 2,
-		DialTimeout: durationpb.New(3 * time.Second), ReadTimeout: durationpb.New(4 * time.Second),
-		WriteTimeout: durationpb.New(5 * time.Second), PoolTimeout: durationpb.New(6 * time.Second),
-		Tls: true, TlsServerName: "redis.example.com",
-	}
-	want := redisclient.Config{
-		Addrs:    []string{"sentinel-1:26379", "sentinel-2:26379"},
-		Username: "data-user", Password: "data-password", SentinelUsername: "sentinel-user", SentinelPassword: "sentinel-password",
-		DB: 3, MasterName: "ingate", IsClusterMode: true,
-		PoolSize: 7, MinIdleConns: 2,
-		DialTimeout: 3 * time.Second, ReadTimeout: 4 * time.Second, WriteTimeout: 5 * time.Second, PoolTimeout: 6 * time.Second,
-		TLS: true, TLSServerName: "redis.example.com",
-	}
-	if diff := cmp.Diff(want, pkgconf.ToRedisConfig(input)); diff != "" {
-		t.Errorf("pkgconf.ToRedisConfig() mismatch (-want +got):\n%s", diff)
 	}
 }
 

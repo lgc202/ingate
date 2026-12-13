@@ -3,14 +3,14 @@ package projection
 import (
 	"k8s.io/utils/ptr"
 
-	"github.com/lgc202/ingate/internal/pkg/projection/mysql"
+	"github.com/lgc202/ingate/internal/pkg/projection"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-func gatewayToMySQL(gateway *gatewayv1alpha1.Gateway) mysql.Gateway {
-	listeners := make([]mysql.GatewayListener, len(gateway.Spec.Listeners))
+func gatewayToMySQL(gateway *gatewayv1alpha1.Gateway) projection.Gateway {
+	listeners := make([]projection.GatewayListener, len(gateway.Spec.Listeners))
 	for i, listener := range gateway.Spec.Listeners {
-		listeners[i] = mysql.GatewayListener{
+		listeners[i] = projection.GatewayListener{
 			Name:     listener.Name,
 			Protocol: string(listener.Protocol),
 			Port:     uint16(listener.Port),
@@ -21,7 +21,7 @@ func gatewayToMySQL(gateway *gatewayv1alpha1.Gateway) mysql.Gateway {
 		}
 	}
 
-	return mysql.Gateway{
+	return projection.Gateway{
 		Namespace:   gateway.Namespace,
 		Name:        gateway.Name,
 		DisplayName: gateway.Spec.DisplayName,
@@ -31,11 +31,11 @@ func gatewayToMySQL(gateway *gatewayv1alpha1.Gateway) mysql.Gateway {
 	}
 }
 
-func routeToMySQL(route *gatewayv1alpha1.HTTPRoute) mysql.HTTPRoute {
+func routeToMySQL(route *gatewayv1alpha1.HTTPRoute) projection.HTTPRoute {
 	// 投影使用本轮 Get 或 List 取得的对象副本。
 	gatewayv1alpha1.SetDefaultsHTTPRoute(route)
 
-	result := mysql.HTTPRoute{
+	result := projection.HTTPRoute{
 		Namespace:   route.Namespace,
 		Name:        route.Name,
 		DisplayName: route.Spec.DisplayName,
@@ -45,20 +45,20 @@ func routeToMySQL(route *gatewayv1alpha1.HTTPRoute) mysql.HTTPRoute {
 	}
 
 	for _, ref := range route.Spec.ParentRefs {
-		result.Parents = append(result.Parents, mysql.HTTPRouteParent{Name: ref.Name, SectionName: ref.SectionName})
+		result.Parents = append(result.Parents, projection.RouteParent{Name: ref.Name, SectionName: ref.SectionName})
 	}
 
 	for _, rule := range route.Spec.Rules {
-		target := mysql.HTTPRouteRule{Name: rule.Name}
+		target := projection.HTTPRouteRule{Name: rule.Name}
 		for _, match := range rule.Matches {
-			target.Matches = append(target.Matches, mysql.HTTPRouteMatch{
+			target.Matches = append(target.Matches, projection.HTTPRouteMatch{
 				PathType:  string(match.Path.Type),
 				PathValue: match.Path.Value,
 			})
 		}
 
 		for _, ref := range rule.BackendRefs {
-			target.BackendRefs = append(target.BackendRefs, mysql.HTTPRouteBackendRef{Name: ref.Name})
+			target.BackendRefs = append(target.BackendRefs, projection.HTTPRouteBackendRef{Name: ref.Name})
 		}
 
 		result.Rules = append(result.Rules, target)
@@ -67,40 +67,40 @@ func routeToMySQL(route *gatewayv1alpha1.HTTPRoute) mysql.HTTPRoute {
 	return result
 }
 
-func httpRouteRateLimitToMySQL(config *gatewayv1alpha1.RouteRateLimitConfig) *mysql.HTTPRouteRateLimit {
+func httpRouteRateLimitToMySQL(config *gatewayv1alpha1.RouteRateLimitConfig) *projection.HTTPRouteRateLimit {
 	if config == nil {
 		return nil
 	}
 
-	rules := make([]mysql.HTTPRouteRateLimitRule, len(config.Rules))
+	rules := make([]projection.HTTPRouteRateLimitRule, len(config.Rules))
 	for i, rule := range config.Rules {
-		rules[i] = mysql.HTTPRouteRateLimitRule{
+		rules[i] = projection.HTTPRouteRateLimitRule{
 			Name: rule.Name, Metric: string(rule.Metric), Window: string(rule.Window), Limit: rule.Limit,
 		}
 	}
 
-	return &mysql.HTTPRouteRateLimit{FailureMode: string(config.FailureMode), Rules: rules}
+	return &projection.HTTPRouteRateLimit{FailureMode: string(config.FailureMode), Rules: rules}
 }
 
-func backendToMySQL(backend *gatewayv1alpha1.Backend) mysql.Backend {
-	var tls *mysql.BackendTLSSettings
+func backendToMySQL(backend *gatewayv1alpha1.Backend) projection.Backend {
+	var tls *projection.BackendTLSSettings
 	if backend.Spec.TLS != nil {
-		tls = &mysql.BackendTLSSettings{
+		tls = &projection.BackendTLSSettings{
 			SNI:                     backend.Spec.TLS.SNI,
 			WellKnownCACertificates: backend.Spec.TLS.WellKnownCACertificates,
 		}
 	}
 
-	endpoints := make([]mysql.BackendEndpoint, len(backend.Spec.Endpoints))
+	endpoints := make([]projection.BackendEndpoint, len(backend.Spec.Endpoints))
 	for i, endpoint := range backend.Spec.Endpoints {
-		endpoints[i] = mysql.BackendEndpoint{
+		endpoints[i] = projection.BackendEndpoint{
 			Address: endpoint.Address,
 			Port:    uint16(endpoint.Port),
 			Weight:  endpoint.Weight,
 		}
 	}
 
-	return mysql.Backend{
+	return projection.Backend{
 		Namespace:   backend.Namespace,
 		Name:        backend.Name,
 		DisplayName: backend.Spec.DisplayName,
@@ -111,8 +111,8 @@ func backendToMySQL(backend *gatewayv1alpha1.Backend) mysql.Backend {
 	}
 }
 
-func aiBackendToMySQL(backend *gatewayv1alpha1.AIBackend) mysql.AIBackend {
-	return mysql.AIBackend{
+func aiBackendToMySQL(backend *gatewayv1alpha1.AIBackend) projection.AIBackend {
+	return projection.AIBackend{
 		Namespace:      backend.Namespace,
 		Name:           backend.Name,
 		DisplayName:    backend.Spec.DisplayName,
@@ -125,8 +125,8 @@ func aiBackendToMySQL(backend *gatewayv1alpha1.AIBackend) mysql.AIBackend {
 	}
 }
 
-func mcpBackendToMySQL(backend *gatewayv1alpha1.MCPBackend) mysql.MCPBackend {
-	return mysql.MCPBackend{
+func mcpBackendToMySQL(backend *gatewayv1alpha1.MCPBackend) projection.MCPBackend {
+	return projection.MCPBackend{
 		Namespace:      backend.Namespace,
 		Name:           backend.Name,
 		DisplayName:    backend.Spec.DisplayName,
@@ -138,8 +138,8 @@ func mcpBackendToMySQL(backend *gatewayv1alpha1.MCPBackend) mysql.MCPBackend {
 	}
 }
 
-func modelRouteToMySQL(route *gatewayv1alpha1.ModelRoute) mysql.ModelRoute {
-	result := mysql.ModelRoute{
+func modelRouteToMySQL(route *gatewayv1alpha1.ModelRoute) projection.ModelRoute {
+	result := projection.ModelRoute{
 		Namespace:   route.Namespace,
 		Name:        route.Name,
 		DisplayName: route.Spec.DisplayName,
@@ -147,9 +147,9 @@ func modelRouteToMySQL(route *gatewayv1alpha1.ModelRoute) mysql.ModelRoute {
 		CreatedAt:   route.CreationTimestamp.UTC(),
 	}
 	if authentication := route.Spec.Authentication; authentication != nil {
-		result.Authentication = &mysql.ModelRouteAuthentication{Mode: string(authentication.Mode)}
+		result.Authentication = &projection.ModelRouteAuthentication{Mode: string(authentication.Mode)}
 		for _, grant := range authentication.Grants {
-			result.Authentication.Grants = append(result.Authentication.Grants, mysql.ModelRouteGrant{
+			result.Authentication.Grants = append(result.Authentication.Grants, projection.ModelRouteGrant{
 				ConsumerName: grant.ConsumerName,
 				Models:       grant.Models,
 			})
@@ -157,15 +157,15 @@ func modelRouteToMySQL(route *gatewayv1alpha1.ModelRoute) mysql.ModelRoute {
 	}
 
 	for _, ref := range route.Spec.ParentRefs {
-		result.Parents = append(result.Parents, mysql.ModelRouteParent{Name: ref.Name, SectionName: ref.SectionName})
+		result.Parents = append(result.Parents, projection.RouteParent{Name: ref.Name, SectionName: ref.SectionName})
 	}
 
 	for _, rule := range route.Spec.Rules {
-		target := mysql.ModelRouteRule{Name: rule.Name}
+		target := projection.ModelRouteRule{Name: rule.Name}
 		for _, match := range rule.Matches {
-			condition := mysql.ModelRouteMatch{}
+			condition := projection.ModelRouteMatch{}
 			for _, header := range match.Headers {
-				condition.Headers = append(condition.Headers, mysql.ModelRouteHeaderMatch{
+				condition.Headers = append(condition.Headers, projection.ModelRouteHeaderMatch{
 					Name:  header.Name,
 					Type:  string(header.Type),
 					Value: header.Value,
@@ -176,7 +176,7 @@ func modelRouteToMySQL(route *gatewayv1alpha1.ModelRoute) mysql.ModelRoute {
 		}
 
 		for _, ref := range rule.BackendRefs {
-			target.BackendRefs = append(target.BackendRefs, mysql.ModelRouteBackendRef{
+			target.BackendRefs = append(target.BackendRefs, projection.ModelRouteBackendRef{
 				Name:              ref.Name,
 				ModelNameOverride: ref.ModelNameOverride,
 			})
@@ -189,8 +189,8 @@ func modelRouteToMySQL(route *gatewayv1alpha1.ModelRoute) mysql.ModelRoute {
 }
 
 // mcpRouteToMySQL 借用只在本次同步期间读取的工具列表。
-func mcpRouteToMySQL(route *gatewayv1alpha1.MCPRoute) mysql.MCPRoute {
-	result := mysql.MCPRoute{
+func mcpRouteToMySQL(route *gatewayv1alpha1.MCPRoute) projection.MCPRoute {
+	result := projection.MCPRoute{
 		Namespace:   route.Namespace,
 		Name:        route.Name,
 		DisplayName: route.Spec.DisplayName,
@@ -200,14 +200,14 @@ func mcpRouteToMySQL(route *gatewayv1alpha1.MCPRoute) mysql.MCPRoute {
 	}
 
 	for _, parent := range route.Spec.ParentRefs {
-		result.Parents = append(result.Parents, mysql.MCPRouteParent{
+		result.Parents = append(result.Parents, projection.RouteParent{
 			Name:        parent.Name,
 			SectionName: parent.SectionName,
 		})
 	}
 
 	for _, ref := range route.Spec.BackendRefs {
-		result.BackendRefs = append(result.BackendRefs, mysql.MCPRouteBackendRef{
+		result.BackendRefs = append(result.BackendRefs, projection.MCPRouteBackendRef{
 			Name:       ref.Name,
 			ToolPrefix: ref.ToolPrefix,
 			Tools:      ref.Tools,
@@ -215,9 +215,9 @@ func mcpRouteToMySQL(route *gatewayv1alpha1.MCPRoute) mysql.MCPRoute {
 	}
 
 	if auth := route.Spec.Authentication; auth != nil {
-		result.Authentication = &mysql.MCPRouteAuthentication{Mode: string(auth.Mode)}
+		result.Authentication = &projection.MCPRouteAuthentication{Mode: string(auth.Mode)}
 		for _, grant := range auth.Grants {
-			result.Authentication.Grants = append(result.Authentication.Grants, mysql.MCPRouteGrant{
+			result.Authentication.Grants = append(result.Authentication.Grants, projection.MCPRouteGrant{
 				ConsumerName: grant.ConsumerName,
 				Tools:        grant.Tools,
 			})
@@ -227,14 +227,14 @@ func mcpRouteToMySQL(route *gatewayv1alpha1.MCPRoute) mysql.MCPRoute {
 	return result
 }
 
-func upstreamSecurityPolicyToMySQL(policy *gatewayv1alpha1.UpstreamSecurityPolicy) *mysql.UpstreamSecurityPolicy {
+func upstreamSecurityPolicyToMySQL(policy *gatewayv1alpha1.UpstreamSecurityPolicy) *projection.UpstreamSecurityPolicy {
 	if policy == nil {
 		return nil
 	}
 
-	result := &mysql.UpstreamSecurityPolicy{Type: string(policy.Type)}
+	result := &projection.UpstreamSecurityPolicy{Type: string(policy.Type)}
 	if auth := policy.APIKey; auth != nil {
-		result.APIKey = &mysql.UpstreamAPIKeyAuth{
+		result.APIKey = &projection.UpstreamAPIKeyAuth{
 			SecretName: auth.SecretRef.Name,
 			Header:     auth.Header,
 		}
