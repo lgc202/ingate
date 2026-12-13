@@ -1,4 +1,3 @@
-// Package validation 校验代理网关资源的内部类型。
 package validation
 
 import (
@@ -10,11 +9,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	"github.com/lgc202/ingate/pkg/apis/gateway"
-)
-
-const (
-	minPort int32 = 1
-	maxPort int32 = 65_535
 )
 
 // ValidateGateway 校验新建 Gateway 的资源身份和期望状态。

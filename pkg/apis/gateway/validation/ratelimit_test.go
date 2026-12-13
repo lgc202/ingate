@@ -111,3 +111,24 @@ func TestValidateRateLimitRuleName(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateRateLimitDoesNotReportDuplicateForInvalidEntries(t *testing.T) {
+	allowedWindows := map[gateway.RateLimitMetric][]gateway.RateLimitWindow{
+		gateway.RateLimitMetricRequests: {gateway.RateLimitWindowSecond},
+	}
+	rules := []gateway.RateLimitRule{
+		{Name: "", Metric: "Unknown", Window: gateway.RateLimitWindowMinute, Limit: 10},
+		{Name: "", Metric: "Unknown", Window: gateway.RateLimitWindowMinute, Limit: 20},
+	}
+
+	errs := validateRateLimit(gateway.RateLimitFailureModeFailOpen, rules, allowedWindows, field.NewPath("rateLimit"))
+	for _, err := range errs {
+		if err.Type == field.ErrorTypeDuplicate {
+			t.Errorf("validateRateLimit(invalid entries) emitted spurious duplicate error: %v", err)
+		}
+	}
+
+	if len(errs) != 4 {
+		t.Errorf("validateRateLimit(invalid entries) error count = %d (%v), want 4 (2 required names, 2 unsupported metrics)", len(errs), errs)
+	}
+}

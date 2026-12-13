@@ -49,25 +49,9 @@ func validateModelRouteSpec(spec *gateway.ModelRouteSpec, path *field.Path) fiel
 	errs = append(errs, validateDisplayName(spec.DisplayName, path.Child("displayName"))...)
 
 	if spec.Authentication != nil {
-		authPath := path.Child("authentication", "mode")
-		switch spec.Authentication.Mode {
-		case "":
-			if len(spec.Authentication.Grants) > 0 {
-				errs = append(errs, field.Required(authPath, "authentication mode is required when grants are set"))
-			}
-		case gateway.ClientAuthModeNone:
-			if len(spec.Authentication.Grants) > 0 {
-				errs = append(errs, field.Forbidden(path.Child("authentication", "grants"), "requires authentication mode Required"))
-			}
-		case gateway.ClientAuthModeRequired:
-		default:
-			errs = append(errs, field.NotSupported(authPath, spec.Authentication.Mode, []gateway.ClientAuthMode{
-				gateway.ClientAuthModeNone,
-				gateway.ClientAuthModeRequired,
-			}))
-		}
-
-		errs = append(errs, validateModelRouteGrants(spec.Authentication.Grants, path.Child("authentication", "grants"))...)
+		authPath := path.Child("authentication")
+		errs = append(errs, validateClientAuthMode(spec.Authentication.Mode, len(spec.Authentication.Grants) > 0, authPath)...)
+		errs = append(errs, validateModelRouteGrants(spec.Authentication.Grants, authPath.Child("grants"))...)
 	}
 
 	rulesPath := path.Child("rules")
@@ -111,11 +95,14 @@ func validateModelRouteGrants(grants []gateway.ModelRouteGrant, path *field.Path
 		grantPath := path.Index(i)
 		consumerPath := grantPath.Child("consumerName")
 		errs = append(errs, validateReferenceName(grant.ConsumerName, consumerPath)...)
-		if grant.ConsumerName != "" && consumers[grant.ConsumerName] {
-			errs = append(errs, field.Duplicate(consumerPath, grant.ConsumerName))
+		if grant.ConsumerName != "" {
+			if consumers[grant.ConsumerName] {
+				errs = append(errs, field.Duplicate(consumerPath, grant.ConsumerName))
+			}
+
+			consumers[grant.ConsumerName] = true
 		}
 
-		consumers[grant.ConsumerName] = true
 		modelsPath := grantPath.Child("models")
 		if len(grant.Models) > maxModels {
 			errs = append(errs, field.TooMany(modelsPath, len(grant.Models), maxModels))
@@ -126,7 +113,10 @@ func validateModelRouteGrants(grants []gateway.ModelRouteGrant, path *field.Path
 			modelPath := modelsPath.Index(j)
 			if strings.TrimSpace(model) == "" {
 				errs = append(errs, field.Required(modelPath, "a model name must not be empty"))
-			} else if models[model] {
+				continue
+			}
+
+			if models[model] {
 				errs = append(errs, field.Duplicate(modelPath, model))
 			}
 

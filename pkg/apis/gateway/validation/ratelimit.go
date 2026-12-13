@@ -52,18 +52,22 @@ func validateRateLimit(
 		rulePath := rulesPath.Index(i)
 		errs = append(errs, validateRateLimitRule(rule, allowedWindows, rulePath)...)
 
-		if seenNames[rule.Name] {
-			errs = append(errs, field.Duplicate(rulePath.Child("name"), rule.Name))
+		if rule.Name != "" {
+			if seenNames[rule.Name] {
+				errs = append(errs, field.Duplicate(rulePath.Child("name"), rule.Name))
+			}
+
+			seenNames[rule.Name] = true
 		}
 
-		seenNames[rule.Name] = true
+		if windows, supported := allowedWindows[rule.Metric]; supported && slices.Contains(windows, rule.Window) {
+			key := rateLimitMetricWindow{metric: rule.Metric, window: rule.Window}
+			if seenMetricWindows[key] {
+				errs = append(errs, field.Duplicate(rulePath.Child("window"), rule.Window))
+			}
 
-		key := rateLimitMetricWindow{metric: rule.Metric, window: rule.Window}
-		if seenMetricWindows[key] {
-			errs = append(errs, field.Duplicate(rulePath.Child("window"), rule.Window))
+			seenMetricWindows[key] = true
 		}
-
-		seenMetricWindows[key] = true
 	}
 
 	return errs

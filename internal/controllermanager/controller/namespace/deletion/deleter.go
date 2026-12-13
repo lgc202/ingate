@@ -36,6 +36,7 @@ import (
 	v1clientset "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/metadata"
 	"k8s.io/client-go/util/retry"
+	"k8s.io/utils/ptr"
 )
 
 // finalizerEstimateSeconds 沿用官方等待对象 finalizer 的估计值，单位为秒。
@@ -57,6 +58,11 @@ type updateNamespaceFunc func(context.Context, *v1.Namespace) (*v1.Namespace, er
 type ResourcesRemainingError struct {
 	// Estimate 沿用官方的秒数估计，供调用方安排下一次检查，不是清理完成的承诺。
 	Estimate int64
+}
+
+// Error 描述内容仍未清空；调用方应使用 errors.AsType 区分正常等待与操作失败。
+func (e *ResourcesRemainingError) Error() string {
+	return fmt.Sprintf("some content remains in the namespace, estimate %d seconds before it is removed", e.Estimate)
 }
 
 type gvrDeletionMetadata struct {
@@ -195,7 +201,7 @@ func (d *Deleter) deleteAllContent(ctx context.Context, namespace *v1.Namespace)
 	resources, err := d.discoverResourcesFn(ctx)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("discover resources for namespace %q: %w", namespace.Name, err))
-		conditionUpdater.ProcessDiscoverResourcesErr(err)
+		conditionUpdater.processDiscoverResourcesErr(err)
 	}
 
 	d.opCache.record(resources)
@@ -210,7 +216,7 @@ func (d *Deleter) deleteAllContent(ctx context.Context, namespace *v1.Namespace)
 	groupVersionResources, err := discovery.GroupVersionResources(deletableResources)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("parse discovered resources for namespace %q: %w", namespace.Name, err))
-		conditionUpdater.ProcessGroupVersionErr(err)
+		conditionUpdater.processGroupVersionErr(err)
 	}
 
 	numRemainingTotals := allGVRDeletionMetadata{
@@ -222,7 +228,7 @@ func (d *Deleter) deleteAllContent(ctx context.Context, namespace *v1.Namespace)
 		if err != nil {
 			err = fmt.Errorf("delete %s in namespace %q: %w", gvr, namespace.Name, err)
 			errs = append(errs, err)
-			conditionUpdater.ProcessDeleteContentErr(err)
+			conditionUpdater.processDeleteContentErr(err)
 		}
 
 		estimate = max(estimate, content.finalizerEstimateSeconds)
@@ -238,9 +244,9 @@ func (d *Deleter) deleteAllContent(ctx context.Context, namespace *v1.Namespace)
 		}
 	}
 
-	conditionUpdater.ProcessContentTotals(numRemainingTotals)
+	conditionUpdater.processContentTotals(numRemainingTotals)
 
-	if conditionUpdater.Update(namespace) {
+	if conditionUpdater.update(namespace) {
 		if _, err := d.namespaceClient.UpdateStatus(ctx, namespace, metav1.UpdateOptions{}); err != nil {
 			errs = append(errs, fmt.Errorf("update namespace %q deletion conditions: %w", namespace.Name, err))
 		}
@@ -312,8 +318,7 @@ func (d *Deleter) deleteCollection(
 		return false, nil
 	}
 
-	background := metav1.DeletePropagationBackground
-	opts := metav1.DeleteOptions{PropagationPolicy: &background}
+	opts := metav1.DeleteOptions{PropagationPolicy: ptr.To(metav1.DeletePropagationBackground)}
 	err := d.metadataClient.Resource(gvr).Namespace(namespace).DeleteCollection(ctx, opts, metav1.ListOptions{})
 	if err == nil {
 		return true, nil
@@ -341,9 +346,8 @@ func (d *Deleter) deleteEachItem(
 		return nil
 	}
 
+	opts := metav1.DeleteOptions{PropagationPolicy: ptr.To(metav1.DeletePropagationBackground)}
 	for _, item := range partialList.Items {
-		background := metav1.DeletePropagationBackground
-		opts := metav1.DeleteOptions{PropagationPolicy: &background}
 		err := d.metadataClient.Resource(gvr).Namespace(namespace).Delete(ctx, item.GetName(), opts)
 		if err != nil && !errors.IsNotFound(err) && !errors.IsMethodNotSupported(err) {
 			return fmt.Errorf("delete object %q: %w", item.GetName(), err)
@@ -400,9 +404,4 @@ func (d *Deleter) finalizeNamespace(ctx context.Context, namespace *v1.Namespace
 	}
 
 	return namespace, err
-}
-
-// Error 描述内容仍未清空；调用方应使用 errors.AsType 区分正常等待与操作失败。
-func (e *ResourcesRemainingError) Error() string {
-	return fmt.Sprintf("some content remains in the namespace, estimate %d seconds before it is removed", e.Estimate)
 }

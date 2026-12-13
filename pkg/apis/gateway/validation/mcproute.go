@@ -94,11 +94,13 @@ func validateMCPBackendRefs(refs []gateway.MCPBackendReference, path *field.Path
 		refPath := path.Index(i)
 		namePath := refPath.Child("name")
 		errs = append(errs, validateReferenceName(ref.Name, namePath)...)
-		if names[ref.Name] {
-			errs = append(errs, field.Duplicate(namePath, ref.Name))
-		}
+		if ref.Name != "" {
+			if names[ref.Name] {
+				errs = append(errs, field.Duplicate(namePath, ref.Name))
+			}
 
-		names[ref.Name] = true
+			names[ref.Name] = true
+		}
 
 		prefixPath := refPath.Child("toolPrefix")
 		prefix := ref.ToolPrefix
@@ -135,22 +137,10 @@ func validateMCPBackendTools(tools []string, prefix string, path *field.Path) fi
 }
 
 func validateMCPRouteAuthentication(auth *gateway.MCPRouteAuthentication, path *field.Path) field.ErrorList {
-	var errs field.ErrorList
-	grantsPath := path.Child("grants")
-	switch auth.Mode {
-	case gateway.ClientAuthModeNone:
-		if len(auth.Grants) > 0 {
-			errs = append(errs, field.Forbidden(grantsPath, "grants require authentication mode Required"))
-		}
-	case gateway.ClientAuthModeRequired:
-	default:
-		errs = append(errs, field.NotSupported(path.Child("mode"), auth.Mode, []gateway.ClientAuthMode{
-			gateway.ClientAuthModeNone,
-			gateway.ClientAuthModeRequired,
-		}))
-	}
+	errs := validateClientAuthMode(auth.Mode, len(auth.Grants) > 0, path)
 
 	const maxGrants = 128
+	grantsPath := path.Child("grants")
 	if len(auth.Grants) > maxGrants {
 		errs = append(errs, field.TooMany(grantsPath, len(auth.Grants), maxGrants))
 	}
@@ -160,11 +150,14 @@ func validateMCPRouteAuthentication(auth *gateway.MCPRouteAuthentication, path *
 		grantPath := grantsPath.Index(i)
 		consumerPath := grantPath.Child("consumerName")
 		errs = append(errs, validateReferenceName(grant.ConsumerName, consumerPath)...)
-		if seen[grant.ConsumerName] {
-			errs = append(errs, field.Duplicate(consumerPath, grant.ConsumerName))
+		if grant.ConsumerName != "" {
+			if seen[grant.ConsumerName] {
+				errs = append(errs, field.Duplicate(consumerPath, grant.ConsumerName))
+			}
+
+			seen[grant.ConsumerName] = true
 		}
 
-		seen[grant.ConsumerName] = true
 		errs = append(errs, validateMCPToolNames(grant.Tools, grantPath.Child("tools"))...)
 	}
 
@@ -183,6 +176,7 @@ func validateMCPToolNames(names []string, path *field.Path) field.ErrorList {
 		namePath := path.Index(i)
 		if !ValidMCPToolName(name) {
 			errs = append(errs, field.Invalid(namePath, name, "use 1 to 128 letters, digits, underscores, hyphens or dots"))
+			continue
 		}
 
 		if seen[name] {

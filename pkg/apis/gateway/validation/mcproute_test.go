@@ -99,6 +99,33 @@ func TestValidateMCPRoute(t *testing.T) {
 			wantField: "spec.authentication.grants[0].tools[1]",
 			wantType:  field.ErrorTypeDuplicate,
 		},
+		{
+			name: "empty auth mode without grants",
+			mutate: func(r *gateway.MCPRoute) {
+				r.Spec.Authentication = &gateway.MCPRouteAuthentication{}
+			},
+		},
+		{
+			name: "empty auth mode with grants requires mode",
+			mutate: func(r *gateway.MCPRoute) {
+				r.Spec.Authentication = &gateway.MCPRouteAuthentication{
+					Grants: []gateway.MCPRouteGrant{{ConsumerName: "caller"}},
+				}
+			},
+			wantField: "spec.authentication.mode",
+			wantType:  field.ErrorTypeRequired,
+		},
+		{
+			name: "none auth mode forbids grants",
+			mutate: func(r *gateway.MCPRoute) {
+				r.Spec.Authentication = &gateway.MCPRouteAuthentication{
+					Mode:   gateway.ClientAuthModeNone,
+					Grants: []gateway.MCPRouteGrant{{ConsumerName: "caller"}},
+				}
+			},
+			wantField: "spec.authentication.grants",
+			wantType:  field.ErrorTypeForbidden,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			route := validMCPRoute()
@@ -359,6 +386,32 @@ func TestMCPRouteStatusRejectsDuplicateParents(t *testing.T) {
 	errs := ValidateMCPRouteStatusUpdate(next, previous)
 	if len(errs) != 1 || errs[0].Field != "status.parents[1]" || errs[0].Type != field.ErrorTypeDuplicate {
 		t.Errorf("ValidateMCPRouteStatusUpdate(duplicate parents) = %v, want one Duplicate error at status.parents[1]", errs)
+	}
+}
+
+func TestValidateMCPRouteDoesNotReportDuplicateForEmptyEntries(t *testing.T) {
+	route := validMCPRoute()
+	route.Spec.BackendRefs = []gateway.MCPBackendReference{
+		{Name: "", ToolPrefix: "a"},
+		{Name: "", ToolPrefix: "b"},
+	}
+	route.Spec.Authentication = &gateway.MCPRouteAuthentication{
+		Mode: gateway.ClientAuthModeRequired,
+		Grants: []gateway.MCPRouteGrant{
+			{ConsumerName: "", Tools: []string{"", ""}},
+			{ConsumerName: ""},
+		},
+	}
+
+	errs := ValidateMCPRoute(route)
+	for _, err := range errs {
+		if err.Type == field.ErrorTypeDuplicate {
+			t.Errorf("ValidateMCPRoute(empty entries) emitted spurious duplicate error: %v", err)
+		}
+	}
+
+	if len(errs) != 6 {
+		t.Errorf("ValidateMCPRoute(empty entries) error count = %d (%v), want 6 (2 backend names, 2 consumer names, 2 tool names)", len(errs), errs)
 	}
 }
 

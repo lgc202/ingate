@@ -21,14 +21,14 @@ func TestConditionsAreStableAndRecover(t *testing.T) {
 		},
 	}
 	var updater namespaceConditionUpdater
-	updater.ProcessDeleteContentErr(errors.New("content deletion unavailable"))
-	if !updater.Update(namespace) {
-		t.Fatal("Update(first failure) = false, want conditions installed")
+	updater.processDeleteContentErr(errors.New("content deletion unavailable"))
+	if !updater.update(namespace) {
+		t.Fatal("update(first failure) = false, want conditions installed")
 	}
 
 	before := namespace.DeepCopy()
-	if updater.Update(namespace) {
-		t.Error("Update(same failure) = true, want unchanged conditions")
+	if updater.update(namespace) {
+		t.Error("update(same failure) = true, want unchanged conditions")
 	}
 
 	condition := getCondition(namespace.Status.Conditions, corev1.NamespaceDeletionContentFailure)
@@ -42,8 +42,8 @@ func TestConditionsAreStableAndRecover(t *testing.T) {
 	}
 
 	var recovered namespaceConditionUpdater
-	if !recovered.Update(namespace) {
-		t.Error("Update(recovered) = false, want failure cleared")
+	if !recovered.update(namespace) {
+		t.Error("update(recovered) = false, want failure cleared")
 	}
 
 	condition = getCondition(namespace.Status.Conditions, corev1.NamespaceDeletionContentFailure)
@@ -65,7 +65,7 @@ func TestConditionsRecognizeWrappedDiscoveryFailure(t *testing.T) {
 	}
 	wrappedErr := fmt.Errorf("refresh discovery: %w", discoveryErr)
 	var updater namespaceConditionUpdater
-	updater.ProcessDiscoverResourcesErr(wrappedErr)
+	updater.processDiscoverResourcesErr(wrappedErr)
 
 	condition := getCondition(updater.newConditions, corev1.NamespaceDeletionDiscoveryFailure)
 	if condition == nil {

@@ -21,7 +21,7 @@ package deletion
 import (
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	v1 "k8s.io/api/core/v1"
@@ -59,8 +59,8 @@ var (
 	}
 )
 
-// ProcessDiscoverResourcesErr 保留发现失败的原因；已发现类型仍可继续清理。
-func (u *namespaceConditionUpdater) ProcessDiscoverResourcesErr(err error) {
+// processDiscoverResourcesErr 保留发现失败的原因；已发现类型仍可继续清理。
+func (u *namespaceConditionUpdater) processDiscoverResourcesErr(err error) {
 	message := err.Error()
 	if discoveryErr, ok := errors.AsType[*discovery.ErrGroupDiscoveryFailed](err); ok {
 		message = fmt.Sprintf("Discovery failed for some groups, %d failing: %v", len(discoveryErr.Groups), err)
@@ -76,8 +76,8 @@ func (u *namespaceConditionUpdater) ProcessDiscoverResourcesErr(err error) {
 	u.newConditions = append(u.newConditions, condition)
 }
 
-// ProcessGroupVersionErr 记录发现结果的版本解析失败，阻止将未知类型视为已清空。
-func (u *namespaceConditionUpdater) ProcessGroupVersionErr(err error) {
+// processGroupVersionErr 记录发现结果的版本解析失败，阻止将未知类型视为已清空。
+func (u *namespaceConditionUpdater) processGroupVersionErr(err error) {
 	condition := v1.NamespaceCondition{
 		Type:               v1.NamespaceDeletionGVParsingFailure,
 		Status:             v1.ConditionTrue,
@@ -88,13 +88,13 @@ func (u *namespaceConditionUpdater) ProcessGroupVersionErr(err error) {
 	u.newConditions = append(u.newConditions, condition)
 }
 
-// ProcessDeleteContentErr 收集各资源类型的清理错误，随后统一更新状态。
-func (u *namespaceConditionUpdater) ProcessDeleteContentErr(err error) {
+// processDeleteContentErr 收集各资源类型的清理错误，随后统一更新状态。
+func (u *namespaceConditionUpdater) processDeleteContentErr(err error) {
 	u.deleteContentErrors = append(u.deleteContentErrors, err)
 }
 
-// ProcessContentTotals 分别记录资源残留和对象 finalizer，供调用方定位阻塞清理的内容。
-func (u *namespaceConditionUpdater) ProcessContentTotals(contentTotals allGVRDeletionMetadata) {
+// processContentTotals 分别记录资源残留和对象 finalizer，供调用方定位阻塞清理的内容。
+func (u *namespaceConditionUpdater) processContentTotals(contentTotals allGVRDeletionMetadata) {
 	if len(contentTotals.gvrToNumRemaining) != 0 {
 		var remainingResources []string
 		for gvr, numRemaining := range contentTotals.gvrToNumRemaining {
@@ -107,7 +107,7 @@ func (u *namespaceConditionUpdater) ProcessContentTotals(contentTotals allGVRDel
 		}
 
 		// 固定消息顺序，避免 map 遍历顺序触发无意义的状态写入。
-		sort.Strings(remainingResources)
+		slices.Sort(remainingResources)
 		u.newConditions = append(u.newConditions, v1.NamespaceCondition{
 			Type:               v1.NamespaceContentRemaining,
 			Status:             v1.ConditionTrue,
@@ -129,7 +129,7 @@ func (u *namespaceConditionUpdater) ProcessContentTotals(contentTotals allGVRDel
 		}
 
 		// 固定消息顺序，避免 map 遍历顺序触发无意义的状态写入。
-		sort.Strings(remainingByFinalizer)
+		slices.Sort(remainingByFinalizer)
 		u.newConditions = append(u.newConditions, v1.NamespaceCondition{
 			Type:               v1.NamespaceFinalizersRemaining,
 			Status:             v1.ConditionTrue,
@@ -140,8 +140,8 @@ func (u *namespaceConditionUpdater) ProcessContentTotals(contentTotals allGVRDel
 	}
 }
 
-// Update 合并本轮结果并清除已恢复的失败标记；不修改其它控制器维护的 Conditions。
-func (u *namespaceConditionUpdater) Update(namespace *v1.Namespace) bool {
+// update 合并本轮结果并清除已恢复的失败标记；不修改其它控制器维护的 Conditions。
+func (u *namespaceConditionUpdater) update(namespace *v1.Namespace) bool {
 	if c := getCondition(u.newConditions, v1.NamespaceDeletionContentFailure); c == nil {
 		if c := makeDeleteContentCondition(u.deleteContentErrors); c != nil {
 			u.newConditions = append(u.newConditions, *c)
@@ -161,7 +161,7 @@ func makeDeleteContentCondition(errs []error) *v1.NamespaceCondition {
 		messages = append(messages, err.Error())
 	}
 
-	sort.Strings(messages)
+	slices.Sort(messages)
 
 	return &v1.NamespaceCondition{
 		Type:               v1.NamespaceDeletionContentFailure,
