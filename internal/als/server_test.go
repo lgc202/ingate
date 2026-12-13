@@ -14,7 +14,6 @@ import (
 	envoytypev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	envoylogv3 "github.com/envoyproxy/go-control-plane/envoy/data/accesslog/v3"
 	envoyalsv3 "github.com/envoyproxy/go-control-plane/envoy/service/accesslog/v3"
-	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -29,12 +28,41 @@ import (
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 )
 
+type panicALSServer struct {
+	envoyalsv3.UnimplementedAccessLogServiceServer
+	alsv1.UnimplementedModelLogServiceServer
+	alsv1.UnimplementedMCPLogServiceServer
+	panicValue string
+}
+
+func (s *panicALSServer) StreamAccessLogs(envoyalsv3.AccessLogService_StreamAccessLogsServer) error {
+	panic(s.panicValue)
+}
+
+func (s *panicALSServer) ReportModelLogs(context.Context, *alsv1.ReportModelLogsRequest) (*alsv1.ReportModelLogsResponse, error) {
+	panic(s.panicValue)
+}
+
+func (s *panicALSServer) ReportMCPLogs(context.Context, *alsv1.ReportMCPLogsRequest) (*alsv1.ReportMCPLogsResponse, error) {
+	panic(s.panicValue)
+}
+
+type blockingModelServer struct {
+	alsv1.UnimplementedModelLogServiceServer
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *blockingModelServer) ReportModelLogs(context.Context, *alsv1.ReportModelLogsRequest) (*alsv1.ReportModelLogsResponse, error) {
+	close(s.entered)
+	<-s.release
+
+	return &alsv1.ReportModelLogsResponse{}, nil
+}
+
 func TestReceiveAccessLogs(t *testing.T) {
-	batches := make(chan []*kgo.Record, 2)
-	server := newServer(func(records []*kgo.Record) bool {
-		batches <- records
-		return true
-	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	buf := newMemoryBuffer(maxMemoryRecords, maxMemoryBytes)
+	server := newServer(buf, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	connection := dialALS(t, server)
 	const id = "7ca97027-e152-4e6c-8522-154bb4ad3467"
 	start := timestamppb.Now()
@@ -74,7 +102,7 @@ func TestReceiveAccessLogs(t *testing.T) {
 		t.Fatalf("close Envoy stream = %v, want EOF without response message", err)
 	}
 
-	access, key := receivedEvent(t, batches)
+	access, key := receivedEvent(t, buf)
 	if access.GetRequestId() != id || access.GetAccessLog().GetPath() != "/v1/responses" || access.GetNamespace() != "team-a" {
 		t.Errorf("unexpected public access event: %v", access)
 	}
@@ -87,7 +115,7 @@ func TestReceiveAccessLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	model, modelKey := receivedEvent(t, batches)
+	model, modelKey := receivedEvent(t, buf)
 	if model.GetRequestId() != id || model.GetModelLog().InputTokens == nil || model.GetModelLog().OutputTokens != nil {
 		t.Errorf("unexpected model access event: %v", model)
 	}
@@ -115,7 +143,7 @@ func TestReceiveAccessLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mcpEvent, mcpKey := receivedEvent(t, batches)
+	mcpEvent, mcpKey := receivedEvent(t, buf)
 	if mcpEvent.GetRequestId() != id || mcpEvent.GetMcpLog().GetMcpMethod() != "tools/call" ||
 		mcpEvent.GetMcpLog().GetMcpName() != "get_weather" || mcpEvent.GetMcpLog().GetConsumerName() != "client-a" ||
 		mcpEvent.GetMcpLog().GetStatusCode() != 403 {
@@ -134,6 +162,26 @@ func TestReceiveAccessLogs(t *testing.T) {
 	}
 }
 
+func TestReportLogsReturnsUnavailableWhenBufferFull(t *testing.T) {
+	buf := newMemoryBuffer(1, maxMemoryBytes)
+	server := newServer(buf, slog.New(slog.DiscardHandler))
+	connection := dialALS(t, server)
+	const id = "7ca97027-e152-4e6c-8522-154bb4ad3467"
+	start := timestamppb.Now()
+
+	reporter := alsv1.NewModelLogServiceClient(connection)
+	req := &alsv1.ReportModelLogsRequest{Logs: []*alsv1.ModelLog{
+		{RequestId: id, Namespace: "team-a", StartTime: start},
+	}}
+	if _, err := reporter.ReportModelLogs(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := reporter.ReportModelLogs(t.Context(), req); status.Code(err) != codes.Unavailable {
+		t.Errorf("full buffer error = %v, want Unavailable", err)
+	}
+}
+
 func TestReceiveHTTPRateLimitAttribution(t *testing.T) {
 	for _, tt := range []struct {
 		name     string
@@ -149,11 +197,8 @@ func TestReceiveHTTPRateLimitAttribution(t *testing.T) {
 		{name: "upstream limit", status: 429, detail: "via_upstream", rule: "ignored"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			batches := make(chan []*kgo.Record, 1)
-			r := receiver{enqueue: func(records []*kgo.Record) bool {
-				batches <- records
-				return true
-			}, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+			buf := newMemoryBuffer(maxMemoryRecords, maxMemoryBytes)
+			r := receiver{buffer: buf, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 			log := &envoylogv3.HTTPAccessLogEntry{
 				CommonProperties: &envoylogv3.AccessLogCommon{
 					StartTime: timestamppb.Now(), RouteName: "team-a/orders/rule/0/match/0",
@@ -179,7 +224,7 @@ func TestReceiveHTTPRateLimitAttribution(t *testing.T) {
 				HttpLogs: &envoyalsv3.StreamAccessLogsMessage_HTTPAccessLogEntries{LogEntry: []*envoylogv3.HTTPAccessLogEntry{log}},
 			}})
 
-			event, _ := receivedEvent(t, batches)
+			event, _ := receivedEvent(t, buf)
 			got := event.GetAccessLog()
 			if got.GetStatusCode() != tt.status || got.GetResponseDetail() != tt.detail || got.GetRateLimitRule() != tt.wantRule {
 				t.Errorf("receiveHTTP(%d, %q) = (%d, %q, %q), want (%d, %q, %q)", tt.status, tt.detail,
@@ -189,35 +234,17 @@ func TestReceiveHTTPRateLimitAttribution(t *testing.T) {
 	}
 }
 
-func receivedEvent(t *testing.T, batches <-chan []*kgo.Record) (*alsv1.AccessEvent, string) {
-	t.Helper()
-
-	select {
-	case records := <-batches:
-		if len(records) != 1 {
-			t.Fatalf("received batch length = %d, want 1", len(records))
-		}
-
-		event := new(alsv1.AccessEvent)
-		if err := proto.Unmarshal(records[0].Value, event); err != nil {
-			t.Fatal(err)
-		}
-
-		return event, string(records[0].Key)
-	default:
-		t.Fatal("RPC completed before queuing the event")
-		return nil, ""
-	}
-}
-
 func TestALSPanicRecovery(t *testing.T) {
 	const id = "7ca97027-e152-4e6c-8522-154bb4ad3467"
 	start := timestamppb.Now()
 	const panicValue = "test ALS panic"
 	var logs bytes.Buffer
-	server := newServer(func([]*kgo.Record) bool {
-		panic(panicValue)
-	}, slog.New(slog.NewJSONHandler(&logs, nil)))
+
+	server := grpc.NewServer(serverOptions(slog.New(slog.NewJSONHandler(&logs, nil)))...)
+	handler := &panicALSServer{panicValue: panicValue}
+	envoyalsv3.RegisterAccessLogServiceServer(server, handler)
+	alsv1.RegisterModelLogServiceServer(server, handler)
+	alsv1.RegisterMCPLogServiceServer(server, handler)
 	connection := dialALS(t, server)
 
 	model := alsv1.NewModelLogServiceClient(connection)
@@ -237,22 +264,6 @@ func TestALSPanicRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := stream.Send(&envoyalsv3.StreamAccessLogsMessage{
-		Identifier: &envoyalsv3.StreamAccessLogsMessage_Identifier{LogName: accesslog.PublicLogName},
-		LogEntries: &envoyalsv3.StreamAccessLogsMessage_HttpLogs{
-			HttpLogs: &envoyalsv3.StreamAccessLogsMessage_HTTPAccessLogEntries{
-				LogEntry: []*envoylogv3.HTTPAccessLogEntry{{
-					CommonProperties: &envoylogv3.AccessLogCommon{
-						StartTime: start, RouteName: "ai/ingress/gateway/team-a/public/listener/api/v1/responses",
-					},
-					Request: &envoylogv3.HTTPRequestProperties{RequestId: id},
-				}},
-			},
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
 	_, err = stream.CloseAndRecv()
 	assertRecoveredPanic(t, err)
 
@@ -265,14 +276,11 @@ func TestALSPanicRecovery(t *testing.T) {
 
 func TestALSGracefulStopDeadline(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
-	server := newServer(func([]*kgo.Record) bool {
-		close(entered)
-		<-release
-
-		return true
-	}, slog.New(slog.DiscardHandler))
-	connection := dialALS(t, server)
 	defer close(release)
+
+	server := grpc.NewServer()
+	alsv1.RegisterModelLogServiceServer(server, &blockingModelServer{entered: entered, release: release})
+	connection := dialALS(t, server)
 
 	model := alsv1.NewModelLogServiceClient(connection)
 	rpcDone := make(chan error, 1)
@@ -312,6 +320,22 @@ func TestALSGracefulStopDeadline(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("forced stop did not close the connection")
 	}
+}
+
+func receivedEvent(t *testing.T, buf *memoryBuffer) (*alsv1.AccessEvent, string) {
+	t.Helper()
+
+	records := buf.take(10)
+	if len(records) != 1 {
+		t.Fatalf("received batch length = %d, want 1", len(records))
+	}
+
+	event := new(alsv1.AccessEvent)
+	if err := proto.Unmarshal(records[0].Value, event); err != nil {
+		t.Fatal(err)
+	}
+
+	return event, string(records[0].Key)
 }
 
 func assertRecoveredPanic(t *testing.T, err error) {

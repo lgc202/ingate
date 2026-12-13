@@ -1,4 +1,4 @@
-// Package als 接收本机 Envoy 和 AI Proxy 上报的访问日志，经内存缓冲与磁盘队列异步投递到 Kafka。
+// Package als 接收本机 Envoy 和 AI Proxy 上报的访问日志，经有界内存缓冲与本地磁盘队列异步投递到 Kafka。
 //
 // 启动与数据链路：
 //
@@ -7,8 +7,9 @@
 //	  ├─ kgo.NewClient()                      创建 Kafka 幂等生产者
 //	  ├─ unixsocket.Listen()                  监听本机 ALS UDS
 //	  ├─ openSpool()         [spool.go]       打开本地磁盘缓冲队列（go-diskqueue）
-//	  ├─ newPublisher()      [publisher.go]   后台协程：直发 Kafka，失败/积压落盘并按序回放
-//	  └─ newServer()         [server.go]      接收 Envoy StreamAccessLogs + AI Proxy ReportModelLogs/ReportMCPLogs
+//	  ├─ newMemoryBuffer()   [buffer.go]      按条数与字节数限流的有界内存缓冲
+//	  ├─ newPublisher()      [publisher.go]   后台协程：实时直发 Kafka，异常/饱和落盘并并行回放
+//	  └─ newServer()         [server.go]      gRPC 接收 Envoy / Model / MCP 日志，经 convert.go 校验后写入内存缓冲
 package als
 
 import (
@@ -29,7 +30,7 @@ import (
 
 const serverShutdownTimeout = 5 * time.Second
 
-// Run 启动 Unix 套接字接收服务，停止接收后将剩余批次交给磁盘队列。
+// Run 启动 Unix 套接字接收服务，停止接收后将未确认与内存残留记录写入磁盘队列。
 func Run(ctx context.Context, path string) (runErr error) {
 	config, err := loadConfig(path)
 	if err != nil {
@@ -87,8 +88,9 @@ func Run(ctx context.Context, path string) (runErr error) {
 		}
 	}()
 
-	sender := newPublisher(client.TryProduce, queue, logger)
-	server := newServer(sender.enqueue, logger)
+	buffer := newMemoryBuffer(maxMemoryRecords, maxMemoryBytes)
+	sender := newPublisher(client, buffer, queue, logger)
+	server := newServer(buffer, logger)
 
 	publishCtx, cancelPublish := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelPublish()
@@ -132,7 +134,7 @@ func stopServer(ctx context.Context, server *grpc.Server, timeout time.Duration,
 	case <-timer.C:
 		logger.WarnContext(ctx, "ALS shutdown deadline exceeded")
 		// gRPC 可以在 GracefulStop 等待处理函数期间持有内部锁。
-		// 发送端退出前会封闭接收入口，强制停止不占用磁盘排空的预算。
+		// 发送端退出前会封闭内存缓冲，强制停止不占用磁盘排空的预算。
 		go server.Stop()
 
 		return false

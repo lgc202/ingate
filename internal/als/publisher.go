@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -14,94 +13,92 @@ import (
 )
 
 const (
-	memoryBatches = 16 // 每批最多 MaxBatchSize 条，队列满时按上报协议拒收。
-	maxInFlight   = 4 * accesslog.MaxBatchSize
-	retryInterval = 200 * time.Millisecond
-	maxRetryDelay = 5 * time.Second
+	maxInFlight            = 4 * accesslog.MaxBatchSize
+	maxSpillBatchesPerTurn = 8
+	retryInterval          = 200 * time.Millisecond
+	maxRetryDelay          = 5 * time.Second
 )
 
+// publisher 负责把 memoryBuffer 中的访问日志流式发往 Kafka，
+// 故障或饱和时落盘到 spool，并在 Kafka 恢复后与实时流量并行回放磁盘积压。
 type publisher struct {
-	produce func(context.Context, *kgo.Record, func(*kgo.Record, error))
-	spool   *spool
-	logger  *slog.Logger
-	queue   chan []*kgo.Record
-
-	mu      sync.Mutex
-	stopped bool
+	kafka  *kgo.Client
+	buffer *memoryBuffer
+	spool  *spool
+	logger *slog.Logger
 }
 
 type deliveryResult struct {
 	record *kgo.Record
 	err    error
+	replay bool
 }
 
-// deliveryState 仅由 publisher.run 协程独占读写，协调直发 Kafka 与磁盘队列回放两种模式：
-// - 无磁盘积压且未在退避中：内存批次直接异步发往 Kafka（最多 maxInFlight 条在途）；
-// - 发生投递失败、在途满或已有磁盘积压：新批次落入 spool 磁盘队列，等在途归零后逐批 peek -> 重发 -> ack。
-type deliveryState struct {
-	inFlight    int
-	replaying   bool
-	diskBacklog bool
-	ackReplay   bool
-	pending     []*kgo.Record
-	replay      []*kgo.Record
-	retryAt     time.Time
-	delay       time.Duration
+// publishState 仅由 publisher.run 单协程独占访问。
+type publishState struct {
+	liveInFlight   int
+	replayInFlight int
+	diskBacklog    bool
+	pendingAck     bool
+
+	spillPending []*kgo.Record
+	replayRetry  []*kgo.Record
+
+	retryAt time.Time
+	delay   time.Duration
 }
 
-func newPublisher(
-	produce func(context.Context, *kgo.Record, func(*kgo.Record, error)),
-	spool *spool,
-	logger *slog.Logger,
-) *publisher {
+func newPublisher(kafka *kgo.Client, buffer *memoryBuffer, spool *spool, logger *slog.Logger) *publisher {
 	return &publisher{
-		produce: produce,
-		spool:   spool,
-		logger:  logger,
-		queue:   make(chan []*kgo.Record, memoryBatches),
+		kafka:  kafka,
+		buffer: buffer,
+		spool:  spool,
+		logger: logger,
 	}
 }
 
-func (p *publisher) enqueue(records []*kgo.Record) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if p.stopped {
-		return false
-	}
-
-	select {
-	case p.queue <- records:
-		return true
-	default:
-		return false
-	}
-}
-
-// run 单独管理投递预算和磁盘队列。结果通道有一个在途窗口的容量，Kafka
-// 回调可立即返回，即使发送协程正在同步磁盘。
+// run 单协程调度实时直发、磁盘落盘与积压回放。结果通道容量覆盖整个在途窗口，
+// 确保 Kafka 投递回调绝不阻塞。
 func (p *publisher) run(ctx context.Context) error {
-	ticker := time.NewTicker(retryInterval)
-	defer ticker.Stop()
+	retryTimer := time.NewTimer(0)
+	retryTimer.Stop()
+	defer retryTimer.Stop()
 
 	results := make(chan deliveryResult, maxInFlight)
-	state := deliveryState{diskBacklog: p.spool.hasBacklog()}
+	state := publishState{diskBacklog: p.spool.hasBacklog()}
+	var armedRetryAt time.Time
+
 	for ctx.Err() == nil {
 		p.advance(ctx, &state, results)
 
-		var next <-chan []*kgo.Record
-		if len(state.pending) == 0 {
-			next = p.queue
+		var retryCh <-chan time.Time
+		if !state.retryAt.IsZero() {
+			if !state.retryAt.Equal(armedRetryAt) {
+				retryTimer.Reset(max(time.Until(state.retryAt), 0))
+				armedRetryAt = state.retryAt
+			}
+
+			retryCh = retryTimer.C
+		} else if !armedRetryAt.IsZero() {
+			retryTimer.Stop()
+			armedRetryAt = time.Time{}
+		}
+
+		// 若存在未落盘记录且磁盘已满，暂不监听 buffer.notify 避免空转，等重试定时器或投递结果唤醒。
+		var notifyCh <-chan struct{}
+		if len(state.spillPending) == 0 {
+			notifyCh = p.buffer.notify
 		}
 
 		select {
 		case <-ctx.Done():
-		case <-ticker.C:
-		case state.pending = <-next:
-		case result := <-results:
-			p.complete(ctx, &state, result)
-			// 汇总已经返回的失败记录，再做一次磁盘容量检查。
-			for len(results) != 0 {
+		case <-retryCh:
+			state.retryAt = time.Time{}
+			armedRetryAt = time.Time{}
+		case <-notifyCh:
+		case res := <-results:
+			p.complete(ctx, &state, res)
+			for len(results) > 0 {
 				p.complete(ctx, &state, <-results)
 			}
 		}
@@ -110,139 +107,231 @@ func (p *publisher) run(ctx context.Context) error {
 	return p.drain(ctx, &state, results)
 }
 
-func (p *publisher) advance(ctx context.Context, state *deliveryState, results chan<- deliveryResult) {
-	waiting := time.Now().Before(state.retryAt)
-	if state.ackReplay && !waiting {
+func (p *publisher) advance(ctx context.Context, state *publishState, results chan<- deliveryResult) {
+	backingOff := state.backingOff(time.Now())
+
+	// 1. 完成上次磁盘回放的确认。
+	if state.pendingAck && !backingOff {
 		if err := p.spool.ack(ctx); err != nil {
-			p.retry(ctx, state, err)
+			p.retry(ctx, state, fmt.Errorf("ack access log queue: %w", err))
 			return
 		}
 
-		state.ackReplay = false
+		state.pendingAck = false
 		state.diskBacklog = p.spool.hasBacklog()
-		state.delay = 0
 	}
 
-	if len(state.pending) != 0 && (waiting || state.diskBacklog || state.inFlight+len(state.pending) > maxInFlight) {
-		saved, err := p.spool.save(state.pending)
-		if err != nil && !errors.Is(err, errSpoolFull) {
-			p.logger.WarnContext(ctx, "buffer access logs", "error", err)
-		}
-
-		state.pending = state.pending[saved:]
-		if len(state.pending) == 0 {
-			state.pending = nil
-		}
-
-		state.diskBacklog = state.diskBacklog || saved != 0
+	// 2. 退避期间或 Kafka 在途窗口已满时，把待发数据转存磁盘以释放内存接收缓冲。
+	if backingOff || (state.inFlight() >= maxInFlight && (len(state.spillPending) > 0 || p.buffer.hasRecords())) {
+		p.spill(ctx, state)
 	}
 
-	if waiting || state.replaying {
+	if backingOff {
 		return
 	}
 
-	if state.diskBacklog {
-		if state.inFlight == 0 {
-			p.startReplay(ctx, state, results)
-		}
-
-		return
+	// 3. 磁盘存在积压时预留一批回放窗口，与实时流量并行消化积压。
+	if state.diskBacklog && state.replayInFlight == 0 && state.inFlight() <= maxInFlight-accesslog.MaxBatchSize {
+		p.replayNext(ctx, state, results)
 	}
 
-	if len(state.pending) != 0 && state.inFlight+len(state.pending) <= maxInFlight {
-		p.submit(ctx, state, state.pending, results)
-		state.pending = nil
+	// 4. 健康状态下优先消化上次残留记录，再把内存缓冲直接流式发往 Kafka。
+	for !state.backingOff(time.Now()) && state.inFlight() < maxInFlight {
+		limit := min(maxInFlight-state.inFlight(), accesslog.MaxBatchSize)
+		batch := takePending(state, p.buffer, limit)
+		if len(batch) == 0 {
+			break
+		}
+
+		p.submit(ctx, state, batch, false, results)
 	}
 }
 
-func (p *publisher) startReplay(ctx context.Context, state *deliveryState, results chan<- deliveryResult) {
-	if len(state.replay) == 0 {
-		records, err := p.spool.peek(ctx)
-		if err != nil {
-			state.diskBacklog = p.spool.hasBacklog()
-			p.retry(ctx, state, fmt.Errorf("read access log queue: %w", err))
-
+func (p *publisher) spill(ctx context.Context, state *publishState) {
+	for range maxSpillBatchesPerTurn {
+		if ctx.Err() != nil {
 			return
 		}
 
-		state.replay = records
-	}
+		if len(state.spillPending) == 0 {
+			state.spillPending = p.buffer.take(accesslog.MaxBatchSize)
+			if len(state.spillPending) == 0 {
+				return
+			}
+		}
 
-	p.submit(ctx, state, state.replay, results)
-	state.replay = nil
-	state.replaying = true
+		saved, err := p.spool.save(state.spillPending)
+		if saved > 0 {
+			state.diskBacklog = true
+			state.spillPending = state.spillPending[saved:]
+			if len(state.spillPending) == 0 {
+				state.spillPending = nil
+			}
+		}
+
+		if err != nil {
+			if !errors.Is(err, errSpoolFull) {
+				p.logger.WarnContext(ctx, "buffer access logs to disk", "error", err)
+			}
+
+			return
+		}
+	}
 }
 
-func (p *publisher) submit(ctx context.Context, state *deliveryState, records []*kgo.Record, results chan<- deliveryResult) {
-	state.inFlight += len(records)
+func (p *publisher) replayNext(ctx context.Context, state *publishState, results chan<- deliveryResult) {
+	if len(state.replayRetry) > 0 {
+		batch := state.replayRetry
+		state.replayRetry = nil
+		p.submit(ctx, state, batch, true, results)
+
+		return
+	}
+
+	for state.diskBacklog && ctx.Err() == nil {
+		records, err := p.spool.peek(ctx)
+		if err == nil {
+			p.submit(ctx, state, records, true, results)
+			return
+		}
+
+		if errors.Is(err, errCorruptSpoolBatch) {
+			p.logger.ErrorContext(ctx, "skip corrupt access log queue batch", "error", err)
+			if ackErr := p.spool.ack(ctx); ackErr != nil {
+				p.retry(ctx, state, fmt.Errorf("skip corrupt access log queue batch: %w", ackErr))
+				return
+			}
+
+			state.diskBacklog = p.spool.hasBacklog()
+			continue
+		}
+
+		state.diskBacklog = p.spool.hasBacklog()
+		p.retry(ctx, state, fmt.Errorf("read access log queue: %w", err))
+
+		return
+	}
+}
+
+func (p *publisher) submit(
+	ctx context.Context,
+	state *publishState,
+	records []*kgo.Record,
+	replay bool,
+	results chan<- deliveryResult,
+) {
+	if replay {
+		state.replayInFlight += len(records)
+	} else {
+		state.liveInFlight += len(records)
+	}
+
 	for _, record := range records {
-		p.produce(ctx, record, func(_ *kgo.Record, err error) {
-			results <- deliveryResult{record: record, err: err}
+		p.kafka.TryProduce(ctx, record, func(_ *kgo.Record, err error) {
+			results <- deliveryResult{record: record, err: err, replay: replay}
 		})
 	}
 }
 
-func (p *publisher) complete(ctx context.Context, state *deliveryState, result deliveryResult) {
-	state.inFlight--
-	if result.err != nil {
-		if state.replaying {
-			state.replay = append(state.replay, result.record)
-		} else {
-			state.pending = append(state.pending, result.record)
-		}
-
-		p.retry(ctx, state, result.err)
-	}
-
-	if state.inFlight == 0 {
-		state.ackReplay = state.replaying && len(state.replay) == 0
-		state.replaying = false
-		if result.err == nil && len(state.pending) == 0 && len(state.replay) == 0 {
-			state.delay = 0
-			state.retryAt = time.Time{}
-		}
+func (p *publisher) complete(ctx context.Context, state *publishState, res deliveryResult) {
+	if state.applyResult(res) {
+		p.retry(ctx, state, res.err)
 	}
 }
 
-func (p *publisher) retry(ctx context.Context, state *deliveryState, err error) {
-	if time.Now().Before(state.retryAt) {
-		return
+func (p *publisher) retry(ctx context.Context, state *publishState, err error) {
+	if delay, armed := state.scheduleRetry(time.Now()); armed {
+		p.logger.WarnContext(ctx, "retry access log delivery", "delay", delay, "error", err)
 	}
-
-	state.delay = min(max(state.delay*2, retryInterval), maxRetryDelay)
-	state.retryAt = time.Now().Add(state.delay)
-	p.logger.WarnContext(ctx, "retry access log delivery", "delay", state.delay, "error", err)
 }
 
-// drain 收集投递结果并写回未确认的内存记录。回放失败的批次仍在磁盘。
-func (p *publisher) drain(ctx context.Context, state *deliveryState, results <-chan deliveryResult) error {
-	p.mu.Lock()
-	p.stopped = true
-	p.mu.Unlock()
+// drain 封口内存缓冲，等待在途投递返回，并把未确认的实时记录和内存残留写入磁盘队列。
+// 回放失败的批次仍保留在磁盘队列中，无需重写。
+func (p *publisher) drain(ctx context.Context, state *publishState, results <-chan deliveryResult) error {
+	remaining := p.buffer.closeAndDrain()
 
-	for state.inFlight != 0 {
+	for state.inFlight() > 0 {
 		p.complete(ctx, state, <-results)
 	}
 
 	var ackErr error
-	if state.ackReplay {
+	if state.pendingAck {
 		ackErr = p.spool.ack(context.WithoutCancel(ctx))
 	}
 
-	pending := state.pending
-	for len(pending) != 0 || len(p.queue) != 0 {
-		if len(pending) == 0 {
-			pending = <-p.queue
-		}
+	unsaved := make([]*kgo.Record, 0, len(state.spillPending)+len(remaining))
+	unsaved = append(unsaved, state.spillPending...)
+	unsaved = append(unsaved, remaining...)
+	if len(unsaved) == 0 {
+		return ackErr
+	}
 
-		saved, err := p.spool.save(pending)
-		if err != nil {
-			return errors.Join(ackErr, fmt.Errorf("save access logs at shutdown (%d held, %d batches queued): %w",
-				len(pending)-saved, len(p.queue), err))
-		}
-
-		pending = nil
+	saved, err := p.spool.save(unsaved)
+	if err != nil {
+		return errors.Join(ackErr, fmt.Errorf("save access logs at shutdown (%d unsaved): %w", len(unsaved)-saved, err))
 	}
 
 	return ackErr
+}
+
+func (s *publishState) inFlight() int {
+	return s.liveInFlight + s.replayInFlight
+}
+
+func (s *publishState) backingOff(now time.Time) bool {
+	return !s.retryAt.IsZero() && now.Before(s.retryAt)
+}
+
+func (s *publishState) scheduleRetry(now time.Time) (time.Duration, bool) {
+	if s.backingOff(now) {
+		return 0, false
+	}
+
+	s.delay = min(max(s.delay*2, retryInterval), maxRetryDelay)
+	s.retryAt = now.Add(s.delay)
+
+	return s.delay, true
+}
+
+func (s *publishState) applyResult(res deliveryResult) (failed bool) {
+	if res.replay {
+		s.replayInFlight--
+	} else {
+		s.liveInFlight--
+	}
+
+	if res.err != nil {
+		if res.replay {
+			s.replayRetry = append(s.replayRetry, res.record)
+		} else {
+			s.spillPending = append(s.spillPending, res.record)
+		}
+
+		return true
+	}
+
+	if res.replay && s.replayInFlight == 0 && len(s.replayRetry) == 0 {
+		s.pendingAck = true
+	}
+
+	if s.retryAt.IsZero() && len(s.spillPending) == 0 && len(s.replayRetry) == 0 {
+		s.delay = 0
+	}
+
+	return false
+}
+
+func takePending(state *publishState, buffer *memoryBuffer, limit int) []*kgo.Record {
+	if len(state.spillPending) == 0 {
+		return buffer.take(limit)
+	}
+
+	take := min(len(state.spillPending), limit)
+	batch := state.spillPending[:take]
+	state.spillPending = state.spillPending[take:]
+	if len(state.spillPending) == 0 {
+		state.spillPending = nil
+	}
+
+	return batch
 }

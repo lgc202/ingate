@@ -178,10 +178,32 @@ func TestSpoolRejectsOutOfBoundsLengths(t *testing.T) {
 			data := binary.BigEndian.AppendUint32(nil, tt.size)
 			data = binary.BigEndian.AppendUint32(data, tt.key)
 
-			if _, err := decodeSpoolBatch(data); err == nil {
-				t.Error("decodeSpoolBatch() accepted an out-of-bounds length")
+			if _, err := decodeSpoolBatch(data); !errors.Is(err, errCorruptSpoolBatch) {
+				t.Errorf("decodeSpoolBatch() error = %v, want errCorruptSpoolBatch", err)
 			}
 		})
+	}
+}
+
+func TestSpoolSkipsCorruptBatchAndPreservesFollowingBatch(t *testing.T) {
+	queue := newTestSpool(t, 1<<20)
+	if err := queue.queue.Put([]byte{0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00}); err != nil {
+		t.Fatal(err)
+	}
+
+	saveSpool(t, queue, []*kgo.Record{{Key: []byte("k"), Value: []byte("valid")}})
+
+	if _, err := queue.peek(t.Context()); !errors.Is(err, errCorruptSpoolBatch) {
+		t.Fatalf("peek(corrupt) error = %v, want errCorruptSpoolBatch", err)
+	}
+
+	if err := queue.ack(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := queue.peek(t.Context())
+	if err != nil || len(got) != 1 || string(got[0].Value) != "valid" {
+		t.Fatalf("peek(after skipping corrupt) = (%v, %v), want single valid record", got, err)
 	}
 }
 

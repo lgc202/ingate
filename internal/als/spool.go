@@ -19,6 +19,8 @@ import (
 const (
 	spoolName           = "access-logs"
 	spoolSegmentBytes   = 8 << 20
+	spoolSyncEvery      = 32
+	spoolSyncTimeout    = time.Second
 	spoolIOTimeout      = time.Second
 	spoolHeaderBytes    = 4           // uint32 key length
 	spoolRecordLength   = 4           // uint32 record length within the queue batch
@@ -29,7 +31,10 @@ const (
 	minRotatingSegment  = 2 * (diskQueueFrameBytes + spoolRecordLength + maxSpoolRecordBytes)
 )
 
-var errSpoolFull = errors.New("access log disk queue is full")
+var (
+	errSpoolFull         = errors.New("access log disk queue is full")
+	errCorruptSpoolBatch = errors.New("corrupt access log queue batch")
+)
 
 // spool 由发送协程独占。磁盘预算包含尚未清理的分段和损坏分段。
 type spool struct {
@@ -62,7 +67,7 @@ func openSpool(path string, limit uint64, logger *slog.Logger) (*spool, error) {
 	}
 
 	queue := diskqueue.New(spoolName, path, int64(segmentSize), spoolRecordLength+spoolHeaderBytes, maxSpoolBatchBytes,
-		1, time.Second, func(level diskqueue.LogLevel, format string, args ...any) {
+		spoolSyncEvery, spoolSyncTimeout, func(level diskqueue.LogLevel, format string, args ...any) {
 			switch level {
 			case diskqueue.DEBUG, diskqueue.INFO:
 				logger.Debug(fmt.Sprintf(format, args...))
@@ -118,9 +123,6 @@ func (s *spool) save(records []*kgo.Record) (int, error) {
 		saved += count
 		used += uint64(diskQueueFrameBytes + len(data))
 	}
-
-	// Depth 经过 I/O 协程，等待最后一次 Put 触发的同步尝试完成。
-	s.queue.Depth()
 
 	return saved, nil
 }
@@ -204,13 +206,13 @@ func decodeSpoolBatch(data []byte) ([]*kgo.Record, error) {
 		size := int(binary.BigEndian.Uint32(data))
 		data = data[spoolRecordLength:]
 		if size < spoolHeaderBytes || size > len(data) {
-			return nil, errors.New("invalid access log queue record length")
+			return nil, fmt.Errorf("%w: invalid record length", errCorruptSpoolBatch)
 		}
 
 		keySize := int(binary.BigEndian.Uint32(data))
 		content := data[spoolHeaderBytes:size]
 		if keySize < 0 || keySize > len(content) {
-			return nil, errors.New("invalid access log queue key length")
+			return nil, fmt.Errorf("%w: invalid key length", errCorruptSpoolBatch)
 		}
 
 		records = append(records, &kgo.Record{
@@ -220,7 +222,7 @@ func decodeSpoolBatch(data []byte) ([]*kgo.Record, error) {
 	}
 
 	if len(data) != 0 || len(records) == 0 {
-		return nil, errors.New("invalid access log queue batch")
+		return nil, fmt.Errorf("%w: truncated or empty batch", errCorruptSpoolBatch)
 	}
 
 	return records, nil
