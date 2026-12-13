@@ -8,29 +8,17 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
+	"github.com/lgc202/ingate/internal/adminapi/service"
+	"github.com/lgc202/ingate/internal/adminapi/types"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-var (
-	_ adminv1.MCPRouteServiceServer     = (*MCPRouteHandler)(nil)
-	_ adminv1.MCPRouteServiceHTTPServer = (*MCPRouteHandler)(nil)
-)
-
-// MCPRouteHandler 实现 MCPRoute 的 gRPC 和 HTTP 协议入口。
-type MCPRouteHandler struct {
+type mcpRouteHandler struct {
 	adminv1.UnimplementedMCPRouteServiceServer
-
-	service *resourcecrud.CRUD[gatewayv1alpha1.MCPRouteSpec, resourcecrud.MCPRouteListParams]
+	service *service.CRUD[gatewayv1alpha1.MCPRouteSpec, types.RouteListParams]
 }
 
-// NewMCPRoute 创建 MCP 路由协议入口，复用注入的业务服务。
-func NewMCPRoute(service *resourcecrud.CRUD[gatewayv1alpha1.MCPRouteSpec, resourcecrud.MCPRouteListParams]) *MCPRouteHandler {
-	return &MCPRouteHandler{service: service}
-}
-
-// CreateMCPRoute 创建 MCPRoute。
-func (h *MCPRouteHandler) CreateMCPRoute(
+func (h *mcpRouteHandler) CreateMCPRoute(
 	ctx context.Context,
 	req *adminv1.CreateMCPRouteRequest,
 ) (*adminv1.CreateMCPRouteReply, error) {
@@ -48,8 +36,7 @@ func (h *MCPRouteHandler) CreateMCPRoute(
 	return &adminv1.CreateMCPRouteReply{Route: mcpRouteToProto(created)}, nil
 }
 
-// GetMCPRoute 读取指定 MCPRoute。
-func (h *MCPRouteHandler) GetMCPRoute(
+func (h *mcpRouteHandler) GetMCPRoute(
 	ctx context.Context,
 	req *adminv1.GetMCPRouteRequest,
 ) (*adminv1.GetMCPRouteReply, error) {
@@ -61,12 +48,11 @@ func (h *MCPRouteHandler) GetMCPRoute(
 	return &adminv1.GetMCPRouteReply{Route: mcpRouteToProto(route)}, nil
 }
 
-// ListMCPRoutes 分页列出 MCPRoute。
-func (h *MCPRouteHandler) ListMCPRoutes(
+func (h *mcpRouteHandler) ListMCPRoutes(
 	ctx context.Context,
 	req *adminv1.ListMCPRoutesRequest,
 ) (*adminv1.ListMCPRoutesReply, error) {
-	page, err := h.service.List(ctx, resourcecrud.MCPRouteListParams{
+	page, err := h.service.List(ctx, types.RouteListParams{
 		Namespace:   req.GetNamespace(),
 		PageSize:    req.GetPageSize(),
 		PageNum:     req.GetPageNum(),
@@ -86,8 +72,7 @@ func (h *MCPRouteHandler) ListMCPRoutes(
 	return &adminv1.ListMCPRoutesReply{Routes: routes, TotalCount: page.TotalCount}, nil
 }
 
-// UpdateMCPRoute 完整替换 MCPRoute 的可编辑配置。
-func (h *MCPRouteHandler) UpdateMCPRoute(
+func (h *mcpRouteHandler) UpdateMCPRoute(
 	ctx context.Context,
 	req *adminv1.UpdateMCPRouteRequest,
 ) (*adminv1.UpdateMCPRouteReply, error) {
@@ -105,8 +90,7 @@ func (h *MCPRouteHandler) UpdateMCPRoute(
 	return &adminv1.UpdateMCPRouteReply{Route: mcpRouteToProto(updated)}, nil
 }
 
-// DeleteMCPRoute 删除指定 MCPRoute。
-func (h *MCPRouteHandler) DeleteMCPRoute(
+func (h *mcpRouteHandler) DeleteMCPRoute(
 	ctx context.Context,
 	req *adminv1.DeleteMCPRouteRequest,
 ) (*adminv1.DeleteMCPRouteReply, error) {
@@ -136,7 +120,6 @@ func mcpRouteAuthenticationFromProto(auth *adminv1.MCPRouteAuthentication) *gate
 	}
 
 	result := &gatewayv1alpha1.MCPRouteAuthentication{Mode: clientAuthModeFromProto(auth.GetMode())}
-
 	for _, grant := range auth.GetGrants() {
 		result.Grants = append(result.Grants, gatewayv1alpha1.MCPRouteGrant{
 			ConsumerName: grant.GetConsumerName(),
@@ -153,7 +136,6 @@ func mcpRouteAuthenticationToProto(auth *gatewayv1alpha1.MCPRouteAuthentication)
 	}
 
 	result := &adminv1.MCPRouteAuthentication{Mode: clientAuthModeToProto(auth.Mode)}
-
 	for _, grant := range auth.Grants {
 		result.Grants = append(result.Grants, &adminv1.MCPRouteGrant{
 			ConsumerName: grant.ConsumerName,
@@ -164,7 +146,7 @@ func mcpRouteAuthenticationToProto(auth *gatewayv1alpha1.MCPRouteAuthentication)
 	return result
 }
 
-func mcpRouteToProto(route resourcecrud.Resource[gatewayv1alpha1.MCPRouteSpec]) *adminv1.MCPRoute {
+func mcpRouteToProto(route types.Resource[gatewayv1alpha1.MCPRouteSpec]) *adminv1.MCPRoute {
 	result := &adminv1.MCPRoute{
 		Namespace:      route.Namespace,
 		Name:           route.Name,

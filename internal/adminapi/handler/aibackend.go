@@ -8,30 +8,17 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	aibackendservice "github.com/lgc202/ingate/internal/adminapi/service/aibackend"
-	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
+	"github.com/lgc202/ingate/internal/adminapi/service"
+	"github.com/lgc202/ingate/internal/adminapi/types"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-var (
-	_ adminv1.AIBackendServiceServer     = (*AIBackendHandler)(nil)
-	_ adminv1.AIBackendServiceHTTPServer = (*AIBackendHandler)(nil)
-)
-
-// AIBackendHandler 实现 AIBackend 的 gRPC 和 HTTP 协议入口。
-type AIBackendHandler struct {
+type aiBackendHandler struct {
 	adminv1.UnimplementedAIBackendServiceServer
-
-	service *aibackendservice.Service
+	service *service.AIBackend
 }
 
-// NewAIBackend 创建模型服务协议入口，复用注入的业务服务。
-func NewAIBackend(service *aibackendservice.Service) *AIBackendHandler {
-	return &AIBackendHandler{service: service}
-}
-
-// CreateAIBackend 创建 AIBackend。
-func (h *AIBackendHandler) CreateAIBackend(
+func (h *aiBackendHandler) CreateAIBackend(
 	ctx context.Context,
 	req *adminv1.CreateAIBackendRequest,
 ) (*adminv1.CreateAIBackendReply, error) {
@@ -45,11 +32,12 @@ func (h *AIBackendHandler) CreateAIBackend(
 		return nil, toAIBackendError(err)
 	}
 
-	return &adminv1.CreateAIBackendReply{Backend: aiBackendToProto(aibackendservice.Info{Resource: created})}, nil
+	return &adminv1.CreateAIBackendReply{
+		Backend: aiBackendToProto(service.UpstreamInfo[gatewayv1alpha1.AIBackendSpec]{Resource: created}),
+	}, nil
 }
 
-// GetAIBackend 读取指定 AIBackend。
-func (h *AIBackendHandler) GetAIBackend(
+func (h *aiBackendHandler) GetAIBackend(
 	ctx context.Context,
 	req *adminv1.GetAIBackendRequest,
 ) (*adminv1.GetAIBackendReply, error) {
@@ -61,14 +49,16 @@ func (h *AIBackendHandler) GetAIBackend(
 	return &adminv1.GetAIBackendReply{Backend: aiBackendToProto(backend)}, nil
 }
 
-// ListAIBackends 分页列出 AIBackend。
-func (h *AIBackendHandler) ListAIBackends(
+func (h *aiBackendHandler) ListAIBackends(
 	ctx context.Context,
 	req *adminv1.ListAIBackendsRequest,
 ) (*adminv1.ListAIBackendsReply, error) {
-	page, err := h.service.List(ctx, aibackendservice.ListParams{
-		ListParams: resourcecrud.ListParams{
-			Namespace: req.GetNamespace(), PageSize: req.GetPageSize(), PageNum: req.GetPageNum(), DisplayName: req.GetDisplayName(),
+	page, err := h.service.List(ctx, service.UpstreamListParams{
+		ListParams: types.ListParams{
+			Namespace:   req.GetNamespace(),
+			PageSize:    req.GetPageSize(),
+			PageNum:     req.GetPageNum(),
+			DisplayName: req.GetDisplayName(),
 		},
 		IncludeSummary: req.GetIncludeSummary(),
 	})
@@ -84,8 +74,7 @@ func (h *AIBackendHandler) ListAIBackends(
 	return &adminv1.ListAIBackendsReply{Backends: backends, TotalCount: page.TotalCount}, nil
 }
 
-// UpdateAIBackend 完整替换 AIBackend 的可编辑配置。
-func (h *AIBackendHandler) UpdateAIBackend(
+func (h *aiBackendHandler) UpdateAIBackend(
 	ctx context.Context,
 	req *adminv1.UpdateAIBackendRequest,
 ) (*adminv1.UpdateAIBackendReply, error) {
@@ -99,11 +88,12 @@ func (h *AIBackendHandler) UpdateAIBackend(
 		return nil, toAIBackendError(err)
 	}
 
-	return &adminv1.UpdateAIBackendReply{Backend: aiBackendToProto(aibackendservice.Info{Resource: updated})}, nil
+	return &adminv1.UpdateAIBackendReply{
+		Backend: aiBackendToProto(service.UpstreamInfo[gatewayv1alpha1.AIBackendSpec]{Resource: updated}),
+	}, nil
 }
 
-// DeleteAIBackend 删除指定 AIBackend。
-func (h *AIBackendHandler) DeleteAIBackend(
+func (h *aiBackendHandler) DeleteAIBackend(
 	ctx context.Context,
 	req *adminv1.DeleteAIBackendRequest,
 ) (*adminv1.DeleteAIBackendReply, error) {
@@ -114,8 +104,7 @@ func (h *AIBackendHandler) DeleteAIBackend(
 	return &adminv1.DeleteAIBackendReply{}, nil
 }
 
-// DiscoverAIBackendModels 实时探测模型服务上游 OpenAI /models 列表。
-func (h *AIBackendHandler) DiscoverAIBackendModels(
+func (h *aiBackendHandler) DiscoverAIBackendModels(
 	ctx context.Context,
 	req *adminv1.DiscoverAIBackendModelsRequest,
 ) (*adminv1.DiscoverAIBackendModelsReply, error) {
@@ -126,10 +115,7 @@ func (h *AIBackendHandler) DiscoverAIBackendModels(
 
 	models := make([]*adminv1.DiscoveredModel, len(discovered))
 	for i, item := range discovered {
-		models[i] = &adminv1.DiscoveredModel{
-			Id:      item.ID,
-			OwnedBy: item.OwnedBy,
-		}
+		models[i] = &adminv1.DiscoveredModel{Id: item.ID, OwnedBy: item.OwnedBy}
 	}
 
 	return &adminv1.DiscoverAIBackendModelsReply{Models: models}, nil
@@ -142,7 +128,7 @@ func aiBackendSchemaFromProto(schema *adminv1.APISchema) gatewayv1alpha1.APISche
 	}
 }
 
-func aiBackendToProto(backend aibackendservice.Info) *adminv1.AIBackend {
+func aiBackendToProto(backend service.UpstreamInfo[gatewayv1alpha1.AIBackendSpec]) *adminv1.AIBackend {
 	result := &adminv1.AIBackend{
 		Namespace:         backend.Namespace,
 		Name:              backend.Name,
@@ -163,12 +149,12 @@ func aiBackendToProto(backend aibackendservice.Info) *adminv1.AIBackend {
 
 func toAIBackendError(err error) error {
 	switch {
-	case errors.Is(err, aibackendservice.ErrDiscoveryUnavailable):
-		return errno.ErrAIBackendDiscoveryUnavailable.WithCause(err)
-	case errors.Is(err, aibackendservice.ErrDiscoveryAuthFailed):
-		return errno.ErrAIBackendDiscoveryAuthFailed.WithCause(err)
-	case errors.Is(err, aibackendservice.ErrDiscoveryFailed):
-		return errno.ErrAIBackendDiscoveryFailed.WithCause(err)
+	case errors.Is(err, service.ErrDiscoveryUnavailable):
+		return errno.AIBackendDiscoveryUnavailable.WithCause(err)
+	case errors.Is(err, service.ErrDiscoveryAuthFailed):
+		return errno.AIBackendDiscoveryAuthFailed.WithCause(err)
+	case errors.Is(err, service.ErrDiscoveryFailed):
+		return errno.AIBackendDiscoveryFailed.WithCause(err)
 	default:
 		return errno.AIBackend.From(err)
 	}

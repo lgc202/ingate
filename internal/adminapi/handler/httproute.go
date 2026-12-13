@@ -7,29 +7,17 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
+	"github.com/lgc202/ingate/internal/adminapi/service"
+	"github.com/lgc202/ingate/internal/adminapi/types"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-var (
-	_ adminv1.HTTPRouteServiceServer     = (*HTTPRouteHandler)(nil)
-	_ adminv1.HTTPRouteServiceHTTPServer = (*HTTPRouteHandler)(nil)
-)
-
-// HTTPRouteHandler 实现 HTTPRoute 的 gRPC 和 HTTP 协议入口。
-type HTTPRouteHandler struct {
+type httpRouteHandler struct {
 	adminv1.UnimplementedHTTPRouteServiceServer
-
-	service *resourcecrud.CRUD[gatewayv1alpha1.HTTPRouteSpec, resourcecrud.HTTPRouteListParams]
+	service *service.CRUD[gatewayv1alpha1.HTTPRouteSpec, types.RouteListParams]
 }
 
-// NewHTTPRoute 创建 HTTP 路由协议入口，复用注入的业务服务。
-func NewHTTPRoute(service *resourcecrud.CRUD[gatewayv1alpha1.HTTPRouteSpec, resourcecrud.HTTPRouteListParams]) *HTTPRouteHandler {
-	return &HTTPRouteHandler{service: service}
-}
-
-// CreateHTTPRoute 创建 HTTPRoute。
-func (h *HTTPRouteHandler) CreateHTTPRoute(
+func (h *httpRouteHandler) CreateHTTPRoute(
 	ctx context.Context,
 	req *adminv1.CreateHTTPRouteRequest,
 ) (*adminv1.CreateHTTPRouteReply, error) {
@@ -46,8 +34,7 @@ func (h *HTTPRouteHandler) CreateHTTPRoute(
 	return &adminv1.CreateHTTPRouteReply{Route: httpRouteToProto(created)}, nil
 }
 
-// GetHTTPRoute 读取指定 HTTPRoute。
-func (h *HTTPRouteHandler) GetHTTPRoute(
+func (h *httpRouteHandler) GetHTTPRoute(
 	ctx context.Context,
 	req *adminv1.GetHTTPRouteRequest,
 ) (*adminv1.GetHTTPRouteReply, error) {
@@ -59,12 +46,11 @@ func (h *HTTPRouteHandler) GetHTTPRoute(
 	return &adminv1.GetHTTPRouteReply{Route: httpRouteToProto(route)}, nil
 }
 
-// ListHTTPRoutes 分页列出 HTTPRoute。
-func (h *HTTPRouteHandler) ListHTTPRoutes(
+func (h *httpRouteHandler) ListHTTPRoutes(
 	ctx context.Context,
 	req *adminv1.ListHTTPRoutesRequest,
 ) (*adminv1.ListHTTPRoutesReply, error) {
-	page, err := h.service.List(ctx, resourcecrud.HTTPRouteListParams{
+	page, err := h.service.List(ctx, types.RouteListParams{
 		Namespace:   req.GetNamespace(),
 		PageSize:    req.GetPageSize(),
 		PageNum:     req.GetPageNum(),
@@ -84,8 +70,7 @@ func (h *HTTPRouteHandler) ListHTTPRoutes(
 	return &adminv1.ListHTTPRoutesReply{Routes: routes, TotalCount: page.TotalCount}, nil
 }
 
-// UpdateHTTPRoute 完整替换 HTTPRoute 的可编辑配置。
-func (h *HTTPRouteHandler) UpdateHTTPRoute(
+func (h *httpRouteHandler) UpdateHTTPRoute(
 	ctx context.Context,
 	req *adminv1.UpdateHTTPRouteRequest,
 ) (*adminv1.UpdateHTTPRouteReply, error) {
@@ -102,8 +87,7 @@ func (h *HTTPRouteHandler) UpdateHTTPRoute(
 	return &adminv1.UpdateHTTPRouteReply{Route: httpRouteToProto(updated)}, nil
 }
 
-// DeleteHTTPRoute 删除指定 HTTPRoute。
-func (h *HTTPRouteHandler) DeleteHTTPRoute(
+func (h *httpRouteHandler) DeleteHTTPRoute(
 	ctx context.Context,
 	req *adminv1.DeleteHTTPRouteRequest,
 ) (*adminv1.DeleteHTTPRouteReply, error) {
@@ -155,7 +139,7 @@ func httpRoutePathTypeFromProto(pathType adminv1.PathMatchType) gatewayv1alpha1.
 	}
 }
 
-func httpRouteToProto(route resourcecrud.Resource[gatewayv1alpha1.HTTPRouteSpec]) *adminv1.HTTPRoute {
+func httpRouteToProto(route types.Resource[gatewayv1alpha1.HTTPRouteSpec]) *adminv1.HTTPRoute {
 	result := &adminv1.HTTPRoute{
 		Namespace:   route.Namespace,
 		Name:        route.Name,

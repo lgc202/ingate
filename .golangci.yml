@@ -15,35 +15,154 @@ linters:
   settings:
     depguard:
       rules:
-        business-storage-boundary:
+        adminapi-types-leaf:
           list-mode: lax
           files:
-            - "${base-path}/internal/adminapi/service/**"
-            - "${base-path}/internal/adminapi/handler/**"
+            - "${base-path}/internal/adminapi/types/**"
             - "!$test"
           deny:
-            - pkg: "database/sql$"
-              desc: 业务层通过 Repository 资源门面访问存储
-            - pkg: "github.com/lgc202/ingate/internal/adminapi/repository/"
-              desc: 业务层通过 Repository 资源门面访问存储
-            - pkg: "github.com/lgc202/ingate/internal/pkg/projection/"
-              desc: 业务层通过 Repository 资源门面访问存储
-            - pkg: "github.com/lgc202/ingate/internal/pkg/mysql$"
-              desc: 业务层通过 Repository 资源门面访问存储
-            - pkg: "github.com/lgc202/ingate/internal/pkg/redis$"
-              desc: 业务层通过 Repository 资源门面访问存储
-            - pkg: "github.com/lgc202/ingate/pkg/generated/clientset/"
-              desc: 业务层通过 Repository 资源门面访问存储
-        handler-service-boundary:
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/"
+              desc: types 必须保持零内部依赖的纯数据结构与分页参数叶子包
+            - pkg: "github.com/go-kratos/"
+              desc: types 不得依赖传输框架
+            - pkg: "gorm.io/"
+              desc: types 不得依赖数据库框架
+            - pkg: "k8s.io/"
+              desc: types 不得依赖 Kubernetes 客户端或类型
+            - pkg: "github.com/redis/"
+              desc: types 不得依赖 Redis 客户端
+        adminapi-errno-leaf:
           list-mode: lax
           files:
-            - "${base-path}/internal/adminapi/handler/**"
-            - "${base-path}/internal/adminapi/middleware/**"
+            - "${base-path}/internal/adminapi/errno/**"
+            - "!$test"
+          deny:
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/"
+              desc: errno 必须保持零内部依赖的统一错误叶子包
+            - pkg: "gorm.io/"
+              desc: errno 不得依赖数据库框架
+            - pkg: "k8s.io/"
+              desc: errno 不得依赖 Kubernetes 客户端或类型
+            - pkg: "github.com/redis/"
+              desc: errno 不得依赖 Redis 客户端
+        adminapi-server-boundary:
+          list-mode: lax
+          files:
             - "${base-path}/internal/adminapi/server/**"
             - "!$test"
           deny:
-            - pkg: "github.com/lgc202/ingate/internal/adminapi/repository$"
-              desc: 协议层只能通过 Service 访问业务，不得直接依赖 Repository
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/store$"
+              desc: 传输层只能通过 service 访问业务，不得直接依赖 store
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/discovery$"
+              desc: 传输层只能通过 service 触发上游发现，不得直接依赖 discovery
+            - pkg: "database/sql$"
+              desc: 传输层不得直接访问存储驱动
+            - pkg: "gorm.io/gorm$"
+              desc: 传输层不得直接访问存储驱动
+            - pkg: "github.com/redis/go-redis/"
+              desc: 传输层不得直接访问存储驱动
+            - pkg: "github.com/ClickHouse/clickhouse-go/"
+              desc: 传输层不得直接访问存储驱动
+            - pkg: "github.com/lgc202/ingate/internal/pkg/projection/"
+              desc: 传输层不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/internal/pkg/mysql$"
+              desc: 传输层不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/internal/pkg/redis$"
+              desc: 传输层不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/pkg/generated/clientset/"
+              desc: 传输层不得直接访问 Kubernetes 客户端
+        adminapi-handler-boundary:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/adminapi/handler/**"
+            - "!$test"
+          deny:
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/server$"
+              desc: handler 不得反向依赖 server 传输基础设施
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/store$"
+              desc: handler 只能通过 service 访问业务，不得直接依赖 store
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/discovery$"
+              desc: handler 只能通过 service 触发上游发现，不得直接依赖 discovery
+            - pkg: "database/sql$"
+              desc: handler 不得直接访问存储驱动
+            - pkg: "gorm.io/gorm$"
+              desc: handler 不得直接访问存储驱动
+            - pkg: "github.com/redis/go-redis/"
+              desc: handler 不得直接访问存储驱动
+            - pkg: "github.com/ClickHouse/clickhouse-go/"
+              desc: handler 不得直接访问存储驱动
+            - pkg: "github.com/lgc202/ingate/internal/pkg/projection/"
+              desc: handler 不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/internal/pkg/mysql$"
+              desc: handler 不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/internal/pkg/redis$"
+              desc: handler 不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/pkg/generated/clientset/"
+              desc: handler 不得直接访问 Kubernetes 客户端
+        adminapi-service-boundary:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/adminapi/service/**"
+            - "!$test"
+          deny:
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/server$"
+              desc: 业务层不得反向依赖传输层 server
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/handler$"
+              desc: 业务层不得反向依赖接口层 handler
+            - pkg: "github.com/go-kratos/kratos/"
+              desc: 业务层不得依赖 Kratos 传输框架
+            - pkg: "github.com/lgc202/ingate/api/admin/"
+              desc: 业务层不得依赖 Admin API Protobuf 传输对象
+            - pkg: "database/sql$"
+              desc: 业务层通过 store 门面访问存储
+            - pkg: "gorm.io/gorm$"
+              desc: 业务层通过 store 门面访问存储
+            - pkg: "github.com/redis/go-redis/"
+              desc: 业务层通过 store 门面访问存储
+            - pkg: "github.com/ClickHouse/clickhouse-go/"
+              desc: 业务层通过 store 门面访问存储
+            - pkg: "github.com/lgc202/ingate/internal/pkg/projection/"
+              desc: 业务层通过 store 门面访问存储
+            - pkg: "github.com/lgc202/ingate/internal/pkg/mysql$"
+              desc: 业务层通过 store 门面访问存储
+            - pkg: "github.com/lgc202/ingate/internal/pkg/redis$"
+              desc: 业务层通过 store 门面访问存储
+            - pkg: "github.com/lgc202/ingate/pkg/generated/clientset/"
+              desc: 业务层通过 store 门面访问存储
+        adminapi-discovery-boundary:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/adminapi/discovery/**"
+            - "!$test"
+          deny:
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/"
+              desc: discovery 必须保持无状态出站发现客户端，不得依赖业务或存储包
+            - pkg: "database/sql$"
+              desc: discovery 不得访问数据库
+            - pkg: "gorm.io/gorm$"
+              desc: discovery 不得访问数据库
+            - pkg: "github.com/lgc202/ingate/pkg/generated/clientset/"
+              desc: discovery 不得访问 Kubernetes 客户端
+        adminapi-store-boundary:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/adminapi/store/**"
+            - "!$test"
+          deny:
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/server$"
+              desc: 存储层不得反向依赖传输层
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/handler$"
+              desc: 存储层不得反向依赖接口层
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/service$"
+              desc: 存储层不得反向依赖业务层
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/discovery$"
+              desc: 存储层不得依赖上游发现包
+            - pkg: "github.com/go-kratos/kratos/"
+              desc: 存储层不得依赖 Kratos 传输框架
+            - pkg: "github.com/lgc202/ingate/api/admin/"
+              desc: 存储层不得依赖 Admin API Protobuf 传输对象
+            - pkg: "net/http$"
+              desc: 出站 HTTP 探测归属 internal/adminapi/discovery，不得混入 store
         isolate-adminapi:
           list-mode: lax
           files:

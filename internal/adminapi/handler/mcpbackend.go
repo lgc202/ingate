@@ -9,30 +9,17 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	mcpbackendservice "github.com/lgc202/ingate/internal/adminapi/service/mcpbackend"
-	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
+	"github.com/lgc202/ingate/internal/adminapi/service"
+	"github.com/lgc202/ingate/internal/adminapi/types"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-var (
-	_ adminv1.MCPBackendServiceServer     = (*MCPBackendHandler)(nil)
-	_ adminv1.MCPBackendServiceHTTPServer = (*MCPBackendHandler)(nil)
-)
-
-// MCPBackendHandler 实现 MCPBackend 的 gRPC 和 HTTP 协议入口。
-type MCPBackendHandler struct {
+type mcpBackendHandler struct {
 	adminv1.UnimplementedMCPBackendServiceServer
-
-	service *mcpbackendservice.Service
+	service *service.MCPBackend
 }
 
-// NewMCPBackend 创建MCP 服务协议入口，复用注入的业务服务。
-func NewMCPBackend(service *mcpbackendservice.Service) *MCPBackendHandler {
-	return &MCPBackendHandler{service: service}
-}
-
-// CreateMCPBackend 创建 MCPBackend。
-func (h *MCPBackendHandler) CreateMCPBackend(
+func (h *mcpBackendHandler) CreateMCPBackend(
 	ctx context.Context,
 	req *adminv1.CreateMCPBackendRequest,
 ) (*adminv1.CreateMCPBackendReply, error) {
@@ -46,11 +33,12 @@ func (h *MCPBackendHandler) CreateMCPBackend(
 		return nil, toMCPBackendError(err)
 	}
 
-	return &adminv1.CreateMCPBackendReply{Backend: mcpBackendToProto(mcpbackendservice.Info{Resource: created})}, nil
+	return &adminv1.CreateMCPBackendReply{
+		Backend: mcpBackendToProto(service.UpstreamInfo[gatewayv1alpha1.MCPBackendSpec]{Resource: created}),
+	}, nil
 }
 
-// GetMCPBackend 读取指定 MCPBackend。
-func (h *MCPBackendHandler) GetMCPBackend(
+func (h *mcpBackendHandler) GetMCPBackend(
 	ctx context.Context,
 	req *adminv1.GetMCPBackendRequest,
 ) (*adminv1.GetMCPBackendReply, error) {
@@ -62,14 +50,16 @@ func (h *MCPBackendHandler) GetMCPBackend(
 	return &adminv1.GetMCPBackendReply{Backend: mcpBackendToProto(backend)}, nil
 }
 
-// ListMCPBackends 分页列出 MCPBackend。
-func (h *MCPBackendHandler) ListMCPBackends(
+func (h *mcpBackendHandler) ListMCPBackends(
 	ctx context.Context,
 	req *adminv1.ListMCPBackendsRequest,
 ) (*adminv1.ListMCPBackendsReply, error) {
-	page, err := h.service.List(ctx, mcpbackendservice.ListParams{
-		ListParams: resourcecrud.ListParams{
-			Namespace: req.GetNamespace(), PageSize: req.GetPageSize(), PageNum: req.GetPageNum(), DisplayName: req.GetDisplayName(),
+	page, err := h.service.List(ctx, service.UpstreamListParams{
+		ListParams: types.ListParams{
+			Namespace:   req.GetNamespace(),
+			PageSize:    req.GetPageSize(),
+			PageNum:     req.GetPageNum(),
+			DisplayName: req.GetDisplayName(),
 		},
 		IncludeSummary: req.GetIncludeSummary(),
 	})
@@ -85,8 +75,7 @@ func (h *MCPBackendHandler) ListMCPBackends(
 	return &adminv1.ListMCPBackendsReply{Backends: backends, TotalCount: page.TotalCount}, nil
 }
 
-// UpdateMCPBackend 完整替换 MCPBackend 的可编辑配置。
-func (h *MCPBackendHandler) UpdateMCPBackend(
+func (h *mcpBackendHandler) UpdateMCPBackend(
 	ctx context.Context,
 	req *adminv1.UpdateMCPBackendRequest,
 ) (*adminv1.UpdateMCPBackendReply, error) {
@@ -100,11 +89,12 @@ func (h *MCPBackendHandler) UpdateMCPBackend(
 		return nil, toMCPBackendError(err)
 	}
 
-	return &adminv1.UpdateMCPBackendReply{Backend: mcpBackendToProto(mcpbackendservice.Info{Resource: updated})}, nil
+	return &adminv1.UpdateMCPBackendReply{
+		Backend: mcpBackendToProto(service.UpstreamInfo[gatewayv1alpha1.MCPBackendSpec]{Resource: updated}),
+	}, nil
 }
 
-// DeleteMCPBackend 删除指定 MCPBackend。
-func (h *MCPBackendHandler) DeleteMCPBackend(
+func (h *mcpBackendHandler) DeleteMCPBackend(
 	ctx context.Context,
 	req *adminv1.DeleteMCPBackendRequest,
 ) (*adminv1.DeleteMCPBackendReply, error) {
@@ -115,8 +105,7 @@ func (h *MCPBackendHandler) DeleteMCPBackend(
 	return &adminv1.DeleteMCPBackendReply{}, nil
 }
 
-// DiscoverMCPBackendTools 实时探测 MCP 服务的上游工具目录。
-func (h *MCPBackendHandler) DiscoverMCPBackendTools(
+func (h *mcpBackendHandler) DiscoverMCPBackendTools(
 	ctx context.Context,
 	req *adminv1.DiscoverMCPBackendToolsRequest,
 ) (*adminv1.DiscoverMCPBackendToolsReply, error) {
@@ -128,7 +117,7 @@ func (h *MCPBackendHandler) DiscoverMCPBackendTools(
 	return &adminv1.DiscoverMCPBackendToolsReply{ToolNames: names}, nil
 }
 
-func mcpBackendToProto(backend mcpbackendservice.Info) *adminv1.MCPBackend {
+func mcpBackendToProto(backend service.UpstreamInfo[gatewayv1alpha1.MCPBackendSpec]) *adminv1.MCPBackend {
 	result := &adminv1.MCPBackend{
 		Namespace:         backend.Namespace,
 		Name:              backend.Name,
@@ -149,12 +138,12 @@ func mcpBackendToProto(backend mcpbackendservice.Info) *adminv1.MCPBackend {
 
 func toMCPBackendError(err error) error {
 	switch {
-	case errors.Is(err, mcpbackendservice.ErrDiscoveryUnavailable):
-		return errno.ErrMCPBackendDiscoveryUnavailable.WithCause(err)
-	case errors.Is(err, mcpbackendservice.ErrDiscoveryCredentialUnavailable):
-		return errno.ErrMCPBackendDiscoveryCredentialUnavailable.WithCause(err)
-	case errors.Is(err, mcpbackendservice.ErrDiscoveryFailed):
-		return errno.ErrMCPBackendDiscoveryFailed.WithCause(err)
+	case errors.Is(err, service.ErrDiscoveryUnavailable):
+		return errno.MCPBackendDiscoveryUnavailable.WithCause(err)
+	case errors.Is(err, service.ErrDiscoveryCredentialUnavailable):
+		return errno.MCPBackendDiscoveryCredentialUnavailable.WithCause(err)
+	case errors.Is(err, service.ErrDiscoveryFailed):
+		return errno.MCPBackendDiscoveryFailed.WithCause(err)
 	default:
 		return errno.MCPBackend.From(err)
 	}

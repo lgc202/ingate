@@ -5,100 +5,97 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 
 	kratoserrors "github.com/go-kratos/kratos/v3/errors"
-	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-
-	"github.com/lgc202/ingate/internal/adminapi/service/resource"
 )
 
-func TestFallbackPublicContract(t *testing.T) {
-	internal := kratoserrors.BadRequest("DOWNSTREAM_PRIVATE", "mysql://private-address").
-		WithMetadata(map[string]string{"password": "private-secret"})
-
-	for _, tt := range []struct {
-		name     string
-		cause    error
-		code     int
-		grpcCode codes.Code
-		reason   string
-		message  string
+func TestFallbackSanitizesUnmappedErrors(t *testing.T) {
+	tests := []struct {
+		name       string
+		err        error
+		wantCode   int32
+		wantReason string
+		wantMsg    string
+		wantGRPC   codes.Code
 	}{
 		{
-			name:     "unknown downstream error",
-			cause:    internal,
-			code:     http.StatusInternalServerError,
-			grpcCode: codes.Internal,
-			reason:   "INTERNAL_SERVER_ERROR",
-			message:  "服务器内部错误",
+			name:       "canceled",
+			err:        fmt.Errorf("storage call: %w", context.Canceled),
+			wantCode:   499,
+			wantReason: "REQUEST_CANCELED",
+			wantMsg:    "请求已取消",
+			wantGRPC:   codes.Canceled,
 		},
 		{
-			name:     "wrapped cancellation",
-			cause:    fmt.Errorf("read: %w", context.Canceled),
-			code:     499,
-			grpcCode: codes.Canceled,
-			reason:   "REQUEST_CANCELED",
-			message:  "请求已取消",
+			name:       "deadline exceeded",
+			err:        fmt.Errorf("storage call: %w", context.DeadlineExceeded),
+			wantCode:   http.StatusGatewayTimeout,
+			wantReason: "DEADLINE_EXCEEDED",
+			wantMsg:    "请求处理超时",
+			wantGRPC:   codes.DeadlineExceeded,
 		},
 		{
-			name:     "wrapped deadline",
-			cause:    fmt.Errorf("read: %w", context.DeadlineExceeded),
-			code:     http.StatusGatewayTimeout,
-			grpcCode: codes.DeadlineExceeded,
-			reason:   "DEADLINE_EXCEEDED",
-			message:  "请求处理超时",
+			name:       "plain error",
+			err:        errors.New("mysql dial 10.0.0.1:3306 refused"),
+			wantCode:   http.StatusInternalServerError,
+			wantReason: "INTERNAL_SERVER_ERROR",
+			wantMsg:    "服务器内部错误",
+			wantGRPC:   codes.Internal,
 		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			err := Fallback(tt.cause)
-			public, ok := errors.AsType[*kratoserrors.Error](err)
-			if !ok {
-				t.Fatalf("Fallback(%v) = %T, want Kratos error", tt.cause, err)
+		{
+			name:       "downstream kratos error is sanitized",
+			err:        kratoserrors.Forbidden("SECRET_REASON", "internal detail").WithMetadata(map[string]string{"dsn": "secret"}),
+			wantCode:   http.StatusInternalServerError,
+			wantReason: "INTERNAL_SERVER_ERROR",
+			wantMsg:    "服务器内部错误",
+			wantGRPC:   codes.Internal,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := Fallback(test.err)
+			parsed := kratoserrors.FromError(got)
+			if parsed == nil {
+				t.Fatalf("Fallback() = %v, want *kratoserrors.Error", got)
 			}
 
-			if public.Code != int32(tt.code) || public.Reason != tt.reason || public.Message != tt.message {
-				t.Errorf("Fallback(%v) = %v, want %d/%s/%s", tt.cause, public, tt.code, tt.reason, tt.message)
+			if parsed.Code != test.wantCode || parsed.Reason != test.wantReason || parsed.Message != test.wantMsg {
+				t.Errorf("Fallback() = (%d, %q, %q), want (%d, %q, %q)", parsed.Code, parsed.Reason, parsed.Message, test.wantCode, test.wantReason, test.wantMsg)
 			}
 
-			if !errors.Is(err, tt.cause) {
-				t.Errorf("Fallback(%v) lost its cause", tt.cause)
+			if len(parsed.Metadata) != 0 {
+				t.Errorf("Fallback() metadata = %v, want empty", parsed.Metadata)
 			}
 
-			response := httptest.NewRecorder()
-			kratoshttp.DefaultErrorEncoder(response, httptest.NewRequest(http.MethodGet, "/", nil), err)
-			if response.Code != tt.code || strings.Contains(response.Body.String(), "private-") {
-				t.Errorf("HTTP error = %d %s, want %d without internal data", response.Code, response.Body, tt.code)
+			if !errors.Is(got, test.err) {
+				t.Errorf("Fallback() should preserve wrapped cause %v", test.err)
 			}
 
-			grpcStatus := status.Convert(err)
-			if grpcStatus.Code() != tt.grpcCode || grpcStatus.Message() != tt.message {
-				t.Errorf("gRPC error = %v, want %s/%s", grpcStatus, tt.grpcCode, tt.message)
-			}
-
-			if strings.Contains(grpcStatus.Proto().String(), "private-") {
-				t.Errorf("gRPC error leaked private cause or metadata: %v", grpcStatus.Proto())
+			if grpcCode := status.Code(parsed.GRPCStatus().Err()); grpcCode != test.wantGRPC {
+				t.Errorf("GRPCStatus().Code = %v, want %v", grpcCode, test.wantGRPC)
 			}
 		})
 	}
+}
 
-	if err := Fallback(nil); err != nil {
-		t.Errorf("Fallback(nil) = %v, want nil", err)
+func TestFallbackNil(t *testing.T) {
+	if got := Fallback(nil); got != nil {
+		t.Fatalf("Fallback(nil) = %v, want nil", got)
 	}
 }
 
-func TestResourceErrorsFromPartialMapping(t *testing.T) {
-	mapped := Namespace.From(fmt.Errorf("create: %w", resource.ErrAlreadyExists))
-	if !kratoserrors.IsConflict(mapped) || kratoserrors.Reason(mapped) != "NAMESPACE_ALREADY_EXISTS" {
-		t.Errorf("Namespace.From(ErrAlreadyExists) = %v, want NAMESPACE_ALREADY_EXISTS", mapped)
+func TestResourceFrom(t *testing.T) {
+	mapped := Namespace.From(fmt.Errorf("create: %w", ErrAlreadyExists))
+	if parsed := kratoserrors.FromError(mapped); parsed == nil || parsed.Reason != "NAMESPACE_ALREADY_EXISTS" {
+		t.Fatalf("Namespace.From(ErrAlreadyExists) = %v, want NAMESPACE_ALREADY_EXISTS", mapped)
 	}
 
-	unmapped := Namespace.From(fmt.Errorf("lookup: %w", resource.ErrNotFound))
-	if !kratoserrors.IsInternalServer(unmapped) || kratoserrors.Reason(unmapped) != ErrInternal.Reason {
-		t.Errorf("Namespace.From(unmapped ErrNotFound) = %v, want internal fallback", unmapped)
+	unmapped := Namespace.From(fmt.Errorf("lookup: %w", ErrNotFound))
+	if parsed := kratoserrors.FromError(unmapped); parsed == nil || parsed.Reason != "INTERNAL_SERVER_ERROR" {
+		t.Fatalf("Namespace.From(ErrNotFound) = %v, want INTERNAL_SERVER_ERROR", unmapped)
 	}
 }

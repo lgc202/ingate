@@ -8,29 +8,17 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
+	"github.com/lgc202/ingate/internal/adminapi/service"
+	"github.com/lgc202/ingate/internal/adminapi/types"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-var (
-	_ adminv1.ModelRouteServiceServer     = (*ModelRouteHandler)(nil)
-	_ adminv1.ModelRouteServiceHTTPServer = (*ModelRouteHandler)(nil)
-)
-
-// ModelRouteHandler 实现 ModelRoute 的 gRPC 和 HTTP 协议入口。
-type ModelRouteHandler struct {
+type modelRouteHandler struct {
 	adminv1.UnimplementedModelRouteServiceServer
-
-	service *resourcecrud.CRUD[gatewayv1alpha1.ModelRouteSpec, resourcecrud.ModelRouteListParams]
+	service *service.CRUD[gatewayv1alpha1.ModelRouteSpec, types.RouteListParams]
 }
 
-// NewModelRoute 创建模型路由协议入口，复用注入的业务服务。
-func NewModelRoute(service *resourcecrud.CRUD[gatewayv1alpha1.ModelRouteSpec, resourcecrud.ModelRouteListParams]) *ModelRouteHandler {
-	return &ModelRouteHandler{service: service}
-}
-
-// CreateModelRoute 创建 ModelRoute。
-func (h *ModelRouteHandler) CreateModelRoute(
+func (h *modelRouteHandler) CreateModelRoute(
 	ctx context.Context,
 	req *adminv1.CreateModelRouteRequest,
 ) (*adminv1.CreateModelRouteReply, error) {
@@ -47,8 +35,7 @@ func (h *ModelRouteHandler) CreateModelRoute(
 	return &adminv1.CreateModelRouteReply{Route: modelRouteToProto(created)}, nil
 }
 
-// GetModelRoute 读取指定 ModelRoute。
-func (h *ModelRouteHandler) GetModelRoute(
+func (h *modelRouteHandler) GetModelRoute(
 	ctx context.Context,
 	req *adminv1.GetModelRouteRequest,
 ) (*adminv1.GetModelRouteReply, error) {
@@ -60,12 +47,11 @@ func (h *ModelRouteHandler) GetModelRoute(
 	return &adminv1.GetModelRouteReply{Route: modelRouteToProto(route)}, nil
 }
 
-// ListModelRoutes 分页列出 ModelRoute。
-func (h *ModelRouteHandler) ListModelRoutes(
+func (h *modelRouteHandler) ListModelRoutes(
 	ctx context.Context,
 	req *adminv1.ListModelRoutesRequest,
 ) (*adminv1.ListModelRoutesReply, error) {
-	page, err := h.service.List(ctx, resourcecrud.ModelRouteListParams{
+	page, err := h.service.List(ctx, types.RouteListParams{
 		Namespace:   req.GetNamespace(),
 		PageSize:    req.GetPageSize(),
 		PageNum:     req.GetPageNum(),
@@ -85,8 +71,7 @@ func (h *ModelRouteHandler) ListModelRoutes(
 	return &adminv1.ListModelRoutesReply{Routes: routes, TotalCount: page.TotalCount}, nil
 }
 
-// UpdateModelRoute 完整替换 ModelRoute 的可编辑配置。
-func (h *ModelRouteHandler) UpdateModelRoute(
+func (h *modelRouteHandler) UpdateModelRoute(
 	ctx context.Context,
 	req *adminv1.UpdateModelRouteRequest,
 ) (*adminv1.UpdateModelRouteReply, error) {
@@ -103,8 +88,7 @@ func (h *ModelRouteHandler) UpdateModelRoute(
 	return &adminv1.UpdateModelRouteReply{Route: modelRouteToProto(updated)}, nil
 }
 
-// DeleteModelRoute 删除指定 ModelRoute。
-func (h *ModelRouteHandler) DeleteModelRoute(
+func (h *modelRouteHandler) DeleteModelRoute(
 	ctx context.Context,
 	req *adminv1.DeleteModelRouteRequest,
 ) (*adminv1.DeleteModelRouteReply, error) {
@@ -121,7 +105,6 @@ func modelRouteAuthenticationFromProto(auth *adminv1.ModelRouteAuthentication) *
 	}
 
 	result := &gatewayv1alpha1.ModelRouteAuthentication{Mode: clientAuthModeFromProto(auth.GetMode())}
-
 	for _, grant := range auth.GetGrants() {
 		result.Grants = append(result.Grants, gatewayv1alpha1.ModelRouteGrant{
 			ConsumerName: grant.GetConsumerName(),
@@ -138,7 +121,6 @@ func modelRouteAuthenticationToProto(auth *gatewayv1alpha1.ModelRouteAuthenticat
 	}
 
 	result := &adminv1.ModelRouteAuthentication{Mode: clientAuthModeToProto(auth.Mode)}
-
 	for _, grant := range auth.Grants {
 		result.Grants = append(result.Grants, &adminv1.ModelRouteGrant{
 			ConsumerName: grant.ConsumerName,
@@ -178,7 +160,7 @@ func modelRouteRulesFromProto(rules []*adminv1.ModelRouteRule) []gatewayv1alpha1
 	return result
 }
 
-func modelRouteToProto(route resourcecrud.Resource[gatewayv1alpha1.ModelRouteSpec]) *adminv1.ModelRoute {
+func modelRouteToProto(route types.Resource[gatewayv1alpha1.ModelRouteSpec]) *adminv1.ModelRoute {
 	result := &adminv1.ModelRoute{
 		Namespace:      route.Namespace,
 		Name:           route.Name,

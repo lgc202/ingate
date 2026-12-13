@@ -9,29 +9,17 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
+	"github.com/lgc202/ingate/internal/adminapi/service"
+	"github.com/lgc202/ingate/internal/adminapi/types"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-// BackendHandler 实现 Backend 的 gRPC 和 HTTP 协议入口。
-type BackendHandler struct {
+type backendHandler struct {
 	adminv1.UnimplementedBackendServiceServer
-
-	service *resourcecrud.CRUD[gatewayv1alpha1.BackendSpec, resourcecrud.ListParams]
+	service *service.CRUD[gatewayv1alpha1.BackendSpec, types.ListParams]
 }
 
-var (
-	_ adminv1.BackendServiceServer     = (*BackendHandler)(nil)
-	_ adminv1.BackendServiceHTTPServer = (*BackendHandler)(nil)
-)
-
-// NewBackend 创建后端资源协议入口，复用注入的业务服务。
-func NewBackend(service *resourcecrud.CRUD[gatewayv1alpha1.BackendSpec, resourcecrud.ListParams]) *BackendHandler {
-	return &BackendHandler{service: service}
-}
-
-// CreateBackend 创建 Backend。
-func (h *BackendHandler) CreateBackend(
+func (h *backendHandler) CreateBackend(
 	ctx context.Context,
 	req *adminv1.CreateBackendRequest,
 ) (*adminv1.CreateBackendReply, error) {
@@ -47,8 +35,7 @@ func (h *BackendHandler) CreateBackend(
 	return &adminv1.CreateBackendReply{Backend: backendToProto(created)}, nil
 }
 
-// GetBackend 读取指定 Backend。
-func (h *BackendHandler) GetBackend(
+func (h *backendHandler) GetBackend(
 	ctx context.Context,
 	req *adminv1.GetBackendRequest,
 ) (*adminv1.GetBackendReply, error) {
@@ -60,12 +47,11 @@ func (h *BackendHandler) GetBackend(
 	return &adminv1.GetBackendReply{Backend: backendToProto(backend)}, nil
 }
 
-// ListBackends 分页列出 Backend。
-func (h *BackendHandler) ListBackends(
+func (h *backendHandler) ListBackends(
 	ctx context.Context,
 	req *adminv1.ListBackendsRequest,
 ) (*adminv1.ListBackendsReply, error) {
-	page, err := h.service.List(ctx, resourcecrud.ListParams{
+	page, err := h.service.List(ctx, types.ListParams{
 		Namespace:   req.GetNamespace(),
 		PageSize:    req.GetPageSize(),
 		PageNum:     req.GetPageNum(),
@@ -83,8 +69,7 @@ func (h *BackendHandler) ListBackends(
 	return &adminv1.ListBackendsReply{Backends: backends, TotalCount: page.TotalCount}, nil
 }
 
-// UpdateBackend 完整替换 Backend 的可编辑配置。
-func (h *BackendHandler) UpdateBackend(
+func (h *backendHandler) UpdateBackend(
 	ctx context.Context,
 	req *adminv1.UpdateBackendRequest,
 ) (*adminv1.UpdateBackendReply, error) {
@@ -100,8 +85,7 @@ func (h *BackendHandler) UpdateBackend(
 	return &adminv1.UpdateBackendReply{Backend: backendToProto(updated)}, nil
 }
 
-// DeleteBackend 删除指定 Backend。
-func (h *BackendHandler) DeleteBackend(
+func (h *backendHandler) DeleteBackend(
 	ctx context.Context,
 	req *adminv1.DeleteBackendRequest,
 ) (*adminv1.DeleteBackendReply, error) {
@@ -125,7 +109,7 @@ func backendEndpointsFromProto(items []*adminv1.Endpoint) []gatewayv1alpha1.Endp
 	return endpoints
 }
 
-func backendToProto(backend resourcecrud.Resource[gatewayv1alpha1.BackendSpec]) *adminv1.Backend {
+func backendToProto(backend types.Resource[gatewayv1alpha1.BackendSpec]) *adminv1.Backend {
 	endpoints := make([]*adminv1.Endpoint, len(backend.Spec.Endpoints))
 	for i, endpoint := range backend.Spec.Endpoints {
 		endpoints[i] = &adminv1.Endpoint{

@@ -7,35 +7,20 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	namespaceservice "github.com/lgc202/ingate/internal/adminapi/service/namespace"
+	"github.com/lgc202/ingate/internal/adminapi/service"
+	"github.com/lgc202/ingate/internal/adminapi/types"
 )
 
-const defaultNamespacePageSize = 50
-
-// NamespaceHandler 适配原生 Namespace 的 HTTP 和 gRPC 协议入口。
-type NamespaceHandler struct {
+type namespaceHandler struct {
 	adminv1.UnimplementedNamespaceServiceServer
-	service *namespaceservice.Service
+	service *service.Namespace
 }
 
-var (
-	_ adminv1.NamespaceServiceServer     = (*NamespaceHandler)(nil)
-	_ adminv1.NamespaceServiceHTTPServer = (*NamespaceHandler)(nil)
-)
-
-// NewNamespace 创建 Namespace 协议入口。
-func NewNamespace(service *namespaceservice.Service) *NamespaceHandler {
-	return &NamespaceHandler{service: service}
-}
-
-// CreateNamespace 创建新的命名空间并返回服务端保存的元数据。
-func (h *NamespaceHandler) CreateNamespace(
+func (h *namespaceHandler) CreateNamespace(
 	ctx context.Context,
 	req *adminv1.CreateNamespaceRequest,
 ) (*adminv1.CreateNamespaceReply, error) {
-	created, err := h.service.Create(ctx, namespaceservice.CreateParams{
-		Name: req.GetName(),
-	})
+	created, err := h.service.Create(ctx, req.GetName())
 	if err != nil {
 		return nil, errno.Namespace.From(err)
 	}
@@ -43,20 +28,14 @@ func (h *NamespaceHandler) CreateNamespace(
 	return &adminv1.CreateNamespaceReply{Namespace: namespaceToProto(created)}, nil
 }
 
-// ListNamespaces 在协议边界补齐原生分页默认值并列出命名空间。
-func (h *NamespaceHandler) ListNamespaces(
+func (h *namespaceHandler) ListNamespaces(
 	ctx context.Context,
 	req *adminv1.ListNamespacesRequest,
 ) (*adminv1.ListNamespacesReply, error) {
-	params := namespaceservice.ListParams{
+	page, err := h.service.List(ctx, types.CursorParams{
 		PageSize:  req.GetPageSize(),
 		PageToken: req.GetPageToken(),
-	}
-	if params.PageSize == 0 {
-		params.PageSize = defaultNamespacePageSize
-	}
-
-	page, err := h.service.List(ctx, params)
+	})
 	if err != nil {
 		return nil, errno.Namespace.From(err)
 	}
@@ -69,7 +48,7 @@ func (h *NamespaceHandler) ListNamespaces(
 	return &adminv1.ListNamespacesReply{Namespaces: namespaces, NextPageToken: page.NextPageToken}, nil
 }
 
-func namespaceToProto(namespace namespaceservice.Info) *adminv1.Namespace {
+func namespaceToProto(namespace types.Namespace) *adminv1.Namespace {
 	return &adminv1.Namespace{
 		Name:       namespace.Name,
 		Phase:      namespace.Phase,

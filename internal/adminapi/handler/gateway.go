@@ -7,29 +7,17 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
+	"github.com/lgc202/ingate/internal/adminapi/service"
+	"github.com/lgc202/ingate/internal/adminapi/types"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-var (
-	_ adminv1.GatewayServiceServer     = (*GatewayHandler)(nil)
-	_ adminv1.GatewayServiceHTTPServer = (*GatewayHandler)(nil)
-)
-
-// GatewayHandler 实现 Gateway 的 gRPC 和 HTTP 协议入口。
-type GatewayHandler struct {
+type gatewayHandler struct {
 	adminv1.UnimplementedGatewayServiceServer
-
-	service *resourcecrud.CRUD[gatewayv1alpha1.GatewaySpec, resourcecrud.ListParams]
+	service *service.CRUD[gatewayv1alpha1.GatewaySpec, types.ListParams]
 }
 
-// NewGateway 创建网关协议入口，复用注入的业务服务。
-func NewGateway(service *resourcecrud.CRUD[gatewayv1alpha1.GatewaySpec, resourcecrud.ListParams]) *GatewayHandler {
-	return &GatewayHandler{service: service}
-}
-
-// CreateGateway 创建 Gateway。
-func (h *GatewayHandler) CreateGateway(
+func (h *gatewayHandler) CreateGateway(
 	ctx context.Context,
 	req *adminv1.CreateGatewayRequest,
 ) (*adminv1.CreateGatewayReply, error) {
@@ -44,8 +32,7 @@ func (h *GatewayHandler) CreateGateway(
 	return &adminv1.CreateGatewayReply{Gateway: gatewayToProto(created)}, nil
 }
 
-// GetGateway 读取指定 Gateway。
-func (h *GatewayHandler) GetGateway(
+func (h *gatewayHandler) GetGateway(
 	ctx context.Context,
 	req *adminv1.GetGatewayRequest,
 ) (*adminv1.GetGatewayReply, error) {
@@ -57,12 +44,11 @@ func (h *GatewayHandler) GetGateway(
 	return &adminv1.GetGatewayReply{Gateway: gatewayToProto(gateway)}, nil
 }
 
-// ListGateways 分页列出 Gateway。
-func (h *GatewayHandler) ListGateways(
+func (h *gatewayHandler) ListGateways(
 	ctx context.Context,
 	req *adminv1.ListGatewaysRequest,
 ) (*adminv1.ListGatewaysReply, error) {
-	page, err := h.service.List(ctx, resourcecrud.ListParams{
+	page, err := h.service.List(ctx, types.ListParams{
 		Namespace:   req.GetNamespace(),
 		PageSize:    req.GetPageSize(),
 		PageNum:     req.GetPageNum(),
@@ -80,8 +66,7 @@ func (h *GatewayHandler) ListGateways(
 	return &adminv1.ListGatewaysReply{Gateways: gateways, TotalCount: page.TotalCount}, nil
 }
 
-// UpdateGateway 完整替换 Gateway 的可编辑配置。
-func (h *GatewayHandler) UpdateGateway(
+func (h *gatewayHandler) UpdateGateway(
 	ctx context.Context,
 	req *adminv1.UpdateGatewayRequest,
 ) (*adminv1.UpdateGatewayReply, error) {
@@ -96,8 +81,7 @@ func (h *GatewayHandler) UpdateGateway(
 	return &adminv1.UpdateGatewayReply{Gateway: gatewayToProto(updated)}, nil
 }
 
-// DeleteGateway 删除指定 Gateway。
-func (h *GatewayHandler) DeleteGateway(
+func (h *gatewayHandler) DeleteGateway(
 	ctx context.Context,
 	req *adminv1.DeleteGatewayRequest,
 ) (*adminv1.DeleteGatewayReply, error) {
@@ -135,7 +119,7 @@ func gatewayProtocolFromProto(protocol adminv1.ListenerProtocol) gatewayv1alpha1
 	return ""
 }
 
-func gatewayToProto(gateway resourcecrud.Resource[gatewayv1alpha1.GatewaySpec]) *adminv1.Gateway {
+func gatewayToProto(gateway types.Resource[gatewayv1alpha1.GatewaySpec]) *adminv1.Gateway {
 	listeners := make([]*adminv1.Listener, len(gateway.Spec.Listeners))
 	for i, listener := range gateway.Spec.Listeners {
 		listeners[i] = &adminv1.Listener{

@@ -7,33 +7,20 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	credentialservice "github.com/lgc202/ingate/internal/adminapi/service/credential"
+	"github.com/lgc202/ingate/internal/adminapi/service"
+	"github.com/lgc202/ingate/internal/adminapi/types"
 )
 
-const defaultCredentialPageSize = 50
-
-// CredentialHandler 适配凭据元数据与密钥写入的 HTTP/gRPC 协议。
-type CredentialHandler struct {
+type credentialHandler struct {
 	adminv1.UnimplementedCredentialServiceServer
-	service *credentialservice.Service
+	service *service.Credential
 }
 
-var (
-	_ adminv1.CredentialServiceServer     = (*CredentialHandler)(nil)
-	_ adminv1.CredentialServiceHTTPServer = (*CredentialHandler)(nil)
-)
-
-// NewCredential 创建凭据协议入口。
-func NewCredential(service *credentialservice.Service) *CredentialHandler {
-	return &CredentialHandler{service: service}
-}
-
-// CreateCredential 创建凭据并返回服务端保存的元数据。
-func (h *CredentialHandler) CreateCredential(
+func (h *credentialHandler) CreateCredential(
 	ctx context.Context,
 	req *adminv1.CreateCredentialRequest,
 ) (*adminv1.CreateCredentialReply, error) {
-	created, err := h.service.Create(ctx, credentialservice.CreateParams{
+	created, err := h.service.Create(ctx, service.CredentialCreateParams{
 		Namespace:   req.GetNamespace(),
 		DisplayName: req.GetDisplayName(),
 		APIKey:      req.GetApiKey(),
@@ -46,8 +33,7 @@ func (h *CredentialHandler) CreateCredential(
 	return &adminv1.CreateCredentialReply{Credential: credentialToProto(created)}, nil
 }
 
-// GetCredential 读取凭据元数据。
-func (h *CredentialHandler) GetCredential(
+func (h *credentialHandler) GetCredential(
 	ctx context.Context,
 	req *adminv1.GetCredentialRequest,
 ) (*adminv1.GetCredentialReply, error) {
@@ -59,23 +45,16 @@ func (h *CredentialHandler) GetCredential(
 	return &adminv1.GetCredentialReply{Credential: credentialToProto(credential)}, nil
 }
 
-// ListCredentials 在协议边界补齐原生分页默认值。
-func (h *CredentialHandler) ListCredentials(
+func (h *credentialHandler) ListCredentials(
 	ctx context.Context,
 	req *adminv1.ListCredentialsRequest,
 ) (*adminv1.ListCredentialsReply, error) {
-	params := credentialservice.ListParams{
+	page, err := h.service.List(ctx, types.CredentialListParams{
 		Type:      credentialTypeFromProto(req.GetType()),
 		Namespace: req.GetNamespace(),
 		PageSize:  req.GetPageSize(),
 		PageToken: req.GetPageToken(),
-	}
-
-	if params.PageSize == 0 {
-		params.PageSize = defaultCredentialPageSize
-	}
-
-	page, err := h.service.List(ctx, params)
+	})
 	if err != nil {
 		return nil, errno.Credential.From(err)
 	}
@@ -88,12 +67,11 @@ func (h *CredentialHandler) ListCredentials(
 	return &adminv1.ListCredentialsReply{Credentials: credentials, NextPageToken: page.NextPageToken}, nil
 }
 
-// UpdateCredential 修改展示名称并可选替换密钥。
-func (h *CredentialHandler) UpdateCredential(
+func (h *credentialHandler) UpdateCredential(
 	ctx context.Context,
 	req *adminv1.UpdateCredentialRequest,
 ) (*adminv1.UpdateCredentialReply, error) {
-	updated, err := h.service.Update(ctx, credentialservice.UpdateParams{
+	updated, err := h.service.Update(ctx, service.CredentialUpdateParams{
 		Namespace:   req.GetNamespace(),
 		Name:        req.GetName(),
 		Version:     req.GetVersion(),
@@ -108,8 +86,7 @@ func (h *CredentialHandler) UpdateCredential(
 	return &adminv1.UpdateCredentialReply{Credential: credentialToProto(updated)}, nil
 }
 
-// DeleteCredential 删除指定凭据。
-func (h *CredentialHandler) DeleteCredential(
+func (h *credentialHandler) DeleteCredential(
 	ctx context.Context,
 	req *adminv1.DeleteCredentialRequest,
 ) (*adminv1.DeleteCredentialReply, error) {
@@ -122,15 +99,15 @@ func (h *CredentialHandler) DeleteCredential(
 
 func credentialTypeFromProto(kind adminv1.CredentialType) string {
 	if kind == adminv1.CredentialType_CREDENTIAL_TYPE_TLS_CERTIFICATE {
-		return credentialservice.TypeTLS
+		return types.CredentialTypeTLS
 	}
 
-	return credentialservice.TypeAPIKey
+	return types.CredentialTypeAPIKey
 }
 
-func credentialToProto(credential credentialservice.Info) *adminv1.Credential {
+func credentialToProto(credential types.Credential) *adminv1.Credential {
 	kind := adminv1.CredentialType_CREDENTIAL_TYPE_API_KEY
-	if credential.Type == credentialservice.TypeTLS {
+	if credential.Type == types.CredentialTypeTLS {
 		kind = adminv1.CredentialType_CREDENTIAL_TYPE_TLS_CERTIFICATE
 	}
 
@@ -144,10 +121,10 @@ func credentialToProto(credential credentialservice.Info) *adminv1.Credential {
 	}
 }
 
-func tlsCertificateFromProto(certificate *adminv1.TLSCertificate) *credentialservice.TLSCertificate {
+func tlsCertificateFromProto(certificate *adminv1.TLSCertificate) *service.TLSCertificate {
 	if certificate == nil {
 		return nil
 	}
 
-	return &credentialservice.TLSCertificate{Certificate: certificate.GetCertificate(), PrivateKey: certificate.GetPrivateKey()}
+	return &service.TLSCertificate{Certificate: certificate.GetCertificate(), PrivateKey: certificate.GetPrivateKey()}
 }

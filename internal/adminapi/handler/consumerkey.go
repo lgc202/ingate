@@ -10,29 +10,16 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	consumerkeyservice "github.com/lgc202/ingate/internal/adminapi/service/consumerkey"
+	"github.com/lgc202/ingate/internal/adminapi/service"
+	"github.com/lgc202/ingate/internal/adminapi/types"
 )
 
-const defaultConsumerKeyPageSize = 50
-
-// ConsumerKeyHandler 适配下游调用密钥的 HTTP/gRPC 管理协议。
-type ConsumerKeyHandler struct {
+type consumerKeyHandler struct {
 	adminv1.UnimplementedConsumerKeyServiceServer
-	service *consumerkeyservice.Service
+	service *service.ConsumerKey
 }
 
-var (
-	_ adminv1.ConsumerKeyServiceServer     = (*ConsumerKeyHandler)(nil)
-	_ adminv1.ConsumerKeyServiceHTTPServer = (*ConsumerKeyHandler)(nil)
-)
-
-// NewConsumerKey 创建调用密钥协议入口。
-func NewConsumerKey(service *consumerkeyservice.Service) *ConsumerKeyHandler {
-	return &ConsumerKeyHandler{service: service}
-}
-
-// CreateConsumerKey 生成调用密钥，仅在本次响应中返回明文密钥。
-func (h *ConsumerKeyHandler) CreateConsumerKey(
+func (h *consumerKeyHandler) CreateConsumerKey(
 	ctx context.Context,
 	req *adminv1.CreateConsumerKeyRequest,
 ) (*adminv1.CreateConsumerKeyReply, error) {
@@ -41,7 +28,7 @@ func (h *ConsumerKeyHandler) CreateConsumerKey(
 		return nil, err
 	}
 
-	created, err := h.service.Create(ctx, consumerkeyservice.CreateParams{
+	created, err := h.service.Create(ctx, service.ConsumerKeyCreateParams{
 		Namespace:    req.GetNamespace(),
 		DisplayName:  req.GetDisplayName(),
 		Disabled:     req.GetDisabled(),
@@ -62,8 +49,7 @@ func (h *ConsumerKeyHandler) CreateConsumerKey(
 	}, nil
 }
 
-// GetConsumerKey 读取调用密钥元数据。
-func (h *ConsumerKeyHandler) GetConsumerKey(
+func (h *consumerKeyHandler) GetConsumerKey(
 	ctx context.Context,
 	req *adminv1.GetConsumerKeyRequest,
 ) (*adminv1.GetConsumerKeyReply, error) {
@@ -75,22 +61,16 @@ func (h *ConsumerKeyHandler) GetConsumerKey(
 	return &adminv1.GetConsumerKeyReply{ConsumerKey: consumerKeyToProto(key)}, nil
 }
 
-// ListConsumerKeys 在协议边界补齐原生游标分页默认值。
-func (h *ConsumerKeyHandler) ListConsumerKeys(
+func (h *consumerKeyHandler) ListConsumerKeys(
 	ctx context.Context,
 	req *adminv1.ListConsumerKeysRequest,
 ) (*adminv1.ListConsumerKeysReply, error) {
-	params := consumerkeyservice.ListParams{
+	page, err := h.service.List(ctx, types.ConsumerKeyListParams{
 		Namespace:    req.GetNamespace(),
 		PageSize:     req.GetPageSize(),
 		PageToken:    req.GetPageToken(),
 		ConsumerName: req.GetConsumerName(),
-	}
-	if params.PageSize == 0 {
-		params.PageSize = defaultConsumerKeyPageSize
-	}
-
-	page, err := h.service.List(ctx, params)
+	})
 	if err != nil {
 		return nil, toConsumerKeyError(err)
 	}
@@ -100,14 +80,10 @@ func (h *ConsumerKeyHandler) ListConsumerKeys(
 		keys[i] = consumerKeyToProto(key)
 	}
 
-	return &adminv1.ListConsumerKeysReply{
-		ConsumerKeys:  keys,
-		NextPageToken: page.NextPageToken,
-	}, nil
+	return &adminv1.ListConsumerKeysReply{ConsumerKeys: keys, NextPageToken: page.NextPageToken}, nil
 }
 
-// UpdateConsumerKey 完整替换可编辑字段。
-func (h *ConsumerKeyHandler) UpdateConsumerKey(
+func (h *consumerKeyHandler) UpdateConsumerKey(
 	ctx context.Context,
 	req *adminv1.UpdateConsumerKeyRequest,
 ) (*adminv1.UpdateConsumerKeyReply, error) {
@@ -116,7 +92,7 @@ func (h *ConsumerKeyHandler) UpdateConsumerKey(
 		return nil, err
 	}
 
-	updated, err := h.service.Update(ctx, consumerkeyservice.UpdateParams{
+	updated, err := h.service.Update(ctx, service.ConsumerKeyUpdateParams{
 		Namespace:   req.GetNamespace(),
 		Name:        req.GetName(),
 		Version:     req.GetVersion(),
@@ -131,8 +107,7 @@ func (h *ConsumerKeyHandler) UpdateConsumerKey(
 	return &adminv1.UpdateConsumerKeyReply{ConsumerKey: consumerKeyToProto(updated)}, nil
 }
 
-// DeleteConsumerKey 删除指定调用密钥。
-func (h *ConsumerKeyHandler) DeleteConsumerKey(
+func (h *consumerKeyHandler) DeleteConsumerKey(
 	ctx context.Context,
 	req *adminv1.DeleteConsumerKeyRequest,
 ) (*adminv1.DeleteConsumerKeyReply, error) {
@@ -149,7 +124,7 @@ func timestampToTimePtr(ts *timestamppb.Timestamp) (*time.Time, error) {
 	}
 
 	if err := ts.CheckValid(); err != nil {
-		return nil, errno.ErrInvalidArgument.WithCause(err)
+		return nil, errno.InvalidArgument.WithCause(err)
 	}
 
 	value := ts.AsTime().UTC()
@@ -157,7 +132,7 @@ func timestampToTimePtr(ts *timestamppb.Timestamp) (*time.Time, error) {
 	return &value, nil
 }
 
-func consumerKeyToProto(key consumerkeyservice.Info) *adminv1.ConsumerKey {
+func consumerKeyToProto(key types.ConsumerKey) *adminv1.ConsumerKey {
 	result := &adminv1.ConsumerKey{
 		Namespace:    key.Namespace,
 		Name:         key.Name,
@@ -176,7 +151,7 @@ func consumerKeyToProto(key consumerkeyservice.Info) *adminv1.ConsumerKey {
 }
 
 func toConsumerKeyError(err error) error {
-	if errors.Is(err, consumerkeyservice.ErrConsumerNotFound) {
+	if errors.Is(err, service.ErrConsumerNotFound) {
 		return errno.Consumer.NotFound.WithCause(err)
 	}
 

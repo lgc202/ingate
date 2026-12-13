@@ -7,9 +7,11 @@ import (
 	"time"
 
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
-	adminv1 "github.com/lgc202/ingate/api/admin/v1"
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"google.golang.org/protobuf/proto"
+
+	adminv1 "github.com/lgc202/ingate/api/admin/v1"
+
+	"github.com/lgc202/ingate/internal/adminapi/errno"
 )
 
 const (
@@ -37,7 +39,7 @@ func browserSession(next http.Handler) http.Handler {
 		if len(cookies) > 1 || r.Header.Get("Authorization") != "" ||
 			protection.Check(r) != nil ||
 			(unsafe && (r.Header.Get(browserHeader) != "1" || !sameBrowserOrigin(r))) {
-			encodeHTTPError(w, r, errno.ErrBrowserRequestForbidden)
+			encodeHTTPError(w, r, errno.BrowserRequestForbidden)
 
 			return
 		}

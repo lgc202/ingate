@@ -5,32 +5,20 @@ import (
 	"errors"
 
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	"github.com/lgc202/ingate/internal/adminapi/middleware"
-	accountservice "github.com/lgc202/ingate/internal/adminapi/service/account"
-	"google.golang.org/protobuf/types/known/timestamppb"
+	"github.com/lgc202/ingate/internal/adminapi/service"
+	"github.com/lgc202/ingate/internal/adminapi/types"
 )
 
-var (
-	_ adminv1.AccountServiceServer     = (*AccountHandler)(nil)
-	_ adminv1.AccountServiceHTTPServer = (*AccountHandler)(nil)
-)
-
-// AccountHandler 实现管理员账户的 HTTP 和 gRPC 接口。
-type AccountHandler struct {
+type accountHandler struct {
 	adminv1.UnimplementedAccountServiceServer
-
-	service *accountservice.Service
+	service *service.Account
 }
 
-// NewAccount 创建管理员账户协议入口，复用注入的业务服务。
-func NewAccount(service *accountservice.Service) *AccountHandler {
-	return &AccountHandler{service: service}
-}
-
-// Login 校验密码并创建登录态。
-func (h *AccountHandler) Login(ctx context.Context, req *adminv1.LoginRequest) (*adminv1.LoginReply, error) {
+func (h *accountHandler) Login(ctx context.Context, req *adminv1.LoginRequest) (*adminv1.LoginReply, error) {
 	result, err := h.service.Login(ctx, req.GetUsername(), req.GetPassword())
 	if err != nil {
 		return nil, toAccountError(err)
@@ -47,11 +35,10 @@ func (h *AccountHandler) Login(ctx context.Context, req *adminv1.LoginRequest) (
 	}, nil
 }
 
-// Logout 撤销当前登录态。
-func (h *AccountHandler) Logout(ctx context.Context, _ *adminv1.LogoutRequest) (*adminv1.LogoutReply, error) {
-	session, ok := middleware.SessionFromContext(ctx)
+func (h *accountHandler) Logout(ctx context.Context, _ *adminv1.LogoutRequest) (*adminv1.LogoutReply, error) {
+	session, ok := service.SessionFromContext(ctx)
 	if !ok {
-		return nil, toAccountError(accountservice.ErrSessionRequired)
+		return nil, toAccountError(service.ErrSessionRequired)
 	}
 
 	if err := h.service.Logout(ctx, session.ID); err != nil {
@@ -61,14 +48,13 @@ func (h *AccountHandler) Logout(ctx context.Context, _ *adminv1.LogoutRequest) (
 	return &adminv1.LogoutReply{}, nil
 }
 
-// GetCurrentAccount 读取当前账户。
-func (h *AccountHandler) GetCurrentAccount(
+func (h *accountHandler) GetCurrentAccount(
 	ctx context.Context,
 	_ *adminv1.GetCurrentAccountRequest,
 ) (*adminv1.GetCurrentAccountReply, error) {
-	session, ok := middleware.SessionFromContext(ctx)
+	session, ok := service.SessionFromContext(ctx)
 	if !ok {
-		return nil, toAccountError(accountservice.ErrSessionRequired)
+		return nil, toAccountError(service.ErrSessionRequired)
 	}
 
 	account, err := h.service.Get(ctx, session.AccountID)
@@ -79,25 +65,19 @@ func (h *AccountHandler) GetCurrentAccount(
 	return &adminv1.GetCurrentAccountReply{Account: accountToProto(account)}, nil
 }
 
-// ChangePassword 校验当前密码并使账户全部旧登录态失效。
-func (h *AccountHandler) ChangePassword(
+func (h *accountHandler) ChangePassword(
 	ctx context.Context,
 	req *adminv1.ChangePasswordRequest,
 ) (*adminv1.ChangePasswordReply, error) {
-	session, ok := middleware.SessionFromContext(ctx)
+	session, ok := service.SessionFromContext(ctx)
 	if !ok {
-		return nil, toAccountError(accountservice.ErrSessionRequired)
+		return nil, toAccountError(service.ErrSessionRequired)
 	}
 
-	err := h.service.ChangePassword(
-		ctx,
-		session.AccountID,
-		req.GetCurrentPassword(),
-		req.GetNewPassword(),
-	)
+	err := h.service.ChangePassword(ctx, session.AccountID, req.GetCurrentPassword(), req.GetNewPassword())
 	if err != nil {
-		if errors.Is(err, accountservice.ErrInvalidCredentials) {
-			return nil, errno.ErrCurrentPasswordInvalid.WithCause(err)
+		if errors.Is(err, service.ErrInvalidCredentials) {
+			return nil, errno.CurrentPasswordInvalid.WithCause(err)
 		}
 
 		return nil, toAccountError(err)
@@ -106,22 +86,22 @@ func (h *AccountHandler) ChangePassword(
 	return &adminv1.ChangePasswordReply{}, nil
 }
 
-func accountToProto(account accountservice.Account) *adminv1.Account {
+func accountToProto(account types.Account) *adminv1.Account {
 	return &adminv1.Account{Id: account.ID, Username: account.Username}
 }
 
 func toAccountError(err error) error {
 	switch {
-	case errors.Is(err, accountservice.ErrInvalidCredentials):
-		return errno.ErrAuthInvalidCredentials.WithCause(err)
-	case errors.Is(err, accountservice.ErrPasswordUnchanged):
-		return errno.ErrPasswordUnchanged.WithCause(err)
+	case errors.Is(err, service.ErrInvalidCredentials):
+		return errno.AuthInvalidCredentials.WithCause(err)
+	case errors.Is(err, service.ErrPasswordUnchanged):
+		return errno.PasswordUnchanged.WithCause(err)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return errno.Fallback(err)
-	case errors.Is(err, accountservice.ErrSessionRequired):
-		return errno.ErrAuthSessionRequired.WithCause(err)
-	case errors.Is(err, accountservice.ErrUnavailable):
-		return errno.ErrAuthUnavailable.WithCause(err)
+	case errors.Is(err, service.ErrSessionRequired):
+		return errno.AuthSessionRequired.WithCause(err)
+	case errors.Is(err, service.ErrAuthUnavailable):
+		return errno.AuthUnavailable.WithCause(err)
 	default:
 		return errno.Fallback(err)
 	}

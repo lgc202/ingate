@@ -1,28 +1,48 @@
-// Package errno 定义 Admin API 的公开协议错误，不承载业务或存储错误。
+// Package errno 统一维护 Admin API 的通用哨兵错误、对外业务错误码与错误映射。
 package errno
 
 import (
 	"context"
 	"errors"
+	"net/http"
 
 	kratoserrors "github.com/go-kratos/kratos/v3/errors"
-
-	"github.com/lgc202/ingate/internal/adminapi/service/resource"
 )
 
+// 通用存储与领域哨兵错误，由 store/service 返回，在接口边界统一映射为外部错误码。
 var (
-	// ErrInvalidArgument 表示请求结构不符合接口契约。
-	ErrInvalidArgument = kratoserrors.BadRequest("INVALID_ARGUMENT", "请求参数不合法")
-	// ErrRequestCanceled 表示请求已经取消。
-	ErrRequestCanceled = kratoserrors.ClientClosed("REQUEST_CANCELED", "请求已取消")
-	// ErrDeadlineExceeded 表示请求处理超过截止时间；保留已有公开 reason。
-	ErrDeadlineExceeded = kratoserrors.GatewayTimeout("DEADLINE_EXCEEDED", "请求处理超时")
-	// ErrInternal 隐藏未知内部错误的实现细节。
-	ErrInternal = kratoserrors.InternalServer("INTERNAL_SERVER_ERROR", "服务器内部错误")
+	ErrInvalid       = errors.New("invalid argument")
+	ErrAlreadyExists = errors.New("already exists")
+	ErrNotFound      = errors.New("not found")
+	ErrConflict      = errors.New("conflict")
+	ErrUnavailable   = errors.New("unavailable")
+)
+
+// 对外公开的通用与专题业务错误码。
+var (
+	InvalidArgument  = kratoserrors.BadRequest("INVALID_ARGUMENT", "请求参数不合法")
+	RequestCanceled  = kratoserrors.ClientClosed("REQUEST_CANCELED", "请求已取消")
+	DeadlineExceeded = kratoserrors.GatewayTimeout("DEADLINE_EXCEEDED", "请求处理超时")
+	Internal         = kratoserrors.InternalServer("INTERNAL_SERVER_ERROR", "服务器内部错误")
+
+	AIBackendDiscoveryUnavailable = kratoserrors.BadRequest("AI_BACKEND_DISCOVERY_UNAVAILABLE", "模型服务未绑定可用的网络后端或节点，无法拉取上游模型列表")
+	AIBackendDiscoveryAuthFailed  = kratoserrors.New(http.StatusBadGateway, "AI_BACKEND_DISCOVERY_AUTH_FAILED", "上游鉴权失败，请检查模型服务绑定的上游 API Key")
+	AIBackendDiscoveryFailed      = kratoserrors.New(http.StatusBadGateway, "AI_BACKEND_DISCOVERY_FAILED", "拉取上游模型列表失败，请确认上游服务支持 OpenAI /models 接口且网络可达")
+
+	MCPBackendDiscoveryUnavailable           = kratoserrors.BadRequest("MCP_BACKEND_DISCOVERY_UNAVAILABLE", "MCP 服务缺少可用的网络后端，无法加载工具目录")
+	MCPBackendDiscoveryCredentialUnavailable = kratoserrors.BadRequest("MCP_BACKEND_DISCOVERY_UNAVAILABLE", "MCP 服务绑定的上游凭据不可用，无法加载工具目录")
+	MCPBackendDiscoveryFailed                = kratoserrors.New(http.StatusBadGateway, "MCP_BACKEND_DISCOVERY_FAILED", "无法加载工具目录，请检查目标服务和上游 MCP 路径")
+
+	AccessLogUnavailable    = kratoserrors.ServiceUnavailable("ACCESS_LOG_UNAVAILABLE", "访问日志查询未配置")
+	BrowserRequestForbidden = kratoserrors.Forbidden("AUTH_BROWSER_ORIGIN", "浏览器请求来源不被允许")
+	AuthInvalidCredentials  = kratoserrors.Unauthorized("AUTH_INVALID_CREDENTIALS", "用户名或密码错误")
+	AuthSessionRequired     = kratoserrors.Unauthorized("AUTH_SESSION_REQUIRED", "请先登录")
+	AuthUnavailable         = kratoserrors.ServiceUnavailable("AUTH_UNAVAILABLE", "认证服务暂时不可用")
+	CurrentPasswordInvalid  = kratoserrors.BadRequest("CURRENT_PASSWORD_INVALID", "当前密码错误")
+	PasswordUnchanged       = kratoserrors.BadRequest("PASSWORD_UNCHANGED", "新密码不能与当前密码相同")
 )
 
 // Fallback 只公开取消、超时或固定的内部错误，不透传下游错误的消息和 metadata。
-// WithCause 保留进程内原因；包级定义只读，不能修改其字段或 Metadata。
 func Fallback(err error) error {
 	if err == nil {
 		return nil
@@ -30,34 +50,10 @@ func Fallback(err error) error {
 
 	switch {
 	case errors.Is(err, context.Canceled):
-		return ErrRequestCanceled.WithCause(err)
+		return RequestCanceled.WithCause(err)
 	case errors.Is(err, context.DeadlineExceeded):
-		return ErrDeadlineExceeded.WithCause(err)
+		return DeadlineExceeded.WithCause(err)
 	default:
-		return ErrInternal.WithCause(err)
-	}
-}
-
-// ResourceErrors maps shared resource service errors to their public contract.
-type ResourceErrors struct {
-	InvalidArgument *kratoserrors.Error
-	AlreadyExists   *kratoserrors.Error
-	NotFound        *kratoserrors.Error
-	Conflict        *kratoserrors.Error
-}
-
-// From returns the public error matching a shared resource service error.
-func (e ResourceErrors) From(err error) error {
-	switch {
-	case e.InvalidArgument != nil && errors.Is(err, resource.ErrInvalidArgument):
-		return e.InvalidArgument.WithCause(err)
-	case e.AlreadyExists != nil && errors.Is(err, resource.ErrAlreadyExists):
-		return e.AlreadyExists.WithCause(err)
-	case e.NotFound != nil && errors.Is(err, resource.ErrNotFound):
-		return e.NotFound.WithCause(err)
-	case e.Conflict != nil && errors.Is(err, resource.ErrConflict):
-		return e.Conflict.WithCause(err)
-	default:
-		return Fallback(err)
+		return Internal.WithCause(err)
 	}
 }

@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"cmp"
 	"context"
 	"errors"
 
@@ -9,30 +8,16 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	accesslogservice "github.com/lgc202/ingate/internal/adminapi/service/accesslog"
+	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 )
 
-const defaultAccessLogPageSize = 20
-
-// AccessLogHandler 适配访问记录的管理 HTTP 和 gRPC 接口。
-type AccessLogHandler struct {
+type accessLogHandler struct {
 	adminv1.UnimplementedAccessLogServiceServer
-	service *accesslogservice.Service
+	service *service.AccessLog
 }
 
-var (
-	_ adminv1.AccessLogServiceServer     = (*AccessLogHandler)(nil)
-	_ adminv1.AccessLogServiceHTTPServer = (*AccessLogHandler)(nil)
-)
-
-// NewAccessLog 装配访问记录查询入口。
-func NewAccessLog(service *accesslogservice.Service) *AccessLogHandler {
-	return &AccessLogHandler{service: service}
-}
-
-// ListAccessLogs 返回指定命名空间的一页公网访问记录。
-func (h *AccessLogHandler) ListAccessLogs(
+func (h *accessLogHandler) ListAccessLogs(
 	ctx context.Context,
 	request *adminv1.ListAccessLogsRequest,
 ) (*adminv1.ListAccessLogsReply, error) {
@@ -42,27 +27,27 @@ func (h *AccessLogHandler) ListAccessLogs(
 		RequestedModel: request.GetRequestedModel(), UpstreamModel: request.GetUpstreamModel(),
 		ModelOnly: request.GetModelOnly(),
 		MCPOnly:   request.GetMcpOnly(), MCPMethod: request.GetMcpMethod(), MCPName: request.GetMcpName(),
-		Limit: int(cmp.Or(request.GetPageSize(), defaultAccessLogPageSize)),
+		Limit: int(request.GetPageSize()),
 	}
 	if start := request.GetStartTime(); start != nil {
 		if err := start.CheckValid(); err != nil {
-			return nil, errno.ErrInvalidArgument.WithCause(err)
+			return nil, errno.InvalidArgument.WithCause(err)
 		}
 
 		query.StartTime = start.AsTime()
-		if !accesslog.ValidQueryTime(query.StartTime) {
-			return nil, errno.ErrInvalidArgument
+		if query.StartTime.IsZero() {
+			return nil, errno.InvalidArgument
 		}
 	}
 
 	if end := request.GetEndTime(); end != nil {
 		if err := end.CheckValid(); err != nil {
-			return nil, errno.ErrInvalidArgument.WithCause(err)
+			return nil, errno.InvalidArgument.WithCause(err)
 		}
 
 		query.EndTime = end.AsTime()
-		if !accesslog.ValidQueryTime(query.EndTime) {
-			return nil, errno.ErrInvalidArgument
+		if query.EndTime.IsZero() {
+			return nil, errno.InvalidArgument
 		}
 	}
 
@@ -79,17 +64,16 @@ func (h *AccessLogHandler) ListAccessLogs(
 	return reply, nil
 }
 
-// GetAccessLogStats 返回指定命名空间的趋势和区间汇总。
-func (h *AccessLogHandler) GetAccessLogStats(
+func (h *accessLogHandler) GetAccessLogStats(
 	ctx context.Context,
 	request *adminv1.GetAccessLogStatsRequest,
 ) (*adminv1.GetAccessLogStatsReply, error) {
 	if err := request.GetStartTime().CheckValid(); err != nil {
-		return nil, errno.ErrInvalidArgument.WithCause(err)
+		return nil, errno.InvalidArgument.WithCause(err)
 	}
 
 	if err := request.GetEndTime().CheckValid(); err != nil {
-		return nil, errno.ErrInvalidArgument.WithCause(err)
+		return nil, errno.InvalidArgument.WithCause(err)
 	}
 
 	buckets, totals, err := h.service.Stats(ctx, accesslog.StatsQuery{
@@ -111,17 +95,16 @@ func (h *AccessLogHandler) GetAccessLogStats(
 	return reply, nil
 }
 
-// ListModelUsage 返回指定命名空间的模型用量分组。
-func (h *AccessLogHandler) ListModelUsage(
+func (h *accessLogHandler) ListModelUsage(
 	ctx context.Context,
 	request *adminv1.ListModelUsageRequest,
 ) (*adminv1.ListModelUsageReply, error) {
 	if err := request.GetStartTime().CheckValid(); err != nil {
-		return nil, errno.ErrInvalidArgument.WithCause(err)
+		return nil, errno.InvalidArgument.WithCause(err)
 	}
 
 	if err := request.GetEndTime().CheckValid(); err != nil {
-		return nil, errno.ErrInvalidArgument.WithCause(err)
+		return nil, errno.InvalidArgument.WithCause(err)
 	}
 
 	groups, err := h.service.ModelUsage(ctx, accesslog.ModelUsageQuery{
@@ -142,17 +125,16 @@ func (h *AccessLogHandler) ListModelUsage(
 	return reply, nil
 }
 
-// GetMCPUsageStats 返回指定命名空间的 MCP 调用趋势和区间汇总。
-func (h *AccessLogHandler) GetMCPUsageStats(
+func (h *accessLogHandler) GetMCPUsageStats(
 	ctx context.Context,
 	request *adminv1.GetMCPUsageStatsRequest,
 ) (*adminv1.GetMCPUsageStatsReply, error) {
 	if err := request.GetStartTime().CheckValid(); err != nil {
-		return nil, errno.ErrInvalidArgument.WithCause(err)
+		return nil, errno.InvalidArgument.WithCause(err)
 	}
 
 	if err := request.GetEndTime().CheckValid(); err != nil {
-		return nil, errno.ErrInvalidArgument.WithCause(err)
+		return nil, errno.InvalidArgument.WithCause(err)
 	}
 
 	buckets, totals, err := h.service.MCPUsageStats(ctx, accesslog.StatsQuery{
@@ -174,17 +156,16 @@ func (h *AccessLogHandler) GetMCPUsageStats(
 	return reply, nil
 }
 
-// ListMCPUsage 返回指定命名空间的 MCP 调用分布。
-func (h *AccessLogHandler) ListMCPUsage(
+func (h *accessLogHandler) ListMCPUsage(
 	ctx context.Context,
 	request *adminv1.ListMCPUsageRequest,
 ) (*adminv1.ListMCPUsageReply, error) {
 	if err := request.GetStartTime().CheckValid(); err != nil {
-		return nil, errno.ErrInvalidArgument.WithCause(err)
+		return nil, errno.InvalidArgument.WithCause(err)
 	}
 
 	if err := request.GetEndTime().CheckValid(); err != nil {
-		return nil, errno.ErrInvalidArgument.WithCause(err)
+		return nil, errno.InvalidArgument.WithCause(err)
 	}
 
 	groups, err := h.service.MCPUsage(ctx, accesslog.MCPUsageQuery{
@@ -213,22 +194,20 @@ func accessLogToProto(record accesslog.Record) *adminv1.AccessLog {
 		RouteName: entry.RouteName, UpstreamCluster: entry.UpstreamCluster,
 		StatusCode: entry.StatusCode, ResponseDetail: entry.ResponseDetail, RateLimitRule: entry.RateLimitRule,
 	}
-	model := record.Model
-	if model != nil {
+	if modelDetail := record.Model; modelDetail != nil {
 		log.Model = &adminv1.ModelAccessDetail{
-			RouteName: model.RouteName, ConsumerName: model.ConsumerName, BackendName: model.BackendName,
-			RequestedModel: model.RequestedModel, UpstreamModel: model.UpstreamModel,
-			InputTokens: model.InputTokens, OutputTokens: model.OutputTokens,
-			Interrupted: model.Interrupted, Reason: model.Reason,
+			RouteName: modelDetail.RouteName, ConsumerName: modelDetail.ConsumerName, BackendName: modelDetail.BackendName,
+			RequestedModel: modelDetail.RequestedModel, UpstreamModel: modelDetail.UpstreamModel,
+			InputTokens: modelDetail.InputTokens, OutputTokens: modelDetail.OutputTokens,
+			Interrupted: modelDetail.Interrupted, Reason: modelDetail.Reason,
 		}
 	}
 
-	mcp := record.MCP
-	if mcp != nil {
+	if mcpDetail := record.MCP; mcpDetail != nil {
 		log.Mcp = &adminv1.MCPAccessDetail{
-			RouteName: mcp.RouteName, ConsumerName: mcp.ConsumerName, BackendName: mcp.BackendName,
-			McpMethod: mcp.MCPMethod, McpName: mcp.MCPName,
-			Interrupted: mcp.Interrupted, Reason: mcp.Reason,
+			RouteName: mcpDetail.RouteName, ConsumerName: mcpDetail.ConsumerName, BackendName: mcpDetail.BackendName,
+			McpMethod: mcpDetail.MCPMethod, McpName: mcpDetail.MCPName,
+			Interrupted: mcpDetail.Interrupted, Reason: mcpDetail.Reason,
 		}
 	}
 
@@ -270,10 +249,10 @@ func mcpUsageStatsToProto(stats accesslog.MCPUsageStats) *adminv1.MCPUsageStats 
 
 func toAccessLogError(err error) error {
 	switch {
-	case errors.Is(err, accesslogservice.ErrInvalidQuery):
-		return errno.ErrInvalidArgument.WithCause(err)
-	case errors.Is(err, accesslogservice.ErrUnavailable):
-		return errno.ErrAccessLogUnavailable.WithCause(err)
+	case errors.Is(err, service.ErrInvalidAccessLogQuery):
+		return errno.InvalidArgument.WithCause(err)
+	case errors.Is(err, errno.ErrUnavailable):
+		return errno.AccessLogUnavailable.WithCause(err)
 	default:
 		return errno.Fallback(err)
 	}

@@ -82,7 +82,7 @@ func readRequestBody(r *http.Request) ([]byte, error) {
 	if err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			return nil, kratoserrors.New(http.StatusRequestEntityTooLarge,
-				errno.ErrInvalidArgument.Reason, errno.ErrInvalidArgument.Message).WithCause(err)
+				errno.InvalidArgument.Reason, errno.InvalidArgument.Message).WithCause(err)
 		}
 
 		return nil, kratoserrors.BadRequest("CODEC", "read request body failed").WithCause(err)
@@ -126,7 +126,7 @@ func encodeHTTPError(w http.ResponseWriter, r *http.Request, err error) {
 
 	// 生成的 HTTP 入口先解码再执行中间件，解码错误需在此处统一成公开错误。
 	if public.Code == http.StatusBadRequest && public.Reason == "CODEC" {
-		err = errno.ErrInvalidArgument.WithCause(err)
+		err = errno.InvalidArgument.WithCause(err)
 	}
 
 	kratoshttp.DefaultErrorEncoder(w, r, err)

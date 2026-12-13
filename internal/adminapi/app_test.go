@@ -11,7 +11,8 @@ import (
 
 	mysqldriver "github.com/go-sql-driver/mysql"
 
-	apiserverstore "github.com/lgc202/ingate/internal/adminapi/repository/apiserver"
+	"github.com/lgc202/ingate/internal/adminapi/service"
+	"github.com/lgc202/ingate/internal/adminapi/store"
 	"github.com/lgc202/ingate/internal/pkg/version"
 )
 
@@ -23,14 +24,19 @@ func TestNewAppUsesVersionAndConfiguredLogger(t *testing.T) {
 		t.Fatalf("loadConfig(example) error = %v, want nil", err)
 	}
 
-	apiStore, err := apiserverstore.New(writeTestKubeconfig(t))
+	apiServer, err := store.NewAPIServer(writeTestKubeconfig(t))
 	if err != nil {
-		t.Fatalf("apiserverstore.New(test kubeconfig) error = %v, want nil", err)
+		t.Fatalf("store.NewAPIServer(test kubeconfig) error = %v, want nil", err)
 	}
 
 	var output bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&output, nil)).With("service", componentName)
-	app := newApp(t.Context(), config, apiStore, nil, nil, nil, logger)
+	services := service.NewSet(store.NewSet(store.SetDeps{
+		Gateway:  apiServer.Gateway(),
+		Core:     apiServer.Core(),
+		Metadata: apiServer.Metadata(),
+	}))
+	app := newApp(t.Context(), config, services, logger)
 	if got, want := app.Version(), version.Get().String(); got != want {
 		t.Errorf("newApp().Version() = %q, want %q", got, want)
 	}

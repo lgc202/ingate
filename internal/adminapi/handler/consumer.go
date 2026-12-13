@@ -7,28 +7,17 @@ import (
 
 	adminv1 "github.com/lgc202/ingate/api/admin/v1"
 	"github.com/lgc202/ingate/internal/adminapi/errno"
-	resourcecrud "github.com/lgc202/ingate/internal/adminapi/service/resource"
+	"github.com/lgc202/ingate/internal/adminapi/service"
+	"github.com/lgc202/ingate/internal/adminapi/types"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-// ConsumerHandler 适配下游调用方的 HTTP/gRPC 管理协议。
-type ConsumerHandler struct {
+type consumerHandler struct {
 	adminv1.UnimplementedConsumerServiceServer
-	service *resourcecrud.CRUD[gatewayv1alpha1.ConsumerSpec, resourcecrud.ConsumerListParams]
+	service *service.CRUD[gatewayv1alpha1.ConsumerSpec, types.CursorParams]
 }
 
-var (
-	_ adminv1.ConsumerServiceServer     = (*ConsumerHandler)(nil)
-	_ adminv1.ConsumerServiceHTTPServer = (*ConsumerHandler)(nil)
-)
-
-// NewConsumer 创建调用方协议入口。
-func NewConsumer(service *resourcecrud.CRUD[gatewayv1alpha1.ConsumerSpec, resourcecrud.ConsumerListParams]) *ConsumerHandler {
-	return &ConsumerHandler{service: service}
-}
-
-// CreateConsumer 创建调用方。
-func (h *ConsumerHandler) CreateConsumer(
+func (h *consumerHandler) CreateConsumer(
 	ctx context.Context,
 	req *adminv1.CreateConsumerRequest,
 ) (*adminv1.CreateConsumerReply, error) {
@@ -39,13 +28,10 @@ func (h *ConsumerHandler) CreateConsumer(
 		return nil, errno.Consumer.From(err)
 	}
 
-	return &adminv1.CreateConsumerReply{
-		Consumer: consumerToProto(created),
-	}, nil
+	return &adminv1.CreateConsumerReply{Consumer: consumerToProto(created)}, nil
 }
 
-// GetConsumer 读取调用方元数据。
-func (h *ConsumerHandler) GetConsumer(
+func (h *consumerHandler) GetConsumer(
 	ctx context.Context,
 	req *adminv1.GetConsumerRequest,
 ) (*adminv1.GetConsumerReply, error) {
@@ -57,17 +43,15 @@ func (h *ConsumerHandler) GetConsumer(
 	return &adminv1.GetConsumerReply{Consumer: consumerToProto(consumer)}, nil
 }
 
-// ListConsumers 在协议边界补齐原生游标分页默认值。
-func (h *ConsumerHandler) ListConsumers(
+func (h *consumerHandler) ListConsumers(
 	ctx context.Context,
 	req *adminv1.ListConsumersRequest,
 ) (*adminv1.ListConsumersReply, error) {
-	params := resourcecrud.ConsumerListParams{
+	page, err := h.service.List(ctx, types.CursorParams{
 		Namespace: req.GetNamespace(),
 		PageSize:  req.GetPageSize(),
 		PageToken: req.GetPageToken(),
-	}
-	page, err := h.service.List(ctx, params)
+	})
 	if err != nil {
 		return nil, errno.Consumer.From(err)
 	}
@@ -77,14 +61,10 @@ func (h *ConsumerHandler) ListConsumers(
 		consumers[i] = consumerToProto(consumer)
 	}
 
-	return &adminv1.ListConsumersReply{
-		Consumers:     consumers,
-		NextPageToken: page.NextPageToken,
-	}, nil
+	return &adminv1.ListConsumersReply{Consumers: consumers, NextPageToken: page.NextPageToken}, nil
 }
 
-// UpdateConsumer 更新调用方展示名称。
-func (h *ConsumerHandler) UpdateConsumer(
+func (h *consumerHandler) UpdateConsumer(
 	ctx context.Context,
 	req *adminv1.UpdateConsumerRequest,
 ) (*adminv1.UpdateConsumerReply, error) {
@@ -98,8 +78,7 @@ func (h *ConsumerHandler) UpdateConsumer(
 	return &adminv1.UpdateConsumerReply{Consumer: consumerToProto(updated)}, nil
 }
 
-// DeleteConsumer 删除指定调用方。
-func (h *ConsumerHandler) DeleteConsumer(
+func (h *consumerHandler) DeleteConsumer(
 	ctx context.Context,
 	req *adminv1.DeleteConsumerRequest,
 ) (*adminv1.DeleteConsumerReply, error) {
@@ -110,7 +89,7 @@ func (h *ConsumerHandler) DeleteConsumer(
 	return &adminv1.DeleteConsumerReply{}, nil
 }
 
-func consumerToProto(consumer resourcecrud.Resource[gatewayv1alpha1.ConsumerSpec]) *adminv1.Consumer {
+func consumerToProto(consumer types.Resource[gatewayv1alpha1.ConsumerSpec]) *adminv1.Consumer {
 	return &adminv1.Consumer{
 		Namespace:   consumer.Namespace,
 		Name:        consumer.Name,
