@@ -1,19 +1,21 @@
-// Package sinkworker 消费 Kafka 访问日志主题，按分区顺序完成校验、去重并批量写入 ClickHouse。
+// Package sinkworker 消费 Kafka 访问日志主题，按分区独立并发完成攒批、校验、去重并写入 ClickHouse。
 //
 // 启动与消费链路：
 //
 //	Run() [app.go]
-//	  ├─ loadConfig()       [config.go]  加载启动 YAML
-//	  ├─ pingDependencies() [app.go]     校验 Redis 与 ClickHouse 连通性
-//	  └─ consume()          [app.go]     建 Kafka 消费者组（失去分区所有权时自动重连）
-//	       └─ worker.run()  [worker.go]  拉取批次 -> 各分区并发处理：
-//	            decodePartition [decode.go] -> dedupStore [dedup.go] -> 写 ClickHouse -> 发死信 -> 提交位点
+//	  ├─ loadConfig()       [config.go]     加载启动 YAML
+//	  ├─ pingDependencies() [app.go]        校验 Redis 与 ClickHouse 连通性
+//	  └─ consume()          [app.go]        建 Kafka 消费者组（失去分区所有权时自动重连）
+//	       └─ consumerSession [worker.go]   按分区生命周期管理协程，拉取后非阻塞投递并按水位暂停/恢复单分区
+//	            └─ partitionWorker [partition.go] 双触发攒批 + 有界写并发信号量：
+//	                 decodePartition [decode.go] -> dedupStore [dedup.go] -> 写 ClickHouse -> 发死信 -> 提交位点
 package sinkworker
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
@@ -31,9 +33,11 @@ import (
 const (
 	consumerGroup         = "ingate-sink-worker"
 	clickHousePingTimeout = 5 * time.Second
+	fetchMaxWait          = 500 * time.Millisecond
+	maxConcurrentWrites   = 8
 )
 
-// Run 创建依赖并并发消费各分区，同一分区按位点顺序处理。
+// Run 创建依赖并按分区独立消费，同一分区按位点顺序处理。
 func Run(ctx context.Context, path string) (runErr error) {
 	config, err := loadConfig(path)
 	if err != nil {
@@ -90,6 +94,7 @@ func Run(ctx context.Context, path string) (runErr error) {
 		},
 		clickhouse: database,
 		logger:     logger,
+		writeSem:   make(chan struct{}, maxConcurrentWrites),
 	}
 
 	return consume(ctx, kafkaOpts, w)
@@ -102,8 +107,9 @@ func kafkaConsumerOptions(config *conf.Bootstrap) ([]kgo.Opt, error) {
 	}
 
 	return append(options,
-		kgo.MaxBufferedRecords(2*accesslog.MaxBatchSize),
-		kgo.MaxBufferedBytes(2*accesslog.MaxBatchSize*accesslog.MaxEventBytes),
+		kgo.MaxBufferedRecords(4*flushBatchSize),
+		kgo.MaxBufferedBytes(4*flushBatchSize*accesslog.MaxEventBytes),
+		kgo.FetchMaxWait(fetchMaxWait),
 		kgo.ConsumerGroup(consumerGroup),
 		kgo.ConsumeTopics(accesslog.Topic),
 		kgo.ConsumeStartOffset(kgo.NewOffset().AtStart()),
@@ -133,13 +139,24 @@ func pingDependencies(ctx context.Context, dedupClient redis.UniversalClient, re
 
 func consume(ctx context.Context, options []kgo.Opt, w *worker) error {
 	for ctx.Err() == nil {
-		client, err := kgo.NewClient(options...)
+		sessionCtx, cancelSession := context.WithCancel(ctx)
+		session := w.newSession(cancelSession)
+		clientOpts := append(slices.Clone(options),
+			kgo.OnPartitionsAssigned(session.onAssigned),
+			kgo.OnPartitionsRevoked(session.onRevoked),
+			kgo.OnPartitionsLost(session.onLost),
+		)
+
+		client, err := kgo.NewClient(clientOpts...)
 		if err != nil {
+			cancelSession()
 			return fmt.Errorf("create Kafka consumer: %w", err)
 		}
 
-		err = w.run(ctx, client)
+		err = session.run(sessionCtx, client)
 		client.CloseAllowingRebalance()
+		session.abortAll()
+		cancelSession()
 
 		if !groupOwnershipLost(err) {
 			return err

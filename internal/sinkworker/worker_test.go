@@ -1,6 +1,7 @@
 package sinkworker
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -174,37 +175,89 @@ func TestCollectProduceFailuresKeepsOnlyUnconfirmed(t *testing.T) {
 	}
 }
 
-func TestGroupByPartitionMergesRecordsAndSkipsEmpty(t *testing.T) {
-	r1 := &kgo.Record{Partition: 1, Offset: 1}
-	r2 := &kgo.Record{Partition: 1, Offset: 2}
-	r3 := &kgo.Record{Partition: 2, Offset: 5}
-	fetches := kgo.Fetches{
-		{Topics: []kgo.FetchTopic{{
-			Topic: accesslog.Topic,
-			Partitions: []kgo.FetchPartition{
-				{Partition: 0},
-				{Partition: 1, Records: []*kgo.Record{r1}},
-				{Partition: 2, Records: []*kgo.Record{r3}},
-			},
-		}}},
-		{Topics: []kgo.FetchTopic{{
-			Topic:      accesslog.Topic,
-			Partitions: []kgo.FetchPartition{{Partition: 1, Records: []*kgo.Record{r2}}},
-		}}},
+func TestPartitionQueueBatchingAndBackpressure(t *testing.T) {
+	const (
+		batchSize = 3
+		highWater = 5
+		lowWater  = 2
+	)
+
+	q := newPartitionQueue()
+	r := func(offset int64) *kgo.Record {
+		return &kgo.Record{Topic: accesslog.Topic, Partition: 1, Offset: offset}
 	}
 
-	groups := groupByPartition(fetches)
-	if len(groups) != 2 {
-		t.Fatalf("groupByPartition returned %d groups, want 2", len(groups))
+	// 低于批阈值时非强制出队只标记 hasPending，等待定时刷写。
+	if q.enqueue([]*kgo.Record{r(1), r(2)}, highWater) {
+		t.Fatal("enqueue below high water unexpectedly triggered pause")
 	}
 
-	byPartition := make(map[int32][]*kgo.Record, len(groups))
-	for _, records := range groups {
-		byPartition[records[0].Partition] = records
+	res := q.dequeue(batchSize, lowWater, false)
+	if len(res.records) != 0 || !res.hasPending || res.shouldResume || res.done {
+		t.Fatalf("dequeue below batch size = %+v, want pending without records", res)
 	}
 
-	if !slices.Equal(byPartition[1], []*kgo.Record{r1, r2}) || !slices.Equal(byPartition[2], []*kgo.Record{r3}) {
-		t.Errorf("grouped records = %v, want partition 1=[1,2] and partition 2=[5]", byPartition)
+	// 达到高水位时触发一次暂停，后续继续入队不重复触发暂停。
+	if !q.enqueue([]*kgo.Record{r(3), r(4), r(5)}, highWater) {
+		t.Fatal("enqueue at high water did not trigger pause")
+	}
+
+	if q.enqueue([]*kgo.Record{r(6)}, highWater) {
+		t.Fatal("second enqueue while already paused unexpectedly re-triggered pause")
+	}
+
+	// 首次出队取走 3 条，剩余 3 条仍高于低水位 2，不恢复拉取。
+	first := q.dequeue(batchSize, lowWater, false)
+	if len(first.records) != 3 || first.records[0].Offset != 1 || first.records[2].Offset != 3 ||
+		first.shouldResume || !first.hasPending {
+		t.Fatalf("first dequeue = %+v, want offsets 1..3 still paused", first)
+	}
+
+	// 第二次出队后队列清空（<= 低水位），恢复拉取。
+	second := q.dequeue(batchSize, lowWater, false)
+	if len(second.records) != 3 || second.records[0].Offset != 4 || second.records[2].Offset != 6 ||
+		!second.shouldResume || second.hasPending {
+		t.Fatalf("second dequeue = %+v, want offsets 4..6 with resume", second)
+	}
+
+	// 强制刷写（定时触发）应取出不足批大小的残留记录。
+	if q.enqueue([]*kgo.Record{r(7)}, highWater) {
+		t.Fatal("single record enqueue unexpectedly triggered pause")
+	}
+
+	timed := q.dequeue(batchSize, lowWater, true)
+	if len(timed.records) != 1 || timed.records[0].Offset != 7 || timed.shouldResume || timed.hasPending {
+		t.Fatalf("forced dequeue = %+v, want single offset 7", timed)
+	}
+}
+
+func TestPartitionQueueDrainFlushesRemainingAndRejectsLateEnqueue(t *testing.T) {
+	q := newPartitionQueue()
+	r1 := &kgo.Record{Offset: 10}
+	r2 := &kgo.Record{Offset: 11}
+	r3 := &kgo.Record{Offset: 12}
+
+	q.enqueue([]*kgo.Record{r1, r2}, 10)
+	q.startDrain()
+
+	if !q.isDraining() {
+		t.Fatal("queue should report draining after startDrain")
+	}
+
+	if q.enqueue([]*kgo.Record{r3}, 10) {
+		t.Fatal("enqueue during drain unexpectedly triggered pause")
+	}
+
+	// 排空模式下即使不足 batchSize 也必须全部吐出，且不包含排空后晚到的记录。
+	res := q.dequeue(10, 2, false)
+	if !slices.Equal(res.records, []*kgo.Record{r1, r2}) || res.done {
+		t.Fatalf("drain dequeue = %+v, want offsets [10,11] before done", res)
+	}
+
+	// 队列排空完毕后返回 done=true。
+	end := q.dequeue(10, 2, false)
+	if len(end.records) != 0 || !end.done {
+		t.Fatalf("final drain dequeue = %+v, want empty with done=true", end)
 	}
 }
 
@@ -215,5 +268,69 @@ func TestKafkaErrorClassification(t *testing.T) {
 
 	if !fatalFetch(kerr.TopicAuthorizationFailed) || !fatalFetch(&kgo.ErrDataLoss{}) || fatalFetch(kerr.RequestTimedOut) {
 		t.Error("fatalFetch misclassified Kafka error")
+	}
+}
+
+func TestPartitionQueueConcurrentOrderAndDrain(t *testing.T) {
+	const total = 500
+	q := newPartitionQueue()
+	done := make(chan []int64, 1)
+
+	go func() {
+		offsets := make([]int64, 0, total)
+		for {
+			res := q.dequeue(16, 8, false)
+			for _, rec := range res.records {
+				offsets = append(offsets, rec.Offset)
+			}
+
+			if len(res.records) > 0 {
+				continue
+			}
+
+			if res.done {
+				done <- offsets
+				return
+			}
+
+			<-q.notify
+		}
+	}()
+
+	for i := range total {
+		q.enqueue([]*kgo.Record{{Offset: int64(i)}}, 32)
+	}
+
+	q.startDrain()
+
+	offsets := <-done
+	if len(offsets) != total {
+		t.Fatalf("received %d offsets, want %d", len(offsets), total)
+	}
+
+	for i, got := range offsets {
+		if got != int64(i) {
+			t.Fatalf("offset[%d] = %d, want %d", i, got, i)
+		}
+	}
+}
+
+func TestConsumerSessionFailKeepsFirstErrorAndCancelsContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	session := (&worker{}).newSession(cancel)
+	first := errors.New("first fatal error")
+	second := errors.New("second fatal error")
+
+	session.fail(first)
+	session.fail(second)
+
+	if !errors.Is(session.fatal(), first) {
+		t.Fatalf("session.fatal() = %v, want %v", session.fatal(), first)
+	}
+
+	if ctx.Err() == nil {
+		t.Fatal("session context was not canceled after fail")
 	}
 }

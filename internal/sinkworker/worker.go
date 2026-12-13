@@ -5,51 +5,59 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
-	"golang.org/x/sync/errgroup"
-
-	alsv1 "github.com/lgc202/ingate/api/als/v1"
-	"github.com/lgc202/ingate/internal/pkg/accesslog"
-	accesslogstore "github.com/lgc202/ingate/internal/pkg/accesslog/store"
 )
 
 const (
-	batchTimeout = 25 * time.Second
 	initialRetry = 200 * time.Millisecond
 	maxRetry     = 5 * time.Second
 )
 
+// worker 持有跨 Kafka 重连复用的共享依赖与写并发信号量。
 type worker struct {
 	dedup      *dedupStore
 	clickhouse driver.Conn
 	logger     *slog.Logger
+	writeSem   chan struct{}
 }
 
-// partitionBatch 跟踪单个分区批次在失败重试间的推进状态，避免重复写 ClickHouse 或重复投递死信。
-type partitionBatch struct {
+type topicPartition struct {
+	topic     string
 	partition int32
-	first     int64
-	last      *kgo.Record
-
-	events   []decodedEvent
-	written  bool
-	toMark   []decodedEvent
-	rejected []*kgo.Record
 }
 
-func (w *worker) run(ctx context.Context, kafka *kgo.Client) error {
+// consumerSession 管理单次 Kafka 消费者会话的分区协程与致命错误传播。
+type consumerSession struct {
+	worker *worker
+	cancel context.CancelFunc
+
+	mu         sync.Mutex
+	partitions map[topicPartition]*partitionWorker
+	fatalErr   error
+}
+
+func (w *worker) newSession(cancel context.CancelFunc) *consumerSession {
+	return &consumerSession{
+		worker:     w,
+		cancel:     cancel,
+		partitions: make(map[topicPartition]*partitionWorker),
+	}
+}
+
+func (s *consumerSession) run(ctx context.Context, kafka *kgo.Client) error {
 	delay := initialRetry
 	for ctx.Err() == nil {
-		processed, err := w.poll(ctx, kafka)
+		hasRetryableErr, err := s.poll(ctx, kafka)
 		if err != nil {
 			return err
 		}
 
-		if processed {
+		if !hasRetryableErr {
 			delay = initialRetry
 			continue
 		}
@@ -61,36 +69,31 @@ func (w *worker) run(ctx context.Context, kafka *kgo.Client) error {
 		delay = min(delay*2, maxRetry)
 	}
 
-	return nil
+	return s.fatal()
 }
 
-func (w *worker) poll(ctx context.Context, kafka *kgo.Client) (bool, error) {
-	fetches := kafka.PollRecords(ctx, accesslog.MaxBatchSize)
+func (s *consumerSession) poll(ctx context.Context, kafka *kgo.Client) (bool, error) {
+	fetches := kafka.PollFetches(ctx)
 	defer kafka.AllowRebalance()
 
-	// 同一次拉取可能同时返回成功分区与错误分区。先保留并处理返回的记录，
-	// 因为 franz-go 已经推进这些分区的拉取游标。
-	partitions := groupByPartition(fetches)
-	group, batchCtx := errgroup.WithContext(ctx)
-	for _, records := range partitions {
-		group.Go(func() error {
-			return w.processPartition(batchCtx, kafka, records)
-		})
-	}
-
-	if err := group.Wait(); err != nil {
-		if ctx.Err() != nil {
-			return false, nil
-		}
-
+	if err := s.fatal(); err != nil {
 		return false, err
 	}
 
+	// 同一次拉取可能同时返回成功分区与错误分区。先投递已返回的记录，
+	// 因为 franz-go 已经推进这些分区的拉取游标。
+	s.dispatch(kafka, fetches)
+
 	failures := fetches.Errors()
 	var fatalErr error
+	hasRetryable := false
 	for _, failure := range failures {
+		if ctx.Err() != nil && errors.Is(failure.Err, ctx.Err()) {
+			continue
+		}
+
 		err := fmt.Errorf("poll Kafka topic %q partition %d: %w", failure.Topic, failure.Partition, failure.Err)
-		if fatalFetch(failure.Err) {
+		if fatalFetch(failure.Err) || groupOwnershipLost(failure.Err) {
 			if fatalErr == nil {
 				fatalErr = err
 			}
@@ -98,112 +101,169 @@ func (w *worker) poll(ctx context.Context, kafka *kgo.Client) (bool, error) {
 			continue
 		}
 
-		w.logger.WarnContext(ctx, "retry access log fetch", "error", err)
+		hasRetryable = true
+		s.worker.logger.WarnContext(ctx, "retry access log fetch", "error", err)
 	}
 
 	if fatalErr != nil {
+		s.fail(fatalErr)
 		return false, fatalErr
 	}
 
-	return len(partitions) > 0 && len(failures) == 0, nil
+	return hasRetryable, nil
 }
 
-func (w *worker) processPartition(ctx context.Context, kafka *kgo.Client, records []*kgo.Record) error {
-	first, last := records[0], records[len(records)-1]
-	events, rejected, err := decodePartition(records, time.Now())
-	if err != nil {
-		return fmt.Errorf("decode access log partition %d at offsets %d–%d: %w",
-			first.Partition, first.Offset, last.Offset, err)
-	}
+func (s *consumerSession) dispatch(kafka *kgo.Client, fetches kgo.Fetches) {
+	var toPause map[string][]int32
 
-	batch := partitionBatch{
-		partition: first.Partition,
-		first:     first.Offset,
-		last:      last,
-		events:    events,
-		rejected:  rejected,
-	}
-	for delay := initialRetry; ctx.Err() == nil; delay = min(delay*2, maxRetry) {
-		attempt, cancel := context.WithTimeout(ctx, batchTimeout)
-		err := w.processBatch(attempt, kafka, &batch)
-		cancel()
-		if err == nil {
-			return nil
+	s.mu.Lock()
+	fetches.EachPartition(func(partition kgo.FetchTopicPartition) {
+		if len(partition.Records) == 0 {
+			return
 		}
 
-		if groupOwnershipLost(err) || fatalFetch(err) {
-			// 组成员失去提交资格后，从已提交位点重新建立消费会话，
-			// 避免跨重平衡继续提交此前已拉取的记录。
-			return err
+		key := topicPartition{topic: partition.Topic, partition: partition.Partition}
+		pw, ok := s.partitions[key]
+		if !ok {
+			return
 		}
 
-		w.logger.WarnContext(ctx, "retry access log batch",
-			"topic", last.Topic, "partition", batch.partition,
-			"first_offset", batch.first, "last_offset", last.Offset, "delay", delay, "error", err)
-		if !waitRetry(ctx, delay) {
-			break
+		if pw.queue.enqueue(partition.Records, pauseHighWater) {
+			if toPause == nil {
+				toPause = make(map[string][]int32)
+			}
+
+			toPause[key.topic] = append(toPause[key.topic], key.partition)
 		}
+	})
+	s.mu.Unlock()
+
+	if len(toPause) > 0 {
+		kafka.PauseFetchPartitions(toPause)
 	}
-
-	return nil
 }
 
-// processBatch 按固定顺序提交单个分区的一批记录，保证失败重试可幂等续跑：
-// 1. Redis 查重并批量写入 ClickHouse；
-// 2. 回写 Redis 去重标记；
-// 3. 将本批非法记录发往死信主题；
-// 4. 提交该分区末尾位点。
-func (w *worker) processBatch(ctx context.Context, kafka *kgo.Client, batch *partitionBatch) error {
-	if !batch.written {
-		fresh, err := w.dedup.unseen(ctx, batch.events)
-		if err != nil {
-			return err
-		}
+func (s *consumerSession) onAssigned(ctx context.Context, kafka *kgo.Client, assigned map[string][]int32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-		if len(fresh) > 0 {
-			if err := accesslogstore.WriteEvents(ctx, w.clickhouse, extractEvents(fresh)); err != nil {
-				return err
+	for topic, partitions := range assigned {
+		for _, partition := range partitions {
+			key := topicPartition{topic: topic, partition: partition}
+			if _, exists := s.partitions[key]; exists {
+				continue
+			}
+
+			pCtx, cancel := context.WithCancel(ctx)
+			pw := &partitionWorker{
+				topic:     topic,
+				partition: partition,
+				worker:    s.worker,
+				session:   s,
+				kafka:     kafka,
+				queue:     newPartitionQueue(),
+				cancel:    cancel,
+				done:      make(chan struct{}),
+			}
+			s.partitions[key] = pw
+			go pw.run(pCtx)
+		}
+	}
+}
+
+func (s *consumerSession) onRevoked(ctx context.Context, kafka *kgo.Client, revoked map[string][]int32) {
+	stopped := s.detachPartitions(kafka, revoked)
+	abortOnly := s.fatal() != nil
+
+	var wg sync.WaitGroup
+	for _, pw := range stopped {
+		wg.Go(func() {
+			if abortOnly {
+				pw.abort()
+				return
+			}
+
+			pw.revoke(ctx)
+		})
+	}
+
+	wg.Wait()
+}
+
+func (s *consumerSession) onLost(_ context.Context, kafka *kgo.Client, lost map[string][]int32) {
+	stopped := s.detachPartitions(kafka, lost)
+
+	var wg sync.WaitGroup
+	for _, pw := range stopped {
+		wg.Go(func() {
+			pw.abort()
+		})
+	}
+
+	wg.Wait()
+}
+
+func (s *consumerSession) abortAll() {
+	s.mu.Lock()
+	stopped := make([]*partitionWorker, 0, len(s.partitions))
+	for key, pw := range s.partitions {
+		stopped = append(stopped, pw)
+		delete(s.partitions, key)
+	}
+
+	s.mu.Unlock()
+
+	var wg sync.WaitGroup
+	for _, pw := range stopped {
+		wg.Go(func() {
+			pw.abort()
+		})
+	}
+
+	wg.Wait()
+}
+
+func (s *consumerSession) detachPartitions(kafka *kgo.Client, topicPartitions map[string][]int32) []*partitionWorker {
+	if len(topicPartitions) == 0 {
+		return nil
+	}
+
+	// 恢复可能曾被背压暂停的分区，避免后续重新分配到同一客户端时遗留暂停状态。
+	kafka.ResumeFetchPartitions(topicPartitions)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var stopped []*partitionWorker
+	for topic, partitions := range topicPartitions {
+		for _, partition := range partitions {
+			key := topicPartition{topic: topic, partition: partition}
+			if pw, exists := s.partitions[key]; exists {
+				stopped = append(stopped, pw)
+				delete(s.partitions, key)
 			}
 		}
-
-		batch.written = true
-		batch.events = nil
-		batch.toMark = fresh
 	}
 
-	if len(batch.toMark) > 0 {
-		if err := w.dedup.markWritten(ctx, batch.toMark); err != nil {
-			return err
-		}
-
-		batch.toMark = nil
-	}
-
-	if len(batch.rejected) > 0 {
-		if err := w.publishRejected(ctx, kafka, batch); err != nil {
-			return err
-		}
-	}
-
-	if err := kafka.CommitRecords(ctx, batch.last); err != nil {
-		return fmt.Errorf("commit access log offset: %w", err)
-	}
-
-	return nil
+	return stopped
 }
 
-func (w *worker) publishRejected(ctx context.Context, kafka *kgo.Client, batch *partitionBatch) error {
-	failed, confirmed, firstErr := collectProduceFailures(kafka.ProduceSync(ctx, batch.rejected...))
-	batch.rejected = failed
-	if confirmed > 0 {
-		w.logger.WarnContext(ctx, "rejected access logs", "count", confirmed, "partition", batch.partition)
+func (s *consumerSession) fail(err error) {
+	s.mu.Lock()
+	if s.fatalErr == nil {
+		s.fatalErr = err
 	}
 
-	if firstErr != nil {
-		return fmt.Errorf("publish rejected access logs: %w", firstErr)
-	}
+	s.mu.Unlock()
 
-	return nil
+	s.cancel()
+}
+
+func (s *consumerSession) fatal() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.fatalErr
 }
 
 func collectProduceFailures(results kgo.ProduceResults) ([]*kgo.Record, int, error) {
@@ -219,39 +279,6 @@ func collectProduceFailures(results kgo.ProduceResults) ([]*kgo.Record, int, err
 	}
 
 	return failed, len(results) - len(failed), firstErr
-}
-
-func groupByPartition(fetches kgo.Fetches) [][]*kgo.Record {
-	type partitionKey struct {
-		topic string
-		id    int32
-	}
-
-	byKey := make(map[partitionKey][]*kgo.Record)
-	fetches.EachPartition(func(partition kgo.FetchTopicPartition) {
-		if len(partition.Records) == 0 {
-			return
-		}
-
-		key := partitionKey{topic: partition.Topic, id: partition.Partition}
-		byKey[key] = append(byKey[key], partition.Records...)
-	})
-
-	partitions := make([][]*kgo.Record, 0, len(byKey))
-	for _, records := range byKey {
-		partitions = append(partitions, records)
-	}
-
-	return partitions
-}
-
-func extractEvents(decoded []decodedEvent) []*alsv1.AccessEvent {
-	rows := make([]*alsv1.AccessEvent, len(decoded))
-	for i, item := range decoded {
-		rows[i] = item.event
-	}
-
-	return rows
 }
 
 func groupOwnershipLost(err error) bool {
