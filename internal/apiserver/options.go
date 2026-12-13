@@ -1,10 +1,12 @@
 package apiserver
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
 
+	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -14,13 +16,16 @@ import (
 	apiopenapi "k8s.io/apiserver/pkg/endpoints/openapi"
 	genericapiserver "k8s.io/apiserver/pkg/server"
 	genericoptions "k8s.io/apiserver/pkg/server/options"
+	serverstorage "k8s.io/apiserver/pkg/server/storage"
 	"k8s.io/apiserver/pkg/util/compatibility"
 
+	"github.com/lgc202/ingate/internal/pkg/version"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	generatedopenapi "github.com/lgc202/ingate/pkg/generated/openapi"
 )
 
 const (
+	componentName         = "ingate-apiserver"
 	defaultEtcdPathPrefix = "/registry"
 	openAPITitle          = "Ingate API Server"
 )
@@ -31,6 +36,52 @@ type Options struct {
 
 	scheme *runtime.Scheme
 	codecs serializer.CodecFactory
+}
+
+// Config 保存尚可由启动选项修改的 Generic API Server 配置。
+type Config struct {
+	GenericConfig *genericapiserver.RecommendedConfig
+	Scheme        *runtime.Scheme
+	codecs        serializer.CodecFactory
+
+	// 保存本地 Informer 工厂，将退出清理责任随配置移交给 Server.New；Admission 关闭时为 nil。
+	namespaceInitializer *namespaceLifecycleInitializer
+}
+
+type completedConfig struct {
+	genericConfig        genericapiserver.CompletedConfig
+	scheme               *runtime.Scheme
+	codecs               serializer.CodecFactory
+	namespaceInitializer *namespaceLifecycleInitializer
+}
+
+// CompletedConfig 保存已经完成默认值计算的配置。
+// 私有指针防止包外绕过 Config.Complete 构造有效值。
+type CompletedConfig struct {
+	*completedConfig
+}
+
+// NewCommand 创建 API Server 的启动命令。
+func NewCommand(ctx context.Context, options *Options) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     componentName,
+		Short:   "Run the Ingate API server",
+		Version: version.Get().Text(),
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			// 校验先于 Config：后者可能准备 HTTPS Listener。
+			if err := options.Validate(); err != nil {
+				return err
+			}
+
+			return options.Run(cmd.Context())
+		},
+	}
+	cmd.SetContext(ctx)
+	cmd.SetVersionTemplate("{{.Version}}\n")
+	options.AddFlags(cmd.Flags())
+
+	return cmd
 }
 
 // NewOptions 创建具有标准默认值的 API Server 启动选项。
@@ -61,6 +112,22 @@ func (o *Options) AddFlags(fs *pflag.FlagSet) {
 // Validate 校验 API Server 的启动选项。
 func (o *Options) Validate() error {
 	return utilerrors.NewAggregate(o.RecommendedOptions.Validate())
+}
+
+// Run 组装并运行 API Server，直到 ctx 取消或服务返回错误。
+func (o *Options) Run(ctx context.Context) error {
+	config, err := o.Config()
+	if err != nil {
+		return err
+	}
+
+	server, err := config.Complete().New()
+	if err != nil {
+		return err
+	}
+
+	// Generic API Server 统一管理启动与优雅退出。
+	return server.GenericAPIServer.PrepareRun().RunWithContext(ctx)
 }
 
 // Config 将已校验的选项应用到尚可修改的 Server 配置。
@@ -106,6 +173,19 @@ func (o *Options) Config() (*Config, error) {
 		codecs:               o.codecs,
 		namespaceInitializer: namespaceInitializer,
 	}, nil
+}
+
+// Complete 完成 Generic API Server 配置的默认值计算。
+// 它会修改 Config.GenericConfig，应在应用全部启动选项后调用。
+func (c *Config) Complete() CompletedConfig {
+	completed := &completedConfig{
+		genericConfig:        c.GenericConfig.Complete(),
+		scheme:               c.Scheme,
+		codecs:               c.codecs,
+		namespaceInitializer: c.namespaceInitializer,
+	}
+
+	return CompletedConfig{completedConfig: completed}
 }
 
 // applyRecommendedOptions 保留官方配置链，只接入按资源编码的存储和本地 Namespace 准入依赖。
@@ -162,4 +242,59 @@ func (o *Options) applyRecommendedOptions(
 	}
 
 	return namespaceInitializer, nil
+}
+
+func newStorageFactory(
+	options *genericoptions.EtcdOptions,
+	scheme *runtime.Scheme,
+	codecs serializer.CodecFactory,
+	config *genericapiserver.RecommendedConfig,
+) (*serverstorage.DefaultStorageFactory, error) {
+	storageConfig := options.StorageConfig
+	if storageConfig.StorageObjectCountTracker == nil {
+		storageConfig.StorageObjectCountTracker = config.StorageObjectCountTracker
+	}
+
+	encoding := serverstorage.NewDefaultResourceEncodingConfigForEffectiveVersion(scheme, config.EffectiveVersion)
+	resources := serverstorage.NewResourceConfig()
+	resources.EnableVersions(gatewayv1alpha1.SchemeGroupVersion)
+	resources.EnableResources(
+		corev1.SchemeGroupVersion.WithResource("namespaces"),
+		corev1.SchemeGroupVersion.WithResource("configmaps"),
+		corev1.SchemeGroupVersion.WithResource("secrets"),
+	)
+
+	factory := serverstorage.NewDefaultStorageFactory(
+		storageConfig,
+		options.DefaultStorageMediaType,
+		codecs,
+		encoding,
+		resources,
+		nil,
+	)
+
+	overrides, err := genericoptions.ParseEtcdServersOverrides(options.EtcdServersOverrides)
+	if err != nil {
+		return nil, fmt.Errorf("parse resource storage servers: %w", err)
+	}
+
+	for _, override := range overrides {
+		factory.SetEtcdLocation(override.GroupResource, override.Servers)
+	}
+
+	return factory, nil
+}
+
+// closeSecureServing 回收配置阶段已取得的 Listener，或容忍原生 HTTP Server 已经关闭它。
+// Secure Serving 可由上游选项禁用；本函数不创建监听器，也不管理运行循环。
+func closeSecureServing(serving *genericapiserver.SecureServingInfo) error {
+	if serving == nil || serving.Listener == nil {
+		return nil
+	}
+
+	if err := serving.Listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		return fmt.Errorf("close HTTPS listener: %w", err)
+	}
+
+	return nil
 }

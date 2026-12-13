@@ -2,20 +2,27 @@
 //
 // 启动与资源注册链路：
 //
-//	NewCommand() [command.go] -> Options.Config() [options.go] -> Config.Complete().New() [server.go]
-//	  ├─ newScheme() [scheme.go]                       注册 meta/core/gateway 类型
-//	  ├─ newStorageFactory() [storage.go]              配置 etcd 按资源编码与存储路由
-//	  ├─ newNamespaceLifecycleInitializer()            注入本地 Loopback NamespaceLifecycle 准入
-//	  ├─ installCoreAPIGroup() [core.go]               注册 core/v1 (Namespace, ConfigMap, Secret)
-//	  └─ installGatewayAPIGroup() [gateway.go]         注册 gateway.ingate.io/v1alpha1 (9 类网关资源)
+//	NewCommand() [options.go] -> Options.Config() -> Config.Complete().New() [server.go]
+//	  ├─ newScheme() [server.go]                       注册 meta/core/gateway 类型
+//	  ├─ newStorageFactory() [options.go]              配置 etcd 按资源编码与存储路由
+//	  ├─ newNamespaceLifecycleInitializer() [admission.go] 注入本地 Loopback NamespaceLifecycle 准入
+//	  ├─ core.Install() [registry/core/storage.go]     注册 core/v1 (Namespace, ConfigMap, Secret)
+//	  └─ gateway.Install() [registry/gateway/]         注册 gateway.ingate.io/v1alpha1 (9 类网关资源)
 package apiserver
 
 import (
 	"errors"
 	"fmt"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	genericapiserver "k8s.io/apiserver/pkg/server"
 	"k8s.io/klog/v2"
+	coreinstall "k8s.io/kubernetes/pkg/apis/core/install"
+
+	coreregistry "github.com/lgc202/ingate/internal/apiserver/registry/core"
+	gatewayregistry "github.com/lgc202/ingate/internal/apiserver/registry/gateway"
+	gatewayinstall "github.com/lgc202/ingate/pkg/apis/gateway/install"
 )
 
 // Server 保存组装完成、尚未运行的 Generic API Server。
@@ -56,7 +63,7 @@ func (c completedConfig) New() (*Server, error) {
 	}
 
 	server := &Server{GenericAPIServer: genericServer}
-	if err := installCoreAPIGroup(
+	if err := coreregistry.Install(
 		server.GenericAPIServer,
 		c.scheme,
 		c.codecs,
@@ -66,7 +73,7 @@ func (c completedConfig) New() (*Server, error) {
 		return nil, err
 	}
 
-	if err := installGatewayAPIGroup(
+	if err := gatewayregistry.Install(
 		server.GenericAPIServer,
 		c.scheme,
 		c.codecs,
@@ -77,4 +84,24 @@ func (c completedConfig) New() (*Server, error) {
 	}
 
 	return server, nil
+}
+
+func newScheme() (*runtime.Scheme, error) {
+	scheme := runtime.NewScheme()
+
+	if err := metav1.AddMetaToScheme(scheme); err != nil {
+		return nil, fmt.Errorf("register meta.k8s.io/v1 types: %w", err)
+	}
+
+	metav1.AddToGroupVersion(scheme, metav1.SchemeGroupVersion)
+
+	// 上游原生存储需要其核心内部类型、转换及默认值；类型注册不安装 REST API。
+	// 原生 Strategy 使用上游内置 Scheme，业务类型仍只注册到本实例。
+	coreinstall.Install(scheme)
+
+	if err := gatewayinstall.Install(scheme); err != nil {
+		return nil, fmt.Errorf("register Gateway API types: %w", err)
+	}
+
+	return scheme, nil
 }
