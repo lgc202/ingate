@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import type { CredentialType, SecurityKind } from '../domain/security';
 import { APIError } from './client';
-import { getSecurityResource, listSecurityResources } from './security';
+import { getSecurityResource, listConsumers, listSecurityResources } from './security';
 
 export function securityKey(namespace: string, kind?: SecurityKind) {
   return kind ? (['security', namespace, kind] as const) : (['security', namespace] as const);
@@ -50,6 +50,14 @@ export function securityDetailQuery<K extends SecurityKind>(
     queryKey: [...securityKey(namespace, kind), 'detail', name],
     queryFn: ({ signal }) => getSecurityResource(namespace, kind, name, signal),
     enabled: Boolean(name),
+  });
+}
+
+export function consumersListQuery(namespace: string, enabled = true) {
+  return queryOptions({
+    queryKey: [...securityKey(namespace, 'consumers'), 'all'],
+    queryFn: ({ signal }) => listConsumers(namespace, signal),
+    enabled: enabled && Boolean(namespace),
   });
 }
 

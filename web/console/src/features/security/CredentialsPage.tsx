@@ -16,6 +16,8 @@ import {
   type SecurityKind,
   type SecurityResource,
 } from '../../domain/security';
+import { NoticeBanner } from '../../components/ui';
+import { useNotice } from '../../components/useNotice';
 import { title } from '../../domain/resources';
 import { CredentialsTable } from './CredentialsTable';
 import { CredentialOverlays } from './CredentialOverlays';
@@ -75,8 +77,7 @@ function SecurityCollection({
   const [pageIndex, setPageIndex] = useState(0);
   const [pageSize, setPageSize] = useState(20);
   const queryClient = useQueryClient();
-  const [notice, setNotice] = useState('');
-  const [noticeTone, setNoticeTone] = useState<'success' | 'error'>('success');
+  const { notice, showSuccess, showError, clear: clearNotice } = useNotice(5000);
   const [opening, setOpening] = useState(false);
   const [editor, setEditor] = useState<{ resource?: SecurityResource }>();
   const [detail, setDetail] = useState<SecurityResource>();
@@ -105,11 +106,6 @@ function SecurityCollection({
   const canCreate = kind !== 'consumer-keys' || consumer !== undefined;
 
   useEffect(() => () => openingRequest.current?.abort(), []);
-  useEffect(() => {
-    if (!notice || noticeTone !== 'success') return;
-    const timer = setTimeout(() => setNotice(''), 5000);
-    return () => clearTimeout(timer);
-  }, [notice, noticeTone]);
 
   const serviceRefs = useCredentialServiceRefs(
     namespace,
@@ -124,15 +120,14 @@ function SecurityCollection({
 
   const saved = (resource: SecurityResource) => {
     setEditor(undefined);
-    setNoticeTone('success');
-    setNotice(`已保存${label}「${title(resource)}」`);
+    showSuccess(`已保存${label}「${title(resource)}」`);
     refresh();
   };
 
   const toggleConsumerKey = async (key: ConsumerKey) => {
     if (togglingName || opening || deleting) return;
     setTogglingName(key.name);
-    setNotice('');
+    clearNotice();
     try {
       const current = await getSecurityResource(namespace, 'consumer-keys', key.name);
       const nextDisabled = !current.disabled;
@@ -141,14 +136,12 @@ function SecurityCollection({
         disabled: nextDisabled,
         expiresAt: current.expiresAt ?? null,
       });
-      setNoticeTone('success');
-      setNotice(
+      showSuccess(
         (nextDisabled ? '已停用调用密钥「' : '已启用调用密钥「') + consumerKeyTitle(current) + '」',
       );
       refresh();
     } catch (cause) {
-      setNoticeTone('error');
-      setNotice(errorMessage(cause));
+      showError(cause);
     } finally {
       setTogglingName('');
     }
@@ -159,7 +152,7 @@ function SecurityCollection({
     const controller = new AbortController();
     openingRequest.current = controller;
     setOpening(true);
-    setNotice('');
+    clearNotice();
 
     try {
       const current = await getSecurityResource(namespace, kind, resource.name, controller.signal);
@@ -168,8 +161,7 @@ function SecurityCollection({
       else setDetail(current);
     } catch (cause) {
       if (!controller.signal.aborted) {
-        setNoticeTone('error');
-        setNotice(errorMessage(cause));
+        showError(cause);
       }
     } finally {
       if (!controller.signal.aborted) setOpening(false);
@@ -185,8 +177,7 @@ function SecurityCollection({
     try {
       await deleteSecurityResource(namespace, kind, candidate.name);
       setCandidate(undefined);
-      setNoticeTone('success');
-      setNotice(label + '已删除');
+      showSuccess(label + '已删除');
       refresh();
     } catch (cause) {
       setDeleteError(errorMessage(cause));
@@ -196,12 +187,12 @@ function SecurityCollection({
   };
 
   const refreshList = () => {
-    setNotice('');
+    clearNotice();
     refresh();
   };
 
   const create = () => {
-    setNotice('');
+    clearNotice();
     setEditor({});
   };
 
@@ -226,17 +217,7 @@ function SecurityCollection({
             加载调用方失败。{consumerError}
           </div>
         )}
-        {notice && (
-          <div
-            className={'notice ' + noticeTone}
-            role={noticeTone === 'error' ? 'alert' : 'status'}
-          >
-            {notice}
-            <button type="button" aria-label="关闭提示" onClick={() => setNotice('')}>
-              ×
-            </button>
-          </div>
-        )}
+        <NoticeBanner notice={notice} onClose={clearNotice} />
 
         <CredentialsTable
           namespace={namespace}
@@ -293,8 +274,7 @@ function SecurityCollection({
           onCreated={(created) => {
             setEditor(undefined);
             setCreatedSecret(created);
-            setNoticeTone('success');
-            setNotice('已生成调用密钥「' + consumerKeyTitle(created.consumerKey) + '」');
+            showSuccess('已生成调用密钥「' + consumerKeyTitle(created.consumerKey) + '」');
             refresh();
           }}
           onCloseEditor={() => setEditor(undefined)}

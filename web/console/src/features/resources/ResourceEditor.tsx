@@ -1,6 +1,7 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { CreateResource } from '../../components/ResourcePicker';
-import { Drawer, Field } from '../../components/ui';
+import { FormDrawer } from '../../components/FormDrawer';
+import { Field } from '../../components/ui';
 import { saveResource } from '../../api/resources';
 import { errorMessage } from '../../api/client';
 import {
@@ -18,7 +19,6 @@ import {
   type ModelRoute,
   type MCPRoute,
   type Spec,
-  type ResourceSpec,
 } from '../../domain/resources';
 import { UpstreamServiceEditor } from './UpstreamServiceEditor';
 import { GatewayFields } from '../forms/GatewayFields';
@@ -32,7 +32,6 @@ interface ResourceEditorProps {
   namespace: string;
   kind: Kind;
   observed?: AnyResource;
-  initial?: ResourceSpec;
   active?: boolean;
   returnLabel?: string;
   onClose: () => void;
@@ -53,13 +52,16 @@ export function ResourceEditor(props: ResourceEditorProps) {
       />
     );
   }
-
   if (props.kind === 'mcp-backends') {
     return (
       <UpstreamServiceEditor
-        {...props}
         kind="mcp-backends"
+        namespace={props.namespace}
         observed={props.observed as MCPBackend | undefined}
+        active={props.active}
+        returnLabel={props.returnLabel}
+        onClose={props.onClose}
+        onSaved={props.onSaved}
       />
     );
   }
@@ -70,14 +72,13 @@ function ResourceForm({
   namespace,
   kind,
   observed,
-  initial,
   active = true,
   returnLabel,
   onClose,
   onSaved,
 }: ResourceEditorProps) {
   const [draft, setDraft] = useState(() =>
-    observed ? resourceSpec(kind, observed) : structuredClone(initial || newSpec(kind)),
+    observed ? resourceSpec(kind, observed) : structuredClone(newSpec(kind)),
   );
   const [related, setRelated] = useState<{ kind: Kind; select: (resource: AnyResource) => void }>();
   const [savedRelated, setSavedRelated] = useState<string[]>([]);
@@ -86,7 +87,6 @@ function ResourceForm({
     setRelated({ kind: targetKind, select });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const formID = useId();
 
   const chooseAccessMode = !observed && (kind === 'model-routes' || kind === 'mcp-routes');
 
@@ -111,10 +111,6 @@ function ResourceForm({
     } finally {
       setBusy(false);
     }
-  };
-
-  const close = () => {
-    if (!busy) onClose();
   };
 
   let fields;
@@ -160,59 +156,47 @@ function ResourceForm({
       break;
   }
 
+  const submitLabel = busy
+    ? '保存中…'
+    : observed
+      ? '保存修改'
+      : chooseAccessMode && accessMode === 'CLIENT_AUTH_MODE_REQUIRED'
+        ? '保存并配置权限'
+        : returnLabel
+          ? '保存并继续'
+          : '创建' + labels[kind];
+
   return (
     <>
-      <Drawer
+      <FormDrawer
         active={active && !related}
         namespace={namespace}
         title={(observed ? '编辑' : '新建') + labels[kind]}
-        onClose={close}
-        footer={
-          <>
-            <button type="button" className="button" disabled={busy} onClick={close}>
-              {returnLabel || '取消'}
-            </button>
-            <button className="button primary" form={formID} disabled={busy} type="submit">
-              {busy
-                ? '保存中…'
-                : observed
-                  ? '保存修改'
-                  : chooseAccessMode && accessMode === 'CLIENT_AUTH_MODE_REQUIRED'
-                    ? '保存并配置权限'
-                    : returnLabel
-                      ? '保存并继续'
-                      : '创建' + labels[kind]}
-            </button>
-          </>
+        busy={busy}
+        error={error}
+        cancelLabel={returnLabel || '取消'}
+        submitLabel={submitLabel}
+        onClose={onClose}
+        onSubmit={(event) => void submit(event)}
+        banner={
+          savedRelated.length > 0 ? (
+            <div className="saved-resources" role="status">
+              <p>{savedRelated.join('、')}已保存，结束当前配置后可继续复用。</p>
+            </div>
+          ) : undefined
         }
       >
-        {savedRelated.length > 0 && (
-          <div className="saved-resources" role="status">
-            <p>{savedRelated.join('、')}已保存，结束当前配置后可继续复用。</p>
-          </div>
-        )}
-        <form id={formID} onSubmit={(event) => void submit(event)}>
-          <fieldset disabled={busy} className="editor-fields">
-            {error && (
-              <div role="alert" className="notice error">
-                {error}
-              </div>
-            )}
-            <Field label="名称">
-              <input
-                aria-label="资源名称"
-                value={draft.displayName}
-                onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
-                placeholder="便于辨认的展示名称"
-              />
-            </Field>
-            {fields}
-            {chooseAccessMode && (
-              <RouteAccessModeField value={accessMode} onChange={setAccessMode} />
-            )}
-          </fieldset>
-        </form>
-      </Drawer>
+        <Field label="名称">
+          <input
+            aria-label="资源名称"
+            value={draft.displayName}
+            onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
+            placeholder="便于辨认的展示名称"
+          />
+        </Field>
+        {fields}
+        {chooseAccessMode && <RouteAccessModeField value={accessMode} onChange={setAccessMode} />}
+      </FormDrawer>
       {related && (
         <ResourceEditor
           namespace={namespace}

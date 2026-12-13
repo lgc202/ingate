@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { errorMessage } from '../../api/client';
-import { discoverMCPBackendTools } from '../../api/resources';
+import { mcpBackendToolsQuery } from '../../api/resourceQueries';
 import { Field, Section } from '../../components/ui';
 import { ResourcePicker, type CreateResource } from '../../components/ResourcePicker';
 import {
@@ -12,6 +13,9 @@ import {
 import type { MCPBackendReference, MCPRoute, Spec } from '../../domain/resources';
 import { MCPToolPicker } from './MCPToolPicker';
 import { ParentsFields } from './ParentsFields';
+import { useRowKeys } from './rowKeys';
+
+const defaultBackendRefs: MCPBackendReference[] = [{ name: '', toolPrefix: '' }];
 
 export function MCPRouteFields({
   namespace,
@@ -24,28 +28,23 @@ export function MCPRouteFields({
   onChange: (value: Spec<MCPRoute>) => void;
   onCreate?: CreateResource;
 }) {
-  const backendRefs = value.backendRefs?.length
-    ? value.backendRefs
-    : [{ name: '', toolPrefix: '' }];
-  const [rowKeys, setRowKeys] = useState(() => backendRefs.map((_, index) => index));
-  const nextRowKey = useRef(backendRefs.length);
+  const backendRefs = value.backendRefs?.length ? value.backendRefs : defaultBackendRefs;
+  const { keyFor, replace } = useRowKeys();
   const fieldID = useId();
   const multiple = backendRefs.length > 1;
 
   function updateRef(index: number, ref: MCPBackendReference) {
     onChange({
       ...value,
-      backendRefs: backendRefs.map((current, i) => (i === index ? ref : current)),
+      backendRefs: backendRefs.map((current, i) => (i === index ? replace(current, ref) : current)),
     });
   }
 
   function addRef() {
-    setRowKeys([...rowKeys, nextRowKey.current++]);
     onChange({ ...value, backendRefs: [...backendRefs, { name: '', toolPrefix: '' }] });
   }
 
   function removeRef(index: number) {
-    setRowKeys(rowKeys.filter((_, i) => i !== index));
     onChange({ ...value, backendRefs: backendRefs.filter((_, i) => i !== index) });
   }
 
@@ -82,7 +81,8 @@ export function MCPRouteFields({
       >
         <div className="mcp-backend-refs">
           {backendRefs.map((ref, index) => {
-            const prefixHint = `${fieldID}-${rowKeys[index]}-prefix`;
+            const rowKey = keyFor(ref);
+            const prefixHint = `${fieldID}-${rowKey}-prefix`;
             // 编辑中的空数组保留指定工具模式，提交时按全部工具处理。
             const restricted = ref.tools !== undefined;
 
@@ -91,7 +91,7 @@ export function MCPRouteFields({
                 className="mcp-backend-ref"
                 role="group"
                 aria-label={`第 ${index + 1} 个 MCP 服务`}
-                key={rowKeys[index]}
+                key={rowKey}
               >
                 <div className="mcp-backend-select">
                   <Field label="MCP 服务">
@@ -182,38 +182,19 @@ function MCPBackendTools({
   backendRef: MCPBackendReference;
   onChange: (tools: string[]) => void;
 }) {
-  const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{ attempt: number; names: string[]; error?: string }>();
-  const catalog = result?.attempt === attempt ? result : undefined;
-
-  useEffect(() => {
-    if (!name) return;
-
-    const controller = new AbortController();
-    void discoverMCPBackendTools(namespace, name, controller.signal).then(
-      (names) => {
-        if (!controller.signal.aborted) setResult({ attempt, names });
-      },
-      (cause) => {
-        if (!controller.signal.aborted)
-          setResult({ attempt, names: [], error: errorMessage(cause) });
-      },
-    );
-
-    return () => controller.abort();
-  }, [namespace, name, attempt]);
+  const { data, error, isFetching, refetch } = useQuery(mcpBackendToolsQuery(namespace, name));
 
   const maxNameLength = maxMCPUpstreamToolNameLength(toolPrefix ?? '');
-  const names = catalog?.names.filter((tool) => tool.length <= maxNameLength) ?? [];
+  const names = (data ?? []).filter((tool) => tool.length <= maxNameLength);
   return (
     <MCPToolPicker
       names={names}
       selected={tools ?? []}
-      loading={Boolean(name) && !catalog}
-      errors={catalog?.error ? [catalog.error] : []}
+      loading={Boolean(name) && isFetching}
+      errors={error ? [errorMessage(error)] : []}
       canLoad={Boolean(name)}
       maxNameLength={maxNameLength}
-      onRefresh={() => setAttempt((current) => current + 1)}
+      onRefresh={() => void refetch()}
       onChange={onChange}
     />
   );

@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Copy } from 'lucide-react';
 import type { AccessLog } from '../../../api/observability';
 import { Drawer } from '../../../components/ui';
+import { useCopyToClipboard } from '../../../components/useCopyToClipboard';
 import { safeFormatDate } from '../../../domain/datetime';
 import { formatCount } from '../../../domain/numbers';
 import { logConsumerName, ResponseStatus } from './RequestTable';
@@ -27,16 +28,10 @@ export function RequestDetail({
   const model = log.model;
   const mcp = log.mcp;
   const consumerId = logConsumerName(log);
-  const [copyStatus, setCopyStatus] = useState('');
+  const { status: copyState, copy } = useCopyToClipboard();
+  const copyStatus = copyState === 'copied' ? '已复制' : copyState === 'failed' ? '复制失败' : '';
 
-  const copyRequestId = async () => {
-    try {
-      await navigator.clipboard.writeText(log.requestId ?? '');
-      setCopyStatus('已复制');
-    } catch {
-      setCopyStatus('复制失败');
-    }
-  };
+  const copyRequestId = () => copy(log.requestId ?? '');
 
   return (
     <Drawer title="请求详情" namespace={namespace} onClose={onClose}>

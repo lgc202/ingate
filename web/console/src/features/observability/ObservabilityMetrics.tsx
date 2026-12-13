@@ -1,17 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, RefreshCw } from 'lucide-react';
 import { errorMessage } from '../../api/client';
 import { getObservabilityStats, type Stats } from '../../api/observability';
-import { safeFormatDate } from '../../domain/datetime';
 import { formatCount, safeBigInt } from '../../domain/numbers';
 import { StatePanel } from '../../components/ui';
+import {
+  RequestTrend,
+  requestLogSearch,
+  type ObservabilityView,
+  type StatsBucket,
+} from './RequestTrend';
 import { UsageBreakdown } from './UsageBreakdown';
 
-type Bucket = { start: number; end: number; stats?: Stats };
+export { RequestTrend } from './RequestTrend';
+
 type Overview = {
   totals: Stats;
-  buckets: Bucket[];
+  buckets: StatsBucket[];
   period: { start: number; end: number; logsStart: number };
 };
 
@@ -27,75 +34,68 @@ const ranges = [
   { days: 30, label: '近 30 天' },
 ] as const;
 type Range = (typeof ranges)[number]['days'];
+
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 const percent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 });
-const date = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit' });
-const time = new Intl.DateTimeFormat('zh-CN', {
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-const dateTime = new Intl.DateTimeFormat('zh-CN', {
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
 
-type View = 'traffic' | 'models' | 'mcp';
+const viewMeta: Record<
+  ObservabilityView,
+  {
+    title: string;
+    trendTitle: string;
+    trendUnit: string;
+    logLinkLabel: string;
+    emptyTitle: string;
+  }
+> = {
+  traffic: {
+    title: '网关流量',
+    trendTitle: '请求趋势',
+    trendUnit: '公网请求数',
+    logLinkLabel: '查看网关请求',
+    emptyTitle: '这段时间暂无请求',
+  },
+  models: {
+    title: '模型用量',
+    trendTitle: 'Token 趋势',
+    trendUnit: '已上报的 Token',
+    logLinkLabel: '查看模型请求',
+    emptyTitle: '这段时间暂无 Token 用量上报',
+  },
+  mcp: {
+    title: 'MCP 用量',
+    trendTitle: '调用趋势',
+    trendUnit: 'MCP 调用数',
+    logLinkLabel: '查看 MCP 请求',
+    emptyTitle: '这段时间暂无 MCP 调用',
+  },
+};
 
-export function ObservabilityMetrics({ namespace, view }: { namespace: string; view: View }) {
+export function ObservabilityMetrics({
+  namespace,
+  view,
+}: {
+  namespace: string;
+  view: ObservabilityView;
+}) {
   const [range, setRange] = useState<Range>(1);
   const [revision, setRevision] = useState(0);
-  const [overview, setOverview] = useState<Overview>();
-  const [failure, setFailure] = useState('');
 
   const daily = range > 1;
   const mcp = view === 'mcp';
+  const models = view === 'models';
+  const meta = viewMeta[view];
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const now = new Date();
-    const end = (Math.floor(now.valueOf() / minute) + 1) * minute;
-    const start = calendarDay(now, 1 - range);
-    const logsStart =
-      Math.floor(now.valueOf() / utcDay) * utcDay - (detailRetentionDays - 1) * utcDay;
-    const query = new URLSearchParams({
-      startTime: new Date(start).toISOString(),
-      endTime: new Date(end).toISOString(),
-      granularity: daily ? 'day' : 'hour',
-    });
-    if (daily) query.set('timeZone', Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const {
+    data: overview,
+    error,
+    isFetching,
+  } = useQuery({
+    queryKey: ['observability-stats', namespace, mcp, range, revision],
+    queryFn: ({ signal }) => fetchOverview(namespace, mcp, range, daily, signal),
+  });
 
-    setOverview(undefined);
-    setFailure('');
-    void getObservabilityStats(namespace, mcp, query, controller.signal).then(
-      (reply) => {
-        if (controller.signal.aborted) return;
-        const stats = new Map(
-          (reply.buckets ?? []).map((bucket) => [Date.parse(bucket.startTime ?? ''), bucket.stats]),
-        );
-        const buckets: Bucket[] = [];
-        let boundary = daily ? start : Math.floor(start / hour) * hour;
-        while (boundary < end) {
-          const next = daily ? calendarDay(new Date(boundary), 1) : boundary + hour;
-          buckets.push({
-            start: Math.max(boundary, start),
-            end: Math.min(next, end),
-            stats: stats.get(boundary),
-          });
-          boundary = next;
-        }
-        setOverview({ totals: reply.totals ?? {}, buckets, period: { start, end, logsStart } });
-      },
-      (cause) => {
-        if (!controller.signal.aborted) setFailure(errorMessage(cause));
-      },
-    );
-    return () => controller.abort();
-  }, [namespace, mcp, range, daily, revision]);
-
+  const failure = error ? errorMessage(error) : '';
   const refresh = () => setRevision((value) => value + 1);
   const totals = overview?.totals;
   const requests = safeBigInt(totals?.requestCount) ?? 0n;
@@ -106,14 +106,12 @@ export function ObservabilityMetrics({ namespace, view }: { namespace: string; v
   const input = totals?.inputTokens;
   const output = totals?.outputTokens;
   const hasUsage = input !== undefined || output !== undefined;
-  const models = view === 'models';
-  const title = models ? '模型用量' : mcp ? 'MCP 用量' : '网关流量';
   const period = overview?.period;
 
   return (
-    <section className="collection-body" aria-label={title} aria-busy={!overview && !failure}>
+    <section className="collection-body" aria-label={meta.title} aria-busy={isFetching}>
       <div className="observability-toolbar">
-        <h2>{title}</h2>
+        <h2>{meta.title}</h2>
         <div className="observability-controls">
           <div className="segmented-control" role="group" aria-label="统计范围">
             {ranges.map(({ days, label }) => (
@@ -132,16 +130,16 @@ export function ObservabilityMetrics({ namespace, view }: { namespace: string; v
             type="button"
             className="icon-button"
             onClick={refresh}
-            aria-label={'刷新' + title}
+            aria-label={'刷新' + meta.title}
             title="刷新"
           >
-            <RefreshCw aria-hidden="true" />
+            <RefreshCw className={isFetching ? 'spinning' : undefined} aria-hidden="true" />
           </button>
         </div>
       </div>
       {failure ? (
         <div className="table-card">
-          <StatePanel title={'读取' + title + '失败'} message={failure} onRetry={refresh} />
+          <StatePanel title={'读取' + meta.title + '失败'} message={failure} onRetry={refresh} />
         </div>
       ) : (
         <>
@@ -195,12 +193,10 @@ export function ObservabilityMetrics({ namespace, view }: { namespace: string; v
             <section className="table-card traffic-panel" aria-labelledby="traffic-trend-title">
               <header className="traffic-panel-head">
                 <div>
-                  <h3 id="traffic-trend-title">
-                    {models ? 'Token 趋势' : mcp ? '调用趋势' : '请求趋势'}
-                  </h3>
+                  <h3 id="traffic-trend-title">{meta.trendTitle}</h3>
                   <span>
                     {daily ? '每日' : '每小时'}
-                    {models ? '已上报的 Token' : mcp ? 'MCP 调用数' : '公网请求数'}
+                    {meta.trendUnit}
                   </span>
                 </div>
                 {period && (
@@ -216,8 +212,7 @@ export function ObservabilityMetrics({ namespace, view }: { namespace: string; v
                       ),
                     }}
                   >
-                    {models ? '查看模型请求' : mcp ? '查看 MCP 请求' : '查看网关请求'}{' '}
-                    <ArrowUpRight aria-hidden="true" />
+                    {meta.logLinkLabel} <ArrowUpRight aria-hidden="true" />
                   </Link>
                 )}
               </header>
@@ -255,15 +250,7 @@ export function ObservabilityMetrics({ namespace, view }: { namespace: string; v
                     daily={daily}
                   />
                 ) : (
-                  <StatePanel
-                    title={
-                      models
-                        ? '这段时间暂无 Token 用量上报'
-                        : mcp
-                          ? '这段时间暂无 MCP 调用'
-                          : '这段时间暂无请求'
-                    }
-                  />
+                  <StatePanel title={meta.emptyTitle} />
                 )
               ) : (
                 <StatePanel title="正在读取趋势…" />
@@ -305,6 +292,44 @@ export function ObservabilityMetrics({ namespace, view }: { namespace: string; v
   );
 }
 
+async function fetchOverview(
+  namespace: string,
+  mcp: boolean,
+  range: Range,
+  daily: boolean,
+  signal: AbortSignal,
+): Promise<Overview> {
+  const now = new Date();
+  const end = (Math.floor(now.valueOf() / minute) + 1) * minute;
+  const start = calendarDay(now, 1 - range);
+  const logsStart =
+    Math.floor(now.valueOf() / utcDay) * utcDay - (detailRetentionDays - 1) * utcDay;
+  const query = new URLSearchParams({
+    startTime: new Date(start).toISOString(),
+    endTime: new Date(end).toISOString(),
+    granularity: daily ? 'day' : 'hour',
+  });
+  if (daily) query.set('timeZone', Intl.DateTimeFormat().resolvedOptions().timeZone);
+
+  const reply = await getObservabilityStats(namespace, mcp, query, signal);
+  const stats = new Map(
+    (reply.buckets ?? []).map((bucket) => [Date.parse(bucket.startTime ?? ''), bucket.stats]),
+  );
+  const buckets: StatsBucket[] = [];
+  let boundary = daily ? start : Math.floor(start / hour) * hour;
+  while (boundary < end) {
+    const next = daily ? calendarDay(new Date(boundary), 1) : boundary + hour;
+    buckets.push({
+      start: Math.max(boundary, start),
+      end: Math.min(next, end),
+      stats: stats.get(boundary),
+    });
+    boundary = next;
+  }
+
+  return { totals: reply.totals ?? {}, buckets, period: { start, end, logsStart } };
+}
+
 function Metric({ label, value, unit }: { label: string; value: string; unit?: string }) {
   return (
     <div>
@@ -327,152 +352,6 @@ function Breakdown({ label, tone, value }: { label: string; tone: string; value:
       <dd>{value}</dd>
     </div>
   );
-}
-
-export function RequestTrend({
-  buckets,
-  logsStart,
-  namespace,
-  view,
-  daily,
-}: {
-  buckets: Bucket[];
-  logsStart: number;
-  namespace: string;
-  view: View;
-  daily: boolean;
-}) {
-  if (!buckets.length) return <StatePanel title="这段时间暂无趋势数据" />;
-
-  const models = view === 'models';
-  const mcp = view === 'mcp';
-  const points = buckets.map((bucket) => {
-    if (models) {
-      return {
-        ...bucket,
-        base: Number(safeBigInt(bucket.stats?.inputTokens) ?? 0n),
-        stacked: Number(safeBigInt(bucket.stats?.outputTokens) ?? 0n),
-      };
-    }
-
-    if (mcp) {
-      const total = Number(safeBigInt(bucket.stats?.requestCount) ?? 0n);
-      const errors = Number(safeBigInt(bucket.stats?.errorCount) ?? 0n);
-      return { ...bucket, base: Math.max(0, total - errors), stacked: errors };
-    }
-
-    return { ...bucket, base: Number(safeBigInt(bucket.stats?.requestCount) ?? 0n), stacked: 0 };
-  });
-  const peak = Math.max(1, ...points.map((point) => point.base + point.stacked));
-  const magnitude = 10 ** Math.floor(Math.log10(peak));
-  const step = Math.max(1, Math.ceil(peak / (3 * magnitude)) * magnitude);
-  const ceiling = step * 3;
-  const first = buckets[0].start;
-  const last = buckets[buckets.length - 1].end;
-  const positions = [0, 0.25, 0.5, 0.75, 1];
-
-  return (
-    <div className="traffic-chart">
-      <div className="traffic-axis-y" aria-hidden="true">
-        {[ceiling, 2 * step, step, 0].map((value) => (
-          <span key={value}>{number.format(value)}</span>
-        ))}
-      </div>
-      <div className="traffic-bars" aria-label={daily ? '每日趋势' : '每小时趋势'}>
-        {points.map((point) => {
-          const period = daily
-            ? safeFormatDate(date, point.start)
-            : `${safeFormatDate(dateTime, point.start)}–${safeFormatDate(time, point.end)}`;
-          const amount = models
-            ? `输入 Token ${formatCount(number, point.stats?.inputTokens, '未上报')}，输出 Token ${formatCount(number, point.stats?.outputTokens, '未上报')}`
-            : mcp
-              ? `总调用 ${number.format(point.base + point.stacked)} 次，异常 ${number.format(point.stacked)} 次`
-              : `${number.format(point.base)} 次请求`;
-          const label = `${period}，${point.stats || point.end > logsStart ? amount : '无统计记录'}`;
-          const style = { flexGrow: daily ? 1 : (point.end - point.start) / hour };
-          const bars = (
-            <>
-              <span aria-hidden="true" style={{ height: `${(point.base / ceiling) * 100}%` }} />
-              {(models || mcp) && (
-                <span
-                  className={models ? 'traffic-bar-output' : 'traffic-bar-error'}
-                  aria-hidden="true"
-                  style={{ height: `${(point.stacked / ceiling) * 100}%` }}
-                />
-              )}
-            </>
-          );
-          if (point.end <= logsStart) {
-            const title = label + '，超出请求明细保留期';
-            return (
-              <span
-                key={point.start}
-                className="traffic-bar"
-                role="img"
-                style={style}
-                title={title}
-                aria-label={title}
-              >
-                {bars}
-              </span>
-            );
-          }
-
-          const search = requestLogSearch(
-            namespace,
-            Math.max(point.start, logsStart),
-            point.end,
-            view,
-          );
-          return (
-            <Link
-              key={point.start}
-              className="traffic-bar"
-              style={style}
-              title={label}
-              aria-label={label + '，查看请求日志'}
-              to={{ pathname: '/observability/requests', search }}
-            >
-              {bars}
-            </Link>
-          );
-        })}
-      </div>
-      <div
-        className={daily ? 'traffic-axis-x daily' : 'traffic-axis-x'}
-        style={
-          daily ? { gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))` } : undefined
-        }
-        aria-hidden="true"
-      >
-        {positions.map((position) => {
-          if (daily) {
-            const index = Math.round(position * (buckets.length - 1));
-            return (
-              <span key={position} style={{ gridColumn: index + 1 }}>
-                {safeFormatDate(date, buckets[index].start)}
-              </span>
-            );
-          }
-          return (
-            <span key={position}>{safeFormatDate(time, first + (last - first) * position)}</span>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function requestLogSearch(namespace: string, start: number, end: number, view: View): string {
-  const search = new URLSearchParams({
-    namespace,
-    startTime: new Date(start).toISOString(),
-    endTime: new Date(end).toISOString(),
-  });
-  if (view === 'models') search.set('modelOnly', 'true');
-  if (view === 'mcp') search.set('mcpOnly', 'true');
-
-  return search.toString();
 }
 
 function calendarDay(now: Date, offset: number): number {

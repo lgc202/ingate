@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { errorMessage } from '../../api/client';
-import { listConsumers } from '../../api/security';
+import { consumersListQuery } from '../../api/securityQueries';
 import { ResourceSelect } from '../../components/ResourceSelect';
 import { Field } from '../../components/ui';
 import {
@@ -10,7 +11,6 @@ import {
   type ModelRoute,
   type ModelRouteGrant,
 } from '../../domain/resources';
-import type { Consumer } from '../../domain/security';
 
 const maxGrants = 128;
 
@@ -29,28 +29,13 @@ export function ModelRouteAccess({
   route: Pick<ModelRoute, 'namespace' | 'rules' | 'authentication'>;
   onSave: (grants: ModelRouteGrant[]) => Promise<boolean>;
 }) {
-  const [result, setResult] = useState<{ consumers: Consumer[] } | { error: string }>();
-  const [revision, setRevision] = useState(0);
   const [draft, setDraft] = useState<GrantDraft>();
   const grants = route.authentication?.grants ?? [];
   const grantLimitReached = grants.length >= maxGrants;
   const loadConsumers = grants.length > 0 || draft !== undefined;
+  const consumersQuery = useQuery(consumersListQuery(route.namespace, loadConsumers));
 
-  useEffect(() => {
-    if (!loadConsumers) return;
-    const controller = new AbortController();
-    listConsumers(route.namespace, controller.signal).then(
-      (consumers) => {
-        if (!controller.signal.aborted) setResult({ consumers });
-      },
-      (cause) => {
-        if (!controller.signal.aborted) setResult({ error: errorMessage(cause) });
-      },
-    );
-    return () => controller.abort();
-  }, [loadConsumers, route.namespace, revision]);
-
-  const consumers = result && 'consumers' in result ? result.consumers : [];
+  const consumers = consumersQuery.data ?? [];
   const consumersByName = new Map(consumers.map((consumer) => [consumer.name, consumer]));
   const modelOptions = extractRouteModels(route);
   const matchesAll = modelRouteMatchesAll(route);
@@ -97,10 +82,14 @@ export function ModelRouteAccess({
             </button>
           ))}
       </div>
-      {result && 'error' in result && (
+      {consumersQuery.isError && (
         <div className="drawer-section-head">
-          <span role="alert">加载调用方失败。{result.error}</span>
-          <button type="button" className="text-button" onClick={() => setRevision(revision + 1)}>
+          <span role="alert">加载调用方失败。{errorMessage(consumersQuery.error)}</span>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => void consumersQuery.refetch()}
+          >
             重试
           </button>
         </div>
@@ -159,7 +148,7 @@ export function ModelRouteAccess({
                     label: title(consumer),
                     detail: consumer.name,
                   }))}
-                loading={!result}
+                loading={consumersQuery.isPending}
                 onChange={(consumerName) => setDraft({ ...draft, consumerName })}
                 searchPlaceholder="搜索调用方"
               />

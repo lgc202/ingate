@@ -1,15 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { errorMessage } from '../../api/client';
-import { listMCPRoutes, listModelRoutes } from '../../api/resources';
+import { allMCPRoutesQuery, allModelRoutesQuery } from '../../api/resourceQueries';
 import { Drawer } from '../../components/ui';
 import {
   labels,
   namespaceSearch,
   timestamp,
   title,
-  type MCPRoute,
-  type ModelRoute,
   type UpstreamServiceKind,
 } from '../../domain/resources';
 import {
@@ -192,47 +190,29 @@ export function SecurityDetail({
 }
 
 function ConsumerRouteLinks({ consumer }: { consumer: Consumer }) {
-  const [result, setResult] = useState<
-    { modelRoutes: ModelRoute[]; mcpRoutes: MCPRoute[] } | { error: string }
-  >();
-  const [retry, setRetry] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setResult(undefined);
-    Promise.all([
-      listModelRoutes(consumer.namespace, controller.signal),
-      listMCPRoutes(consumer.namespace, controller.signal),
-    ]).then(
-      ([modelRoutes, mcpRoutes]) => {
-        if (!controller.signal.aborted) setResult({ modelRoutes, mcpRoutes });
-      },
-      (cause) => {
-        if (!controller.signal.aborted) setResult({ error: errorMessage(cause) });
-      },
-    );
-
-    return () => controller.abort();
-  }, [consumer.namespace, retry]);
-
-  const modelRoutes =
-    result && 'modelRoutes' in result
-      ? result.modelRoutes.filter((route) => consumerHasRouteGrant(consumer, route))
-      : undefined;
-  const mcpRoutes =
-    result && 'mcpRoutes' in result
-      ? result.mcpRoutes.filter((route) => consumerHasRouteGrant(consumer, route))
-      : undefined;
+  const modelQuery = useQuery(allModelRoutesQuery(consumer.namespace));
+  const mcpQuery = useQuery(allMCPRoutesQuery(consumer.namespace));
+  const loading = modelQuery.isPending || mcpQuery.isPending;
+  const failure = modelQuery.error ?? mcpQuery.error;
+  const modelRoutes = modelQuery.data?.filter((route) => consumerHasRouteGrant(consumer, route));
+  const mcpRoutes = mcpQuery.data?.filter((route) => consumerHasRouteGrant(consumer, route));
   const hasRoutes = Boolean(modelRoutes?.length || mcpRoutes?.length);
 
   return (
     <section className="drawer-section" aria-label="授权涉及的路由">
       <h3>授权涉及的路由</h3>
-      {!result && <span role="status">正在加载路由…</span>}
-      {result && 'error' in result && (
+      {loading && !failure && <span role="status">正在加载路由…</span>}
+      {failure && (
         <div className="drawer-section-head">
-          <span role="alert">加载路由失败。{result.error}</span>
-          <button type="button" className="text-button" onClick={() => setRetry(retry + 1)}>
+          <span role="alert">加载路由失败。{errorMessage(failure)}</span>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              void modelQuery.refetch();
+              void mcpQuery.refetch();
+            }}
+          >
             重试
           </button>
         </div>

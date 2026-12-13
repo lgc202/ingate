@@ -1,5 +1,6 @@
 import { Plus } from 'lucide-react';
-import { Tabs } from '../../components/ui';
+import { NoticeBanner, Tabs } from '../../components/ui';
+import type { Notice } from '../../components/useNotice';
 import { labels, shortTabLabels, type Kind } from '../../domain/resources';
 
 export function ResourceHeader({
@@ -8,7 +9,6 @@ export function ResourceHeader({
   label,
   busy,
   notice,
-  noticeTone,
   onCreate,
   onDismissNotice,
   changeKind,
@@ -17,8 +17,7 @@ export function ResourceHeader({
   kinds: Kind[];
   label: string;
   busy: boolean;
-  notice: string;
-  noticeTone: 'success' | 'warning' | 'error';
+  notice?: Notice;
   onCreate: () => void;
   onDismissNotice: () => void;
   changeKind: (kind: Kind) => void;
@@ -34,14 +33,7 @@ export function ResourceHeader({
         </button>
       </header>
 
-      {notice && (
-        <div className={'notice ' + noticeTone} role={noticeTone === 'error' ? 'alert' : 'status'}>
-          {notice}
-          <button type="button" aria-label="关闭提示" onClick={onDismissNotice}>
-            ×
-          </button>
-        </div>
-      )}
+      <NoticeBanner notice={notice} onClose={onDismissNotice} />
 
       {kinds.length > 1 && (
         <Tabs

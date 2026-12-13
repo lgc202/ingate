@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { errorMessage } from '../../api/client';
+import { PaginationBar } from '../../components/PaginationBar';
 import { StatePanel } from '../../components/ui';
 import { RowActions } from '../../components/RowActions';
 import {
@@ -227,42 +228,21 @@ export function CredentialsTable({
           </div>
         )}
         {data && (
-          <footer className="pagination">
-            <span>
-              本页 {data.items.length} 条{fetching && data ? ' · 正在刷新…' : ''}
-            </span>
-            <div>
-              <label>
-                每页{' '}
-                <select
-                  aria-label="每页数量"
-                  disabled={unavailable}
-                  value={pageSize}
-                  onChange={(event) => onPageSizeChange(Number(event.target.value))}
-                >
-                  {[20, 50, 100].map((size) => (
-                    <option key={size}>{size}</option>
-                  ))}
-                </select>{' '}
-                条
-              </label>
-              <button
-                className="button"
-                disabled={unavailable || pageIndex === 0}
-                onClick={onPrevious}
-              >
-                上一页
-              </button>
-              <span>第 {pageIndex + 1} 页</span>
-              <button
-                className="button"
-                disabled={unavailable || !data.nextPageToken}
-                onClick={onNext}
-              >
-                下一页
-              </button>
-            </div>
-          </footer>
+          <PaginationBar
+            summary={
+              <>
+                本页 {data.items.length} 条{fetching && data ? ' · 正在刷新…' : ''}
+              </>
+            }
+            pageSize={pageSize}
+            pageLabel={`第 ${pageIndex + 1} 页`}
+            selectDisabled={unavailable}
+            prevDisabled={unavailable || pageIndex === 0}
+            nextDisabled={unavailable || !data.nextPageToken}
+            onPageSizeChange={onPageSizeChange}
+            onPrevious={onPrevious}
+            onNext={onNext}
+          />
         )}
       </section>
     </>

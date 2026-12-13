@@ -227,8 +227,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
         kinds={kinds}
         label={label}
         busy={busy}
-        notice={notice?.message ?? ''}
-        noticeTone={notice?.tone ?? 'success'}
+        notice={notice}
         changeKind={changeKind}
         onCreate={() => {
           setDetail(undefined);

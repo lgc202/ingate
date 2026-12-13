@@ -2,6 +2,7 @@ import { Plus } from 'lucide-react';
 import { type ListQuery } from '../../api/resources';
 import { errorMessage } from '../../api/client';
 import { labels, type AnyResource, type Gateway, type Kind } from '../../domain/resources';
+import { PaginationBar } from '../../components/PaginationBar';
 import { StatePanel } from '../../components/ui';
 import { RowActions } from '../../components/RowActions';
 import { ResourceCells } from './ResourceCells';
@@ -128,49 +129,20 @@ export function ResourceTable({
         )}
 
         {data && (
-          <footer className="pagination">
-            <span>
-              共 {data.total} 条{syncing || (fetching && data) ? ' · 正在同步…' : ''}
-            </span>
-            <div>
-              <label>
-                每页{' '}
-                <select
-                  aria-label="每页数量"
-                  value={query.pageSize}
-                  onChange={(event) =>
-                    onQueryChange({
-                      ...query,
-                      pageNum: 1,
-                      pageSize: Number(event.target.value),
-                    })
-                  }
-                >
-                  {[20, 50, 100].map((size) => (
-                    <option key={size}>{size}</option>
-                  ))}
-                </select>{' '}
-                条
-              </label>
-              <button
-                type="button"
-                className="button"
-                disabled={fetching || query.pageNum === 1}
-                onClick={() => onQueryChange({ ...query, pageNum: query.pageNum - 1 })}
-              >
-                上一页
-              </button>
-              <span>{query.pageNum}</span>
-              <button
-                type="button"
-                className="button"
-                disabled={fetching || query.pageNum * query.pageSize >= data.total}
-                onClick={() => onQueryChange({ ...query, pageNum: query.pageNum + 1 })}
-              >
-                下一页
-              </button>
-            </div>
-          </footer>
+          <PaginationBar
+            summary={
+              <>
+                共 {data.total} 条{syncing || (fetching && data) ? ' · 正在同步…' : ''}
+              </>
+            }
+            pageSize={query.pageSize}
+            pageLabel={query.pageNum}
+            prevDisabled={fetching || query.pageNum === 1}
+            nextDisabled={fetching || query.pageNum * query.pageSize >= data.total}
+            onPageSizeChange={(size) => onQueryChange({ ...query, pageNum: 1, pageSize: size })}
+            onPrevious={() => onQueryChange({ ...query, pageNum: query.pageNum - 1 })}
+            onNext={() => onQueryChange({ ...query, pageNum: query.pageNum + 1 })}
+          />
         )}
       </div>
     </>

@@ -4,7 +4,9 @@ import { Link } from 'react-router-dom';
 import { ChevronRight, Inbox, X } from 'lucide-react';
 import { Tooltip } from './Tooltip';
 
-export interface BreadcrumbItem {
+import type { Notice } from './useNotice';
+
+interface BreadcrumbItem {
   label: string;
   to?: string;
   onClick?: () => void;
@@ -211,6 +213,20 @@ export function Confirm({
         </button>
       </footer>
     </ModalDialog>
+  );
+}
+
+export function NoticeBanner({ notice, onClose }: { notice?: Notice; onClose?: () => void }) {
+  if (!notice) return null;
+  return (
+    <div className={'notice ' + notice.tone} role={notice.tone === 'error' ? 'alert' : 'status'}>
+      {notice.message}
+      {onClose && (
+        <button type="button" aria-label="关闭提示" onClick={onClose}>
+          ×
+        </button>
+      )}
+    </div>
   );
 }
 

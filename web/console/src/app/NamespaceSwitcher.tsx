@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMatch, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { Check, ChevronDown, RefreshCw } from 'lucide-react';
 import { errorMessage } from '../api/client';
-import { createNamespace, listNamespaces, type NamespaceItem } from '../api/namespaces';
+import { createNamespace, listAllNamespaces, type NamespaceItem } from '../api/namespaces';
 
 const RECENT_NS_KEY = 'ingate:recent-namespaces';
 const namespaceKey = ['namespaces'] as const;
@@ -11,7 +11,6 @@ const emptyNamespaces: NamespaceItem[] = [];
 
 export function NamespaceSwitcher({ namespace }: { namespace: string }) {
   const [params, setParams] = useSearchParams();
-  const onRequestLogs = useMatch('/observability/requests');
   const [draftNamespace, setDraftNamespace] = useState(namespace);
   const [recentNamespaces, setRecentNamespaces] = useState<string[]>(loadRecentNamespaces);
   const [newNamespaceName, setNewNamespaceName] = useState('');
@@ -19,8 +18,7 @@ export function NamespaceSwitcher({ namespace }: { namespace: string }) {
   const queryClient = useQueryClient();
   const result = useQuery({
     queryKey: namespaceKey,
-    queryFn: async ({ signal }) =>
-      (await listNamespaces(200, '', signal)).items.sort(compareNamespaces),
+    queryFn: async ({ signal }) => (await listAllNamespaces(signal)).sort(compareNamespaces),
   });
   const namespaces = result.data ?? emptyNamespaces;
   const namespacesLoading = result.isFetching;
@@ -70,21 +68,14 @@ export function NamespaceSwitcher({ namespace }: { namespace: string }) {
   const switchNamespace = (nextNamespace: string) => {
     const trimmed = nextNamespace.trim();
     if (!trimmed) return;
-    const next = new URLSearchParams(params);
-    next.set('namespace', trimmed);
-    next.delete('gatewayName');
-    next.delete('backendName');
-    if (trimmed !== namespace && onRequestLogs) {
-      next.delete('consumerName');
-      next.delete('requestId');
-      next.delete('requestedModel');
-      next.delete('upstreamModel');
+    if (trimmed !== namespace) {
+      const next = new URLSearchParams({ namespace: trimmed });
+      const kind = params.get('kind');
+      if (kind) next.set('kind', kind);
+      const view = params.get('view');
+      if (view) next.set('view', view === 'consumer-keys' ? 'consumers' : view);
+      setParams(next);
     }
-    if (trimmed !== namespace && next.get('view') === 'consumer-keys') {
-      next.set('view', 'consumers');
-      next.delete('consumerName');
-    }
-    setParams(next);
     namespaceMenu.current?.removeAttribute('open');
   };
 

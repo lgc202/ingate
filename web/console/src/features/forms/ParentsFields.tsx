@@ -1,7 +1,8 @@
 import { useRowKeys } from './rowKeys';
+import { useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useEffectEvent, useState } from 'react';
-import { getResource, listResources } from '../../api/resources';
+import { resourceDetailQuery, resourcePageQuery } from '../../api/resourceQueries';
 import { Field, Section } from '../../components/ui';
 import {
   ListenerPicker,
@@ -23,14 +24,23 @@ export function ParentsFields({
 }) {
   const { keyFor, replace } = useRowKeys();
   const [createdGateways, setCreatedGateways] = useState(() => new Map<string, Gateway>());
-  const [autoGateway, setAutoGateway] = useState<Gateway>();
   const [expanded, setExpanded] = useState(false);
+
+  const singleParent = parents.length === 1;
+  const targetName = singleParent ? parents[0].name : '';
+
+  // 新建且当前命名空间只有一个网关时，自动选中并收起为单行摘要。
+  const singleGatewayPage = useQuery({
+    ...resourcePageQuery(namespace, 'gateways', { pageNum: 1, pageSize: 2 }),
+    enabled: singleParent && !targetName,
+  });
+  // 编辑且仅挂载单个网关时，读取展示名并收起为单行摘要，减少表单噪音。
+  const selectedGateway = useQuery(resourceDetailQuery(namespace, 'gateways', targetName));
 
   // 查询返回时只补齐仍为空的网关引用，使用最新表单的回调保留在途编辑。
   const selectOnlyGateway = useEffectEvent((gateway: Gateway) => {
     if (parents.length !== 1 || parents[0].name) return;
 
-    setAutoGateway(gateway);
     onChange([
       replace(parents[0], {
         name: gateway.name,
@@ -40,33 +50,16 @@ export function ParentsFields({
   });
 
   useEffect(() => {
-    if (parents.length !== 1) return;
-    const controller = new AbortController();
-    const targetName = parents[0].name;
-
-    if (!targetName) {
-      // 新建且当前命名空间只有一个网关时，自动选中并收起为单行摘要。
-      listResources(namespace, 'gateways', { pageNum: 1, pageSize: 2 }, controller.signal)
-        .then((page) => {
-          if (controller.signal.aborted) return;
-          if (page.total === 1 && page.items.length === 1) selectOnlyGateway(page.items[0]);
-        })
-        .catch(() => {
-          /* ignore auto-select errors; manual picker remains available */
-        });
-      return () => controller.abort();
+    const page = singleGatewayPage.data;
+    if (page?.total === 1 && page.items.length === 1) {
+      selectOnlyGateway(page.items[0]);
     }
+  }, [singleGatewayPage.data]);
 
-    // 编辑且仅挂载单个网关时，同样读取展示名并收起为单行摘要，减少表单噪音。
-    getResource(namespace, 'gateways', targetName, controller.signal)
-      .then((found) => {
-        if (!controller.signal.aborted) setAutoGateway(found);
-      })
-      .catch(() => {
-        /* ignore lookup failure; falls back to full selector */
-      });
-    return () => controller.abort();
-  }, [namespace, parents.length, parents[0]?.name]);
+  const autoGateway =
+    selectedGateway.data ??
+    (targetName ? createdGateways.get(targetName) : undefined) ??
+    (singleGatewayPage.data?.total === 1 ? singleGatewayPage.data.items[0] : undefined);
 
   const update = (index: number, parent: ParentRef) =>
     onChange(parents.map((item, current) => (current === index ? replace(item, parent) : item)));

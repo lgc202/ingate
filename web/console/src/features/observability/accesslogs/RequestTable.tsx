@@ -1,4 +1,5 @@
 import type { AccessLog, AccessLogPage } from '../../../api/observability';
+import { PaginationBar } from '../../../components/PaginationBar';
 import { StatePanel } from '../../../components/ui';
 import { safeFormatDate } from '../../../domain/datetime';
 
@@ -126,39 +127,20 @@ export function RequestTable({
           </table>
         )}
       </div>
-      <footer className="pagination">
-        <span>
-          第 {pageNumber} 页{page && ` · 本页 ${logs.length} 条`}
-        </span>
-        <div>
-          <label>
-            每页{' '}
-            <select
-              aria-label="每页数量"
-              value={pageSize}
-              onChange={(event) => {
-                onPageSizeChange(Number(event.target.value));
-              }}
-            >
-              {[10, 20, 50].map((size) => (
-                <option key={size}>{size}</option>
-              ))}
-            </select>{' '}
-            条
-          </label>
-          <button type="button" className="button" disabled={pageNumber === 1} onClick={onPrevious}>
-            上一页
-          </button>
-          <button
-            type="button"
-            className="button"
-            disabled={fetching || !nextCursor}
-            onClick={onNext}
-          >
-            下一页
-          </button>
-        </div>
-      </footer>
+      <PaginationBar
+        summary={
+          <>
+            第 {pageNumber} 页{page && ` · 本页 ${logs.length} 条`}
+          </>
+        }
+        pageSize={pageSize}
+        pageSizes={[10, 20, 50]}
+        prevDisabled={pageNumber === 1}
+        nextDisabled={fetching || !nextCursor}
+        onPageSizeChange={onPageSizeChange}
+        onPrevious={onPrevious}
+        onNext={onNext}
+      />
     </div>
   );
 }

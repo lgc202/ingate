@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { errorMessage } from '../../../api/client';
@@ -94,8 +94,13 @@ function RequestLogs({
     params.get('consumerName') ?? '',
     ...(page?.accessLogs ?? []).map(logConsumerName),
   ];
-  const consumerLabels = useConsumerDisplayNames(namespace, callers);
-  for (const option of consumerOptions) consumerLabels.set(option.value, option.label);
+  const fetchedLabels = useConsumerDisplayNames(namespace, callers);
+  const consumerLabels = useMemo(() => {
+    if (consumerOptions.length === 0) return fetchedLabels;
+    const merged = new Map(fetchedLabels);
+    for (const option of consumerOptions) merged.set(option.value, option.label);
+    return merged;
+  }, [fetchedLabels, consumerOptions]);
 
   const refresh = (resetPage = false) => {
     if (resetPage && cursor) {

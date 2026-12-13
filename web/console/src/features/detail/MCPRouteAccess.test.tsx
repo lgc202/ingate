@@ -53,12 +53,14 @@ it('直接展示白名单，并发发现其余服务，单个服务失败时仍�
   expect(github.checked).toBe(true);
 
   await act(async () => resolveDocs(['search', 'x'.repeat(123)]));
-  const documentation = screen.getByRole<HTMLInputElement>('checkbox', { name: 'docs__search' });
+  const documentation = await screen.findByRole<HTMLInputElement>('checkbox', {
+    name: 'docs__search',
+  });
   expect(screen.getByRole('status').textContent).toContain('正在加载工具目录');
   expect(screen.queryByRole('checkbox', { name: /docs__x/ })).toBeNull();
   await act(async () => rejectOffline(new Error('上游超时')));
 
-  expect(screen.getByRole('alert').textContent).toMatch(/offline.*上游超时/);
+  expect((await screen.findByRole('alert')).textContent).toMatch(/offline.*上游超时/);
   expect(screen.queryByRole('status')).toBeNull();
   fireEvent.click(documentation);
   fireEvent.click(screen.getByRole('button', { name: '保存授权' }));

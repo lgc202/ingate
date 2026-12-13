@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
-import { getResource } from '../api/resources';
+import { useCallback, useState } from 'react';
 import { APIError, errorMessage } from '../api/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { resourceDetailQuery, resourceKey, resourcePageQuery } from '../api/resourceQueries';
@@ -124,25 +123,13 @@ export function ListenerPicker({
   value: string;
   onChange: (value: string) => void;
 }) {
-  const [gateway, setGateway] = useState<Gateway>();
-  const [error, setError] = useState<unknown>();
-  useEffect(() => {
-    // 新建响应已经包含有效 Listener，查询投影尚未出现时先据此展示。
-    setGateway(created);
-    setError(undefined);
-    if (!gatewayName) return;
-    const controller = new AbortController();
-    getResource(namespace, 'gateways', gatewayName, controller.signal).then(
-      (resource) => {
-        if (!controller.signal.aborted) setGateway(resource);
-      },
-      (cause) => {
-        if (created && cause instanceof APIError && cause.status === 404) return;
-        if (!controller.signal.aborted) setError(cause);
-      },
-    );
-    return () => controller.abort();
-  }, [namespace, gatewayName, created]);
+  const detail = useQuery(resourceDetailQuery(namespace, 'gateways', gatewayName));
+  // 新建响应已经包含有效 Listener，查询投影尚未出现时先据此展示。
+  const gateway = detail.data ?? (created?.name === gatewayName ? created : undefined);
+  const error =
+    detail.isError && !(created && detail.error instanceof APIError && detail.error.status === 404)
+      ? detail.error
+      : undefined;
 
   return (
     <div>

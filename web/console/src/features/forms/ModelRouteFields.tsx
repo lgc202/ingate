@@ -1,11 +1,8 @@
 import { useRowKeys } from './rowKeys';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
-import {
-  discoverAIBackendModels,
-  listModelRoutes,
-  type DiscoveredModel,
-} from '../../api/resources';
+import { aiBackendModelsQuery, allModelRoutesQuery } from '../../api/resourceQueries';
 import { errorMessage } from '../../api/client';
 import { Section } from '../../components/ui';
 import { ModelCombobox } from '../../components/ModelCombobox';
@@ -18,12 +15,6 @@ import {
   type FlatModelRow,
 } from '../../domain/modelRows';
 import { title, type ModelRoute, type Spec } from '../../domain/resources';
-
-interface DiscoveryState {
-  loading: boolean;
-  models?: DiscoveredModel[];
-  error?: string;
-}
 
 export function ModelRouteFields({
   namespace,
@@ -40,27 +31,20 @@ export function ModelRouteFields({
 }) {
   const { keyFor, replace } = useRowKeys();
   const [rows, setRows] = useState<FlatModelRow[]>(() => rulesToModelRows(value.rules ?? []));
-  const [discoveries, setDiscoveries] = useState<Record<string, DiscoveryState>>({});
-  const [routes, setRoutes] = useState<ModelRoute[]>([]);
-  const [routeCheckFailed, setRouteCheckFailed] = useState(false);
-  const requestedBackends = useRef(new Set<string>());
-  const discoveryRequests = useRef(new Map<string, AbortController>());
+  const routesQuery = useQuery(allModelRoutesQuery(namespace));
   const draft = { ...value, namespace, name: savedRoute?.name };
-  const conflicts = findModelRouteConflicts(draft, routes);
+  const conflicts = findModelRouteConflicts(draft, routesQuery.data ?? []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    listModelRoutes(namespace, controller.signal).then(
-      (list) => {
-        if (!controller.signal.aborted) setRoutes(list);
-      },
-      () => {
-        if (!controller.signal.aborted) setRouteCheckFailed(true);
-      },
-    );
-
-    return () => controller.abort();
-  }, [namespace]);
+  const backendNames = useMemo(
+    () => [...new Set(rows.map((row) => row.backendName).filter(Boolean))],
+    [rows],
+  );
+  const discoveryResults = useQueries({
+    queries: backendNames.map((name) => aiBackendModelsQuery(namespace, name)),
+  });
+  const discoveryByBackend = new Map(
+    backendNames.map((name, index) => [name, discoveryResults[index]] as const),
+  );
 
   const commitRows = (nextRows: FlatModelRow[]) => {
     setRows(nextRows);
@@ -75,57 +59,6 @@ export function ModelRouteFields({
       rows.map((row, current) => (current === index ? replace(row, { ...row, ...patch }) : row)),
     );
   };
-
-  const discover = async (backendName: string) => {
-    if (!backendName || discoveryRequests.current.has(backendName)) return;
-    requestedBackends.current.add(backendName);
-    const controller = new AbortController();
-    discoveryRequests.current.set(backendName, controller);
-    setDiscoveries((prev) => ({
-      ...prev,
-      [backendName]: { ...prev[backendName], loading: true, error: undefined },
-    }));
-    try {
-      const models = await discoverAIBackendModels(namespace, backendName, controller.signal);
-      if (controller.signal.aborted) return;
-      setDiscoveries((prev) => ({
-        ...prev,
-        [backendName]: { loading: false, models },
-      }));
-    } catch (cause) {
-      if (controller.signal.aborted) return;
-      setDiscoveries((prev) => ({
-        ...prev,
-        [backendName]: {
-          loading: false,
-          models: prev[backendName]?.models,
-          error: errorMessage(cause),
-        },
-      }));
-    } finally {
-      if (discoveryRequests.current.get(backendName) === controller) {
-        discoveryRequests.current.delete(backendName);
-      }
-    }
-  };
-
-  const discoverIfNew = useEffectEvent((name: string) => {
-    if (!requestedBackends.current.has(name)) void discover(name);
-  });
-  const backendKey = [...new Set(rows.map((row) => row.backendName).filter(Boolean))].join(',');
-  useEffect(() => {
-    setDiscoveries({});
-    const requests = discoveryRequests.current;
-    const requested = requestedBackends.current;
-    return () => {
-      for (const controller of requests.values()) controller.abort();
-      requests.clear();
-      requested.clear();
-    };
-  }, [namespace]);
-  useEffect(() => {
-    for (const name of backendKey.split(',').filter(Boolean)) discoverIfNew(name);
-  }, [namespace, backendKey]);
 
   return (
     <>
@@ -173,7 +106,7 @@ export function ModelRouteFields({
             </div>
           </div>
         )}
-        {routeCheckFailed && (
+        {routesQuery.isError && (
           <p className="key-scope-hint" role="status">
             暂时无法检查当前入口的对外模型名是否已被其他路由使用。
           </p>
@@ -187,8 +120,9 @@ export function ModelRouteFields({
 
         <div className="model-table-body">
           {rows.map((row, index) => {
-            const discovery = row.backendName ? discoveries[row.backendName] : undefined;
-            const discoveredModels = discovery?.models ?? [];
+            const discovery = row.backendName ? discoveryByBackend.get(row.backendName) : undefined;
+            const discoveredModels = discovery?.data ?? [];
+            const discoveryError = discovery?.isError ? errorMessage(discovery.error) : undefined;
 
             return (
               <div className="model-table-row" key={keyFor(row)}>
@@ -197,10 +131,10 @@ export function ModelRouteFields({
                   value={row.clientModel}
                   placeholder="模型名或 *"
                   models={discoveredModels}
-                  loading={discovery?.loading}
-                  error={discovery?.error}
+                  loading={discovery?.isFetching}
+                  error={discoveryError}
                   required
-                  onRefresh={row.backendName ? () => void discover(row.backendName) : undefined}
+                  onRefresh={discovery ? () => void discovery.refetch() : undefined}
                   onChange={(nextClient) => updateRow(index, { clientModel: nextClient })}
                 />
                 <ResourcePicker
@@ -217,9 +151,9 @@ export function ModelRouteFields({
                   placeholder="同对外模型"
                   emptyOptionLabel="与对外模型名相同"
                   models={discoveredModels}
-                  loading={discovery?.loading}
-                  error={discovery?.error}
-                  onRefresh={row.backendName ? () => void discover(row.backendName) : undefined}
+                  loading={discovery?.isFetching}
+                  error={discoveryError}
+                  onRefresh={discovery ? () => void discovery.refetch() : undefined}
                   onChange={(nextUpstream) => updateRow(index, { upstreamModel: nextUpstream })}
                   onSelect={(selectedUpstream) => {
                     const patch: Partial<FlatModelRow> = { upstreamModel: selectedUpstream };

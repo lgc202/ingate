@@ -1,8 +1,10 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { createConsumerKey, updateConsumerKey, type CreatedConsumerKey } from '../../api/security';
 import { errorMessage } from '../../api/client';
-import { Drawer, Field } from '../../components/ui';
+import { FormDrawer } from '../../components/FormDrawer';
+import { Field } from '../../components/ui';
+import { useCopyToClipboard } from '../../components/useCopyToClipboard';
 import { title } from '../../domain/resources';
 import { consumerKeyTitle, type Consumer, type ConsumerKey } from '../../domain/security';
 
@@ -27,10 +29,6 @@ export function ConsumerKeyEditor({
   const [disabled, setDisabled] = useState(Boolean(observed?.disabled));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const formID = useId();
-  const close = () => {
-    if (!busy) onClose();
-  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -63,74 +61,60 @@ export function ConsumerKeyEditor({
   };
 
   return (
-    <Drawer
+    <FormDrawer
       size="compact"
       namespace={consumer.namespace}
       title={observed ? '编辑调用密钥' : '生成调用密钥'}
-      onClose={close}
-      footer={
-        <>
-          <button type="button" className="button" disabled={busy} onClick={close}>
-            取消
-          </button>
-          <button className="button primary" form={formID} type="submit" disabled={busy}>
-            {busy ? '保存中…' : observed ? '保存修改' : '生成密钥'}
-          </button>
-        </>
-      }
+      busy={busy}
+      error={error}
+      autoComplete="off"
+      submitLabel={busy ? '保存中…' : observed ? '保存修改' : '生成密钥'}
+      onClose={onClose}
+      onSubmit={(event) => void submit(event)}
     >
-      <form id={formID} autoComplete="off" onSubmit={(event) => void submit(event)}>
-        <fieldset className="editor-fields" disabled={busy}>
-          {error && (
-            <div className="notice error" role="alert">
-              {error}
-            </div>
-          )}
-          <div className="auto-gateway-bar">
-            <span>
-              调用方 <strong>{title(consumer)}</strong>
-            </span>
-            {observed && <span className="mono">{observed.keyPrefix}…</span>}
-          </div>
-          <Field label="密钥名称">
-            <input
-              aria-label="密钥名称"
-              value={displayName}
-              placeholder="例如：本地开发"
-              onChange={(event) => setDisplayName(event.target.value)}
-            />
-          </Field>
-          <Field label="过期时间（可选）" help="留空表示永不过期。">
-            <div className="model-picker-row">
-              <input
-                aria-label="过期时间"
-                type="datetime-local"
-                value={expiresAtLocal}
-                onChange={(event) => setExpiresAtLocal(event.target.value)}
-              />
-              {expiresAtLocal && (
-                <button type="button" className="text-button" onClick={() => setExpiresAtLocal('')}>
-                  清除
-                </button>
-              )}
-            </div>
-          </Field>
-          <div className="setting-toggle-row">
-            <strong>启用该调用密钥</strong>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={!disabled}
-              aria-label="启用该调用密钥"
-              className={!disabled ? 'switch on' : 'switch'}
-              onClick={() => setDisabled(!disabled)}
-            >
-              <span className="switch-thumb" />
+      <div className="auto-gateway-bar">
+        <span>
+          调用方 <strong>{title(consumer)}</strong>
+        </span>
+        {observed && <span className="mono">{observed.keyPrefix}…</span>}
+      </div>
+      <Field label="密钥名称">
+        <input
+          aria-label="密钥名称"
+          value={displayName}
+          placeholder="例如：本地开发"
+          onChange={(event) => setDisplayName(event.target.value)}
+        />
+      </Field>
+      <Field label="过期时间（可选）" help="留空表示永不过期。">
+        <div className="model-picker-row">
+          <input
+            aria-label="过期时间"
+            type="datetime-local"
+            value={expiresAtLocal}
+            onChange={(event) => setExpiresAtLocal(event.target.value)}
+          />
+          {expiresAtLocal && (
+            <button type="button" className="text-button" onClick={() => setExpiresAtLocal('')}>
+              清除
             </button>
-          </div>
-        </fieldset>
-      </form>
-    </Drawer>
+          )}
+        </div>
+      </Field>
+      <div className="setting-toggle-row">
+        <strong>启用该调用密钥</strong>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={!disabled}
+          aria-label="启用该调用密钥"
+          className={!disabled ? 'switch on' : 'switch'}
+          onClick={() => setDisabled(!disabled)}
+        >
+          <span className="switch-thumb" />
+        </button>
+      </div>
+    </FormDrawer>
   );
 }
 
@@ -142,22 +126,7 @@ export function ConsumerKeySecretModal({
   onClose: () => void;
 }) {
   const id = useId();
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(timer);
-  }, [copied]);
-
-  const copyKey = async () => {
-    try {
-      await navigator.clipboard.writeText(created.plaintextKey);
-      setCopied(true);
-    } catch {
-      /* clipboard may be unavailable outside secure context */
-    }
-  };
+  const { copied, copy } = useCopyToClipboard();
 
   return (
     <ModalDialog className="confirm-dialog" labelledBy={id} onClose={onClose}>
@@ -182,7 +151,7 @@ export function ConsumerKeySecretModal({
         </p>
       </div>
       <footer>
-        <button type="button" className="button" onClick={() => void copyKey()}>
+        <button type="button" className="button" onClick={() => void copy(created.plaintextKey)}>
           {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
           {copied ? '已复制密钥' : '复制密钥'}
         </button>

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Copy } from 'lucide-react';
-import { errorMessage } from '../../api/client';
 import { Field } from '../../components/ui';
+import { useCopyToClipboard } from '../../components/useCopyToClipboard';
 import {
   createMCPTestClient,
   mcpProtocolVersion,
@@ -10,42 +10,24 @@ import {
   type MCPTestTarget,
   type MCPTool,
 } from '../../api/mcp-test';
-import { getResource } from '../../api/resources';
+import { useRouteGateways } from '../../api/resourceQueries';
 import { gatewayRouteListeners, resolveGatewayAddress } from '../../domain/curl';
 import {
   isMCPRouteAuthRequired,
   listenerProtocol,
   title,
-  type Gateway,
   type MCPRoute,
 } from '../../domain/resources';
 import { MCPToolList } from './MCPToolList';
 import { MCPToolTrial } from './MCPToolTrial';
 
 export function MCPRouteTest({ namespace, route }: { namespace: string; route: MCPRoute }) {
-  const [resolved, setResolved] = useState<{ gateways: Gateway[]; error?: string }>();
   const [entryID, setEntryID] = useState('');
   const entryField = useId();
   const { parentRefs } = route;
+  const { gateways, settled, error } = useRouteGateways(namespace, parentRefs);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const names = new Set((parentRefs ?? []).map((parent) => parent.name));
-    void Promise.allSettled(
-      [...names].map((name) => getResource(namespace, 'gateways', name, controller.signal)),
-    ).then((results) => {
-      if (controller.signal.aborted) return;
-      const gateways = results.flatMap((result) =>
-        result.status === 'fulfilled' ? [result.value] : [],
-      );
-      const failure = results.find((result) => result.status === 'rejected');
-      setResolved({ gateways, error: failure && errorMessage(failure.reason) });
-    });
-
-    return () => controller.abort();
-  }, [namespace, parentRefs]);
-
-  const entries = gatewayRouteListeners(resolved?.gateways ?? [], parentRefs);
+  const entries = gatewayRouteListeners(gateways, parentRefs);
   const entry = entries.find((item) => item.id === entryID) ?? entries[0];
   const dev = import.meta.env.DEV;
   const address = entry && resolveGatewayAddress(entry.listener, dev);
@@ -79,10 +61,10 @@ export function MCPRouteTest({ namespace, route }: { namespace: string; route: M
         <>
           <h3>对外地址</h3>
           <p className="muted">
-            {resolved
+            {settled
               ? entries.length
                 ? '无法从该入口生成接入地址，请检查监听域名和路由路径。'
-                : resolved.error || '未找到该路由的网关入口。'
+                : error || '未找到该路由的网关入口。'
               : '正在读取网关入口…'}
           </p>
         </>
@@ -101,7 +83,13 @@ function MCPEntryTest({ target, requiresAuth }: { target: MCPTestTarget; require
   const [selected, setSelected] = useState<MCPTool>();
   const [checking, setChecking] = useState(false);
   const [connectionError, setConnectionError] = useState('');
-  const [copyMessage, setCopyMessage] = useState('');
+  const { status: copyState, copy } = useCopyToClipboard();
+  const copyMessage =
+    copyState === 'copied'
+      ? '已复制'
+      : copyState === 'failed'
+        ? '无法写入剪贴板，可选中地址复制。'
+        : '';
   const { testURL } = target;
 
   useEffect(
@@ -157,14 +145,7 @@ function MCPEntryTest({ target, requiresAuth }: { target: MCPTestTarget; require
     }
   }
 
-  async function copyAddress() {
-    try {
-      await navigator.clipboard.writeText(target.publicURL);
-      setCopyMessage('已复制');
-    } catch {
-      setCopyMessage('无法写入剪贴板，可选中地址复制。');
-    }
-  }
+  const copyAddress = () => copy(target.publicURL);
 
   const trialClient = selected ? client.current : null;
 

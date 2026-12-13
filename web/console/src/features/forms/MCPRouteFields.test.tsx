@@ -117,10 +117,8 @@ it('只在指定工具模式发现目录，切换服务时清空勾选并丢弃�
 
   expect(scope.value).toBe('all');
   expect(discover).not.toHaveBeenCalled();
-  await act(async () => {
-    fireEvent.change(scope, { target: { value: 'tools' } });
-  });
-  const search = screen.getByRole<HTMLInputElement>('checkbox', { name: 'search' });
+  fireEvent.change(scope, { target: { value: 'tools' } });
+  const search = await screen.findByRole<HTMLInputElement>('checkbox', { name: 'search' });
   fireEvent.click(search);
   expect(search.checked).toBe(true);
   expect(onChange).toHaveBeenLastCalledWith(

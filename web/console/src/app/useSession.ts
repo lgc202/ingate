@@ -40,6 +40,10 @@ export function useSession() {
     };
   }, [queryClient]);
 
+  useEffect(() => {
+    if (!checkingAccount && !account) queryClient.clear();
+  }, [checkingAccount, account, queryClient]);
+
   const endSession = async () => {
     try {
       await logout();

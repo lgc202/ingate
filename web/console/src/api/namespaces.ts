@@ -7,7 +7,7 @@ export interface NamespaceItem {
   version?: string;
 }
 
-export interface NamespacePage {
+interface NamespacePage {
   items: NamespaceItem[];
   nextPageToken: string;
 }
@@ -27,6 +27,18 @@ export async function listNamespaces(
   const items = reply.namespaces ?? [];
 
   return { items, nextPageToken: reply.nextPageToken ?? '' };
+}
+
+export async function listAllNamespaces(signal?: AbortSignal): Promise<NamespaceItem[]> {
+  const items: NamespaceItem[] = [];
+  let pageToken = '';
+  for (let page = 0; page < 20; page++) {
+    const reply = await listNamespaces(200, pageToken, signal);
+    items.push(...reply.items);
+    if (!reply.nextPageToken) break;
+    pageToken = reply.nextPageToken;
+  }
+  return items;
 }
 
 export async function createNamespace(name: string): Promise<NamespaceItem> {

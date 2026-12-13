@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Check, Copy, Play } from 'lucide-react';
 import { testModelRoute, type ModelTestResult } from '../../api/model-test';
-import { getResource } from '../../api/resources';
+import { useRouteGateways } from '../../api/resourceQueries';
 import { Field } from '../../components/ui';
+import { useCopyToClipboard } from '../../components/useCopyToClipboard';
 import {
   buildModelCurlCommand,
   gatewayOrigin,
@@ -34,7 +35,7 @@ export function ModelRouteTest({
   const models = extractRouteModels(route);
   const requireAuth = isModelRouteAuthRequired(route);
   const parentRefs = route.parentRefs;
-  const [gateways, setGateways] = useState<Gateway[]>();
+  const { gateways } = useRouteGateways(namespace, parentRefs);
   const [entryID, setEntryID] = useState('');
   const [customAddress, setCustomAddress] = useState<string>();
   const [endpoint, setEndpoint] = useState<ModelEndpointKind>('chat-completions');
@@ -44,25 +45,13 @@ export function ModelRouteTest({
   const [result, setResult] = useState<ModelTestResult>();
   const [error, setError] = useState('');
   const [running, setRunning] = useState(false);
+  const clipboard = useCopyToClipboard();
   const [copiedCommand, setCopiedCommand] = useState('');
   const request = useRef<AbortController | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const testButton = useRef<HTMLButtonElement>(null);
   const openedTest = useRef(false);
   const modelOptions = useId();
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const names = new Set((parentRefs ?? []).map((parent) => parent.name));
-    void Promise.allSettled(
-      [...names].map((name) => getResource(namespace, 'gateways', name, controller.signal)),
-    ).then((results) => {
-      if (!controller.signal.aborted) {
-        setGateways(results.flatMap((item) => (item.status === 'fulfilled' ? [item.value] : [])));
-      }
-    });
-    return () => controller.abort();
-  }, [namespace, parentRefs]);
 
   useEffect(() => {
     if (!testing) {
@@ -83,13 +72,7 @@ export function ModelRouteTest({
     };
   }, [testing]);
 
-  useEffect(() => {
-    if (!copiedCommand) return;
-    const timer = setTimeout(() => setCopiedCommand(''), 2000);
-    return () => clearTimeout(timer);
-  }, [copiedCommand]);
-
-  const entries = gatewayRouteListeners(gateways ?? [], parentRefs);
+  const entries = gatewayRouteListeners(gateways, parentRefs);
   const entry = entries.find((item) => item.id === entryID) ?? entries[0];
   const localDevelopment = import.meta.env.DEV;
   const address = entry ? resolveGatewayAddress(entry.listener, localDevelopment) : undefined;
@@ -111,7 +94,7 @@ export function ModelRouteTest({
           requireAuth,
         })
       : '';
-  const copied = curl !== '' && copiedCommand === curl;
+  const copied = clipboard.copied && curl !== '' && copiedCommand === curl;
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -158,10 +141,9 @@ export function ModelRouteTest({
   }
 
   async function copyCurl() {
-    try {
-      await navigator.clipboard.writeText(curl);
+    if (await clipboard.copy(curl)) {
       setCopiedCommand(curl);
-    } catch {
+    } else {
       setError(
         testing ? '剪贴板不可用，请展开调用示例手动复制。' : '剪贴板不可用，请手动复制下方示例。',
       );

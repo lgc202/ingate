@@ -1,11 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
-import {
-  discoverAIBackendModels,
-  discoverMCPBackendTools,
-  type DiscoveredModel,
-} from '../../api/resources';
 import { errorMessage } from '../../api/client';
+import { aiBackendModelsQuery, mcpBackendToolsQuery } from '../../api/resourceQueries';
 import { formatUpstreamAuthHeader, type AIBackend, type MCPBackend } from '../../domain/resources';
 import { credentialSummaryState } from '../../domain/security';
 import { formatBaseURL } from '../../domain/url';
@@ -17,39 +13,16 @@ export function AIBackendDrawerBody({
   model: AIBackend;
   onViewRoutes: (name: string) => void;
 }) {
-  const [discovering, setDiscovering] = useState(false);
-  const [discovered, setDiscovered] = useState<DiscoveredModel[]>();
-  const [discoverError, setDiscoverError] = useState('');
-  const discovery = useRef<AbortController>(null);
-
-  useEffect(() => {
-    setDiscovered(undefined);
-    setDiscoverError('');
-    setDiscovering(false);
-    return () => {
-      discovery.current?.abort();
-      discovery.current = null;
-    };
-  }, [model.namespace, model.name, model.version]);
-
-  async function probeModels() {
-    if (discovery.current) return;
-    const controller = new AbortController();
-    discovery.current = controller;
-    setDiscovering(true);
-    setDiscoverError('');
-    try {
-      const result = await discoverAIBackendModels(model.namespace, model.name, controller.signal);
-      if (!controller.signal.aborted) setDiscovered(result);
-    } catch (cause) {
-      if (!controller.signal.aborted) setDiscoverError(errorMessage(cause));
-    } finally {
-      if (discovery.current === controller) {
-        discovery.current = null;
-        setDiscovering(false);
-      }
-    }
-  }
+  const {
+    data: discovered,
+    error,
+    isFetching: discovering,
+    refetch,
+  } = useQuery({
+    ...aiBackendModelsQuery(model.namespace, model.name, model.version),
+    enabled: false,
+  });
+  const discoverError = error ? errorMessage(error) : '';
 
   return (
     <>
@@ -80,7 +53,7 @@ export function AIBackendDrawerBody({
             type="button"
             className="button small"
             disabled={discovering}
-            onClick={() => void probeModels()}
+            onClick={() => void refetch()}
           >
             <RefreshCw className={discovering ? 'spinning' : ''} />
             {discovering ? '获取中…' : discovered ? '刷新列表' : '获取模型列表'}
@@ -122,39 +95,16 @@ export function MCPBackendDrawerBody({
   onViewRoutes: (name: string) => void;
 }) {
   const path = mcp.path || '/mcp';
-  const [discovering, setDiscovering] = useState(false);
-  const [tools, setTools] = useState<string[]>();
-  const [discoverError, setDiscoverError] = useState('');
-  const discovery = useRef<AbortController>(null);
-
-  useEffect(() => {
-    setTools(undefined);
-    setDiscoverError('');
-    setDiscovering(false);
-    return () => {
-      discovery.current?.abort();
-      discovery.current = null;
-    };
-  }, [mcp.namespace, mcp.name, mcp.version]);
-
-  async function probeTools() {
-    if (discovery.current) return;
-    const controller = new AbortController();
-    discovery.current = controller;
-    setDiscovering(true);
-    setDiscoverError('');
-    try {
-      const result = await discoverMCPBackendTools(mcp.namespace, mcp.name, controller.signal);
-      if (!controller.signal.aborted) setTools(result);
-    } catch (cause) {
-      if (!controller.signal.aborted) setDiscoverError(errorMessage(cause));
-    } finally {
-      if (discovery.current === controller) {
-        discovery.current = null;
-        setDiscovering(false);
-      }
-    }
-  }
+  const {
+    data: tools,
+    error,
+    isFetching: discovering,
+    refetch,
+  } = useQuery({
+    ...mcpBackendToolsQuery(mcp.namespace, mcp.name, mcp.version),
+    enabled: false,
+  });
+  const discoverError = error ? errorMessage(error) : '';
 
   return (
     <>
@@ -181,7 +131,7 @@ export function MCPBackendDrawerBody({
             type="button"
             className="button small"
             disabled={discovering}
-            onClick={() => void probeTools()}
+            onClick={() => void refetch()}
           >
             <RefreshCw className={discovering ? 'spinning' : ''} />
             {discovering ? '获取中…' : tools ? '刷新列表' : '获取工具列表'}
