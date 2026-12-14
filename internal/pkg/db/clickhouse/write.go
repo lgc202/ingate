@@ -3,6 +3,7 @@ package clickhouse
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
@@ -10,6 +11,33 @@ import (
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 )
+
+type eventRow struct {
+	Namespace       string    `ch:"namespace"`
+	RequestID       string    `ch:"request_id"`
+	StartTime       time.Time `ch:"start_time"`
+	EventType       string    `ch:"event_type"`
+	Method          string    `ch:"method"`
+	Path            string    `ch:"path"`
+	StatusCode      uint16    `ch:"status_code"`
+	DurationMS      uint64    `ch:"duration_ms"`
+	RouteName       string    `ch:"route_name"`
+	UpstreamCluster string    `ch:"upstream_cluster"`
+	ResponseDetail  string    `ch:"response_detail"`
+	RateLimitRule   string    `ch:"rate_limit_rule"`
+	ConsumerName    string    `ch:"consumer_name"`
+	BackendName     string    `ch:"backend_name"`
+	RequestedModel  string    `ch:"requested_model"`
+	UpstreamModel   string    `ch:"upstream_model"`
+	InputTokens     *uint64   `ch:"input_tokens"`
+	OutputTokens    *uint64   `ch:"output_tokens"`
+	Interrupted     bool      `ch:"interrupted"`
+	Reason          string    `ch:"reason"`
+	Fallback        bool      `ch:"fallback"`
+	AttemptCount    uint16    `ch:"attempt_count"`
+	MCPMethod       string    `ch:"mcp_method"`
+	MCPName         string    `ch:"mcp_name"`
+}
 
 // WriteEvents 同步写入已校验的事件。物化视图失败时保留原始错误。
 func WriteEvents(ctx context.Context, conn driver.Conn, events []*alsv1.AccessEvent) (writeErr error) {
@@ -21,11 +49,7 @@ func WriteEvents(ctx context.Context, conn driver.Conn, events []*alsv1.AccessEv
 		"async_insert":                     0,
 		"materialized_views_ignore_errors": 0,
 	}))
-	batch, err := conn.PrepareBatch(ctx, `INSERT INTO access_log_events
-		(namespace, request_id, start_time, event_type, method, path, status_code, duration_ms,
-		 route_name, upstream_cluster, response_detail, rate_limit_rule, consumer_name, backend_name,
-		 requested_model, upstream_model, input_tokens, output_tokens, interrupted, reason,
-		 fallback, attempt_count, mcp_method, mcp_name)`)
+	batch, err := conn.PrepareBatch(ctx, "INSERT INTO access_log_events")
 	if err != nil {
 		return fmt.Errorf("prepare access log insert: %w", err)
 	}
@@ -39,39 +63,8 @@ func WriteEvents(ctx context.Context, conn driver.Conn, events []*alsv1.AccessEv
 	}()
 
 	for _, event := range events {
-		access, model, mcp := event.GetAccessLog(), event.GetModelLog(), event.GetMcpLog()
-		route := access.GetRouteName()
-		statusCode := uint16(access.GetStatusCode())
-		consumer, backend, interrupted, reason := "", "", false, ""
-		var inputTokens, outputTokens *uint64
-		switch {
-		case model != nil:
-			route = model.GetRouteName()
-			consumer = model.GetConsumerName()
-			backend = model.GetBackendName()
-			inputTokens, outputTokens = model.InputTokens, model.OutputTokens
-			interrupted = model.GetInterrupted()
-			reason = model.GetReason()
-		case mcp != nil:
-			route = mcp.GetRouteName()
-			statusCode = uint16(mcp.GetStatusCode())
-			consumer = mcp.GetConsumerName()
-			backend = mcp.GetBackendName()
-			interrupted = mcp.GetInterrupted()
-			reason = mcp.GetReason()
-		}
-
-		err := batch.Append(
-			event.GetNamespace(), event.GetRequestId(), event.GetStartTime().AsTime(), accesslog.EventType(event),
-			access.GetMethod(), access.GetPath(), statusCode, access.GetDurationMs(),
-			route, access.GetUpstreamCluster(), access.GetResponseDetail(),
-			access.GetRateLimitRule(),
-			consumer, backend, model.GetRequestedModel(), model.GetUpstreamModel(),
-			inputTokens, outputTokens, interrupted, reason,
-			model.GetFallback(), uint16(model.GetAttemptCount()),
-			mcp.GetMcpMethod(), mcp.GetMcpName(),
-		)
-		if err != nil {
+		row := eventRowFromProto(event)
+		if err := batch.AppendStruct(&row); err != nil {
 			return fmt.Errorf("append access log event: %w", err)
 		}
 	}
@@ -81,4 +74,51 @@ func WriteEvents(ctx context.Context, conn driver.Conn, events []*alsv1.AccessEv
 	}
 
 	return nil
+}
+
+func eventRowFromProto(event *alsv1.AccessEvent) eventRow {
+	row := eventRow{
+		Namespace: event.GetNamespace(),
+		RequestID: event.GetRequestId(),
+		StartTime: event.GetStartTime().AsTime(),
+		EventType: accesslog.EventType(event),
+	}
+
+	switch {
+	case event.GetAccessLog() != nil:
+		access := event.GetAccessLog()
+		row.Method = access.GetMethod()
+		row.Path = access.GetPath()
+		row.StatusCode = uint16(access.GetStatusCode())
+		row.DurationMS = access.GetDurationMs()
+		row.RouteName = access.GetRouteName()
+		row.UpstreamCluster = access.GetUpstreamCluster()
+		row.ResponseDetail = access.GetResponseDetail()
+		row.RateLimitRule = access.GetRateLimitRule()
+	case event.GetModelLog() != nil:
+		model := event.GetModelLog()
+		row.RouteName = model.GetRouteName()
+		row.ConsumerName = model.GetConsumerName()
+		row.BackendName = model.GetBackendName()
+		row.RequestedModel = model.GetRequestedModel()
+		row.UpstreamModel = model.GetUpstreamModel()
+		row.InputTokens = model.InputTokens
+		row.OutputTokens = model.OutputTokens
+		row.Interrupted = model.GetInterrupted()
+		row.Reason = model.GetReason()
+		row.Fallback = model.GetFallback()
+		row.AttemptCount = uint16(model.GetAttemptCount())
+	case event.GetMcpLog() != nil:
+		mcp := event.GetMcpLog()
+		row.RouteName = mcp.GetRouteName()
+		row.StatusCode = uint16(mcp.GetStatusCode())
+		row.ConsumerName = mcp.GetConsumerName()
+		row.BackendName = mcp.GetBackendName()
+		row.Interrupted = mcp.GetInterrupted()
+		row.Reason = mcp.GetReason()
+		row.MCPMethod = mcp.GetMcpMethod()
+		row.MCPName = mcp.GetMcpName()
+	}
+
+	return row
 }

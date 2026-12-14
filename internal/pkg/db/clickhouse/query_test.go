@@ -5,59 +5,72 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/google/go-cmp/cmp"
+	"github.com/huandu/go-sqlbuilder"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
+	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 )
 
-func TestDetailConditions(t *testing.T) {
+func TestDetailMatchCondition(t *testing.T) {
 	for _, tt := range []struct {
-		name       string
-		query      accesslog.Query
-		wantClause string
-		wantParams clickhouse.Parameters
+		name     string
+		query    accesslog.Query
+		wantSQL  string
+		wantArgs []any
 	}{
 		{
-			name:       "no detail filter",
-			query:      accesslog.Query{Namespace: "team-a"},
-			wantClause: "",
-			wantParams: clickhouse.Parameters{},
+			name:     "no detail filter",
+			query:    accesslog.Query{Namespace: "team-a"},
+			wantSQL:  "",
+			wantArgs: nil,
 		},
 		{
-			name:       "consumer only matches model and MCP",
-			query:      accesslog.Query{ConsumerName: "client-a"},
-			wantClause: "event_type IN ('model_log', 'mcp_log') AND consumer_name = {caller:String}",
-			wantParams: clickhouse.Parameters{"caller": "client-a"},
+			name:     "consumer only matches model and MCP",
+			query:    accesslog.Query{ConsumerName: "client-a"},
+			wantSQL:  "WHERE (event_type IN (?, ?) AND consumer_name = ?)",
+			wantArgs: []any{"model_log", "mcp_log", "client-a"},
 		},
 		{
-			name:       "model filters",
-			query:      accesslog.Query{ModelOnly: true, RequestedModel: "coding", UpstreamModel: "code-v2"},
-			wantClause: "event_type = 'model_log' AND requested_model = {requested_model:String} AND upstream_model = {upstream_model:String}",
-			wantParams: clickhouse.Parameters{"requested_model": "coding", "upstream_model": "code-v2"},
+			name:     "model filters",
+			query:    accesslog.Query{ModelOnly: true, RequestedModel: "coding", UpstreamModel: "code-v2"},
+			wantSQL:  "WHERE (event_type = ? AND requested_model = ? AND upstream_model = ?)",
+			wantArgs: []any{"model_log", "coding", "code-v2"},
 		},
 		{
-			name:       "MCP filters",
-			query:      accesslog.Query{MCPOnly: true, ConsumerName: "client-a", MCPMethod: "tools/call", MCPName: "get_weather"},
-			wantClause: "event_type = 'mcp_log' AND consumer_name = {caller:String} AND mcp_method = {mcp_method:String} AND mcp_name = {mcp_name:String}",
-			wantParams: clickhouse.Parameters{"caller": "client-a", "mcp_method": "tools/call", "mcp_name": "get_weather"},
+			name:     "MCP filters",
+			query:    accesslog.Query{MCPOnly: true, ConsumerName: "client-a", MCPMethod: "tools/call", MCPName: "get_weather"},
+			wantSQL:  "WHERE (event_type = ? AND consumer_name = ? AND mcp_method = ? AND mcp_name = ?)",
+			wantArgs: []any{"mcp_log", "client-a", "tools/call", "get_weather"},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			params := clickhouse.Parameters{}
-			got := detailConditions(tt.query, params)
-			if got != tt.wantClause {
-				t.Errorf("detailConditions() = %q, want %q", got, tt.wantClause)
+			sb := sqlbuilder.ClickHouse.NewSelectBuilder()
+			cond := detailMatchCondition(sb, tt.query)
+			if tt.wantSQL == "" {
+				if cond != "" {
+					t.Fatalf("detailMatchCondition() = %q, want empty", cond)
+				}
+
+				return
 			}
 
-			if diff := cmp.Diff(tt.wantParams, params); diff != "" {
-				t.Errorf("detailConditions() params mismatch (-want +got):\n%s", diff)
+			sb.Select("1").From("access_log_events").Where(cond)
+			gotSQL, gotArgs := sb.Build()
+			wantFull := "SELECT 1 FROM access_log_events " + tt.wantSQL
+			if gotSQL != wantFull {
+				t.Errorf("SQL = %q, want %q", gotSQL, wantFull)
+			}
+
+			if diff := cmp.Diff(tt.wantArgs, gotArgs); diff != "" {
+				t.Errorf("args mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
-func TestStatsBucketQueryDefaultsDayTimeZone(t *testing.T) {
+func TestBuildStatsQueryDefaultsDayTimeZone(t *testing.T) {
 	base := accesslog.StatsQuery{
 		Namespace:   "team-a",
 		StartTime:   time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -65,23 +78,33 @@ func TestStatsBucketQueryDefaultsDayTimeZone(t *testing.T) {
 		Granularity: "day",
 	}
 
-	_, params, err := statsBucketQuery(base)
+	_, args, err := buildStatsQuery(base)
 	if err != nil {
-		t.Fatalf("statsBucketQuery(default zone) error = %v", err)
+		t.Fatalf("buildStatsQuery(default zone) error = %v", err)
 	}
 
-	if params["zone"] != "UTC" {
-		t.Errorf("statsBucketQuery(default zone) zone = %q, want UTC", params["zone"])
+	if len(args) < 2 || args[0] != "UTC" || args[1] != "UTC" {
+		t.Errorf("buildStatsQuery(default zone) args = %#v, want leading UTC timezone args", args)
 	}
 
 	base.TimeZone = "Asia/Shanghai"
-	_, params, err = statsBucketQuery(base)
+	_, args, err = buildStatsQuery(base)
 	if err != nil {
-		t.Fatalf("statsBucketQuery(Asia/Shanghai) error = %v", err)
+		t.Fatalf("buildStatsQuery(Asia/Shanghai) error = %v", err)
 	}
 
-	if params["zone"] != "Asia/Shanghai" {
-		t.Errorf("statsBucketQuery(Asia/Shanghai) zone = %q, want Asia/Shanghai", params["zone"])
+	if len(args) < 2 || args[0] != "Asia/Shanghai" || args[1] != "Asia/Shanghai" {
+		t.Errorf("buildStatsQuery(Asia/Shanghai) args = %#v, want leading Asia/Shanghai timezone args", args)
+	}
+}
+
+func TestBuildUsageQueriesRejectUnsupportedGroupBy(t *testing.T) {
+	if _, _, err := buildModelUsageQuery(accesslog.ModelUsageQuery{GroupBy: "bad; DROP TABLE"}); err == nil {
+		t.Error("buildModelUsageQuery(invalid group) error = nil, want error")
+	}
+
+	if _, _, err := buildMCPUsageQuery(accesslog.MCPUsageQuery{GroupBy: "bad; DROP TABLE"}); err == nil {
+		t.Error("buildMCPUsageQuery(invalid group) error = nil, want error")
 	}
 }
 
@@ -93,6 +116,11 @@ func TestReaderListValidatesCursor(t *testing.T) {
 		query   accesslog.Query
 		wantErr string
 	}{
+		{
+			name:    "mutually exclusive model and MCP filters",
+			query:   accesslog.Query{Namespace: "team-a", ModelOnly: true, MCPOnly: true},
+			wantErr: "model and MCP filters are mutually exclusive",
+		},
 		{
 			name:    "before time without request id",
 			query:   accesslog.Query{Namespace: "team-a", BeforeTime: now},
@@ -116,5 +144,49 @@ func TestReaderListValidatesCursor(t *testing.T) {
 				t.Errorf("List(%s) error = %v, want %q", tt.name, err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestEventRowFromProto(t *testing.T) {
+	started := time.Date(2026, 12, 14, 10, 0, 0, 123_000_000, time.UTC)
+	inputTokens := uint64(42)
+	outputTokens := uint64(18)
+
+	row := eventRowFromProto(&alsv1.AccessEvent{
+		Namespace: "team-a",
+		RequestId: "11111111-1111-1111-1111-111111111111",
+		StartTime: timestamppb.New(started),
+		Payload: &alsv1.AccessEvent_ModelLog{
+			ModelLog: &alsv1.ModelAccessLog{
+				RouteName:      "models",
+				ConsumerName:   "client-a",
+				BackendName:    "deepseek",
+				RequestedModel: "coding",
+				UpstreamModel:  "deepseek-reasoner",
+				InputTokens:    &inputTokens,
+				OutputTokens:   &outputTokens,
+				Fallback:       true,
+				AttemptCount:   2,
+			},
+		},
+	})
+
+	want := eventRow{
+		Namespace:      "team-a",
+		RequestID:      "11111111-1111-1111-1111-111111111111",
+		StartTime:      started,
+		EventType:      "model_log",
+		RouteName:      "models",
+		ConsumerName:   "client-a",
+		BackendName:    "deepseek",
+		RequestedModel: "coding",
+		UpstreamModel:  "deepseek-reasoner",
+		InputTokens:    &inputTokens,
+		OutputTokens:   &outputTokens,
+		Fallback:       true,
+		AttemptCount:   2,
+	}
+	if diff := cmp.Diff(want, row); diff != "" {
+		t.Errorf("eventRowFromProto(model_log) mismatch (-want +got):\n%s", diff)
 	}
 }
