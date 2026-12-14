@@ -50,7 +50,7 @@ func TestLogDelivery(t *testing.T) {
 	})
 
 	socket := filepath.Join(dir, "als.sock")
-	alsConfig := fmt.Sprintf("socket: %q\nqueue_path: %q\nqueue_bytes: \"1048576\"\nkafka: {brokers: [%q]}\n",
+	alsConfig := fmt.Sprintf("server: {socket: %q}\nqueue_path: %q\nqueue_bytes: \"1048576\"\nkafka: {brokers: [%q]}\n",
 		socket, filepath.Join(dir, "queue"), kafkaAddr)
 	workerConfig := fmt.Sprintf("kafka: {brokers: [%q]}\nclickhouse: {addresses: [%q], database: ingate, username: ingate_writer, password: %q}\n"+
 		"redis: {addrs: [%q], ping_timeout: 3s}\ndedup_ttl: 900s\n", kafkaAddr, databaseAddr, os.Getenv("INGATE_LOG_TEST_WRITER_PASSWORD"), redisAddr)

@@ -231,6 +231,87 @@ func testResponse(mediaType string, body io.Reader) *http.Response {
 	}
 }
 
+func TestPassthroughDoesNotMutateEnvelopeAcrossRetries(t *testing.T) {
+	t.Run("openai", func(t *testing.T) {
+		raw := []byte(`{"model":"coding","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+		env, err := ParseRequest(OpChatCompletions, raw)
+		if err != nil {
+			t.Fatalf("ParseRequest() error = %v", err)
+		}
+
+		tr, ok := Lookup(OpChatCompletions, aidataplane.APISchemaOpenAI)
+		if !ok {
+			t.Fatal("Lookup(chat, OpenAI) not found")
+		}
+
+		// 1. 首次尝试改写 model 并注入 stream_options.include_usage。
+		first, err := tr.PrepareRequest(RequestParams{
+			Envelope:          env,
+			UpstreamModel:     "primary-model",
+			ModelOverride:     "primary-model",
+			EnsureStreamUsage: true,
+		})
+		if err != nil {
+			t.Fatalf("first PrepareRequest() error = %v", err)
+		}
+
+		firstFields := decodeJSONMap(t, first.Body)
+		if firstFields["model"] != "primary-model" {
+			t.Fatalf("first model = %v, want primary-model", firstFields["model"])
+		}
+
+		// 2. 降级到无 modelOverride 的备上游：必须保持原请求 model 且仍正确注入 include_usage。
+		second, err := tr.PrepareRequest(RequestParams{
+			Envelope:          env,
+			UpstreamModel:     "coding",
+			EnsureStreamUsage: true,
+		})
+		if err != nil {
+			t.Fatalf("second PrepareRequest() error = %v", err)
+		}
+
+		secondFields := decodeJSONMap(t, second.Body)
+		if secondFields["model"] != "coding" {
+			t.Errorf("second model = %v, want original model coding", secondFields["model"])
+		}
+
+		streamOpts, _ := secondFields["stream_options"].(map[string]any)
+		if streamOpts["include_usage"] != true {
+			t.Errorf("second stream_options = %v, want include_usage=true", secondFields["stream_options"])
+		}
+
+		state, _ := second.State.(openAIPassthroughState)
+		if !state.injectedStreamUsage {
+			t.Error("second state.injectedStreamUsage = false, want true")
+		}
+	})
+
+	t.Run("anthropic", func(t *testing.T) {
+		raw := []byte(`{"model":"claude-alias","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}`)
+		env, err := ParseRequest(OpMessages, raw)
+		if err != nil {
+			t.Fatalf("ParseRequest() error = %v", err)
+		}
+
+		tr, ok := Lookup(OpMessages, aidataplane.APISchemaAnthropic)
+		if !ok {
+			t.Fatal("Lookup(messages, Anthropic) not found")
+		}
+
+		if _, err := tr.PrepareRequest(RequestParams{
+			Envelope:      env,
+			UpstreamModel: "claude-primary",
+			ModelOverride: "claude-primary",
+		}); err != nil {
+			t.Fatalf("first PrepareRequest() error = %v", err)
+		}
+
+		if got := string(env.Fields["model"]); got != `"claude-alias"` {
+			t.Errorf("env.Fields[model] mutated to %s, want %q", got, `"claude-alias"`)
+		}
+	})
+}
+
 func decodeJSONMap(t *testing.T, body []byte) map[string]any {
 	t.Helper()
 	decoder := json.NewDecoder(bytes.NewReader(body))

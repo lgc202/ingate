@@ -2,6 +2,7 @@ package translator
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -13,10 +14,11 @@ type anthropicPassthrough struct{}
 func (anthropicPassthrough) PrepareRequest(params RequestParams) (OutboundSpec, error) {
 	body := params.Envelope.RawBody
 	if params.ModelOverride != "" && params.ModelOverride != params.Envelope.Model {
+		fields := maps.Clone(params.Envelope.Fields)
 		encodedModel, _ := json.Marshal(params.ModelOverride)
-		params.Envelope.Fields["model"] = encodedModel
+		fields["model"] = encodedModel
 
-		encoded, err := json.Marshal(params.Envelope.Fields)
+		encoded, err := json.Marshal(fields)
 		if err != nil {
 			return OutboundSpec{}, err
 		}

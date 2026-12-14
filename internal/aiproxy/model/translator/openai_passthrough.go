@@ -2,6 +2,7 @@ package translator
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 )
 
@@ -59,27 +60,33 @@ func prepareOpenAIBody(
 	op Operation,
 	ensureStreamUsage bool,
 ) ([]byte, bool, error) {
-	mutated := false
+	var fields map[string]json.RawMessage
+	cloneFields := func() map[string]json.RawMessage {
+		if fields == nil {
+			fields = maps.Clone(env.Fields)
+		}
+
+		return fields
+	}
+
 	if modelOverride != "" && modelOverride != env.Model {
 		encoded, _ := json.Marshal(modelOverride)
-		env.Fields["model"] = encoded
-		mutated = true
+		cloneFields()["model"] = encoded
 	}
 
 	injectedStreamUsage := false
 	if op == OpChatCompletions && ensureStreamUsage && isStreamEnabled(env.Fields["stream"]) {
 		if updated, injected := ensureIncludeUsage(env.Fields["stream_options"]); injected {
-			env.Fields["stream_options"] = updated
+			cloneFields()["stream_options"] = updated
 			injectedStreamUsage = true
-			mutated = true
 		}
 	}
 
-	if !mutated {
+	if fields == nil {
 		return env.RawBody, false, nil
 	}
 
-	encoded, err := json.Marshal(env.Fields)
+	encoded, err := json.Marshal(fields)
 	if err != nil {
 		return nil, false, err
 	}
