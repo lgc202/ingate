@@ -63,6 +63,11 @@ func TestOptionsRejectsInvalidConfig(t *testing.T) {
 			wantErr: "brokers are required",
 		},
 		{
+			name:    "blank broker entry",
+			config:  &pkgconf.Kafka{Brokers: []string{"127.0.0.1:9092", "  "}},
+			wantErr: "broker at index 1 is empty",
+		},
+		{
 			name:    "username without password",
 			config:  &pkgconf.Kafka{Brokers: []string{"127.0.0.1:9092"}, Username: "ingate"},
 			wantErr: "username and password must be configured together",

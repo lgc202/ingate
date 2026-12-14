@@ -4,6 +4,8 @@ package kafka
 import (
 	"crypto/tls"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -14,8 +16,15 @@ import (
 
 // Options 使用原生客户端配置连接与认证，调用方自行追加生产、消费或缓冲选项。
 func Options(config *pkgconf.Kafka) ([]kgo.Opt, error) {
-	if len(config.GetBrokers()) == 0 {
+	brokers := config.GetBrokers()
+	if len(brokers) == 0 {
 		return nil, errors.New("kafka brokers are required")
+	}
+
+	for i, broker := range brokers {
+		if strings.TrimSpace(broker) == "" {
+			return nil, fmt.Errorf("kafka broker at index %d is empty", i)
+		}
 	}
 
 	if (config.GetUsername() == "") != (config.GetPassword() == "") {

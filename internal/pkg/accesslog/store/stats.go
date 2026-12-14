@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
@@ -56,7 +57,7 @@ func statsBucketQuery(query accesslog.StatsQuery) (string, clickhouse.Parameters
 		"end":       queryTimestamp(query.EndTime),
 	}
 	if query.Granularity == "day" {
-		parameters["zone"] = query.TimeZone
+		parameters["zone"] = cmp.Or(query.TimeZone, "UTC")
 	}
 
 	return bucket, parameters, nil

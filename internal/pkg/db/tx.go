@@ -3,11 +3,14 @@ package db
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
 )
+
+const rollbackTimeout = 5 * time.Second
 
 // Pool 描述数据库访问与事务所需的最小 pgx 连接池边界，*pgxpool.Pool 直接满足该接口。
 type Pool interface {
@@ -40,7 +43,11 @@ func runTx(ctx context.Context, pool Pool, opts pgx.TxOptions, fn func(*dbgen.Qu
 			return
 		}
 
-		if rollbackErr := tx.Rollback(ctx); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+		// 原 ctx 可能已取消或超时，必须使用独立短超时完成回滚以归还健康连接。
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+		defer cancel()
+
+		if rollbackErr := tx.Rollback(rollbackCtx); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
 			txErr = errors.Join(txErr, rollbackErr)
 		}
 	}()

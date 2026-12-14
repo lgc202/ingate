@@ -1,7 +1,9 @@
 package store
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/google/go-cmp/cmp"
@@ -50,6 +52,68 @@ func TestDetailConditions(t *testing.T) {
 
 			if diff := cmp.Diff(tt.wantParams, params); diff != "" {
 				t.Errorf("detailConditions() params mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestStatsBucketQueryDefaultsDayTimeZone(t *testing.T) {
+	base := accesslog.StatsQuery{
+		Namespace:   "team-a",
+		StartTime:   time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		EndTime:     time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		Granularity: "day",
+	}
+
+	_, params, err := statsBucketQuery(base)
+	if err != nil {
+		t.Fatalf("statsBucketQuery(default zone) error = %v", err)
+	}
+
+	if params["zone"] != "UTC" {
+		t.Errorf("statsBucketQuery(default zone) zone = %q, want UTC", params["zone"])
+	}
+
+	base.TimeZone = "Asia/Shanghai"
+	_, params, err = statsBucketQuery(base)
+	if err != nil {
+		t.Fatalf("statsBucketQuery(Asia/Shanghai) error = %v", err)
+	}
+
+	if params["zone"] != "Asia/Shanghai" {
+		t.Errorf("statsBucketQuery(Asia/Shanghai) zone = %q, want Asia/Shanghai", params["zone"])
+	}
+}
+
+func TestReaderListValidatesCursor(t *testing.T) {
+	reader := NewReader(nil)
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name    string
+		query   accesslog.Query
+		wantErr string
+	}{
+		{
+			name:    "before time without request id",
+			query:   accesslog.Query{Namespace: "team-a", BeforeTime: now},
+			wantErr: "before_time requires a valid before_request_id",
+		},
+		{
+			name:    "before time with invalid request id",
+			query:   accesslog.Query{Namespace: "team-a", BeforeTime: now, BeforeRequestID: "not-a-uuid"},
+			wantErr: "before_time requires a valid before_request_id",
+		},
+		{
+			name:    "before request id without time",
+			query:   accesslog.Query{Namespace: "team-a", BeforeRequestID: "12345678-1234-1234-1234-1234567890ab"},
+			wantErr: "before_request_id requires before_time",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := reader.List(t.Context(), tt.query); err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("List(%s) error = %v, want %q", tt.name, err, tt.wantErr)
 			}
 		})
 	}

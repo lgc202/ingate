@@ -29,18 +29,7 @@ func LikePattern(keyword string) *string {
 
 // GatewayFilter 构造匹配 parents JSONB 数组中指定网关名的 @> 查询条件；空字符串返回 nil。
 func GatewayFilter(gatewayName string) ([]byte, error) {
-	if gatewayName == "" {
-		return nil, nil
-	}
-
-	raw, err := json.Marshal([]struct {
-		Name string `json:"name"`
-	}{{Name: gatewayName}})
-	if err != nil {
-		return nil, fmt.Errorf("marshal gateway filter: %w", err)
-	}
-
-	return raw, nil
+	return nameRefFilter(gatewayName, "gateway")
 }
 
 // RuleBackendFilter 构造匹配 rules[].backendRefs[] 中指定后端名的 @> 查询条件；空字符串返回 nil。
@@ -67,15 +56,19 @@ func RuleBackendFilter(backendName string) ([]byte, error) {
 
 // BackendRefFilter 构造匹配 backend_refs[] 中指定后端名的 @> 查询条件；空字符串返回 nil。
 func BackendRefFilter(backendName string) ([]byte, error) {
-	if backendName == "" {
+	return nameRefFilter(backendName, "backend ref")
+}
+
+func nameRefFilter(name, kind string) ([]byte, error) {
+	if name == "" {
 		return nil, nil
 	}
 
 	raw, err := json.Marshal([]struct {
 		Name string `json:"name"`
-	}{{Name: backendName}})
+	}{{Name: name}})
 	if err != nil {
-		return nil, fmt.Errorf("marshal backend ref filter: %w", err)
+		return nil, fmt.Errorf("marshal %s filter: %w", kind, err)
 	}
 
 	return raw, nil

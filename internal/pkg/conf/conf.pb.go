@@ -668,19 +668,23 @@ const file_pkg_conf_conf_proto_rawDesc = "" +
 	"\x1aredis.sentinel_credentials\x12(sentinel credentials require master_name\x1aXthis.master_name != '' || (this.sentinel_username == '' && this.sentinel_password == '')\x1a\x85\x01\n" +
 	"\x10redis.cluster_db\x12\x15cluster requires db 0\x1aZthis.master_name != '' || (!this.is_cluster_mode && size(this.addrs) <= 1) || this.db == 0\x1ay\n" +
 	"\x0fredis.pool_size\x12(min_idle_conns must not exceed pool_size\x1a<this.pool_size == 0 || this.min_idle_conns <= this.pool_size\x1aY\n" +
-	"\vredis.addrs\x12!Redis addresses must not be blank\x1a'this.addrs.all(addr, addr.trim() != '')J\x04\b\x01\x10\x02R\x03url\"{\n" +
+	"\vredis.addrs\x12!Redis addresses must not be blank\x1a'this.addrs.all(addr, addr.trim() != '')J\x04\b\x01\x10\x02R\x03url\"\xe1\x02\n" +
 	"\x05Kafka\x12(\n" +
 	"\abrokers\x18\x01 \x03(\tB\x0e\xbaH\v\x92\x01\b\b\x01\"\x04r\x02\x10\x01R\abrokers\x12\x10\n" +
 	"\x03tls\x18\x02 \x01(\bR\x03tls\x12\x1a\n" +
 	"\busername\x18\x03 \x01(\tR\busername\x12\x1a\n" +
-	"\bpassword\x18\x04 \x01(\tR\bpassword\"\xa9\x01\n" +
+	"\bpassword\x18\x04 \x01(\tR\bpassword:\xe3\x01\xbaH\xdf\x01\x1a_\n" +
+	"\rkafka.brokers\x12\x1fKafka brokers must not be blank\x1a-this.brokers.all(broker, broker.trim() != '')\x1a|\n" +
+	"\x11kafka.credentials\x127Kafka username and password must be configured together\x1a.(this.username == '') == (this.password == '')\"\xf7\x02\n" +
 	"\n" +
 	"ClickHouse\x12,\n" +
 	"\taddresses\x18\x01 \x03(\tB\x0e\xbaH\v\x92\x01\b\b\x01\"\x04r\x02\x10\x01R\taddresses\x12#\n" +
 	"\bdatabase\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\bdatabase\x12\x1a\n" +
 	"\busername\x18\x03 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x04 \x01(\tR\bpassword\x12\x10\n" +
-	"\x03tls\x18\x05 \x01(\bR\x03tlsB1Z/github.com/lgc202/ingate/internal/pkg/conf;confb\x06proto3"
+	"\x03tls\x18\x05 \x01(\bR\x03tls:\xcb\x01\xbaH\xc7\x01\x1ak\n" +
+	"\x14clickhouse.addresses\x12&ClickHouse addresses must not be blank\x1a+this.addresses.all(addr, addr.trim() != '')\x1aX\n" +
+	"\x13clickhouse.database\x12%ClickHouse database must not be blank\x1a\x1athis.database.trim() != ''B1Z/github.com/lgc202/ingate/internal/pkg/conf;confb\x06proto3"
 
 var (
 	file_pkg_conf_conf_proto_rawDescOnce sync.Once

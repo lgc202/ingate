@@ -4,6 +4,8 @@ package clickhouse
 import (
 	"crypto/tls"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	ch "github.com/ClickHouse/clickhouse-go/v2"
@@ -14,11 +16,18 @@ import (
 
 // Open 配置原生 ClickHouse 连接，调用方负责启动探测与关闭。
 func Open(config *pkgconf.ClickHouse) (driver.Conn, error) {
-	if len(config.GetAddresses()) == 0 {
+	addresses := config.GetAddresses()
+	if len(addresses) == 0 {
 		return nil, errors.New("ClickHouse addresses are required")
 	}
 
-	if config.GetDatabase() == "" {
+	for i, addr := range addresses {
+		if strings.TrimSpace(addr) == "" {
+			return nil, fmt.Errorf("ClickHouse address at index %d is empty", i)
+		}
+	}
+
+	if strings.TrimSpace(config.GetDatabase()) == "" {
 		return nil, errors.New("ClickHouse database is required")
 	}
 

@@ -107,3 +107,70 @@ func writeConfig(t *testing.T, input string) string {
 
 	return path
 }
+
+func TestLoadYAMLProtoValidatesKafkaAndClickHouse(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		dst     func() proto.Message
+		wantErr string
+	}{
+		{
+			name:  "valid kafka",
+			input: "brokers: [kafka:9092]\nusername: ingate\npassword: secret\n",
+			dst:   func() proto.Message { return new(Kafka) },
+		},
+		{
+			name:    "kafka blank broker",
+			input:   "brokers: [kafka:9092, '  ']\n",
+			dst:     func() proto.Message { return new(Kafka) },
+			wantErr: "Kafka brokers must not be blank",
+		},
+		{
+			name:    "kafka username without password",
+			input:   "brokers: [kafka:9092]\nusername: ingate\n",
+			dst:     func() proto.Message { return new(Kafka) },
+			wantErr: "Kafka username and password must be configured together",
+		},
+		{
+			name:    "kafka password without username",
+			input:   "brokers: [kafka:9092]\npassword: secret\n",
+			dst:     func() proto.Message { return new(Kafka) },
+			wantErr: "Kafka username and password must be configured together",
+		},
+		{
+			name:  "valid clickhouse",
+			input: "addresses: [clickhouse:9000]\ndatabase: ingate\n",
+			dst:   func() proto.Message { return new(ClickHouse) },
+		},
+		{
+			name:    "clickhouse blank address",
+			input:   "addresses: [clickhouse:9000, '  ']\ndatabase: ingate\n",
+			dst:     func() proto.Message { return new(ClickHouse) },
+			wantErr: "ClickHouse addresses must not be blank",
+		},
+		{
+			name:    "clickhouse blank database",
+			input:   "addresses: [clickhouse:9000]\ndatabase: '  '\n",
+			dst:     func() proto.Message { return new(ClickHouse) },
+			wantErr: "ClickHouse database must not be blank",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := LoadYAMLProto(writeConfig(t, tt.input), tt.dst())
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("LoadYAMLProto() = %v, want valid config", err)
+				}
+
+				return
+			}
+
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("LoadYAMLProto() = %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}

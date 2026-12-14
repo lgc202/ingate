@@ -41,8 +41,18 @@ func TestOpenRejectsInvalidConfig(t *testing.T) {
 			wantErr: "addresses are required",
 		},
 		{
+			name:    "blank address entry",
+			config:  &pkgconf.ClickHouse{Addresses: []string{"127.0.0.1:9000", " "}, Database: "ingate"},
+			wantErr: "address at index 1 is empty",
+		},
+		{
 			name:    "missing database",
 			config:  &pkgconf.ClickHouse{Addresses: []string{"127.0.0.1:9000"}},
+			wantErr: "database is required",
+		},
+		{
+			name:    "blank database",
+			config:  &pkgconf.ClickHouse{Addresses: []string{"127.0.0.1:9000"}, Database: "  "},
 			wantErr: "database is required",
 		},
 	}

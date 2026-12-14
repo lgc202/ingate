@@ -173,6 +173,17 @@ message Redis {
 
 // Kafka 配置 Kafka broker 连接与认证。
 message Kafka {
+  option (buf.validate.message).cel = {
+    id: "kafka.brokers"
+    message: "Kafka brokers must not be blank"
+    expression: "this.brokers.all(broker, broker.trim() != '')"
+  };
+  option (buf.validate.message).cel = {
+    id: "kafka.credentials"
+    message: "Kafka username and password must be configured together"
+    expression: "(this.username == '') == (this.password == '')"
+  };
+
   repeated string brokers = 1 [
     (buf.validate.field).repeated.min_items = 1,
     (buf.validate.field).repeated.items.string.min_len = 1
@@ -184,6 +195,17 @@ message Kafka {
 
 // ClickHouse 配置原生协议连接，读写组件各自使用其服务账号。
 message ClickHouse {
+  option (buf.validate.message).cel = {
+    id: "clickhouse.addresses"
+    message: "ClickHouse addresses must not be blank"
+    expression: "this.addresses.all(addr, addr.trim() != '')"
+  };
+  option (buf.validate.message).cel = {
+    id: "clickhouse.database"
+    message: "ClickHouse database must not be blank"
+    expression: "this.database.trim() != ''"
+  };
+
   repeated string addresses = 1 [
     (buf.validate.field).repeated.min_items = 1,
     (buf.validate.field).repeated.items.string.min_len = 1

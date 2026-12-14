@@ -32,6 +32,14 @@ func (r *Reader) List(ctx context.Context, query accesslog.Query) (records []acc
 		return nil, errors.New("model and MCP filters are mutually exclusive")
 	}
 
+	if !query.BeforeTime.IsZero() && !accesslog.ValidRequestID(query.BeforeRequestID) {
+		return nil, errors.New("before_time requires a valid before_request_id")
+	}
+
+	if query.BeforeTime.IsZero() && query.BeforeRequestID != "" {
+		return nil, errors.New("before_request_id requires before_time")
+	}
+
 	scope, match, parameters := listConditions(query)
 	const orderBy = " ORDER BY start_time DESC, request_id DESC"
 	const limit = " LIMIT {limit:UInt32}"
