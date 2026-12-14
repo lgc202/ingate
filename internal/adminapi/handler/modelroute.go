@@ -152,9 +152,17 @@ func modelRouteRulesFromProto(rules []*adminv1.ModelRouteRule) []gatewayv1alpha1
 		}
 
 		for _, ref := range rule.GetBackendRefs() {
+			var weight *int32
+			if ref.Weight != nil {
+				w := ref.GetWeight()
+				weight = &w
+			}
+
 			target.BackendRefs = append(target.BackendRefs, gatewayv1alpha1.AIBackendReference{
 				Name:              ref.GetName(),
 				ModelNameOverride: ref.GetModelNameOverride(),
+				Weight:            weight,
+				Priority:          ref.GetPriority(),
 			})
 		}
 	}
@@ -193,9 +201,17 @@ func modelRouteToProto(route types.Resource[gatewayv1alpha1.ModelRouteSpec]) *ad
 		}
 
 		for _, ref := range rule.BackendRefs {
+			var weight *int32
+			if ref.Weight != nil {
+				w := *ref.Weight
+				weight = &w
+			}
+
 			target.BackendRefs = append(target.BackendRefs, &adminv1.AIBackendReference{
 				Name:              ref.Name,
 				ModelNameOverride: ref.ModelNameOverride,
+				Weight:            weight,
+				Priority:          ref.Priority,
 			})
 		}
 

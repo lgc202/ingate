@@ -132,14 +132,46 @@ func validateModelRouteGrants(grants []gateway.ModelRouteGrant, path *field.Path
 }
 
 func validateModelRouteRule(rule *gateway.ModelRouteRule, path *field.Path) field.ErrorList {
+	const (
+		maxBackendRefs = 8
+		minWeight      = 1
+		maxWeight      = 1000
+		maxPriority    = 10
+	)
+
 	var errs field.ErrorList
 	refsPath := path.Child("backendRefs")
-	if len(rule.BackendRefs) != 1 {
-		errs = append(errs, field.Invalid(refsPath, len(rule.BackendRefs), "exactly one AIBackend reference is supported"))
+	if len(rule.BackendRefs) == 0 {
+		errs = append(errs, field.Required(refsPath, "at least one AIBackend reference is required"))
+	} else if len(rule.BackendRefs) > maxBackendRefs {
+		errs = append(errs, field.TooMany(refsPath, len(rule.BackendRefs), maxBackendRefs))
 	}
 
+	type refKey struct {
+		name     string
+		override string
+	}
+
+	seenRefs := make(map[refKey]bool, len(rule.BackendRefs))
 	for i, ref := range rule.BackendRefs {
-		errs = append(errs, validateReferenceName(ref.Name, refsPath.Index(i).Child("name"))...)
+		refPath := refsPath.Index(i)
+		errs = append(errs, validateReferenceName(ref.Name, refPath.Child("name"))...)
+		if ref.Weight != nil && (*ref.Weight < minWeight || *ref.Weight > maxWeight) {
+			errs = append(errs, field.Invalid(refPath.Child("weight"), *ref.Weight, "must be between 1 and 1000"))
+		}
+
+		if ref.Priority < 0 || ref.Priority > maxPriority {
+			errs = append(errs, field.Invalid(refPath.Child("priority"), ref.Priority, "must be between 0 and 10"))
+		}
+
+		if ref.Name != "" {
+			key := refKey{name: ref.Name, override: ref.ModelNameOverride}
+			if seenRefs[key] {
+				errs = append(errs, field.Duplicate(refPath, ref.Name))
+			}
+
+			seenRefs[key] = true
+		}
 	}
 
 	matchesPath := path.Child("matches")

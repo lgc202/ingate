@@ -35,8 +35,15 @@ type Host struct {
 type ModelRoute struct {
 	Name    string        `json:"name"`
 	Headers []HeaderMatch `json:"headers"`
-	// BackendName 必须非 nil；指向空字符串时保留匹配并拒绝，不跳到下一候选。
-	BackendName *string `json:"backendName"`
+	// Targets 必须非 nil；空切片表示无可用上游（保留匹配并拒绝，不跳到下一条规则）。
+	Targets []ModelRouteTarget `json:"targets"`
+}
+
+// ModelRouteTarget 保存单个可用候选后端及其分流权重与故障降级优先级。
+type ModelRouteTarget struct {
+	BackendName string `json:"backendName"`
+	Weight      int32  `json:"weight"`
+	Priority    int32  `json:"priority"`
 }
 
 // HeaderMatch 匹配 Proxy 从请求中提取的模型，不信任客户端同名 Header。

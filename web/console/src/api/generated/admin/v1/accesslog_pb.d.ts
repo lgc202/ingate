@@ -405,6 +405,16 @@ export declare type ModelAccessDetail = Message<'admin.v1.ModelAccessDetail'> & 
    * @generated from field: string reason = 9;
    */
   reason: string;
+
+  /**
+   * @generated from field: bool fallback = 10;
+   */
+  fallback: boolean;
+
+  /**
+   * @generated from field: uint32 attempt_count = 11;
+   */
+  attemptCount: number;
 };
 
 /**
@@ -455,6 +465,16 @@ export declare type ModelAccessDetailJson = {
    * @generated from field: string reason = 9;
    */
   reason?: string;
+
+  /**
+   * @generated from field: bool fallback = 10;
+   */
+  fallback?: boolean;
+
+  /**
+   * @generated from field: uint32 attempt_count = 11;
+   */
+  attemptCount?: number;
 };
 
 /**

@@ -583,11 +583,11 @@ type ModelRule struct {
 	Origin    *Origin                `protobuf:"bytes,2,opt,name=origin,proto3" json:"origin,omitempty"`
 	RuleIndex uint32                 `protobuf:"varint,3,opt,name=rule_index,json=ruleIndex,proto3" json:"rule_index,omitempty"`
 	Matches   []*ModelMatch          `protobuf:"bytes,4,rep,name=matches,proto3" json:"matches,omitempty"`
-	// unavailable 保留匹配并拒绝，不能回退到下一条候选。
+	// unavailable 保留匹配并拒绝，不能回退到下一条候选规则。
 	//
 	// Types that are valid to be assigned to Outcome:
 	//
-	//	*ModelRule_Target
+	//	*ModelRule_Targets
 	//	*ModelRule_Unavailable
 	Outcome isModelRule_Outcome `protobuf_oneof:"outcome"`
 	// require_consumer_auth 为 true 时，AI Proxy 必须校验同 Origin.namespace 下有效的 ConsumerKey。
@@ -663,10 +663,10 @@ func (x *ModelRule) GetOutcome() isModelRule_Outcome {
 	return nil
 }
 
-func (x *ModelRule) GetTarget() *ModelTarget {
+func (x *ModelRule) GetTargets() *ModelTargets {
 	if x != nil {
-		if x, ok := x.Outcome.(*ModelRule_Target); ok {
-			return x.Target
+		if x, ok := x.Outcome.(*ModelRule_Targets); ok {
+			return x.Targets
 		}
 	}
 	return nil
@@ -699,15 +699,15 @@ type isModelRule_Outcome interface {
 	isModelRule_Outcome()
 }
 
-type ModelRule_Target struct {
-	Target *ModelTarget `protobuf:"bytes,5,opt,name=target,proto3,oneof"`
+type ModelRule_Targets struct {
+	Targets *ModelTargets `protobuf:"bytes,5,opt,name=targets,proto3,oneof"`
 }
 
 type ModelRule_Unavailable struct {
 	Unavailable *emptypb.Empty `protobuf:"bytes,6,opt,name=unavailable,proto3,oneof"`
 }
 
-func (*ModelRule_Target) isModelRule_Outcome() {}
+func (*ModelRule_Targets) isModelRule_Outcome() {}
 
 func (*ModelRule_Unavailable) isModelRule_Outcome() {}
 
@@ -847,6 +847,51 @@ func (x *APISchema) GetPrefix() string {
 	return ""
 }
 
+// ModelTargets 保存单条模型规则的有序可用候选目标集合，支持按优先级分层与同层加权分流。
+type ModelTargets struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Targets       []*ModelTarget         `protobuf:"bytes,1,rep,name=targets,proto3" json:"targets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ModelTargets) Reset() {
+	*x = ModelTargets{}
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ModelTargets) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ModelTargets) ProtoMessage() {}
+
+func (x *ModelTargets) ProtoReflect() protoreflect.Message {
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ModelTargets.ProtoReflect.Descriptor instead.
+func (*ModelTargets) Descriptor() ([]byte, []int) {
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ModelTargets) GetTargets() []*ModelTarget {
+	if x != nil {
+		return x.Targets
+	}
+	return nil
+}
+
 // ModelTarget 绑定协议处理参数与受保护的 Envoy 出口，不向 AI Proxy 下发端点或 TLS。
 type ModelTarget struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
@@ -862,13 +907,17 @@ type ModelTarget struct {
 	AuthenticationHeader string `protobuf:"bytes,7,opt,name=authentication_header,json=authenticationHeader,proto3" json:"authentication_header,omitempty"`
 	// authentication_prefix 是控制面已默认化的前缀，空值表示直接注入密钥。
 	AuthenticationPrefix string `protobuf:"bytes,8,opt,name=authentication_prefix,json=authenticationPrefix,proto3" json:"authentication_prefix,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// weight 是同优先级内的相对分流权重，控制面已默认化，范围 1..1000。
+	Weight uint32 `protobuf:"varint,9,opt,name=weight,proto3" json:"weight,omitempty"`
+	// priority 是故障降级优先级，数字越小越优先，范围 0..10。
+	Priority      uint32 `protobuf:"varint,10,opt,name=priority,proto3" json:"priority,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ModelTarget) Reset() {
 	*x = ModelTarget{}
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[7]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -880,7 +929,7 @@ func (x *ModelTarget) String() string {
 func (*ModelTarget) ProtoMessage() {}
 
 func (x *ModelTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[7]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -893,7 +942,7 @@ func (x *ModelTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelTarget.ProtoReflect.Descriptor instead.
 func (*ModelTarget) Descriptor() ([]byte, []int) {
-	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{7}
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ModelTarget) GetBindingName() string {
@@ -952,6 +1001,20 @@ func (x *ModelTarget) GetAuthenticationPrefix() string {
 	return ""
 }
 
+func (x *ModelTarget) GetWeight() uint32 {
+	if x != nil {
+		return x.Weight
+	}
+	return 0
+}
+
+func (x *ModelTarget) GetPriority() uint32 {
+	if x != nil {
+		return x.Priority
+	}
+	return 0
+}
+
 // Authentication 独立保存一个 Secret 的 API Key 凭据，只经启用 mTLS 的 ADS 发布给 AI Proxy。
 // api_key 为敏感内容，不能写入日志、公开转储或普通管理查询。
 type Authentication struct {
@@ -963,7 +1026,7 @@ type Authentication struct {
 
 func (x *Authentication) Reset() {
 	*x = Authentication{}
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[8]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -975,7 +1038,7 @@ func (x *Authentication) String() string {
 func (*Authentication) ProtoMessage() {}
 
 func (x *Authentication) ProtoReflect() protoreflect.Message {
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[8]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -988,7 +1051,7 @@ func (x *Authentication) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Authentication.ProtoReflect.Descriptor instead.
 func (*Authentication) Descriptor() ([]byte, []int) {
-	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{8}
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Authentication) GetApiKey() string {
@@ -1016,7 +1079,7 @@ type ConsumerKey struct {
 
 func (x *ConsumerKey) Reset() {
 	*x = ConsumerKey{}
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[9]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1028,7 +1091,7 @@ func (x *ConsumerKey) String() string {
 func (*ConsumerKey) ProtoMessage() {}
 
 func (x *ConsumerKey) ProtoReflect() protoreflect.Message {
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[9]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1041,7 +1104,7 @@ func (x *ConsumerKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsumerKey.ProtoReflect.Descriptor instead.
 func (*ConsumerKey) Descriptor() ([]byte, []int) {
-	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{9}
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ConsumerKey) GetNamespace() string {
@@ -1099,7 +1162,7 @@ type ConsumerRateLimit struct {
 
 func (x *ConsumerRateLimit) Reset() {
 	*x = ConsumerRateLimit{}
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[10]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1111,7 +1174,7 @@ func (x *ConsumerRateLimit) String() string {
 func (*ConsumerRateLimit) ProtoMessage() {}
 
 func (x *ConsumerRateLimit) ProtoReflect() protoreflect.Message {
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[10]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1124,7 +1187,7 @@ func (x *ConsumerRateLimit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsumerRateLimit.ProtoReflect.Descriptor instead.
 func (*ConsumerRateLimit) Descriptor() ([]byte, []int) {
-	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{10}
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ConsumerRateLimit) GetNamespace() string {
@@ -1166,7 +1229,7 @@ type RateLimitConfig struct {
 
 func (x *RateLimitConfig) Reset() {
 	*x = RateLimitConfig{}
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[11]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1178,7 +1241,7 @@ func (x *RateLimitConfig) String() string {
 func (*RateLimitConfig) ProtoMessage() {}
 
 func (x *RateLimitConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[11]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1191,7 +1254,7 @@ func (x *RateLimitConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RateLimitConfig.ProtoReflect.Descriptor instead.
 func (*RateLimitConfig) Descriptor() ([]byte, []int) {
-	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{11}
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *RateLimitConfig) GetFailureMode() RateLimitFailureMode {
@@ -1221,7 +1284,7 @@ type RateLimitRule struct {
 
 func (x *RateLimitRule) Reset() {
 	*x = RateLimitRule{}
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[12]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1233,7 +1296,7 @@ func (x *RateLimitRule) String() string {
 func (*RateLimitRule) ProtoMessage() {}
 
 func (x *RateLimitRule) ProtoReflect() protoreflect.Message {
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[12]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1246,7 +1309,7 @@ func (x *RateLimitRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RateLimitRule.ProtoReflect.Descriptor instead.
 func (*RateLimitRule) Descriptor() ([]byte, []int) {
-	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{12}
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RateLimitRule) GetName() string {
@@ -1289,7 +1352,7 @@ type ModelRouteAuthorization struct {
 
 func (x *ModelRouteAuthorization) Reset() {
 	*x = ModelRouteAuthorization{}
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[13]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1301,7 +1364,7 @@ func (x *ModelRouteAuthorization) String() string {
 func (*ModelRouteAuthorization) ProtoMessage() {}
 
 func (x *ModelRouteAuthorization) ProtoReflect() protoreflect.Message {
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[13]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1314,7 +1377,7 @@ func (x *ModelRouteAuthorization) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelRouteAuthorization.ProtoReflect.Descriptor instead.
 func (*ModelRouteAuthorization) Descriptor() ([]byte, []int) {
-	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{13}
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ModelRouteAuthorization) GetNamespace() string {
@@ -1349,7 +1412,7 @@ type ModelRouteGrant struct {
 
 func (x *ModelRouteGrant) Reset() {
 	*x = ModelRouteGrant{}
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[14]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1361,7 +1424,7 @@ func (x *ModelRouteGrant) String() string {
 func (*ModelRouteGrant) ProtoMessage() {}
 
 func (x *ModelRouteGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[14]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1374,7 +1437,7 @@ func (x *ModelRouteGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelRouteGrant.ProtoReflect.Descriptor instead.
 func (*ModelRouteGrant) Descriptor() ([]byte, []int) {
-	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{14}
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ModelRouteGrant) GetConsumerName() string {
@@ -1411,7 +1474,7 @@ type MCPRoute struct {
 
 func (x *MCPRoute) Reset() {
 	*x = MCPRoute{}
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[15]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1423,7 +1486,7 @@ func (x *MCPRoute) String() string {
 func (*MCPRoute) ProtoMessage() {}
 
 func (x *MCPRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[15]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1436,7 +1499,7 @@ func (x *MCPRoute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MCPRoute.ProtoReflect.Descriptor instead.
 func (*MCPRoute) Descriptor() ([]byte, []int) {
-	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{15}
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *MCPRoute) GetEntryRefs() []*EntryReference {
@@ -1499,7 +1562,7 @@ type MCPRouteGrant struct {
 
 func (x *MCPRouteGrant) Reset() {
 	*x = MCPRouteGrant{}
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[16]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1511,7 +1574,7 @@ func (x *MCPRouteGrant) String() string {
 func (*MCPRouteGrant) ProtoMessage() {}
 
 func (x *MCPRouteGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[16]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1524,7 +1587,7 @@ func (x *MCPRouteGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MCPRouteGrant.ProtoReflect.Descriptor instead.
 func (*MCPRouteGrant) Descriptor() ([]byte, []int) {
-	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{16}
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *MCPRouteGrant) GetConsumerName() string {
@@ -1559,7 +1622,7 @@ type MCPTarget struct {
 
 func (x *MCPTarget) Reset() {
 	*x = MCPTarget{}
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[17]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1571,7 +1634,7 @@ func (x *MCPTarget) String() string {
 func (*MCPTarget) ProtoMessage() {}
 
 func (x *MCPTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[17]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1584,7 +1647,7 @@ func (x *MCPTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MCPTarget.ProtoReflect.Descriptor instead.
 func (*MCPTarget) Descriptor() ([]byte, []int) {
-	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{17}
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *MCPTarget) GetToolPrefix() string {
@@ -1660,7 +1723,7 @@ type MCPTargetEndpoint struct {
 
 func (x *MCPTargetEndpoint) Reset() {
 	*x = MCPTargetEndpoint{}
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[18]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1672,7 +1735,7 @@ func (x *MCPTargetEndpoint) String() string {
 func (*MCPTargetEndpoint) ProtoMessage() {}
 
 func (x *MCPTargetEndpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_aidataplane_v1_resource_proto_msgTypes[18]
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1685,7 +1748,7 @@ func (x *MCPTargetEndpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MCPTargetEndpoint.ProtoReflect.Descriptor instead.
 func (*MCPTargetEndpoint) Descriptor() ([]byte, []int) {
-	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{18}
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *MCPTargetEndpoint) GetNetworkBackendName() string {
@@ -1756,15 +1819,15 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"\x06Origin\x12%\n" +
 	"\tnamespace\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tnamespace\x12\x1b\n" +
 	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12G\n" +
-	"\rcreation_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\fcreationTime\"\xe4\x03\n" +
+	"\rcreation_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\fcreationTime\"\xe7\x03\n" +
 	"\tModelRule\x12G\n" +
 	"\n" +
 	"entry_refs\x18\x01 \x03(\v2\x1e.aidataplane.v1.EntryReferenceB\b\xbaH\x05\x92\x01\x02\b\x01R\tentryRefs\x126\n" +
 	"\x06origin\x18\x02 \x01(\v2\x16.aidataplane.v1.OriginB\x06\xbaH\x03\xc8\x01\x01R\x06origin\x12\x1d\n" +
 	"\n" +
 	"rule_index\x18\x03 \x01(\rR\truleIndex\x12>\n" +
-	"\amatches\x18\x04 \x03(\v2\x1a.aidataplane.v1.ModelMatchB\b\xbaH\x05\x92\x01\x02\b\x01R\amatches\x125\n" +
-	"\x06target\x18\x05 \x01(\v2\x1b.aidataplane.v1.ModelTargetH\x00R\x06target\x12:\n" +
+	"\amatches\x18\x04 \x03(\v2\x1a.aidataplane.v1.ModelMatchB\b\xbaH\x05\x92\x01\x02\b\x01R\amatches\x128\n" +
+	"\atargets\x18\x05 \x01(\v2\x1c.aidataplane.v1.ModelTargetsH\x00R\atargets\x12:\n" +
 	"\vunavailable\x18\x06 \x01(\v2\x16.google.protobuf.EmptyH\x00R\vunavailable\x122\n" +
 	"\x15require_consumer_auth\x18\a \x01(\bR\x13requireConsumerAuth\x12>\n" +
 	"\n" +
@@ -1779,7 +1842,10 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\x0e2\x1d.aidataplane.v1.APISchemaNameB\n" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x04name\x12\"\n" +
 	"\x06prefix\x18\x02 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01:\x01/R\x06prefix\"\x8f\a\n" +
+	"\xbaH\ar\x05\x10\x01:\x01/R\x06prefix\"Q\n" +
+	"\fModelTargets\x12A\n" +
+	"\atargets\x18\x01 \x03(\v2\x1b.aidataplane.v1.ModelTargetB\n" +
+	"\xbaH\a\x92\x01\x04\b\x01\x10\bR\atargets\"\xd8\a\n" +
 	"\vModelTarget\x12*\n" +
 	"\fbinding_name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\vbindingName\x129\n" +
 	"\x06schema\x18\x02 \x01(\v2\x19.aidataplane.v1.APISchemaB\x06\xbaH\x03\xc8\x01\x01R\x06schema\x12.\n" +
@@ -1789,7 +1855,12 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"targetName\x12\xac\x01\n" +
 	"\x12authentication_ref\x18\x06 \x01(\tB}\xbaHzrx2v^(authentication/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)?$R\x11authenticationRef\x12=\n" +
 	"\x15authentication_header\x18\a \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\x14authenticationHeader\x12<\n" +
-	"\x15authentication_prefix\x18\b \x01(\tB\a\xbaH\x04r\x02\x18@R\x14authenticationPrefix:\xd7\x02\xbaH\xd3\x02\x1a\xb4\x01\n" +
+	"\x15authentication_prefix\x18\b \x01(\tB\a\xbaH\x04r\x02\x18@R\x14authenticationPrefix\x12\"\n" +
+	"\x06weight\x18\t \x01(\rB\n" +
+	"\xbaH\a*\x05\x18\xe8\a(\x01R\x06weight\x12#\n" +
+	"\bpriority\x18\n" +
+	" \x01(\rB\a\xbaH\x04*\x02\x18\n" +
+	"R\bpriority:\xd7\x02\xbaH\xd3\x02\x1a\xb4\x01\n" +
 	"!modeltarget.authentication_header\x12Hauthentication_header must be set exactly when authentication_ref is set\x1aE(this.authentication_ref != '') == (this.authentication_header != '')\x1a\x99\x01\n" +
 	"!modeltarget.authentication_prefix\x121authentication_prefix requires authentication_ref\x1aAthis.authentication_ref != '' || this.authentication_prefix == ''\"J\n" +
 	"\x0eAuthentication\x128\n" +
@@ -1896,7 +1967,7 @@ func file_aidataplane_v1_resource_proto_rawDescGZIP() []byte {
 }
 
 var file_aidataplane_v1_resource_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_aidataplane_v1_resource_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_aidataplane_v1_resource_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_aidataplane_v1_resource_proto_goTypes = []any{
 	(APISchemaName)(0),              // 0: aidataplane.v1.APISchemaName
 	(RateLimitFailureMode)(0),       // 1: aidataplane.v1.RateLimitFailureMode
@@ -1909,58 +1980,60 @@ var file_aidataplane_v1_resource_proto_goTypes = []any{
 	(*ModelRule)(nil),               // 8: aidataplane.v1.ModelRule
 	(*ModelMatch)(nil),              // 9: aidataplane.v1.ModelMatch
 	(*APISchema)(nil),               // 10: aidataplane.v1.APISchema
-	(*ModelTarget)(nil),             // 11: aidataplane.v1.ModelTarget
-	(*Authentication)(nil),          // 12: aidataplane.v1.Authentication
-	(*ConsumerKey)(nil),             // 13: aidataplane.v1.ConsumerKey
-	(*ConsumerRateLimit)(nil),       // 14: aidataplane.v1.ConsumerRateLimit
-	(*RateLimitConfig)(nil),         // 15: aidataplane.v1.RateLimitConfig
-	(*RateLimitRule)(nil),           // 16: aidataplane.v1.RateLimitRule
-	(*ModelRouteAuthorization)(nil), // 17: aidataplane.v1.ModelRouteAuthorization
-	(*ModelRouteGrant)(nil),         // 18: aidataplane.v1.ModelRouteGrant
-	(*MCPRoute)(nil),                // 19: aidataplane.v1.MCPRoute
-	(*MCPRouteGrant)(nil),           // 20: aidataplane.v1.MCPRouteGrant
-	(*MCPTarget)(nil),               // 21: aidataplane.v1.MCPTarget
-	(*MCPTargetEndpoint)(nil),       // 22: aidataplane.v1.MCPTargetEndpoint
-	(*timestamppb.Timestamp)(nil),   // 23: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),           // 24: google.protobuf.Empty
+	(*ModelTargets)(nil),            // 11: aidataplane.v1.ModelTargets
+	(*ModelTarget)(nil),             // 12: aidataplane.v1.ModelTarget
+	(*Authentication)(nil),          // 13: aidataplane.v1.Authentication
+	(*ConsumerKey)(nil),             // 14: aidataplane.v1.ConsumerKey
+	(*ConsumerRateLimit)(nil),       // 15: aidataplane.v1.ConsumerRateLimit
+	(*RateLimitConfig)(nil),         // 16: aidataplane.v1.RateLimitConfig
+	(*RateLimitRule)(nil),           // 17: aidataplane.v1.RateLimitRule
+	(*ModelRouteAuthorization)(nil), // 18: aidataplane.v1.ModelRouteAuthorization
+	(*ModelRouteGrant)(nil),         // 19: aidataplane.v1.ModelRouteGrant
+	(*MCPRoute)(nil),                // 20: aidataplane.v1.MCPRoute
+	(*MCPRouteGrant)(nil),           // 21: aidataplane.v1.MCPRouteGrant
+	(*MCPTarget)(nil),               // 22: aidataplane.v1.MCPTarget
+	(*MCPTargetEndpoint)(nil),       // 23: aidataplane.v1.MCPTargetEndpoint
+	(*timestamppb.Timestamp)(nil),   // 24: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),           // 25: google.protobuf.Empty
 }
 var file_aidataplane_v1_resource_proto_depIdxs = []int32{
 	5,  // 0: aidataplane.v1.Resource.entry:type_name -> aidataplane.v1.Entry
 	8,  // 1: aidataplane.v1.Resource.model_rule:type_name -> aidataplane.v1.ModelRule
-	19, // 2: aidataplane.v1.Resource.mcp_route:type_name -> aidataplane.v1.MCPRoute
-	12, // 3: aidataplane.v1.Resource.authentication:type_name -> aidataplane.v1.Authentication
-	17, // 4: aidataplane.v1.Resource.model_route_authorization:type_name -> aidataplane.v1.ModelRouteAuthorization
-	13, // 5: aidataplane.v1.Resource.consumer_key:type_name -> aidataplane.v1.ConsumerKey
-	14, // 6: aidataplane.v1.Resource.consumer_rate_limit:type_name -> aidataplane.v1.ConsumerRateLimit
-	23, // 7: aidataplane.v1.Origin.creation_time:type_name -> google.protobuf.Timestamp
+	20, // 2: aidataplane.v1.Resource.mcp_route:type_name -> aidataplane.v1.MCPRoute
+	13, // 3: aidataplane.v1.Resource.authentication:type_name -> aidataplane.v1.Authentication
+	18, // 4: aidataplane.v1.Resource.model_route_authorization:type_name -> aidataplane.v1.ModelRouteAuthorization
+	14, // 5: aidataplane.v1.Resource.consumer_key:type_name -> aidataplane.v1.ConsumerKey
+	15, // 6: aidataplane.v1.Resource.consumer_rate_limit:type_name -> aidataplane.v1.ConsumerRateLimit
+	24, // 7: aidataplane.v1.Origin.creation_time:type_name -> google.protobuf.Timestamp
 	6,  // 8: aidataplane.v1.ModelRule.entry_refs:type_name -> aidataplane.v1.EntryReference
 	7,  // 9: aidataplane.v1.ModelRule.origin:type_name -> aidataplane.v1.Origin
 	9,  // 10: aidataplane.v1.ModelRule.matches:type_name -> aidataplane.v1.ModelMatch
-	11, // 11: aidataplane.v1.ModelRule.target:type_name -> aidataplane.v1.ModelTarget
-	24, // 12: aidataplane.v1.ModelRule.unavailable:type_name -> google.protobuf.Empty
-	15, // 13: aidataplane.v1.ModelRule.rate_limit:type_name -> aidataplane.v1.RateLimitConfig
-	24, // 14: aidataplane.v1.ModelMatch.all:type_name -> google.protobuf.Empty
+	11, // 11: aidataplane.v1.ModelRule.targets:type_name -> aidataplane.v1.ModelTargets
+	25, // 12: aidataplane.v1.ModelRule.unavailable:type_name -> google.protobuf.Empty
+	16, // 13: aidataplane.v1.ModelRule.rate_limit:type_name -> aidataplane.v1.RateLimitConfig
+	25, // 14: aidataplane.v1.ModelMatch.all:type_name -> google.protobuf.Empty
 	0,  // 15: aidataplane.v1.APISchema.name:type_name -> aidataplane.v1.APISchemaName
-	10, // 16: aidataplane.v1.ModelTarget.schema:type_name -> aidataplane.v1.APISchema
-	23, // 17: aidataplane.v1.ConsumerKey.expires_at:type_name -> google.protobuf.Timestamp
-	15, // 18: aidataplane.v1.ConsumerRateLimit.rate_limit:type_name -> aidataplane.v1.RateLimitConfig
-	1,  // 19: aidataplane.v1.RateLimitConfig.failure_mode:type_name -> aidataplane.v1.RateLimitFailureMode
-	16, // 20: aidataplane.v1.RateLimitConfig.rules:type_name -> aidataplane.v1.RateLimitRule
-	2,  // 21: aidataplane.v1.RateLimitRule.metric:type_name -> aidataplane.v1.RateLimitMetric
-	3,  // 22: aidataplane.v1.RateLimitRule.window:type_name -> aidataplane.v1.RateLimitWindow
-	18, // 23: aidataplane.v1.ModelRouteAuthorization.grants:type_name -> aidataplane.v1.ModelRouteGrant
-	6,  // 24: aidataplane.v1.MCPRoute.entry_refs:type_name -> aidataplane.v1.EntryReference
-	7,  // 25: aidataplane.v1.MCPRoute.origin:type_name -> aidataplane.v1.Origin
-	20, // 26: aidataplane.v1.MCPRoute.grants:type_name -> aidataplane.v1.MCPRouteGrant
-	21, // 27: aidataplane.v1.MCPRoute.targets:type_name -> aidataplane.v1.MCPTarget
-	15, // 28: aidataplane.v1.MCPRoute.rate_limit:type_name -> aidataplane.v1.RateLimitConfig
-	22, // 29: aidataplane.v1.MCPTarget.endpoint:type_name -> aidataplane.v1.MCPTargetEndpoint
-	24, // 30: aidataplane.v1.MCPTarget.unavailable:type_name -> google.protobuf.Empty
-	31, // [31:31] is the sub-list for method output_type
-	31, // [31:31] is the sub-list for method input_type
-	31, // [31:31] is the sub-list for extension type_name
-	31, // [31:31] is the sub-list for extension extendee
-	0,  // [0:31] is the sub-list for field type_name
+	12, // 16: aidataplane.v1.ModelTargets.targets:type_name -> aidataplane.v1.ModelTarget
+	10, // 17: aidataplane.v1.ModelTarget.schema:type_name -> aidataplane.v1.APISchema
+	24, // 18: aidataplane.v1.ConsumerKey.expires_at:type_name -> google.protobuf.Timestamp
+	16, // 19: aidataplane.v1.ConsumerRateLimit.rate_limit:type_name -> aidataplane.v1.RateLimitConfig
+	1,  // 20: aidataplane.v1.RateLimitConfig.failure_mode:type_name -> aidataplane.v1.RateLimitFailureMode
+	17, // 21: aidataplane.v1.RateLimitConfig.rules:type_name -> aidataplane.v1.RateLimitRule
+	2,  // 22: aidataplane.v1.RateLimitRule.metric:type_name -> aidataplane.v1.RateLimitMetric
+	3,  // 23: aidataplane.v1.RateLimitRule.window:type_name -> aidataplane.v1.RateLimitWindow
+	19, // 24: aidataplane.v1.ModelRouteAuthorization.grants:type_name -> aidataplane.v1.ModelRouteGrant
+	6,  // 25: aidataplane.v1.MCPRoute.entry_refs:type_name -> aidataplane.v1.EntryReference
+	7,  // 26: aidataplane.v1.MCPRoute.origin:type_name -> aidataplane.v1.Origin
+	21, // 27: aidataplane.v1.MCPRoute.grants:type_name -> aidataplane.v1.MCPRouteGrant
+	22, // 28: aidataplane.v1.MCPRoute.targets:type_name -> aidataplane.v1.MCPTarget
+	16, // 29: aidataplane.v1.MCPRoute.rate_limit:type_name -> aidataplane.v1.RateLimitConfig
+	23, // 30: aidataplane.v1.MCPTarget.endpoint:type_name -> aidataplane.v1.MCPTargetEndpoint
+	25, // 31: aidataplane.v1.MCPTarget.unavailable:type_name -> google.protobuf.Empty
+	32, // [32:32] is the sub-list for method output_type
+	32, // [32:32] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_aidataplane_v1_resource_proto_init() }
@@ -1978,14 +2051,14 @@ func file_aidataplane_v1_resource_proto_init() {
 		(*Resource_ConsumerRateLimit)(nil),
 	}
 	file_aidataplane_v1_resource_proto_msgTypes[4].OneofWrappers = []any{
-		(*ModelRule_Target)(nil),
+		(*ModelRule_Targets)(nil),
 		(*ModelRule_Unavailable)(nil),
 	}
 	file_aidataplane_v1_resource_proto_msgTypes[5].OneofWrappers = []any{
 		(*ModelMatch_Exact)(nil),
 		(*ModelMatch_All)(nil),
 	}
-	file_aidataplane_v1_resource_proto_msgTypes[17].OneofWrappers = []any{
+	file_aidataplane_v1_resource_proto_msgTypes[18].OneofWrappers = []any{
 		(*MCPTarget_Endpoint)(nil),
 		(*MCPTarget_Unavailable)(nil),
 	}
@@ -1995,7 +2068,7 @@ func file_aidataplane_v1_resource_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_aidataplane_v1_resource_proto_rawDesc), len(file_aidataplane_v1_resource_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   19,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

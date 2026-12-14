@@ -176,22 +176,39 @@ func Resources(t *testing.T, config aidataplane.Config) []*aidataplanev1.Resourc
 					rule.Matches[0].Condition = &aidataplanev1.ModelMatch_Exact{Exact: route.Headers[0].Value}
 				}
 
-				if backend := backends[*route.BackendName]; *route.BackendName != "" {
-					target, err := aidataplane.ModelTargetName(backend, networks[backend.NetworkBackendName])
-					if err != nil {
-						t.Fatalf("ModelTargetName(test binding) error = %v", err)
+				if len(route.Targets) > 0 {
+					compiledTargets := make([]*aidataplanev1.ModelTarget, 0, len(route.Targets))
+					for _, routeTarget := range route.Targets {
+						backend := backends[routeTarget.BackendName]
+						target, err := aidataplane.ModelTargetName(backend, networks[backend.NetworkBackendName])
+						if err != nil {
+							t.Fatalf("ModelTargetName(test binding) error = %v", err)
+						}
+
+						schemaName := aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI
+						if backend.Schema.Name == aidataplane.APISchemaAnthropic {
+							schemaName = aidataplanev1.APISchemaName_API_SCHEMA_NAME_ANTHROPIC
+						}
+
+						weight := routeTarget.Weight
+						if weight <= 0 {
+							weight = 1
+						}
+
+						compiledTargets = append(compiledTargets, &aidataplanev1.ModelTarget{
+							BindingName:        backend.Name,
+							Schema:             &aidataplanev1.APISchema{Name: schemaName, Prefix: backend.Schema.Prefix},
+							ModelNameOverride:  *backend.ModelNameOverride,
+							NetworkBackendName: backend.NetworkBackendName,
+							TargetName:         target,
+							Weight:             uint32(weight),
+							Priority:           uint32(routeTarget.Priority),
+						})
 					}
 
-					schemaName := aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI
-					if backend.Schema.Name == aidataplane.APISchemaAnthropic {
-						schemaName = aidataplanev1.APISchemaName_API_SCHEMA_NAME_ANTHROPIC
+					rule.Outcome = &aidataplanev1.ModelRule_Targets{
+						Targets: &aidataplanev1.ModelTargets{Targets: compiledTargets},
 					}
-
-					rule.Outcome = &aidataplanev1.ModelRule_Target{Target: &aidataplanev1.ModelTarget{
-						BindingName:       backend.Name,
-						Schema:            &aidataplanev1.APISchema{Name: schemaName, Prefix: backend.Schema.Prefix},
-						ModelNameOverride: *backend.ModelNameOverride, NetworkBackendName: backend.NetworkBackendName, TargetName: target,
-					}}
 				}
 
 				resources = append(resources, &aidataplanev1.Resource{Name: fmt.Sprintf("model/%d/%s/%d", listener.Port, host.Name, index), Payload: &aidataplanev1.Resource_ModelRule{ModelRule: rule}})

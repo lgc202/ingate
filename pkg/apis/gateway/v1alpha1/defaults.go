@@ -70,6 +70,13 @@ func SetDefaultsModelRoute(route *ModelRoute) {
 
 	for i := range route.Spec.Rules {
 		rule := &route.Spec.Rules[i]
+		for j := range rule.BackendRefs {
+			ref := &rule.BackendRefs[j]
+			if ref.Weight == nil {
+				ref.Weight = ptr.To(int32(1))
+			}
+		}
+
 		for j := range rule.Matches {
 			match := &rule.Matches[j]
 			for k := range match.Headers {

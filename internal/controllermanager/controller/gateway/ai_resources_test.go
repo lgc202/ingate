@@ -70,7 +70,7 @@ func TestAIResourcesPreserveCompiledTargetsAndOrigin(t *testing.T) {
 						CreationTime: timestamppb.New(fixtures.modelRoutes.Items[0].CreationTimestamp.Time),
 					},
 					Matches: []*aidataplanev1.ModelMatch{{Condition: &aidataplanev1.ModelMatch_Exact{Exact: "coding"}}},
-					Outcome: &aidataplanev1.ModelRule_Target{Target: &aidataplanev1.ModelTarget{
+					Outcome: &aidataplanev1.ModelRule_Targets{Targets: &aidataplanev1.ModelTargets{Targets: []*aidataplanev1.ModelTarget{{
 						BindingName: "team-a/model-service/route/coding/rule/0/ref/0",
 						Schema: &aidataplanev1.APISchema{
 							Name:   aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI,
@@ -79,7 +79,8 @@ func TestAIResourcesPreserveCompiledTargetsAndOrigin(t *testing.T) {
 						ModelNameOverride:  "code-v2",
 						NetworkBackendName: "team-a/model-network",
 						TargetName:         modelTarget,
-					}},
+						Weight:             1,
+					}}}},
 				}},
 			},
 			"mcp/team-a/tools": {
@@ -153,7 +154,7 @@ func TestAIResourcesMergeEntryReferencesAndPreserveMatchOrder(t *testing.T) {
 
 		second := got["model/team-a/coding/rule/1"].GetModelRule()
 		if second.RuleIndex != 1 || len(second.Matches) != 1 || second.Matches[0].GetAll() == nil ||
-			second.GetTarget().ModelNameOverride != "code-v2" {
+			len(second.GetTargets().GetTargets()) != 1 || second.GetTargets().GetTargets()[0].ModelNameOverride != "code-v2" {
 			t.Errorf("aiResources()[rule/1] = %v, want index 1, default catch-all and preserved target", second)
 		}
 
@@ -165,7 +166,7 @@ func TestAIResourcesMergeEntryReferencesAndPreserveMatchOrder(t *testing.T) {
 			t.Errorf("aiResources(reversed tables) mismatch (-want +got):\n%s", diff)
 		}
 
-		got["model/team-a/coding/rule/0"].GetModelRule().GetTarget().Schema.Prefix = "/mutated"
+		got["model/team-a/coding/rule/0"].GetModelRule().GetTargets().GetTargets()[0].Schema.Prefix = "/mutated"
 		got["mcp/team-a/tools"].GetMcpRoute().EntryRefs[0].HostName = "mutated"
 		if diff := cmp.Diff(reversed, compiledAIResources(t, p), protocmp.Transform()); diff != "" {
 			t.Errorf("aiResources(after caller mutation) mismatch (-want +got):\n%s", diff)
@@ -209,8 +210,8 @@ func TestAIResourcesChangesRemainScoped(t *testing.T) {
 		synctest.Wait()
 		after = compiledAIResources(t, s.readPublication())
 
-		target := after[want.Name].GetModelRule().GetTarget().TargetName
-		if target != want.GetModelRule().GetTarget().TargetName {
+		target := after[want.Name].GetModelRule().GetTargets().GetTargets()[0].TargetName
+		if target != want.GetModelRule().GetTargets().GetTargets()[0].TargetName {
 			t.Error("aiResources(network update) changed stable model target")
 		}
 
@@ -253,7 +254,7 @@ func TestAIResourcesKeepSameNamesInDifferentNamespacesSeparate(t *testing.T) {
 			rule := got["model/"+namespace+"/coding/rule/0"].GetModelRule()
 			wantHost := "gateway/" + namespace + "/public/listener/api"
 			if rule.Origin.Namespace != namespace || len(rule.EntryRefs) != 1 || rule.EntryRefs[0].HostName != wantHost ||
-				rule.GetTarget().NetworkBackendName != namespace+"/model-network" {
+				len(rule.GetTargets().GetTargets()) != 1 || rule.GetTargets().GetTargets()[0].NetworkBackendName != namespace+"/model-network" {
 				t.Errorf("aiResources()[%s/coding] = %v, want same-namespace origin, entry and target", namespace, rule)
 			}
 
@@ -280,7 +281,7 @@ func TestAIResourcesRetainUnavailableRulesAndRemoveDeletedResources(t *testing.T
 		}
 
 		rule := got["model/team-a/coding/rule/0"].GetModelRule()
-		if rule.GetUnavailable() == nil || rule.GetTarget() != nil || rule.Matches[0].GetExact() != "coding" {
+		if rule.GetUnavailable() == nil || rule.GetTargets() != nil || rule.Matches[0].GetExact() != "coding" {
 			t.Errorf("aiResources(missing model backend) rule = %v, want exact unavailable rule", rule)
 		}
 
@@ -302,6 +303,68 @@ func TestAIResourcesRetainUnavailableRulesAndRemoveDeletedResources(t *testing.T
 
 		if got := compiledAIResources(t, s.readPublication()); len(got) != 0 {
 			t.Errorf("aiResources(deleted last route) = %v, want empty", got)
+		}
+	})
+}
+
+func TestAIResourcesMultiTargetPartialUnavailable(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fixtures := aiResourceSnapshot()
+		backupNet := fixtures.backends.Items[0].DeepCopy()
+		backupNet.Name = "backup-network"
+		backupNet.Spec.Endpoints[0].Address = "backup.internal.example"
+		fixtures.backends.Items = append(fixtures.backends.Items, *backupNet)
+
+		backupAI := fixtures.aiBackends.Items[0].DeepCopy()
+		backupAI.Name = "backup-anthropic"
+		backupAI.Spec.BackendRef.Name = backupNet.Name
+		backupAI.Spec.Schema = gatewayv1alpha1.APISchema{Name: gatewayv1alpha1.APISchemaAnthropic, Prefix: "/v1"}
+		fixtures.aiBackends.Items = append(fixtures.aiBackends.Items, *backupAI)
+
+		w70 := int32(70)
+		w30 := int32(30)
+		fixtures.modelRoutes.Items[0].Spec.Rules[0].BackendRefs = []gatewayv1alpha1.AIBackendReference{
+			{Name: "model-service", ModelNameOverride: "primary-model", Weight: &w70, Priority: 0},
+			{Name: "backup-anthropic", ModelNameOverride: "claude-sonnet-4-5", Weight: &w30, Priority: 1},
+		}
+
+		s, producers := newCompilationTestSource(t, fixtures)
+		startCompilationTestSource(t, s)
+		synctest.Wait()
+
+		got := compiledAIResources(t, s.readPublication())
+		targets := got["model/team-a/coding/rule/0"].GetModelRule().GetTargets().GetTargets()
+		if len(targets) != 2 {
+			t.Fatalf("multi-target count = %d, want 2", len(targets))
+		}
+
+		if targets[0].ModelNameOverride != "primary-model" || targets[0].Weight != 70 || targets[0].Priority != 0 ||
+			targets[0].Schema.Name != aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI {
+			t.Errorf("primary target = %+v, want weight=70 priority=0 OpenAI", targets[0])
+		}
+
+		if targets[1].ModelNameOverride != "claude-sonnet-4-5" || targets[1].Weight != 30 || targets[1].Priority != 1 ||
+			targets[1].Schema.Name != aidataplanev1.APISchemaName_API_SCHEMA_NAME_ANTHROPIC {
+			t.Errorf("backup target = %+v, want weight=30 priority=1 Anthropic", targets[1])
+		}
+
+		// 删除主后端的网络对象时，应保留健康的备用目标继续提供服务。
+		producers[reflect.TypeFor[*gatewayv1alpha1.Backend]()].Delete(fixtures.backends.Items[0].DeepCopy())
+		synctest.Wait()
+
+		partial := compiledAIResources(t, s.readPublication())
+		remaining := partial["model/team-a/coding/rule/0"].GetModelRule().GetTargets().GetTargets()
+		if len(remaining) != 1 || remaining[0].ModelNameOverride != "claude-sonnet-4-5" || remaining[0].Priority != 1 {
+			t.Fatalf("remaining targets after primary backend removal = %+v, want single healthy backup target", remaining)
+		}
+
+		// 删除备用后端的网络对象后，规则整体降级为 unavailable。
+		producers[reflect.TypeFor[*gatewayv1alpha1.Backend]()].Delete(backupNet.DeepCopy())
+		synctest.Wait()
+
+		allDown := compiledAIResources(t, s.readPublication())
+		if allDown["model/team-a/coding/rule/0"].GetModelRule().GetUnavailable() == nil {
+			t.Error("rule should become unavailable when all targets fail to resolve")
 		}
 	})
 }

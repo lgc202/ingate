@@ -8,6 +8,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	"k8s.io/utils/ptr"
 
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
@@ -106,14 +107,76 @@ func TestValidateModelRoute(t *testing.T) {
 			name:      "no AIBackend",
 			mutate:    func(r *gateway.ModelRoute) { r.Spec.Rules[0].BackendRefs = nil },
 			wantField: "spec.rules[0].backendRefs",
+			wantType:  field.ErrorTypeRequired,
+		},
+		{
+			name: "multiple AIBackends with weights and priority",
+			mutate: func(r *gateway.ModelRoute) {
+				r.Spec.Rules[0].BackendRefs[0].Weight = ptr.To(int32(70))
+				r.Spec.Rules[0].BackendRefs = append(r.Spec.Rules[0].BackendRefs,
+					gateway.AIBackendReference{Name: "another-service", Weight: ptr.To(int32(30)), Priority: 0},
+					gateway.AIBackendReference{Name: "fallback-service", ModelNameOverride: "deepseek-reasoner", Weight: ptr.To(int32(100)), Priority: 1},
+				)
+			},
+		},
+		{
+			name: "same AIBackend with different model override",
+			mutate: func(r *gateway.ModelRoute) {
+				r.Spec.Rules[0].BackendRefs = append(r.Spec.Rules[0].BackendRefs,
+					gateway.AIBackendReference{Name: r.Spec.Rules[0].BackendRefs[0].Name, ModelNameOverride: "alt-model", Priority: 1},
+				)
+			},
+		},
+		{
+			name: "too many AIBackends",
+			mutate: func(r *gateway.ModelRoute) {
+				for i := range 8 {
+					r.Spec.Rules[0].BackendRefs = append(r.Spec.Rules[0].BackendRefs,
+						gateway.AIBackendReference{Name: fmt.Sprintf("svc-%d", i)},
+					)
+				}
+			},
+			wantField: "spec.rules[0].backendRefs",
+			wantType:  field.ErrorTypeTooMany,
+		},
+		{
+			name: "duplicate AIBackend ref",
+			mutate: func(r *gateway.ModelRoute) {
+				r.Spec.Rules[0].BackendRefs = append(r.Spec.Rules[0].BackendRefs, r.Spec.Rules[0].BackendRefs[0])
+			},
+			wantField: "spec.rules[0].backendRefs[1]",
+			wantType:  field.ErrorTypeDuplicate,
+		},
+		{
+			name: "zero weight",
+			mutate: func(r *gateway.ModelRoute) {
+				r.Spec.Rules[0].BackendRefs[0].Weight = ptr.To(int32(0))
+			},
+			wantField: "spec.rules[0].backendRefs[0].weight",
 			wantType:  field.ErrorTypeInvalid,
 		},
 		{
-			name: "multiple AIBackends",
+			name: "weight above max",
 			mutate: func(r *gateway.ModelRoute) {
-				r.Spec.Rules[0].BackendRefs = append(r.Spec.Rules[0].BackendRefs, gateway.AIBackendReference{Name: "another-service"})
+				r.Spec.Rules[0].BackendRefs[0].Weight = ptr.To(int32(1001))
 			},
-			wantField: "spec.rules[0].backendRefs",
+			wantField: "spec.rules[0].backendRefs[0].weight",
+			wantType:  field.ErrorTypeInvalid,
+		},
+		{
+			name: "negative priority",
+			mutate: func(r *gateway.ModelRoute) {
+				r.Spec.Rules[0].BackendRefs[0].Priority = -1
+			},
+			wantField: "spec.rules[0].backendRefs[0].priority",
+			wantType:  field.ErrorTypeInvalid,
+		},
+		{
+			name: "priority above max",
+			mutate: func(r *gateway.ModelRoute) {
+				r.Spec.Rules[0].BackendRefs[0].Priority = 11
+			},
+			wantField: "spec.rules[0].backendRefs[0].priority",
 			wantType:  field.ErrorTypeInvalid,
 		},
 		{

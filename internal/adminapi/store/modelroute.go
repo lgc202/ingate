@@ -178,9 +178,17 @@ func modelRouteFromDB(route dbgen.ModelRoute) types.Resource[gatewayv1alpha1.Mod
 		}
 
 		for _, ref := range rule.BackendRefs {
+			var weight *int32
+			if ref.Weight != nil {
+				w := *ref.Weight
+				weight = &w
+			}
+
 			target.BackendRefs = append(target.BackendRefs, gatewayv1alpha1.AIBackendReference{
 				Name:              ref.Name,
 				ModelNameOverride: ref.ModelNameOverride,
+				Weight:            weight,
+				Priority:          ref.Priority,
 			})
 		}
 

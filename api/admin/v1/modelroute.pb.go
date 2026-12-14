@@ -937,7 +937,7 @@ type ModelRouteRule struct {
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// matches 之间为 OR；省略或空值表示所有模型。
 	Matches []*ModelRouteMatch `protobuf:"bytes,2,rep,name=matches,proto3" json:"matches,omitempty"`
-	// backend_refs 首版只接受一个 AIBackend。
+	// backend_refs 支持 1..8 个模型服务引用，用于同优先级加权分流与跨优先级自动降级。
 	BackendRefs   []*AIBackendReference `protobuf:"bytes,3,rep,name=backend_refs,json=backendRefs,proto3" json:"backend_refs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1104,15 +1104,19 @@ func (x *HTTPHeaderMatch) GetValue() string {
 	return ""
 }
 
-// AIBackendReference 引用同一命名空间的模型服务，并可覆盖出站模型名称。
+// AIBackendReference 引用同一命名空间的模型服务，并可覆盖出站模型名称、分流权重与降级优先级。
 type AIBackendReference struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// name 是 AIBackend 的稳定名称，不要求引用已存在。
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// model_name_override 省略或为空时保留请求模型名称。
 	ModelNameOverride string `protobuf:"bytes,2,opt,name=model_name_override,json=modelNameOverride,proto3" json:"model_name_override,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// weight 是同优先级内的相对流量权重；省略时由服务端默认填充 1，范围 1..1000。
+	Weight *int32 `protobuf:"varint,3,opt,name=weight,proto3,oneof" json:"weight,omitempty"`
+	// priority 是故障降级优先级，数字越小越优先；省略为 0，范围 0..10。
+	Priority      int32 `protobuf:"varint,4,opt,name=priority,proto3" json:"priority,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AIBackendReference) Reset() {
@@ -1157,6 +1161,20 @@ func (x *AIBackendReference) GetModelNameOverride() string {
 		return x.ModelNameOverride
 	}
 	return ""
+}
+
+func (x *AIBackendReference) GetWeight() int32 {
+	if x != nil && x.Weight != nil {
+		return *x.Weight
+	}
+	return 0
+}
+
+func (x *AIBackendReference) GetPriority() int32 {
+	if x != nil {
+		return x.Priority
+	}
+	return 0
 }
 
 var File_admin_v1_modelroute_proto protoreflect.FileDescriptor
@@ -1245,16 +1263,21 @@ const file_admin_v1_modelroute_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12>\n" +
 	"\amatches\x18\x02 \x03(\v2\x19.admin.v1.ModelRouteMatchB\t\xbaH\x06\x92\x01\x03\x10\x80\x01R\amatches\x12K\n" +
 	"\fbackend_refs\x18\x03 \x03(\v2\x1c.admin.v1.AIBackendReferenceB\n" +
-	"\xbaH\a\x92\x01\x04\b\x01\x10\x01R\vbackendRefs\"P\n" +
+	"\xbaH\a\x92\x01\x04\b\x01\x10\bR\vbackendRefs\"P\n" +
 	"\x0fModelRouteMatch\x12=\n" +
 	"\aheaders\x18\x01 \x03(\v2\x19.admin.v1.HTTPHeaderMatchB\b\xbaH\x05\x92\x01\x02\x10\x01R\aheaders\"\x84\x01\n" +
 	"\x0fHTTPHeaderMatch\x12.\n" +
 	"\x04name\x18\x01 \x01(\tB\x1a\xbaH\x17r\x152\x13(?i)^x-ai-eg-model$R\x04name\x12\"\n" +
 	"\x04type\x18\x02 \x01(\tB\x0e\xbaH\vr\tR\x00R\x05ExactR\x04type\x12\x1d\n" +
-	"\x05value\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x05value\"a\n" +
+	"\x05value\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x05value\"\xbc\x01\n" +
 	"\x12AIBackendReference\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12.\n" +
-	"\x13model_name_override\x18\x02 \x01(\tR\x11modelNameOverride*l\n" +
+	"\x13model_name_override\x18\x02 \x01(\tR\x11modelNameOverride\x12'\n" +
+	"\x06weight\x18\x03 \x01(\x05B\n" +
+	"\xbaH\a\x1a\x05\x18\xe8\a(\x01H\x00R\x06weight\x88\x01\x01\x12%\n" +
+	"\bpriority\x18\x04 \x01(\x05B\t\xbaH\x06\x1a\x04\x18\n" +
+	"(\x00R\bpriorityB\t\n" +
+	"\a_weight*l\n" +
 	"\x0eClientAuthMode\x12 \n" +
 	"\x1cCLIENT_AUTH_MODE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15CLIENT_AUTH_MODE_NONE\x10\x01\x12\x1d\n" +
@@ -1350,6 +1373,7 @@ func file_admin_v1_modelroute_proto_init() {
 	}
 	file_admin_v1_gateway_proto_init()
 	file_admin_v1_ratelimit_proto_init()
+	file_admin_v1_modelroute_proto_msgTypes[16].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -101,7 +101,7 @@ func TestPlaintextPublicationPreservesReferencesAndOmitsCredentials(t *testing.T
 	const reference = "authentication/team-a/key"
 	for _, resource := range resources {
 		if rule := resource.GetModelRule(); rule != nil {
-			rule.Outcome = &aidataplanev1.ModelRule_Target{Target: &aidataplanev1.ModelTarget{
+			rule.Outcome = &aidataplanev1.ModelRule_Targets{Targets: &aidataplanev1.ModelTargets{Targets: []*aidataplanev1.ModelTarget{{
 				BindingName: "binding",
 				Schema: &aidataplanev1.APISchema{
 					Name:   aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI,
@@ -112,7 +112,8 @@ func TestPlaintextPublicationPreservesReferencesAndOmitsCredentials(t *testing.T
 				AuthenticationRef:    reference,
 				AuthenticationHeader: "Authorization",
 				AuthenticationPrefix: "Bearer ",
-			}}
+				Weight:               1,
+			}}}}
 		}
 	}
 
@@ -149,9 +150,9 @@ func TestPlaintextPublicationPreservesReferencesAndOmitsCredentials(t *testing.T
 
 	modelRules := 0
 	for _, resource := range publisher.aiResources.cache.GetResources() {
-		if target := resource.(*aidataplanev1.Resource).GetModelRule().GetTarget(); target != nil {
+		if targets := resource.(*aidataplanev1.Resource).GetModelRule().GetTargets().GetTargets(); len(targets) > 0 {
 			modelRules++
-			if target.AuthenticationRef != reference {
+			if targets[0].AuthenticationRef != reference {
 				t.Error("plaintext publication removed the credential reference")
 			}
 		}

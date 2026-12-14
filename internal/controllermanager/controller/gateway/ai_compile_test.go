@@ -97,7 +97,9 @@ func TestCompileAIModelOrderAndBindings(t *testing.T) {
 			t.Fatalf("encodeTestAI(listener %d) model order mismatch (-want +got):\n%s", listener.Port, diff)
 		}
 
-		if *routes[0].BackendName != *routes[1].BackendName || *routes[0].BackendName != *routes[3].BackendName {
+		if len(routes[0].Targets) != 1 || len(routes[1].Targets) != 1 || len(routes[3].Targets) != 1 ||
+			routes[0].Targets[0].BackendName != routes[1].Targets[0].BackendName ||
+			routes[0].Targets[0].BackendName != routes[3].Targets[0].BackendName {
 			t.Errorf("encodeTestAI(listener %d) split one rule into different backend bindings: %+v", listener.Port, routes)
 		}
 
@@ -247,7 +249,7 @@ func TestCompileAIUnavailableBackends(t *testing.T) {
 			want := compiledAIConfig(t, snapshot)
 			tt.change(&snapshot)
 			if tt.modelUnavailable {
-				want.Listeners[0].Hosts[0].ModelRoutes[0].BackendName = new("")
+				want.Listeners[0].Hosts[0].ModelRoutes[0].Targets = []aidataplane.ModelRouteTarget{}
 				want.Backends = []aidataplane.Backend{}
 				want.NetworkBackends = slices.DeleteFunc(want.NetworkBackends, func(backend aidataplane.NetworkBackend) bool {
 					return backend.Name == "team-a/model-network"
@@ -444,7 +446,7 @@ func TestCompileAISharedDataPlaneAndDeterminism(t *testing.T) {
 
 		wantBinding := namespace + "/model-service/route/coding/rule/0/ref/0"
 		wantHost := "gateway/" + namespace + "/public/listener/api"
-		if host.Name != wantHost || *host.ModelRoutes[0].BackendName != wantBinding ||
+		if host.Name != wantHost || len(host.ModelRoutes[0].Targets) != 1 || host.ModelRoutes[0].Targets[0].BackendName != wantBinding ||
 			binding.Name != wantBinding || binding.NetworkBackendName != namespace+"/model-network" {
 			t.Errorf("encodeTestAI(%s) host/binding = %+v/%+v, want same-namespace references", namespace, host, binding)
 		}
@@ -505,8 +507,8 @@ func TestCompileAIUnavailableHigherPriorityRoutes(t *testing.T) {
 
 	models := got.Listeners[0].Hosts[0].ModelRoutes
 	if len(models) != 2 || models[0].Name != "team-a/coding/rule/0/match/0" ||
-		*models[0].BackendName != "" || models[1].Name != "team-a/all/rule/0/match/0" || *models[1].BackendName == "" {
-		t.Errorf("encodeTestAI(unavailable exact and valid catch-all) routes = %+v, want retained empty target before valid catch-all", models)
+		len(models[0].Targets) != 0 || models[1].Name != "team-a/all/rule/0/match/0" || len(models[1].Targets) == 0 {
+		t.Errorf("encodeTestAI(unavailable exact and valid catch-all) routes = %+v, want retained empty targets before valid catch-all", models)
 	}
 
 	mcp := got.Listeners[0].Hosts[0].MCPRoutes
@@ -522,10 +524,9 @@ func TestCompileAIInvalidInputs(t *testing.T) {
 		change func(*resourceFixtures)
 	}{
 		{
-			name: "multiple model targets",
+			name: "too many model targets",
 			change: func(snapshot *resourceFixtures) {
-				rule := &snapshot.modelRoutes.Items[0].Spec.Rules[0]
-				rule.BackendRefs = append(rule.BackendRefs, gatewayv1alpha1.AIBackendReference{Name: "other"})
+				snapshot.modelRoutes.Items[0].Spec.Rules[0].BackendRefs = make([]gatewayv1alpha1.AIBackendReference, 9)
 			},
 		},
 		{

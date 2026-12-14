@@ -64,7 +64,7 @@ const (
 	ClientAuthModeRequired ClientAuthMode = "Required"
 )
 
-// ModelRouteRule 包含 OR 匹配条件和单个 AIBackend 引用；Name 可选且不参与排序。
+// ModelRouteRule 包含 OR 匹配条件和有序/加权的 AIBackend 引用集合；Name 可选且不参与排序。
 type ModelRouteRule struct {
 	Name string `json:"name,omitempty"`
 	// +listType=atomic
@@ -97,11 +97,15 @@ const (
 	HeaderMatchExact HeaderMatchType = "Exact"
 )
 
-// AIBackendReference 引用同一 Namespace 内的 AIBackend，并可覆盖出站请求的模型名称。
+// AIBackendReference 引用同一 Namespace 内的 AIBackend，并可覆盖出站模型名称、分流权重与故障降级优先级。
 type AIBackendReference struct {
 	Name string `json:"name"`
 	// ModelNameOverride 省略或为空时保留请求模型名，不从资源名称推断。
 	ModelNameOverride string `json:"modelNameOverride,omitempty"`
+	// Weight 是同优先级内的相对流量权重；省略时默认 1，范围 1..1000。
+	Weight *int32 `json:"weight,omitempty"`
+	// Priority 是故障降级优先级，数字越小越优先；省略为 0，范围 0..10。
+	Priority int32 `json:"priority,omitempty"`
 }
 
 // ModelRouteStatus 保存协调器的父级观测结果，不由资源写入操作填充。

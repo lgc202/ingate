@@ -230,5 +230,6 @@ Origin/信封反例、配置更新与在途视图、原生 ADS 订阅/删除/重
 原生 Secret 与 BackendSecurityPolicy 存储已按 [0018](../decisions/0018-upstream-api-key.md) 接入。
 提供商 Bearer 密钥已接通原生 Secret、Policy、独立认证资源、注入、轮转及凭据管理 API；
 策略绑定管理接口、凭据管理与策略绑定界面已接入。
-尚未实现模型重试/故障转移、完整 Responses API、
-完整 MCP 会话、配置分块、ADS 自动证书管理及控制面高可用。
+模型路由多上游高可用已接入：单条 `ModelRoute` 规则支持 1..8 个 `AIBackendReference`（含同优先级相对权重 `weight` 与故障降级层级 `priority`），AI Proxy 在首字节写出前对 `429 / 5xx / 网络故障` 自动按优先级与权重切换下一个候选（支持跨协议翻译与模型名重写），对 `429`（遵循 `Retry-After`）与连续 `5xx` 施加短时被动冷却，并通过 `X-Ingate-Fallback` / `X-Ingate-Attempts` 响应头与 ALS / ClickHouse `fallback` / `attempt_count` 字段提供调用方和控制台双侧观测。
+
+尚未实现完整 Responses API、完整 MCP 会话、配置分块、ADS 自动证书管理及控制面高可用。

@@ -104,7 +104,7 @@ func TestValidateInvalidConfig(t *testing.T) {
 			name: "empty backend name",
 			change: func(c *Config) {
 				c.Backends[0].Name = ""
-				c.Listeners[0].Hosts[0].ModelRoutes[0].BackendName = ptr.To("")
+				c.Listeners[0].Hosts[0].ModelRoutes[0].Targets = []ModelRouteTarget{}
 			},
 		},
 		{
@@ -245,13 +245,25 @@ func TestValidateInvalidConfig(t *testing.T) {
 		{
 			name: "model reference",
 			change: func(c *Config) {
-				c.Listeners[0].Hosts[0].ModelRoutes[0].BackendName = ptr.To("missing")
+				c.Listeners[0].Hosts[0].ModelRoutes[0].Targets[0].BackendName = "missing"
 			},
 		},
 		{
-			name: "nil model reference",
+			name: "nil model targets",
 			change: func(c *Config) {
-				c.Listeners[0].Hosts[0].ModelRoutes[0].BackendName = nil
+				c.Listeners[0].Hosts[0].ModelRoutes[0].Targets = nil
+			},
+		},
+		{
+			name: "model target weight out of range",
+			change: func(c *Config) {
+				c.Listeners[0].Hosts[0].ModelRoutes[0].Targets[0].Weight = 0
+			},
+		},
+		{
+			name: "model target priority out of range",
+			change: func(c *Config) {
+				c.Listeners[0].Hosts[0].ModelRoutes[0].Targets[0].Priority = 11
 			},
 		},
 		{
@@ -328,7 +340,7 @@ func TestValidateUnavailableBackends(t *testing.T) {
 	host := &c.Listeners[0].Hosts[0]
 	host.Hostname = ptr.To("")
 	host.ModelRoutes[0].Headers = []HeaderMatch{}
-	host.ModelRoutes[0].BackendName = ptr.To("")
+	host.ModelRoutes[0].Targets = []ModelRouteTarget{}
 	host.MCPRoutes[0].Targets[0] = MCPRouteTarget{}
 	c.Backends = []Backend{}
 	c.NetworkBackends = []NetworkBackend{}

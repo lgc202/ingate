@@ -30,4 +30,6 @@ message ModelLog {
   bool interrupted = 10;
   string reason = 11;
   google.protobuf.Timestamp start_time = 12;
+  bool fallback = 13;
+  uint32 attempt_count = 14;
 }

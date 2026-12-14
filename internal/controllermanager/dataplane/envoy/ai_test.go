@@ -295,7 +295,7 @@ func TestBuildAIResourcesRejectsAndRevokes(t *testing.T) {
 		t.Error("buildAIResources(missing egress socket) error = nil, want rejection")
 	}
 
-	config.Listeners[0].Hosts[0].ModelRoutes[0].BackendName = new("")
+	config.Listeners[0].Hosts[0].ModelRoutes[0].Targets = []aidataplane.ModelRouteTarget{}
 	config.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0] = aidataplane.MCPRouteTarget{}
 
 	resources, err := buildAIResources(config, "/run/ingate/ingress.sock", "")

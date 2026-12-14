@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -41,7 +42,7 @@ func TestResourceBatchUpdatesOnlyAffectedEntry(t *testing.T) {
 	}
 
 	// 更新一个规则，不影响另一个入口；已捕获快照继续交付旧目标。
-	rule.GetModelRule().GetTarget().ModelNameOverride = "code-v3"
+	rule.GetModelRule().GetTargets().GetTargets()[0].ModelNameOverride = "code-v3"
 	batch := testBatch(t, rule)
 	batch.Resources[0].Version = client.versions[rule.Name]
 	batch.Resources[0].Aliases = []string{"model-rule"}
@@ -51,28 +52,28 @@ func TestResourceBatchUpdatesOnlyAffectedEntry(t *testing.T) {
 
 	current, _ := client.Snapshot()
 	after, err := current.ResolveModel(hostEntry, "coding", ConsumerCredentials{}, time.Now())
-	if err != nil || after.ModelNameOverride != "code-v3" {
+	if err != nil || len(after.Targets) != 1 || after.Targets[0].ModelNameOverride != "code-v3" {
 		t.Fatalf("ResolveModel(updated) = (%+v, %v), want code-v3", after, err)
 	}
 
-	if otherAfter, err := current.ResolveModel(otherHostEntry, "coding", ConsumerCredentials{}, time.Now()); err != nil || otherAfter.ModelNameOverride != "code-v2" {
+	if otherAfter, err := current.ResolveModel(otherHostEntry, "coding", ConsumerCredentials{}, time.Now()); err != nil || len(otherAfter.Targets) != 1 || otherAfter.Targets[0].ModelNameOverride != "code-v2" {
 		t.Errorf("unrelated entry changed after rule update: (%+v, %v)", otherAfter, err)
 	}
 
 	stillBefore, err := previous.ResolveModel(hostEntry, "coding", ConsumerCredentials{}, time.Now())
-	if err != nil || stillBefore != before {
+	if err != nil || !slices.Equal(stillBefore.Targets, before.Targets) {
 		t.Errorf("ResolveModel(captured view) = (%+v, %v), want unchanged %+v", stillBefore, err, before)
 	}
 
 	// 调用方修改 protobuf 不得影响已经解码、应用的快照。
-	rule.GetModelRule().GetTarget().ModelNameOverride = "caller mutation"
+	rule.GetModelRule().GetTargets().GetTargets()[0].ModelNameOverride = "caller mutation"
 	got, err := current.ResolveModel(hostEntry, "coding", ConsumerCredentials{}, time.Now())
-	if err != nil || got != after {
+	if err != nil || !slices.Equal(got.Targets, after.Targets) {
 		t.Errorf("ResolveModel(after source mutation) = (%+v, %v), want %+v", got, err, after)
 	}
 
 	unchanged := proto.CloneOf(rule)
-	unchanged.GetModelRule().GetTarget().ModelNameOverride = "code-v3"
+	unchanged.GetModelRule().GetTargets().GetTargets()[0].ModelNameOverride = "code-v3"
 	applyTestBatch(t, client, unchanged)
 	if got, _ := client.Snapshot(); got != current {
 		t.Error("apply(identical contents) replaced the active snapshot")
@@ -158,19 +159,19 @@ func TestResourceModelOrderingAndScope(t *testing.T) {
 	fallback.Name = "fallback"
 	fallback.GetModelRule().Origin.Name = "first-by-name"
 	fallback.GetModelRule().Matches[0].Condition = &aidataplanev1.ModelMatch_All{All: &emptypb.Empty{}}
-	fallback.GetModelRule().GetTarget().ModelNameOverride = "fallback"
+	fallback.GetModelRule().GetTargets().GetTargets()[0].ModelNameOverride = "fallback"
 	exact.GetModelRule().Origin.CreationTime = timestamppb.New(time.Unix(20, 0))
 	applyTestBatch(t, client, fallback, exact, entry)
 	view, _ := client.Snapshot()
 
 	hostEntry := aidataplane.Entry{Port: 8080, HostName: "host"}
 	got, err := view.ResolveModel(hostEntry, "coding", ConsumerCredentials{}, time.Now())
-	if err != nil || got.ModelNameOverride != "code-v2" {
+	if err != nil || len(got.Targets) != 1 || got.Targets[0].ModelNameOverride != "code-v2" {
 		t.Errorf("ResolveModel(exact before older catch-all) = (%+v, %v), want code-v2", got, err)
 	}
 
 	got, err = view.ResolveModel(hostEntry, "other", ConsumerCredentials{}, time.Now())
-	if err != nil || got.ModelNameOverride != "fallback" {
+	if err != nil || len(got.Targets) != 1 || got.Targets[0].ModelNameOverride != "fallback" {
 		t.Errorf("ResolveModel(catch-all) = (%+v, %v), want fallback", got, err)
 	}
 
@@ -251,7 +252,7 @@ func TestSnapshotConcurrentWithResourceUpdates(t *testing.T) {
 	}
 
 	for i := range 50 {
-		rule.GetModelRule().GetTarget().ModelNameOverride = string(rune('a' + i))
+		rule.GetModelRule().GetTargets().GetTargets()[0].ModelNameOverride = string(rune('a' + i))
 		applyTestBatch(t, client, rule)
 	}
 
@@ -452,8 +453,8 @@ func TestConsumerKeyAuthorizationAndDecisionOrder(t *testing.T) {
 		t.Fatalf("valid consumer key error = %v, want nil", err)
 	}
 
-	if backend.ModelNameOverride != "code-v2" {
-		t.Errorf("backend.ModelNameOverride = %q, want code-v2", backend.ModelNameOverride)
+	if len(backend.Targets) != 1 || backend.Targets[0].ModelNameOverride != "code-v2" {
+		t.Errorf("backend.Targets = %+v, want code-v2", backend.Targets)
 	}
 
 	if _, err := cfg.ResolveModel(entryKey, "coding", ConsumerCredentials{APIKey: []string{validPlaintext}}, now); err != nil {
@@ -592,9 +593,9 @@ func TestConsumerKeyRotationAndSameModelRouteIsolation(t *testing.T) {
 func TestAuthenticationUpdatesOnlyDependentViews(t *testing.T) {
 	client := NewClient(nil, "test", slog.Default())
 	entry, rule := testResources()
-	rule.GetModelRule().GetTarget().AuthenticationRef = "authentication/team-a/key"
-	rule.GetModelRule().GetTarget().AuthenticationHeader = "Authorization"
-	rule.GetModelRule().GetTarget().AuthenticationPrefix = "Bearer "
+	rule.GetModelRule().GetTargets().GetTargets()[0].AuthenticationRef = "authentication/team-a/key"
+	rule.GetModelRule().GetTargets().GetTargets()[0].AuthenticationHeader = "Authorization"
+	rule.GetModelRule().GetTargets().GetTargets()[0].AuthenticationPrefix = "Bearer "
 	otherEntry, otherRule := testResources()
 	otherEntry.Name, otherEntry.GetEntry().HostName = "other-entry", "other-host"
 	otherRule.Name, otherRule.GetModelRule().EntryRefs[0].HostName = "other-rule", "other-host"
@@ -602,9 +603,9 @@ func TestAuthenticationUpdatesOnlyDependentViews(t *testing.T) {
 	fallback.Name = "fallback"
 	fallback.GetModelRule().Origin.Name = "fallback"
 	fallback.GetModelRule().Matches = []*aidataplanev1.ModelMatch{{Condition: &aidataplanev1.ModelMatch_All{All: &emptypb.Empty{}}}}
-	fallback.GetModelRule().GetTarget().AuthenticationRef = ""
-	fallback.GetModelRule().GetTarget().AuthenticationHeader = ""
-	fallback.GetModelRule().GetTarget().AuthenticationPrefix = ""
+	fallback.GetModelRule().GetTargets().GetTargets()[0].AuthenticationRef = ""
+	fallback.GetModelRule().GetTargets().GetTargets()[0].AuthenticationHeader = ""
+	fallback.GetModelRule().GetTargets().GetTargets()[0].AuthenticationPrefix = ""
 	mcpEntry, _ := testResources()
 	mcpEntry.Name, mcpEntry.GetEntry().HostName = "mcp-entry", "mcp-host"
 	mcp := testAuthenticatedMCPRoute(rule)
@@ -676,12 +677,58 @@ func TestAuthenticationUpdatesOnlyDependentViews(t *testing.T) {
 	assertMCPAuthentication(t, restored, "Token sk-rotated")
 }
 
+func TestMultiTargetPartialSecretRemovalKeepsHealthyTarget(t *testing.T) {
+	client := NewClient(nil, "test", slog.Default())
+	entry, rule := testResources()
+	primary := rule.GetModelRule().GetTargets().GetTargets()[0]
+	primary.AuthenticationRef = "authentication/team-a/primary-key"
+	primary.AuthenticationHeader = "x-api-key"
+	primary.AuthenticationPrefix = ""
+	primary.Weight = 70
+	primary.Priority = 0
+
+	backup := &aidataplanev1.ModelTarget{
+		BindingName:        "backup-binding",
+		Schema:             &aidataplanev1.APISchema{Name: aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI, Prefix: "/v1"},
+		ModelNameOverride:  "deepseek-reasoner",
+		NetworkBackendName: "backup-network",
+		TargetName:         "target-backup",
+		Weight:             30,
+		Priority:           1,
+	}
+	rule.GetModelRule().GetTargets().Targets = append(rule.GetModelRule().GetTargets().Targets, backup)
+
+	primaryAuth := &aidataplanev1.Resource{
+		Name:    "authentication/team-a/primary-key",
+		Payload: &aidataplanev1.Resource_Authentication{Authentication: &aidataplanev1.Authentication{ApiKey: "sk-primary"}},
+	}
+
+	applyTestBatch(t, client, entry, rule, primaryAuth)
+	view, _ := client.Snapshot()
+	resolved, err := view.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", ConsumerCredentials{}, time.Now())
+	if err != nil || len(resolved.Targets) != 2 {
+		t.Fatalf("ResolveModel(both healthy) = (%+v, %v), want 2 targets", resolved, err)
+	}
+
+	removal := testBatch(t)
+	removal.RemovedResources = []string{primaryAuth.Name}
+	if err := client.apply(removal); err != nil {
+		t.Fatalf("remove primary authentication: %v", err)
+	}
+
+	degraded, _ := client.Snapshot()
+	resolved, err = degraded.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", ConsumerCredentials{}, time.Now())
+	if err != nil || len(resolved.Targets) != 1 || resolved.Targets[0].TargetName != "target-backup" {
+		t.Fatalf("ResolveModel(primary secret deleted) = (%+v, %v), want single healthy backup target", resolved, err)
+	}
+}
+
 func TestAuthenticationRejectsInvalidBatchAndPreservesState(t *testing.T) {
 	client := NewClient(nil, "test", slog.Default())
 	entry, rule := testResources()
-	rule.GetModelRule().GetTarget().AuthenticationRef = "authentication/team-a/key"
-	rule.GetModelRule().GetTarget().AuthenticationHeader = "Authorization"
-	rule.GetModelRule().GetTarget().AuthenticationPrefix = "Bearer "
+	rule.GetModelRule().GetTargets().GetTargets()[0].AuthenticationRef = "authentication/team-a/key"
+	rule.GetModelRule().GetTargets().GetTargets()[0].AuthenticationHeader = "Authorization"
+	rule.GetModelRule().GetTargets().GetTargets()[0].AuthenticationPrefix = "Bearer "
 	applyTestBatch(t, client, entry, rule, testAuthentication("sk-first"))
 	previous, _ := client.Snapshot()
 	invalid := testAuthentication("invalid\r\nheader")
@@ -701,9 +748,9 @@ func TestAuthenticationRejectsInvalidBatchAndPreservesState(t *testing.T) {
 func TestAuthenticationSurvivesRuleReplacement(t *testing.T) {
 	client := NewClient(nil, "test", slog.Default())
 	entry, rule := testResources()
-	rule.GetModelRule().GetTarget().AuthenticationRef = "authentication/team-a/key"
-	rule.GetModelRule().GetTarget().AuthenticationHeader = "Authorization"
-	rule.GetModelRule().GetTarget().AuthenticationPrefix = "Bearer "
+	rule.GetModelRule().GetTargets().GetTargets()[0].AuthenticationRef = "authentication/team-a/key"
+	rule.GetModelRule().GetTargets().GetTargets()[0].AuthenticationHeader = "Authorization"
+	rule.GetModelRule().GetTargets().GetTargets()[0].AuthenticationPrefix = "Bearer "
 	applyTestBatch(t, client, entry, rule, testAuthentication("sk-first"))
 	replacement := proto.CloneOf(rule)
 	replacement.Name = "replacement-rule"
@@ -721,9 +768,9 @@ func TestAuthenticationSurvivesRuleReplacement(t *testing.T) {
 
 func TestAuthenticationNACKDoesNotExposeCredential(t *testing.T) {
 	entry, rule := testResources()
-	rule.GetModelRule().GetTarget().AuthenticationRef = "authentication/team-a/key"
-	rule.GetModelRule().GetTarget().AuthenticationHeader = "Authorization"
-	rule.GetModelRule().GetTarget().AuthenticationPrefix = "Bearer "
+	rule.GetModelRule().GetTargets().GetTargets()[0].AuthenticationRef = "authentication/team-a/key"
+	rule.GetModelRule().GetTargets().GetTargets()[0].AuthenticationHeader = "Authorization"
+	rule.GetModelRule().GetTargets().GetTargets()[0].AuthenticationPrefix = "Bearer "
 	initial := testBatch(t, entry, rule, testAuthentication("sk-first"))
 	bad := testBatch(t, testAuthentication("private-credential\ninjected"))
 	stream := &feedbackStream{responses: []*discoveryv3.DeltaDiscoveryResponse{initial, bad}}
@@ -820,10 +867,10 @@ func testResources() (*aidataplanev1.Resource, *aidataplanev1.Resource) {
 			EntryRefs: []*aidataplanev1.EntryReference{{Port: 8080, HostName: "host"}},
 			Origin:    &aidataplanev1.Origin{Namespace: "team-a", Name: "coding", CreationTime: timestamppb.New(time.Unix(1, 0))},
 			Matches:   []*aidataplanev1.ModelMatch{{Condition: &aidataplanev1.ModelMatch_Exact{Exact: "coding"}}},
-			Outcome: &aidataplanev1.ModelRule_Target{Target: &aidataplanev1.ModelTarget{
+			Outcome: &aidataplanev1.ModelRule_Targets{Targets: &aidataplanev1.ModelTargets{Targets: []*aidataplanev1.ModelTarget{{
 				BindingName: "binding", Schema: &aidataplanev1.APISchema{Name: aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI, Prefix: "/v1"},
-				ModelNameOverride: "code-v2", NetworkBackendName: "network", TargetName: "target-v2",
-			}},
+				ModelNameOverride: "code-v2", NetworkBackendName: "network", TargetName: "target-v2", Weight: 1,
+			}}}},
 		}}}
 }
 
@@ -931,7 +978,7 @@ func assertModelAuthorization(t *testing.T, config *Snapshot, want string) {
 	}
 
 	header := make(http.Header)
-	backend.ApplyAuthentication(header)
+	backend.Targets[0].ApplyAuthentication(header)
 	if header.Get("Authorization") != want {
 		t.Error("outbound Authorization does not match the captured credential")
 	}

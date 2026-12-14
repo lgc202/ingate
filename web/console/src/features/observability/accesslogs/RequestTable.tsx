@@ -153,6 +153,11 @@ export function ResponseStatus({ log }: { log: AccessLog }) {
   return (
     <div className="request-log-status">
       <span className={`badge ${tone}`}>{code || '未返回'}</span>
+      {log.model?.fallback && (
+        <span className="badge warning">
+          {(log.model.attemptCount ?? 0) > 1 ? `已降级 (${log.model.attemptCount}次)` : '已降级'}
+        </span>
+      )}
       {(log.model?.interrupted || log.mcp?.interrupted) && (
         <span className="badge warning">流中断</span>
       )}

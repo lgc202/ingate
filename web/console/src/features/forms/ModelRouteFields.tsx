@@ -1,7 +1,7 @@
 import { useRowKeys } from './rowKeys';
 import { useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
+import { GitBranchPlus, Plus, Trash2 } from 'lucide-react';
 import { aiBackendModelsQuery, allModelRoutesQuery } from '../../api/resourceQueries';
 import { errorMessage } from '../../api/client';
 import { Section } from '../../components/ui';
@@ -10,12 +10,19 @@ import { ResourcePicker, type CreateResource } from '../../components/ResourcePi
 import { ParentsFields } from './ParentsFields';
 import { RateLimitFields } from './RateLimitFields';
 import {
+  defaultModelTarget,
   findModelRouteConflicts,
+  formatPriorityLabel,
+  maxModelBackendRefs,
   modelRowsToRules,
   rulesToModelRows,
+  tierWeightPercent,
   type FlatModelRow,
+  type ModelRowTarget,
 } from '../../domain/modelRows';
 import { title, type ModelRoute, type Spec } from '../../domain/resources';
+
+const priorityOptions = [0, 1, 2, 3];
 
 export function ModelRouteFields({
   namespace,
@@ -37,7 +44,11 @@ export function ModelRouteFields({
   const conflicts = findModelRouteConflicts(draft, routesQuery.data ?? []);
 
   const backendNames = useMemo(
-    () => [...new Set(rows.map((row) => row.backendName).filter(Boolean))],
+    () => [
+      ...new Set(
+        rows.flatMap((row) => row.targets.map((target) => target.backendName)).filter(Boolean),
+      ),
+    ],
     [rows],
   );
   const discoveryResults = useQueries({
@@ -59,6 +70,33 @@ export function ModelRouteFields({
     commitRows(
       rows.map((row, current) => (current === index ? replace(row, { ...row, ...patch }) : row)),
     );
+  };
+
+  const updateTarget = (rowIndex: number, targetIndex: number, patch: Partial<ModelRowTarget>) => {
+    const row = rows[rowIndex];
+    if (!row) return;
+    const nextTargets = row.targets.map((target, idx) =>
+      idx === targetIndex ? { ...target, ...patch } : target,
+    );
+    updateRow(rowIndex, { targets: nextTargets });
+  };
+
+  const addFallbackTarget = (rowIndex: number) => {
+    const row = rows[rowIndex];
+    if (!row || row.targets.length >= maxModelBackendRefs) return;
+    const nextPriority =
+      row.targets.length === 1 ? 1 : (row.targets[row.targets.length - 1]?.priority ?? 1);
+    updateRow(rowIndex, {
+      targets: [...row.targets, defaultModelTarget('', nextPriority)],
+    });
+  };
+
+  const removeTarget = (rowIndex: number, targetIndex: number) => {
+    const row = rows[rowIndex];
+    if (!row || row.targets.length <= 1) return;
+    updateRow(rowIndex, {
+      targets: row.targets.filter((_, idx) => idx !== targetIndex),
+    });
   };
 
   return (
@@ -84,16 +122,16 @@ export function ModelRouteFields({
           <button
             type="button"
             className="button small"
-            onClick={() =>
+            onClick={() => {
+              const lastBackend = rows[rows.length - 1]?.targets[0]?.backendName ?? '';
               commitRows([
                 ...rows,
                 {
                   clientModel: '',
-                  backendName: rows[rows.length - 1]?.backendName ?? '',
-                  upstreamModel: '',
+                  targets: [defaultModelTarget(lastBackend)],
                 },
-              ])
-            }
+              ]);
+            }}
           >
             <Plus />
             添加模型
@@ -129,67 +167,214 @@ export function ModelRouteFields({
 
         <div className="model-table-body">
           {rows.map((row, index) => {
-            const discovery = row.backendName ? discoveryByBackend.get(row.backendName) : undefined;
-            const discoveredModels = discovery?.data ?? [];
-            const discoveryError = discovery?.isError ? errorMessage(discovery.error) : undefined;
+            const firstTarget = row.targets[0] ?? defaultModelTarget();
+            const isMulti = row.targets.length > 1;
+            const firstDiscovery = firstTarget.backendName
+              ? discoveryByBackend.get(firstTarget.backendName)
+              : undefined;
+            const firstModels = firstDiscovery?.data ?? [];
+            const firstError = firstDiscovery?.isError
+              ? errorMessage(firstDiscovery.error)
+              : undefined;
 
             return (
-              <div className="model-table-row" key={keyFor(row)}>
-                <ModelCombobox
-                  label={`对外模型名 ${index + 1}`}
-                  value={row.clientModel}
-                  placeholder="模型名或 *"
-                  models={discoveredModels}
-                  loading={discovery?.isFetching}
-                  error={discoveryError}
-                  required
-                  onRefresh={discovery ? () => void discovery.refetch() : undefined}
-                  onChange={(nextClient) => updateRow(index, { clientModel: nextClient })}
-                />
-                <ResourcePicker
-                  onCreate={onCreate}
-                  namespace={namespace}
-                  kind="ai-backends"
-                  label={`模型服务 ${index + 1}`}
-                  value={row.backendName}
-                  onChange={(name) => updateRow(index, { backendName: name })}
-                />
-                <ModelCombobox
-                  label={`实际模型名 ${index + 1}`}
-                  value={row.upstreamModel}
-                  placeholder="同对外模型"
-                  emptyOptionLabel="与对外模型名相同"
-                  models={discoveredModels}
-                  loading={discovery?.isFetching}
-                  error={discoveryError}
-                  onRefresh={discovery ? () => void discovery.refetch() : undefined}
-                  onChange={(nextUpstream) => updateRow(index, { upstreamModel: nextUpstream })}
-                  onSelect={(selectedUpstream) => {
-                    const patch: Partial<FlatModelRow> = { upstreamModel: selectedUpstream };
-                    // 在空行从下拉点选上游模型时自动回填对外模型名，只需点一次。
-                    if (!row.clientModel.trim() && selectedUpstream) {
-                      patch.clientModel = selectedUpstream;
-                    }
-                    updateRow(index, patch);
-                  }}
-                />
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label={`删除模型行 ${index + 1}`}
-                  disabled={rows.length <= 1}
-                  onClick={() => commitRows(rows.filter((_, current) => current !== index))}
-                >
-                  <Trash2 />
-                </button>
+              <div
+                className={isMulti ? 'model-rule-group multi' : 'model-rule-group'}
+                key={keyFor(row)}
+              >
+                {!isMulti ? (
+                  <div className="model-table-row">
+                    <ModelCombobox
+                      label={`对外模型名 ${index + 1}`}
+                      value={row.clientModel}
+                      placeholder="模型名或 *"
+                      models={firstModels}
+                      loading={firstDiscovery?.isFetching}
+                      error={firstError}
+                      required
+                      onRefresh={firstDiscovery ? () => void firstDiscovery.refetch() : undefined}
+                      onChange={(nextClient) => updateRow(index, { clientModel: nextClient })}
+                    />
+                    <ResourcePicker
+                      onCreate={onCreate}
+                      namespace={namespace}
+                      kind="ai-backends"
+                      label={`模型服务 ${index + 1}`}
+                      value={firstTarget.backendName}
+                      onChange={(name) => updateTarget(index, 0, { backendName: name })}
+                    />
+                    <ModelCombobox
+                      label={`实际模型名 ${index + 1}`}
+                      value={firstTarget.upstreamModel}
+                      placeholder="同对外模型"
+                      emptyOptionLabel="与对外模型名相同"
+                      models={firstModels}
+                      loading={firstDiscovery?.isFetching}
+                      error={firstError}
+                      onRefresh={firstDiscovery ? () => void firstDiscovery.refetch() : undefined}
+                      onChange={(nextUpstream) =>
+                        updateTarget(index, 0, { upstreamModel: nextUpstream })
+                      }
+                      onSelect={(selectedUpstream) => {
+                        const nextTargets = row.targets.map((target, idx) =>
+                          idx === 0 ? { ...target, upstreamModel: selectedUpstream } : target,
+                        );
+                        const patch: Partial<FlatModelRow> = { targets: nextTargets };
+                        if (!row.clientModel.trim() && selectedUpstream) {
+                          patch.clientModel = selectedUpstream;
+                        }
+                        updateRow(index, patch);
+                      }}
+                    />
+                    <div className="model-row-actions">
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label={`添加分流或备用上游 ${index + 1}`}
+                        title="添加分流 / 备用上游"
+                        onClick={() => addFallbackTarget(index)}
+                      >
+                        <GitBranchPlus />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label={`删除模型行 ${index + 1}`}
+                        disabled={rows.length <= 1}
+                        onClick={() => commitRows(rows.filter((_, current) => current !== index))}
+                      >
+                        <Trash2 />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="model-group-head">
+                      <ModelCombobox
+                        label={`对外模型名 ${index + 1}`}
+                        value={row.clientModel}
+                        placeholder="模型名或 *"
+                        models={firstModels}
+                        loading={firstDiscovery?.isFetching}
+                        error={firstError}
+                        required
+                        onRefresh={firstDiscovery ? () => void firstDiscovery.refetch() : undefined}
+                        onChange={(nextClient) => updateRow(index, { clientModel: nextClient })}
+                      />
+                      <div className="model-row-actions">
+                        <button
+                          type="button"
+                          className="button small"
+                          disabled={row.targets.length >= maxModelBackendRefs}
+                          onClick={() => addFallbackTarget(index)}
+                        >
+                          <Plus />
+                          添加上游
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={`删除模型行 ${index + 1}`}
+                          disabled={rows.length <= 1}
+                          onClick={() => commitRows(rows.filter((_, current) => current !== index))}
+                        >
+                          <Trash2 />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="model-targets-list">
+                      {row.targets.map((target, targetIndex) => {
+                        const discovery = target.backendName
+                          ? discoveryByBackend.get(target.backendName)
+                          : undefined;
+                        const discoveredModels = discovery?.data ?? [];
+                        const discoveryError = discovery?.isError
+                          ? errorMessage(discovery.error)
+                          : undefined;
+                        const percent = tierWeightPercent(row.targets, targetIndex);
+                        const choices = priorityOptions.includes(target.priority)
+                          ? priorityOptions
+                          : [...priorityOptions, target.priority].sort((a, b) => a - b);
+
+                        return (
+                          <div className="model-target-row" key={targetIndex}>
+                            <ResourcePicker
+                              onCreate={onCreate}
+                              namespace={namespace}
+                              kind="ai-backends"
+                              label={`模型 ${index + 1} 上游服务 ${targetIndex + 1}`}
+                              value={target.backendName}
+                              onChange={(name) =>
+                                updateTarget(index, targetIndex, { backendName: name })
+                              }
+                            />
+                            <ModelCombobox
+                              label={`模型 ${index + 1} 实际模型名 ${targetIndex + 1}`}
+                              value={target.upstreamModel}
+                              placeholder="同对外模型"
+                              emptyOptionLabel="与对外模型名相同"
+                              models={discoveredModels}
+                              loading={discovery?.isFetching}
+                              error={discoveryError}
+                              onRefresh={discovery ? () => void discovery.refetch() : undefined}
+                              onChange={(nextUpstream) =>
+                                updateTarget(index, targetIndex, { upstreamModel: nextUpstream })
+                              }
+                            />
+                            <select
+                              aria-label={`模型 ${index + 1} 上游 ${targetIndex + 1} 优先级`}
+                              value={target.priority}
+                              onChange={(event) =>
+                                updateTarget(index, targetIndex, {
+                                  priority: Number(event.target.value),
+                                })
+                              }
+                            >
+                              {choices.map((level) => (
+                                <option key={level} value={level}>
+                                  {formatPriorityLabel(level)}
+                                </option>
+                              ))}
+                            </select>
+                            <div className="model-target-weight">
+                              <input
+                                type="number"
+                                min={1}
+                                max={1000}
+                                aria-label={`模型 ${index + 1} 上游 ${targetIndex + 1} 权重`}
+                                value={target.weight}
+                                onChange={(event) =>
+                                  updateTarget(index, targetIndex, {
+                                    weight: Math.max(1, Number(event.target.value) || 1),
+                                  })
+                                }
+                              />
+                              {percent !== undefined && <span className="muted">{percent}%</span>}
+                            </div>
+                            <button
+                              type="button"
+                              className="icon-button"
+                              aria-label={`移除模型 ${index + 1} 上游 ${targetIndex + 1}`}
+                              disabled={row.targets.length <= 1}
+                              onClick={() => removeTarget(index, targetIndex)}
+                            >
+                              <Trash2 />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
               </div>
             );
           })}
         </div>
 
         <p className="model-table-hint">
-          对外模型名填 <code className="mono">*</code>{' '}
-          可匹配全部模型；实际模型名留空时，将请求中的对外模型名原样转发给服务。
+          对外模型名填 <code className="mono">*</code> 可匹配全部模型；同优先级按权重分流，主层遇到
+          429 / 5xx / 超时自动降级到备用优先级。
         </p>
       </Section>
 

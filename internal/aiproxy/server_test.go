@@ -195,7 +195,7 @@ func TestBackendAuthenticationOverHTTP(t *testing.T) {
 				config := xdstest.LoadFixture(t, "../pkg/aidataplane/testdata/v1.json")
 				resources := xdstest.Resources(t, *config)
 				for _, resource := range resources {
-					if target := resource.GetModelRule().GetTarget(); target != nil {
+					for _, target := range resource.GetModelRule().GetTargets().GetTargets() {
 						target.AuthenticationRef = ref
 						target.AuthenticationHeader = style.header
 						target.AuthenticationPrefix = style.prefix

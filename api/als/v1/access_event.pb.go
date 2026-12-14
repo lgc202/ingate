@@ -257,6 +257,8 @@ type ModelAccessLog struct {
 	OutputTokens   *uint64                `protobuf:"varint,7,opt,name=output_tokens,json=outputTokens,proto3,oneof" json:"output_tokens,omitempty"`
 	Interrupted    bool                   `protobuf:"varint,8,opt,name=interrupted,proto3" json:"interrupted,omitempty"`
 	Reason         string                 `protobuf:"bytes,9,opt,name=reason,proto3" json:"reason,omitempty"`
+	Fallback       bool                   `protobuf:"varint,10,opt,name=fallback,proto3" json:"fallback,omitempty"`
+	AttemptCount   uint32                 `protobuf:"varint,11,opt,name=attempt_count,json=attemptCount,proto3" json:"attempt_count,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -352,6 +354,20 @@ func (x *ModelAccessLog) GetReason() string {
 		return x.Reason
 	}
 	return ""
+}
+
+func (x *ModelAccessLog) GetFallback() bool {
+	if x != nil {
+		return x.Fallback
+	}
+	return false
+}
+
+func (x *ModelAccessLog) GetAttemptCount() uint32 {
+	if x != nil {
+		return x.AttemptCount
+	}
+	return 0
 }
 
 type MCPAccessLog struct {
@@ -550,7 +566,7 @@ const file_als_v1_access_event_proto_rawDesc = "" +
 	"route_name\x18\x05 \x01(\tR\trouteName\x12)\n" +
 	"\x10upstream_cluster\x18\x06 \x01(\tR\x0fupstreamCluster\x12'\n" +
 	"\x0fresponse_detail\x18\a \x01(\tR\x0eresponseDetail\x12&\n" +
-	"\x0frate_limit_rule\x18\b \x01(\tR\rrateLimitRule\"\xf6\x02\n" +
+	"\x0frate_limit_rule\x18\b \x01(\tR\rrateLimitRule\"\xb7\x03\n" +
 	"\x0eModelAccessLog\x12\x1d\n" +
 	"\n" +
 	"route_name\x18\x01 \x01(\tR\trouteName\x12#\n" +
@@ -561,7 +577,10 @@ const file_als_v1_access_event_proto_rawDesc = "" +
 	"\finput_tokens\x18\x06 \x01(\x04H\x00R\vinputTokens\x88\x01\x01\x12(\n" +
 	"\routput_tokens\x18\a \x01(\x04H\x01R\foutputTokens\x88\x01\x01\x12 \n" +
 	"\vinterrupted\x18\b \x01(\bR\vinterrupted\x12\x16\n" +
-	"\x06reason\x18\t \x01(\tR\x06reasonB\x0f\n" +
+	"\x06reason\x18\t \x01(\tR\x06reason\x12\x1a\n" +
+	"\bfallback\x18\n" +
+	" \x01(\bR\bfallback\x12#\n" +
+	"\rattempt_count\x18\v \x01(\rR\fattemptCountB\x0f\n" +
 	"\r_input_tokensB\x10\n" +
 	"\x0e_output_tokens\"\x8a\x02\n" +
 	"\fMCPAccessLog\x12\x1d\n" +

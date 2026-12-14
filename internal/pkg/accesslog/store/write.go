@@ -26,7 +26,7 @@ func WriteEvents(ctx context.Context, conn driver.Conn, events []*alsv1.AccessEv
 		(namespace, request_id, start_time, event_type, method, path, status_code, duration_ms,
 		 route_name, upstream_cluster, response_detail, rate_limit_rule, consumer_name, backend_name,
 		 requested_model, upstream_model, input_tokens, output_tokens, interrupted, reason,
-		 mcp_method, mcp_name)`)
+		 fallback, attempt_count, mcp_method, mcp_name)`)
 	if err != nil {
 		return fmt.Errorf("prepare access log insert: %w", err)
 	}
@@ -69,6 +69,7 @@ func WriteEvents(ctx context.Context, conn driver.Conn, events []*alsv1.AccessEv
 			access.GetRateLimitRule(),
 			consumer, backend, model.GetRequestedModel(), model.GetUpstreamModel(),
 			inputTokens, outputTokens, interrupted, reason,
+			model.GetFallback(), uint16(model.GetAttemptCount()),
 			mcp.GetMcpMethod(), mcp.GetMcpName(),
 		)
 		if err != nil {

@@ -73,7 +73,16 @@ func TestResourceStructuralConstraints(t *testing.T) {
 		{name: "invalid_port", message: &aidataplanev1.Entry{Port: 65536, HostName: "entry"}, wantErr: true},
 		{name: "no_entry_refs", message: &aidataplanev1.ModelRule{Origin: origin, Matches: rule.Matches, Outcome: rule.Outcome}, wantErr: true},
 		{name: "no_model_outcome", message: &aidataplanev1.ModelRule{Origin: origin, EntryRefs: rule.EntryRefs, Matches: rule.Matches}, wantErr: true},
-		{name: "nil_model_target", message: &aidataplanev1.ModelRule{Origin: origin, EntryRefs: rule.EntryRefs, Matches: rule.Matches, Outcome: &aidataplanev1.ModelRule_Target{}}, wantErr: true},
+		{name: "nil_model_targets", message: &aidataplanev1.ModelRule{Origin: origin, EntryRefs: rule.EntryRefs, Matches: rule.Matches, Outcome: &aidataplanev1.ModelRule_Targets{}}, wantErr: true},
+		{name: "empty_model_targets", message: &aidataplanev1.ModelRule{Origin: origin, EntryRefs: rule.EntryRefs, Matches: rule.Matches, Outcome: &aidataplanev1.ModelRule_Targets{Targets: &aidataplanev1.ModelTargets{}}}, wantErr: true},
+		{name: "zero_weight_model_target", message: &aidataplanev1.ModelTarget{
+			BindingName: "provider", Schema: &aidataplanev1.APISchema{Name: aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI, Prefix: "/v1"},
+			NetworkBackendName: "network", TargetName: "target", Weight: 0,
+		}, wantErr: true},
+		{name: "priority_out_of_range", message: &aidataplanev1.ModelTarget{
+			BindingName: "provider", Schema: &aidataplanev1.APISchema{Name: aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI, Prefix: "/v1"},
+			NetworkBackendName: "network", TargetName: "target", Weight: 1, Priority: 11,
+		}, wantErr: true},
 		{name: "no_model_condition", message: &aidataplanev1.ModelMatch{}, wantErr: true},
 		{name: "empty_exact_model", message: &aidataplanev1.ModelMatch{Condition: &aidataplanev1.ModelMatch_Exact{}}, wantErr: true},
 		{name: "no_mcp_targets", message: &aidataplanev1.MCPRoute{Origin: origin, EntryRefs: mcp.EntryRefs, Path: "/mcp"}, wantErr: true},
@@ -118,6 +127,7 @@ func TestTargetAuthenticationContract(t *testing.T) {
 					Schema:             &aidataplanev1.APISchema{Name: aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI, Prefix: "/v1"},
 					NetworkBackendName: "network", TargetName: "target",
 					AuthenticationRef: tt.ref, AuthenticationHeader: tt.header, AuthenticationPrefix: tt.prefix,
+					Weight: 1,
 				},
 				&aidataplanev1.MCPTargetEndpoint{
 					NetworkBackendName: "network", BackendPath: "/mcp", TargetName: "target",

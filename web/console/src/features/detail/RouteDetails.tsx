@@ -1,5 +1,6 @@
 import { formatCount } from '../../domain/numbers';
 import { exposedMCPToolName } from '../../domain/mcpRoute';
+import { formatPriorityLabel, tierWeightPercent } from '../../domain/modelRows';
 import { ResourceName } from '../../components/ResourceName';
 import {
   describeRateLimitRule,
@@ -98,14 +99,26 @@ export function ModelRouteDrawerBody({
                   : '所有模型'}
               </span>
               <strong>
-                {rule.backendRefs?.map((ref) => (
-                  <div key={ref.name}>
-                    <ResourceName namespace={namespace} kind="ai-backends" name={ref.name} />
-                    {ref.modelNameOverride && (
-                      <span className="mono muted"> → {ref.modelNameOverride}</span>
-                    )}
-                  </div>
-                ))}
+                {rule.backendRefs?.map((ref, refIndex) => {
+                  const multi = (rule.backendRefs?.length ?? 0) > 1;
+                  const percent = multi
+                    ? tierWeightPercent(rule.backendRefs ?? [], refIndex)
+                    : undefined;
+                  return (
+                    <div key={`${ref.name}-${ref.modelNameOverride ?? ''}-${refIndex}`}>
+                      {multi && (
+                        <span className="badge">
+                          {formatPriorityLabel(ref.priority ?? 0)}
+                          {percent !== undefined ? ` · ${percent}%` : ''}
+                        </span>
+                      )}{' '}
+                      <ResourceName namespace={namespace} kind="ai-backends" name={ref.name} />
+                      {ref.modelNameOverride && (
+                        <span className="mono muted"> → {ref.modelNameOverride}</span>
+                      )}
+                    </div>
+                  );
+                })}
               </strong>
             </div>
           ))}

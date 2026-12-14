@@ -906,7 +906,7 @@ export declare type ModelRouteRule = Message<'admin.v1.ModelRouteRule'> & {
   matches: ModelRouteMatch[];
 
   /**
-   * backend_refs 首版只接受一个 AIBackend。
+   * backend_refs 支持 1..8 个模型服务引用，用于同优先级加权分流与跨优先级自动降级。
    *
    * @generated from field: repeated admin.v1.AIBackendReference backend_refs = 3;
    */
@@ -934,7 +934,7 @@ export declare type ModelRouteRuleJson = {
   matches?: ModelRouteMatchJson[];
 
   /**
-   * backend_refs 首版只接受一个 AIBackend。
+   * backend_refs 支持 1..8 个模型服务引用，用于同优先级加权分流与跨优先级自动降级。
    *
    * @generated from field: repeated admin.v1.AIBackendReference backend_refs = 3;
    */
@@ -1053,7 +1053,7 @@ export declare const HTTPHeaderMatchSchema: GenMessage<
 >;
 
 /**
- * AIBackendReference 引用同一命名空间的模型服务，并可覆盖出站模型名称。
+ * AIBackendReference 引用同一命名空间的模型服务，并可覆盖出站模型名称、分流权重与降级优先级。
  *
  * @generated from message admin.v1.AIBackendReference
  */
@@ -1071,10 +1071,24 @@ export declare type AIBackendReference = Message<'admin.v1.AIBackendReference'> 
    * @generated from field: string model_name_override = 2;
    */
   modelNameOverride: string;
+
+  /**
+   * weight 是同优先级内的相对流量权重；省略时由服务端默认填充 1，范围 1..1000。
+   *
+   * @generated from field: optional int32 weight = 3;
+   */
+  weight?: number | undefined;
+
+  /**
+   * priority 是故障降级优先级，数字越小越优先；省略为 0，范围 0..10。
+   *
+   * @generated from field: int32 priority = 4;
+   */
+  priority: number;
 };
 
 /**
- * AIBackendReference 引用同一命名空间的模型服务，并可覆盖出站模型名称。
+ * AIBackendReference 引用同一命名空间的模型服务，并可覆盖出站模型名称、分流权重与降级优先级。
  *
  * @generated from message admin.v1.AIBackendReference
  */
@@ -1092,6 +1106,20 @@ export declare type AIBackendReferenceJson = {
    * @generated from field: string model_name_override = 2;
    */
   modelNameOverride?: string;
+
+  /**
+   * weight 是同优先级内的相对流量权重；省略时由服务端默认填充 1，范围 1..1000。
+   *
+   * @generated from field: optional int32 weight = 3;
+   */
+  weight?: number;
+
+  /**
+   * priority 是故障降级优先级，数字越小越优先；省略为 0，范围 0..10。
+   *
+   * @generated from field: int32 priority = 4;
+   */
+  priority?: number;
 };
 
 /**

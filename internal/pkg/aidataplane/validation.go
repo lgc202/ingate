@@ -212,12 +212,26 @@ func validateModelRoutes(routes []ModelRoute, backendNames map[string]bool) erro
 			}
 		}
 
-		if route.BackendName == nil {
-			return fmt.Errorf("modelRoutes[%d].backendName must be a string", i)
+		if route.Targets == nil {
+			return fmt.Errorf("modelRoutes[%d].targets must be an array", i)
 		}
 
-		if *route.BackendName != "" && !backendNames[*route.BackendName] {
-			return fmt.Errorf("modelRoutes[%d].backendName references a missing backend", i)
+		if len(route.Targets) > 8 {
+			return fmt.Errorf("modelRoutes[%d].targets must contain at most 8 entries", i)
+		}
+
+		for j, target := range route.Targets {
+			if target.BackendName == "" || !backendNames[target.BackendName] {
+				return fmt.Errorf("modelRoutes[%d].targets[%d].backendName references a missing backend", i, j)
+			}
+
+			if target.Weight < 1 || target.Weight > 1000 {
+				return fmt.Errorf("modelRoutes[%d].targets[%d].weight must be between 1 and 1000", i, j)
+			}
+
+			if target.Priority < 0 || target.Priority > 10 {
+				return fmt.Errorf("modelRoutes[%d].targets[%d].priority must be between 0 and 10", i, j)
+			}
 		}
 
 		names[route.Name] = true

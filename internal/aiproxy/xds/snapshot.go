@@ -83,15 +83,22 @@ type RateLimitContext struct {
 	ConsumerLimit *RateLimit
 }
 
-// ModelBackend 是一次模型路由命中后的完整上游绑定（协议、模型改写、网络目标、限流上下文与出站凭据）。
+// ModelResolution 是一次模型路由命中后的解析结果（路由标识、已验证调用方、共享限流上下文与可用候选上游列表）。
+type ModelResolution struct {
+	RouteName    string
+	ConsumerName string
+	RateLimit    RateLimitContext
+	Targets      []ModelBackend
+}
+
+// ModelBackend 表示单个可用模型上游目标（协议、模型改写、网络目标、分流权重、优先级与出站凭据）。
 type ModelBackend struct {
-	RouteName         string
-	ConsumerName      string
-	RateLimit         RateLimitContext
 	Name              string
 	Schema            aidataplane.APISchema
 	ModelNameOverride string
 	TargetName        string
+	Weight            uint32
+	Priority          uint32
 	auth              authCredential
 }
 
@@ -140,7 +147,7 @@ type modelCandidate struct {
 	all                 bool
 	unavailable         bool
 	requireConsumerAuth bool
-	backend             ModelBackend
+	resolution          ModelResolution
 	origin              *aidataplanev1.Origin
 	ruleIndex           uint32
 	matchIndex          int
@@ -181,52 +188,52 @@ func (c ConsumerCredentials) Provided() bool {
 	return len(c.Authorization) > 0 || len(c.APIKey) > 0
 }
 
-// ResolveModel 根据入口、请求的模型名与调用方凭据解析目标模型后端。
+// ResolveModel 根据入口、请求的模型名与调用方凭据解析目标模型路由与候选上游列表。
 // 匹配顺序：先查精确模型名，再查通配兜底；受保护路由按 401 -> 403 -> 503 决策，避免未认证请求探测后端状态。
 func (s *Snapshot) ResolveModel(
 	entry aidataplane.Entry,
 	modelName string,
 	creds ConsumerCredentials,
 	now time.Time,
-) (ModelBackend, error) {
+) (ModelResolution, error) {
 	view := s.entries[entry]
 	if view == nil {
-		return ModelBackend{}, fmt.Errorf("port %d host %q: %w", entry.Port, entry.HostName, ErrModelRouteNotFound)
+		return ModelResolution{}, fmt.Errorf("port %d host %q: %w", entry.Port, entry.HostName, ErrModelRouteNotFound)
 	}
 
 	candidate, found := view.exactModels[modelName]
 	if !found {
 		if view.fallbackModel == nil {
-			return ModelBackend{}, fmt.Errorf("port %d host %q: %w", entry.Port, entry.HostName, ErrModelRouteNotFound)
+			return ModelResolution{}, fmt.Errorf("port %d host %q: %w", entry.Port, entry.HostName, ErrModelRouteNotFound)
 		}
 
 		candidate = *view.fallbackModel
 	}
 
-	backend := candidate.backend
+	resolution := candidate.resolution
 	if candidate.requireConsumerAuth {
 		key, ok := s.authenticateConsumerCredentials(candidate.origin.Namespace, creds, now)
 		if !ok {
-			return ModelBackend{}, fmt.Errorf("route %q: %w", backend.RouteName, ErrConsumerUnauthorized)
+			return ModelResolution{}, fmt.Errorf("route %q: %w", resolution.RouteName, ErrConsumerUnauthorized)
 		}
 
 		if !s.modelAuthorized(candidate.origin, key.consumerName, modelName) {
-			return ModelBackend{}, fmt.Errorf("route %q: %w", backend.RouteName, ErrConsumerForbidden)
+			return ModelResolution{}, fmt.Errorf("route %q: %w", resolution.RouteName, ErrConsumerForbidden)
 		}
 
-		backend.ConsumerName = key.consumerName
-		backend.RateLimit.ConsumerUID = key.consumerUID
+		resolution.ConsumerName = key.consumerName
+		resolution.RateLimit.ConsumerUID = key.consumerUID
 		if key.consumerUID != "" {
-			backend.RateLimit.ConsumerLimit = s.consumerRateLimits[consumerID{namespace: candidate.origin.Namespace, uid: key.consumerUID}]
+			resolution.RateLimit.ConsumerLimit = s.consumerRateLimits[consumerID{namespace: candidate.origin.Namespace, uid: key.consumerUID}]
 		}
 	}
 
-	if candidate.unavailable {
-		return ModelBackend{RouteName: backend.RouteName, ConsumerName: backend.ConsumerName},
-			fmt.Errorf("route %q: %w", backend.RouteName, ErrModelBackendUnavailable)
+	if candidate.unavailable || len(resolution.Targets) == 0 {
+		return ModelResolution{RouteName: resolution.RouteName, ConsumerName: resolution.ConsumerName},
+			fmt.Errorf("route %q: %w", resolution.RouteName, ErrModelBackendUnavailable)
 	}
 
-	return backend, nil
+	return resolution, nil
 }
 
 // ListModels 返回指定入口下调用方可见的显式模型列表（不含通配规则和不可用后端），按 ID 字典序排列。
@@ -737,43 +744,54 @@ func appendModelCandidates(
 	resources map[string]*aidataplanev1.Resource,
 ) []modelCandidate {
 	routeLimit := compileRateLimit(rule.GetRateLimit())
+	rawTargets := rule.GetTargets().GetTargets()
+	resolvedTargets := make([]ModelBackend, 0, len(rawTargets))
+	for _, target := range rawTargets {
+		var schema aidataplane.APISchema
+		switch target.GetSchema().GetName() {
+		case aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI:
+			schema = aidataplane.APISchema{Name: aidataplane.APISchemaOpenAI, Prefix: target.Schema.Prefix}
+		case aidataplanev1.APISchemaName_API_SCHEMA_NAME_ANTHROPIC:
+			schema = aidataplane.APISchema{Name: aidataplane.APISchemaAnthropic, Prefix: target.Schema.Prefix}
+		default:
+			continue
+		}
+
+		auth, ok := resolveAuth(target.AuthenticationRef, target.AuthenticationHeader, target.AuthenticationPrefix, resources)
+		if !ok {
+			continue
+		}
+
+		resolvedTargets = append(resolvedTargets, ModelBackend{
+			Name:              target.BindingName,
+			Schema:            schema,
+			ModelNameOverride: target.ModelNameOverride,
+			TargetName:        target.TargetName,
+			Weight:            target.Weight,
+			Priority:          target.Priority,
+			auth:              auth,
+		})
+	}
+
+	unavailable := rule.GetUnavailable() != nil || len(resolvedTargets) == 0
 	for index, match := range rule.Matches {
 		candidate := modelCandidate{
 			model:               match.GetExact(),
 			all:                 match.GetAll() != nil,
-			unavailable:         rule.GetUnavailable() != nil,
+			unavailable:         unavailable,
 			requireConsumerAuth: rule.RequireConsumerAuth,
 			origin:              rule.Origin,
 			ruleIndex:           rule.RuleIndex,
 			matchIndex:          index,
-			backend: ModelBackend{
+			resolution: ModelResolution{
 				RouteName: fmt.Sprintf("%s/%s/rule/%d/match/%d", rule.GetOrigin().GetNamespace(), rule.GetOrigin().GetName(), rule.RuleIndex, index),
 				RateLimit: RateLimitContext{
 					Namespace:  rule.GetOrigin().GetNamespace(),
 					RouteName:  rule.GetOrigin().GetName(),
 					RouteLimit: routeLimit,
 				},
+				Targets: resolvedTargets,
 			},
-		}
-		if target := rule.GetTarget(); target != nil {
-			candidate.backend.Name = target.BindingName
-			switch target.GetSchema().GetName() {
-			case aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI:
-				candidate.backend.Schema = aidataplane.APISchema{Name: aidataplane.APISchemaOpenAI, Prefix: target.Schema.Prefix}
-			case aidataplanev1.APISchemaName_API_SCHEMA_NAME_ANTHROPIC:
-				candidate.backend.Schema = aidataplane.APISchema{Name: aidataplane.APISchemaAnthropic, Prefix: target.Schema.Prefix}
-			default:
-				candidate.unavailable = true
-			}
-
-			candidate.backend.ModelNameOverride = target.ModelNameOverride
-			candidate.backend.TargetName = target.TargetName
-			auth, ok := resolveAuth(target.AuthenticationRef, target.AuthenticationHeader, target.AuthenticationPrefix, resources)
-			if !ok {
-				candidate.unavailable = true
-			} else {
-				candidate.backend.auth = auth
-			}
 		}
 
 		dst = append(dst, candidate)

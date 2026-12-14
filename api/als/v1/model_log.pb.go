@@ -116,6 +116,8 @@ type ModelLog struct {
 	Interrupted    bool                   `protobuf:"varint,10,opt,name=interrupted,proto3" json:"interrupted,omitempty"`
 	Reason         string                 `protobuf:"bytes,11,opt,name=reason,proto3" json:"reason,omitempty"`
 	StartTime      *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	Fallback       bool                   `protobuf:"varint,13,opt,name=fallback,proto3" json:"fallback,omitempty"`
+	AttemptCount   uint32                 `protobuf:"varint,14,opt,name=attempt_count,json=attemptCount,proto3" json:"attempt_count,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -234,6 +236,20 @@ func (x *ModelLog) GetStartTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *ModelLog) GetFallback() bool {
+	if x != nil {
+		return x.Fallback
+	}
+	return false
+}
+
+func (x *ModelLog) GetAttemptCount() uint32 {
+	if x != nil {
+		return x.AttemptCount
+	}
+	return 0
+}
+
 var File_als_v1_model_log_proto protoreflect.FileDescriptor
 
 const file_als_v1_model_log_proto_rawDesc = "" +
@@ -241,7 +257,7 @@ const file_als_v1_model_log_proto_rawDesc = "" +
 	"\x16als/v1/model_log.proto\x12\x06als.v1\x1a\x1fgoogle/protobuf/timestamp.proto\">\n" +
 	"\x16ReportModelLogsRequest\x12$\n" +
 	"\x04logs\x18\x01 \x03(\v2\x10.als.v1.ModelLogR\x04logs\"\x19\n" +
-	"\x17ReportModelLogsResponse\"\xe8\x03\n" +
+	"\x17ReportModelLogsResponse\"\xa9\x04\n" +
 	"\bModelLog\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1c\n" +
@@ -258,7 +274,9 @@ const file_als_v1_model_log_proto_rawDesc = "" +
 	" \x01(\bR\vinterrupted\x12\x16\n" +
 	"\x06reason\x18\v \x01(\tR\x06reason\x129\n" +
 	"\n" +
-	"start_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tstartTimeB\x0f\n" +
+	"start_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12\x1a\n" +
+	"\bfallback\x18\r \x01(\bR\bfallback\x12#\n" +
+	"\rattempt_count\x18\x0e \x01(\rR\fattemptCountB\x0f\n" +
 	"\r_input_tokensB\x10\n" +
 	"\x0e_output_tokens2e\n" +
 	"\x0fModelLogService\x12R\n" +

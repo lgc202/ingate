@@ -196,7 +196,7 @@ func TestReconcilePublishesAIResourcesOverADS(t *testing.T) {
 		got[resource.Name] = &decoded
 	}
 
-	if prefix := got["model/team-a/coding/rule/0"].GetModelRule().GetTarget().GetSchema().GetPrefix(); prefix != "/v1" {
+	if prefix := got["model/team-a/coding/rule/0"].GetModelRule().GetTargets().GetTargets()[0].GetSchema().GetPrefix(); prefix != "/v1" {
 		t.Errorf("ADS model schema prefix = %q, want canonical /v1", prefix)
 	}
 

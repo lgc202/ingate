@@ -201,7 +201,7 @@ func TestPublishedConfigurationDoesNotMutateCachedMatches(t *testing.T) {
 
 	http.Listeners[0].Hosts[0].Routes[0].Path = "/changed"
 	ai.Listeners[0].Hosts[0].ModelRoutes[0].Headers[0].Value = "changed"
-	*ai.Listeners[0].Hosts[0].ModelRoutes[0].BackendName = "changed"
+	ai.Listeners[0].Hosts[0].ModelRoutes[0].Targets[0].BackendName = "changed"
 	ai.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendName = "changed"
 	ai.Listeners[0].Hosts[0].MCPRoutes[0].Targets[0].BackendPath = "/changed"
 	ai.Backends[0].Schema.Prefix = "/changed"

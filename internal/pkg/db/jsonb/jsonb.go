@@ -104,10 +104,12 @@ type ModelRouteHeaderMatch struct {
 	Value string `json:"value"`
 }
 
-// ModelRouteBackendRef 保存 AIBackend 引用及可选的出站模型名覆盖。
+// ModelRouteBackendRef 保存 AIBackend 引用及可选的出站模型名覆盖、分流权重与故障降级优先级。
 type ModelRouteBackendRef struct {
 	Name              string `json:"name"`
 	ModelNameOverride string `json:"modelNameOverride,omitempty"`
+	Weight            *int32 `json:"weight,omitempty"`
+	Priority          int32  `json:"priority,omitempty"`
 }
 
 // MCPRouteBackendRef 保存后端名称、工具前缀和上游工具白名单。

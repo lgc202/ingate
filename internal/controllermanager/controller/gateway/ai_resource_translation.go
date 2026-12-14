@@ -24,7 +24,7 @@ type aiResourceSource struct {
 	entry              *listenerEntry
 	model              *modelRoute
 	ruleIndex          int
-	modelTarget        *aidataplanev1.ModelTarget
+	modelTargets       []*aidataplanev1.ModelTarget
 	mcp                *mcpRoute
 	mcpTargets         []*aidataplanev1.MCPTarget
 	refs               []aiEntryReference
@@ -69,10 +69,9 @@ func (s aiResourceSource) Equal(other dataplane.AIResource) bool {
 			compareMeta(s.model.ObjectMeta, previous.model.ObjectMeta) != 0 ||
 			s.model.requireConsumerAuth != previous.model.requireConsumerAuth ||
 			!sameRateLimitConfig(s.model.rateLimit, previous.model.rateLimit) ||
-			s.modelTarget.GetTargetName() != previous.modelTarget.GetTargetName() ||
-			s.modelTarget.GetAuthenticationRef() != previous.modelTarget.GetAuthenticationRef() ||
-			s.modelTarget.GetAuthenticationHeader() != previous.modelTarget.GetAuthenticationHeader() ||
-			s.modelTarget.GetAuthenticationPrefix() != previous.modelTarget.GetAuthenticationPrefix() {
+			!slices.EqualFunc(s.modelTargets, previous.modelTargets, func(a, b *aidataplanev1.ModelTarget) bool {
+				return proto.Equal(a, b)
+			}) {
 			return false
 		}
 
@@ -184,8 +183,10 @@ func (s aiResourceSource) Compile(name string) (*aidataplanev1.Resource, error) 
 			compiled.Matches = append(compiled.Matches, condition)
 		}
 
-		if s.modelTarget != nil {
-			compiled.Outcome = &aidataplanev1.ModelRule_Target{Target: s.modelTarget}
+		if len(s.modelTargets) > 0 {
+			compiled.Outcome = &aidataplanev1.ModelRule_Targets{
+				Targets: &aidataplanev1.ModelTargets{Targets: s.modelTargets},
+			}
 		}
 
 		return &aidataplanev1.Resource{Name: name, Payload: &aidataplanev1.Resource_ModelRule{ModelRule: compiled}}, nil

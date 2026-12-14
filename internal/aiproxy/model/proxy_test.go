@@ -344,7 +344,7 @@ func TestProxyEnforcesConsumerKeyAndIsolatesUpstreamAuth(t *testing.T) {
 						},
 					},
 				}
-				if target := rule.GetTarget(); target != nil {
+				for _, target := range rule.GetTargets().GetTargets() {
 					target.AuthenticationRef = "authentication/team-a/key"
 					target.AuthenticationHeader = "Authorization"
 					target.AuthenticationPrefix = "Bearer "

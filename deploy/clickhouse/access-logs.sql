@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS access_log_events
     output_tokens Nullable(UInt64),
     interrupted Bool,
     reason String,
+    fallback Bool,
+    attempt_count UInt16,
     mcp_method LowCardinality(String),
     mcp_name String
 )
@@ -30,6 +32,12 @@ TTL toDateTime(toDate(start_time), 'UTC') + INTERVAL 8 DAY;
 
 ALTER TABLE access_log_events
     ADD COLUMN IF NOT EXISTS rate_limit_rule String AFTER response_detail;
+
+ALTER TABLE access_log_events
+    ADD COLUMN IF NOT EXISTS fallback Bool AFTER reason;
+
+ALTER TABLE access_log_events
+    ADD COLUMN IF NOT EXISTS attempt_count UInt16 AFTER fallback;
 
 CREATE TABLE IF NOT EXISTS access_log_minute_stats
 (

@@ -81,7 +81,7 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 	}
 
 	model, err := previous.ResolveModel(entry, "coding", aiproxyxds.ConsumerCredentials{}, time.Now())
-	if err != nil || model.ModelNameOverride != "code-v2" || model.Schema.Prefix != "/v1" || model.TargetName == "" {
+	if err != nil || len(model.Targets) != 1 || model.Targets[0].ModelNameOverride != "code-v2" || model.Targets[0].Schema.Prefix != "/v1" || model.Targets[0].TargetName == "" {
 		t.Fatalf("ResolveModel(compiled native ADS) = (%+v, %v), want configured protocol and target", model, err)
 	}
 
@@ -135,7 +135,7 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 		_, noKeyErr := view.ResolveMCP(entry, "/mcp", nil, now)
 		withKey, keyErr := view.ResolveMCP(entry, "/mcp", authorization, now)
 
-		modelUpdated := modelErr == nil && current.ModelNameOverride == "code-v3" && current.TargetName != model.TargetName
+		modelUpdated := modelErr == nil && len(current.Targets) == 1 && current.Targets[0].ModelNameOverride == "code-v3" && current.Targets[0].TargetName != model.Targets[0].TargetName
 		grantApplied := errors.Is(noKeyErr, aiproxyxds.ErrConsumerUnauthorized) && keyErr == nil &&
 			withKey.Targets[0].TargetName == mcp.Targets[0].TargetName && withKey.AllowsConsumerTool("tools-service__search") && !withKey.AllowsConsumerTool("tools-service__write")
 
@@ -144,7 +144,7 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 		t.Fatalf("wait for native ADS update of model and MCP grant: %v", err)
 	}
 
-	if retained, err := previous.ResolveModel(entry, "coding", aiproxyxds.ConsumerCredentials{}, time.Now()); err != nil || retained != model {
+	if retained, err := previous.ResolveModel(entry, "coding", aiproxyxds.ConsumerCredentials{}, time.Now()); err != nil || len(retained.Targets) != 1 || retained.Targets[0] != model.Targets[0] {
 		t.Errorf("ResolveModel(captured before update) = (%+v, %v), want unchanged %+v", retained, err, model)
 	}
 

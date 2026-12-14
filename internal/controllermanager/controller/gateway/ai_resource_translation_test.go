@@ -99,8 +99,8 @@ func TestAIResourceTranslationRebindsAndPrunesResources(t *testing.T) {
 		}
 
 		const modelRule = "model/team-a/coding/rule/0"
-		if !proto.Equal(before[modelRule].GetModelRule().GetTarget(), after[modelRule].GetModelRule().GetTarget()) {
-			t.Error("compile(rebind) changed the unrelated upstream target")
+		if !proto.Equal(before[modelRule].GetModelRule().GetTargets(), after[modelRule].GetModelRule().GetTargets()) {
+			t.Error("compile(rebind) changed the unrelated upstream targets")
 		}
 
 		producers[reflect.TypeFor[*gatewayv1alpha1.ModelRoute]()].Delete(model.DeepCopy())
@@ -134,8 +134,8 @@ func TestAIResourceTranslationRecoversRemovedBackend(t *testing.T) {
 
 		unavailable := compiledAIResources(t, source.readPublication())
 		rule := unavailable["model/team-a/coding/rule/0"].GetModelRule()
-		if rule.GetUnavailable() == nil || rule.GetTarget() != nil {
-			t.Errorf("compile(removed model backend) rule = %v, want unavailable and no model target", rule)
+		if rule.GetUnavailable() == nil || rule.GetTargets() != nil {
+			t.Errorf("compile(removed model backend) rule = %v, want unavailable and no model targets", rule)
 		}
 
 		backend.Spec.Endpoints[0].Address = "recreated.example.com"
@@ -143,10 +143,10 @@ func TestAIResourceTranslationRecoversRemovedBackend(t *testing.T) {
 		synctest.Wait()
 
 		recovered := compiledAIResources(t, source.readPublication())
-		target := recovered["model/team-a/coding/rule/0"].GetModelRule().GetTarget()
-		oldTarget := before["model/team-a/coding/rule/0"].GetModelRule().GetTarget()
-		if target == nil || target.TargetName != oldTarget.TargetName {
-			t.Errorf("compile(recreated model backend) target = %v, want unchanged target %q", target, oldTarget.TargetName)
+		targets := recovered["model/team-a/coding/rule/0"].GetModelRule().GetTargets().GetTargets()
+		oldTargets := before["model/team-a/coding/rule/0"].GetModelRule().GetTargets().GetTargets()
+		if len(targets) != 1 || targets[0].TargetName != oldTargets[0].TargetName {
+			t.Errorf("compile(recreated model backend) targets = %v, want unchanged target %q", targets, oldTargets[0].TargetName)
 		}
 
 		if !proto.Equal(recovered["mcp/team-a/tools"], before["mcp/team-a/tools"]) {

@@ -77,6 +77,13 @@ export function RequestDetail({
               {consumerLabel && <DetailField label="调用方">{consumerLabel}</DetailField>}
               <DetailField label="对外模型">{model.requestedModel || '—'}</DetailField>
               <DetailField label="实际模型">{model.upstreamModel || '—'}</DetailField>
+              {(model.fallback || (model.attemptCount ?? 0) > 1) && (
+                <DetailField label="故障降级">
+                  {(model.attemptCount ?? 0) > 1
+                    ? `已触发降级（共尝试 ${model.attemptCount} 次）`
+                    : '冷却期直接降级至备用上游'}
+                </DetailField>
+              )}
               <DetailField label="输入 Token">
                 {formatCount(number, model.inputTokens, '未上报')}
               </DetailField>

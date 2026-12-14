@@ -153,9 +153,11 @@ interface ModelMatch {
   headers?: { name: string; type?: string; value: string }[];
 }
 
-interface AIBackendRef {
+export interface AIBackendRef {
   name: string;
   modelNameOverride?: string;
+  weight?: number;
+  priority?: number;
 }
 
 export interface ModelRule {

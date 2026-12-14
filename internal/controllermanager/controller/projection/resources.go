@@ -169,9 +169,17 @@ func modelRouteToProjection(route *gatewayv1alpha1.ModelRoute) dbgen.UpsertModel
 		}
 
 		for _, ref := range rule.BackendRefs {
+			var weight *int32
+			if ref.Weight != nil {
+				w := *ref.Weight
+				weight = &w
+			}
+
 			target.BackendRefs = append(target.BackendRefs, jsonb.ModelRouteBackendRef{
 				Name:              ref.Name,
 				ModelNameOverride: ref.ModelNameOverride,
+				Weight:            weight,
+				Priority:          ref.Priority,
 			})
 		}
 

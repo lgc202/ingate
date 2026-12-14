@@ -31,7 +31,7 @@ func TestAuthenticationTranslationRotatesOneResource(t *testing.T) {
 			t.Fatal("initial credential resource is missing")
 		}
 
-		model := before["model/team-a/coding/rule/0"].GetModelRule().GetTarget()
+		model := before["model/team-a/coding/rule/0"].GetModelRule().GetTargets().GetTargets()[0]
 		if model.GetAuthenticationRef() != authentication || model.GetAuthenticationHeader() != "Authorization" ||
 			model.GetAuthenticationPrefix() != "Bearer " {
 			t.Error("model target does not carry the shared credential and default Bearer format")
@@ -115,7 +115,7 @@ func TestAuthenticationHeaderAndPrefixChangesUpdateTargets(t *testing.T) {
 
 		after := compiledAIResources(t, s.readPublication())
 
-		if got := after["model/team-a/coding/rule/0"].GetModelRule().GetTarget().GetAuthenticationPrefix(); got != "Token " {
+		if got := after["model/team-a/coding/rule/0"].GetModelRule().GetTargets().GetTargets()[0].GetAuthenticationPrefix(); got != "Token " {
 			t.Errorf("model authentication prefix after update = %q, want Token", got)
 		}
 

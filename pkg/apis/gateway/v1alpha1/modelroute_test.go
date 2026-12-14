@@ -6,6 +6,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
 
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
@@ -40,6 +41,7 @@ func TestModelRouteDefaultingPreservesMatches(t *testing.T) {
 			}}
 			want := route.DeepCopy()
 			want.Spec.Rules[0].Matches[0].Headers[0].Type = tt.want
+			want.Spec.Rules[0].BackendRefs[0].Weight = ptr.To(int32(1))
 			scheme.Default(route)
 			if diff := cmp.Diff(want, route); diff != "" {
 				t.Errorf("Scheme.Default(ModelRoute %s) mismatch (-want +got):\n%s", tt.name, diff)

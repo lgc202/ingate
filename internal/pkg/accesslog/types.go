@@ -27,6 +27,8 @@ type Model struct {
 	OutputTokens   *uint64
 	Interrupted    bool
 	Reason         string
+	Fallback       bool
+	AttemptCount   uint32
 }
 
 // MCP 保存 AI Proxy 观察到的 MCP 调用结果。

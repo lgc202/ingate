@@ -1,3 +1,4 @@
+import { formatPriorityLabel, tierWeightPercent } from '../../domain/modelRows';
 import { listenerProtocol } from '../../domain/resources';
 import { ResourceName } from '../../components/ResourceName';
 import {
@@ -243,14 +244,27 @@ export function ResourceCells({
         <td>
           {model.rules?.map((rule, index) => (
             <div key={index}>
-              {rule.backendRefs?.map((ref) => (
-                <ResourceName
-                  key={ref.name}
-                  namespace={resource.namespace}
-                  kind="ai-backends"
-                  name={ref.name}
-                />
-              ))}
+              {rule.backendRefs?.map((ref, refIndex) => {
+                const multi = (rule.backendRefs?.length ?? 0) > 1;
+                const percent = multi
+                  ? tierWeightPercent(rule.backendRefs ?? [], refIndex)
+                  : undefined;
+                return (
+                  <div key={`${ref.name}-${ref.modelNameOverride ?? ''}-${refIndex}`}>
+                    {multi && (
+                      <span className="muted">
+                        [{formatPriorityLabel(ref.priority ?? 0)}
+                        {percent !== undefined ? ` ${percent}%` : ''}]{' '}
+                      </span>
+                    )}
+                    <ResourceName
+                      namespace={resource.namespace}
+                      kind="ai-backends"
+                      name={ref.name}
+                    />
+                  </div>
+                );
+              })}
             </div>
           ))}
         </td>

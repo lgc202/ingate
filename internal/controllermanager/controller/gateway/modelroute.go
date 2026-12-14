@@ -28,19 +28,37 @@ func (c *aiCompilation) compileModelRoutes(routes []*modelRoute) error {
 		}
 
 		for i, rule := range route.rules {
-			if len(rule.refs) != 1 {
+			if len(rule.refs) == 0 || len(rule.refs) > 8 {
 				return fmt.Errorf(
-					"ModelRoute %q rule %d requires exactly one AIBackend reference",
+					"ModelRoute %q rule %d requires 1 to 8 AIBackend references",
 					path.Join(route.Namespace, route.Name),
 					i,
 				)
 			}
 
-			backendName := c.bindModelBackend(route, i, rule.refs[0])
+			targets := make([]aidataplane.ModelRouteTarget, 0, len(rule.refs))
+			for refIndex, ref := range rule.refs {
+				backendName := c.bindModelBackend(route, i, refIndex, ref)
+				if backendName == "" {
+					continue
+				}
+
+				weight := int32(1)
+				if ref.Weight != nil && *ref.Weight > 0 {
+					weight = *ref.Weight
+				}
+
+				targets = append(targets, aidataplane.ModelRouteTarget{
+					BackendName: backendName,
+					Weight:      weight,
+					Priority:    ref.Priority,
+				})
+			}
+
 			for _, match := range rule.matches {
 				compiled := match
 				compiled.Headers = slices.Clone(match.Headers)
-				compiled.BackendName = new(backendName)
+				compiled.Targets = slices.Clone(targets)
 
 				for _, listener := range listeners {
 					c.modelRoutes[listener] = append(c.modelRoutes[listener], compiled)
@@ -52,10 +70,11 @@ func (c *aiCompilation) compileModelRoutes(routes []*modelRoute) error {
 	return nil
 }
 
-// bindModelBackend 按路由规则建立协议绑定；同一 AIBackend 的不同 override 不合并。
+// bindModelBackend 按路由规则与引用位置建立协议绑定；同一 AIBackend 的不同 override 不合并。
 func (c *aiCompilation) bindModelBackend(
 	route *modelRoute,
 	ruleIndex int,
+	refIndex int,
 	ref gatewayv1alpha1.AIBackendReference,
 ) string {
 	key := client.ObjectKey{Namespace: route.Namespace, Name: ref.Name}
@@ -70,7 +89,7 @@ func (c *aiCompilation) bindModelBackend(
 		return ""
 	}
 
-	name := fmt.Sprintf("%s/route/%s/rule/%d/ref/0", path.Join(key.Namespace, key.Name), route.Name, ruleIndex)
+	name := fmt.Sprintf("%s/route/%s/rule/%d/ref/%d", path.Join(key.Namespace, key.Name), route.Name, ruleIndex, refIndex)
 	c.protocolBackends[name] = aidataplane.Backend{
 		Name:               name,
 		Schema:             backend.schema,

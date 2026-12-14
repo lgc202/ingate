@@ -133,7 +133,7 @@ func (c *aiResourceCompilation) addEntry(table *entryTable) error {
 				return fmt.Errorf("ModelRoute %q rule %d is missing from entry %q", route.ResourceName(), i, hostName)
 			}
 
-			c.addModelRule(route, i, *match.BackendName, table.entry)
+			c.addModelRule(route, i, match.Targets, table.entry)
 		}
 	}
 
@@ -147,26 +147,52 @@ func (c *aiResourceCompilation) addEntry(table *entryTable) error {
 func (c *aiResourceCompilation) addModelRule(
 	route *modelRoute,
 	index int,
-	backendName string,
+	compiledTargets []aidataplane.ModelRouteTarget,
 	entry *listenerEntry,
 ) {
 	name := fmt.Sprintf("model/%s/rule/%d", route.ResourceName(), index)
 	source := c.sources[name]
 	source.model = route
 	source.ruleIndex = index
-	source.modelTarget = c.modelTargets[backendName]
-	if source.modelTarget != nil {
-		ref := route.rules[index].refs[0]
-		authentication := c.authentications[path.Join(route.Namespace, ref.Name)]
-		if authentication == nil || authentication.policy.policyInvalid {
-			source.modelTarget = nil
-		} else if policy := authentication.policy; policy.hasSecurityPolicy {
-			source.modelTarget = proto.CloneOf(source.modelTarget)
-			source.modelTarget.AuthenticationRef = policy.authRef
-			source.modelTarget.AuthenticationHeader = policy.authHeader
-			source.modelTarget.AuthenticationPrefix = policy.authPrefix
-			c.addAuthentication(authentication)
+	if source.modelTargets == nil && len(compiledTargets) > 0 {
+		// 按声明顺序解析每个可用引用；部分引用缺失时保留其余健康目标继续服务。
+		targetByBinding := make(map[string]aidataplane.ModelRouteTarget, len(compiledTargets))
+		for _, target := range compiledTargets {
+			targetByBinding[target.BackendName] = target
 		}
+
+		targets := make([]*aidataplanev1.ModelTarget, 0, len(compiledTargets))
+		for refIndex, ref := range route.rules[index].refs {
+			bindingName := fmt.Sprintf("%s/route/%s/rule/%d/ref/%d", path.Join(route.Namespace, ref.Name), route.Name, index, refIndex)
+			routeTarget, exists := targetByBinding[bindingName]
+			if !exists {
+				continue
+			}
+
+			base := c.modelTargets[bindingName]
+			if base == nil {
+				continue
+			}
+
+			authentication := c.authentications[path.Join(route.Namespace, ref.Name)]
+			if authentication == nil || authentication.policy.policyInvalid {
+				continue
+			}
+
+			cloned := proto.CloneOf(base)
+			cloned.Weight = uint32(routeTarget.Weight)
+			cloned.Priority = uint32(routeTarget.Priority)
+			if policy := authentication.policy; policy.hasSecurityPolicy {
+				cloned.AuthenticationRef = policy.authRef
+				cloned.AuthenticationHeader = policy.authHeader
+				cloned.AuthenticationPrefix = policy.authPrefix
+				c.addAuthentication(authentication)
+			}
+
+			targets = append(targets, cloned)
+		}
+
+		source.modelTargets = targets
 	}
 
 	source.refs = append(source.refs, aiEntryReference{port: entry.listener.Port, name: entry.ResourceName()})

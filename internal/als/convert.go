@@ -62,6 +62,8 @@ func buildModelEvent(log *alsv1.ModelLog) (*alsv1.AccessEvent, bool) {
 			OutputTokens:   log.OutputTokens,
 			Interrupted:    log.GetInterrupted(),
 			Reason:         accesslog.Truncate(log.GetReason(), 64),
+			Fallback:       log.GetFallback(),
+			AttemptCount:   log.GetAttemptCount(),
 		}},
 	}, true
 }

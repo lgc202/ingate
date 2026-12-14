@@ -3260,9 +3260,59 @@ dialog::backdrop {
 .model-table-head,
 .model-table-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 32px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 68px;
   gap: 8px;
   align-items: center;
+}
+
+.model-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.model-rule-group.multi {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.model-group-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.model-targets-list {
+  display: grid;
+  gap: 8px;
+}
+
+.model-target-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 108px 96px 32px;
+  gap: 8px;
+  align-items: center;
+}
+
+.model-target-weight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.model-target-weight input {
+  width: 60px;
+}
+
+.model-target-weight span {
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .model-table-head {

@@ -200,6 +200,7 @@ func accessLogToProto(record accesslog.Record) *adminv1.AccessLog {
 			RequestedModel: modelDetail.RequestedModel, UpstreamModel: modelDetail.UpstreamModel,
 			InputTokens: modelDetail.InputTokens, OutputTokens: modelDetail.OutputTokens,
 			Interrupted: modelDetail.Interrupted, Reason: modelDetail.Reason,
+			Fallback: modelDetail.Fallback, AttemptCount: modelDetail.AttemptCount,
 		}
 	}
 

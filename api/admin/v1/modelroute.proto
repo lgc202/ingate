@@ -257,10 +257,10 @@ message ModelRouteRule {
   string name = 1;
   // matches 之间为 OR；省略或空值表示所有模型。
   repeated ModelRouteMatch matches = 2 [(buf.validate.field).repeated.max_items = 128];
-  // backend_refs 首版只接受一个 AIBackend。
+  // backend_refs 支持 1..8 个模型服务引用，用于同优先级加权分流与跨优先级自动降级。
   repeated AIBackendReference backend_refs = 3 [(buf.validate.field).repeated = {
     min_items: 1
-    max_items: 1
+    max_items: 8
   }];
 }
 
@@ -285,10 +285,20 @@ message HTTPHeaderMatch {
   string value = 3 [(buf.validate.field).string.min_len = 1];
 }
 
-// AIBackendReference 引用同一命名空间的模型服务，并可覆盖出站模型名称。
+// AIBackendReference 引用同一命名空间的模型服务，并可覆盖出站模型名称、分流权重与降级优先级。
 message AIBackendReference {
   // name 是 AIBackend 的稳定名称，不要求引用已存在。
   string name = 1 [(buf.validate.field).string.min_len = 1];
   // model_name_override 省略或为空时保留请求模型名称。
   string model_name_override = 2;
+  // weight 是同优先级内的相对流量权重；省略时由服务端默认填充 1，范围 1..1000。
+  optional int32 weight = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 1000
+  }];
+  // priority 是故障降级优先级，数字越小越优先；省略为 0，范围 0..10。
+  int32 priority = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 10
+  }];
 }

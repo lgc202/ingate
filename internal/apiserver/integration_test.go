@@ -81,14 +81,17 @@ func TestResourceHTTPContract(t *testing.T) {
 					"matches": []any{map[string]any{
 						"headers": []any{map[string]any{"name": "x-ai-eg-model", "type": "Exact", "value": "coding"}},
 					}},
-					"backendRefs": []any{map[string]any{"name": "missing-ai-backend", "modelNameOverride": "code-v2"}},
+					"backendRefs": []any{map[string]any{"name": "missing-ai-backend", "modelNameOverride": "code-v2", "weight": int64(1)}},
 				}},
 			},
 			updatedSpec: map[string]any{
 				"displayName": "更新展示名称",
 				"parentRefs":  []any{map[string]any{"name": "missing-gateway"}},
 				"rules": []any{map[string]any{
-					"backendRefs": []any{map[string]any{"name": "another-missing-ai-backend"}},
+					"backendRefs": []any{
+						map[string]any{"name": "another-missing-ai-backend", "weight": int64(70)},
+						map[string]any{"name": "backup-ai-backend", "modelNameOverride": "backup-model", "weight": int64(30), "priority": int64(1)},
+					},
 				}},
 			},
 		},
@@ -628,6 +631,20 @@ func TestModelRouteDefaultingAndValidation(t *testing.T) {
 	}
 	if diff := cmp.Diff([]gatewayv1alpha1.HTTPHeaderMatch{wantHeader}, got.Spec.Rules[0].Matches[0].Headers); diff != "" {
 		t.Errorf("Create(ModelRoute).headers mismatch (-want +got):\n%s", diff)
+	}
+
+	if got.Spec.Rules[0].BackendRefs[0].Weight == nil || *got.Spec.Rules[0].BackendRefs[0].Weight != 1 {
+		t.Errorf("Create(ModelRoute).backendRefs[0].weight = %v, want 1", got.Spec.Rules[0].BackendRefs[0].Weight)
+	}
+
+	duplicateTarget := route.DeepCopy()
+	duplicateTarget.SetName("duplicate-target")
+	duplicateTarget.Object["spec"].(map[string]any)["rules"].([]any)[0].(map[string]any)["backendRefs"] = []any{
+		map[string]any{"name": "missing-ai-backend", "modelNameOverride": "gpt-4o"},
+		map[string]any{"name": "missing-ai-backend", "modelNameOverride": "gpt-4o", "priority": int64(1)},
+	}
+	if _, err := resources.Create(t.Context(), duplicateTarget, metav1.CreateOptions{}); !apierrors.IsInvalid(err) {
+		t.Errorf("Create(ModelRoute duplicate backendRef) error = %v, want Invalid", err)
 	}
 
 	authWithoutMode := map[string]any{

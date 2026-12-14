@@ -541,7 +541,7 @@ func newAnthropicTestProxy(
 				RequireConsumerAuth: true,
 				RateLimit:           rateLimitCfg,
 				Matches:             []*aidataplanev1.ModelMatch{{Condition: &aidataplanev1.ModelMatch_Exact{Exact: "claude"}}},
-				Outcome: &aidataplanev1.ModelRule_Target{Target: &aidataplanev1.ModelTarget{
+				Outcome: &aidataplanev1.ModelRule_Targets{Targets: &aidataplanev1.ModelTargets{Targets: []*aidataplanev1.ModelTarget{{
 					BindingName:          "team-a/anthropic",
 					Schema:               &aidataplanev1.APISchema{Name: aidataplanev1.APISchemaName_API_SCHEMA_NAME_ANTHROPIC, Prefix: "/v1"},
 					ModelNameOverride:    "claude-sonnet-4-6",
@@ -550,7 +550,8 @@ func newAnthropicTestProxy(
 					AuthenticationRef:    "authentication/team-a/anthropic-key",
 					AuthenticationHeader: "x-api-key",
 					AuthenticationPrefix: "",
-				}},
+					Weight:               1,
+				}}}},
 			}},
 		},
 		{
@@ -562,12 +563,13 @@ func newAnthropicTestProxy(
 				RequireConsumerAuth: true,
 				RateLimit:           rateLimitCfg,
 				Matches:             []*aidataplanev1.ModelMatch{{Condition: &aidataplanev1.ModelMatch_Exact{Exact: "gpt"}}},
-				Outcome: &aidataplanev1.ModelRule_Target{Target: &aidataplanev1.ModelTarget{
+				Outcome: &aidataplanev1.ModelRule_Targets{Targets: &aidataplanev1.ModelTargets{Targets: []*aidataplanev1.ModelTarget{{
 					BindingName:        "team-a/openai",
 					Schema:             &aidataplanev1.APISchema{Name: aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI, Prefix: "/v1"},
 					NetworkBackendName: "team-a/openai-net",
 					TargetName:         "target-openai",
-				}},
+					Weight:             1,
+				}}}},
 			}},
 		},
 	}

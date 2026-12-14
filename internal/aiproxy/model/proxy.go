@@ -11,9 +11,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	randv2 "math/rand/v2"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -26,6 +28,12 @@ import (
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
+)
+
+const (
+	headerIngateFallback = "X-Ingate-Fallback"
+	headerIngateAttempts = "X-Ingate-Attempts"
+	maxDrainBodyBytes    = 64 << 10
 )
 
 var (
@@ -63,7 +71,7 @@ type Options struct {
 }
 
 // Proxy 处理受保护 Unix 入口上的模型请求（chat/completions、responses、messages、models）。
-// 一次请求只捕获一份不可变快照，经统一流水线完成校验、鉴权选路、限流判定、协议适配与日志记录。
+// 一次请求只捕获一份不可变快照，经统一流水线完成校验、鉴权选路、限流判定、故障转移适配与日志记录。
 type Proxy struct {
 	xds          *xds.Client
 	client       *http.Client
@@ -71,6 +79,9 @@ type Proxy struct {
 	logger       *slog.Logger
 	reporter     AccessLogReporter
 	rateLimiter  *ratelimit.Client
+	cooldown     *cooldownTracker
+	now          func() time.Time
+	randInt      func(int) int
 }
 
 type httpError struct {
@@ -92,6 +103,18 @@ type requestLog struct {
 	statusCode     int
 	reason         string
 	usage          *translator.TokenUsage
+	fallback       bool
+	attemptCount   uint32
+}
+
+type forwardResult struct {
+	backend       xds.ModelBackend
+	upstreamModel string
+	translator    translator.Translator
+	spec          translator.OutboundSpec
+	response      *http.Response
+	attempts      uint32
+	fallback      bool
 }
 
 // New 构造模型代理；xDS 客户端生命周期与出口连接池清理由组合根管理。
@@ -103,6 +126,9 @@ func New(opts Options) *Proxy {
 		logger:       opts.Logger,
 		reporter:     opts.Reporter,
 		rateLimiter:  opts.RateLimiter,
+		cooldown:     newCooldownTracker(),
+		now:          func() time.Time { return time.Now().UTC() },
+		randInt:      randv2.IntN,
 	}
 }
 
@@ -182,6 +208,8 @@ func (p *Proxy) finishOperation(
 				UpstreamModel:  accesslog.Truncate(record.upstreamModel, accesslog.MaxModelNameRunes),
 				Interrupted:    !completed,
 				Reason:         record.reason,
+				Fallback:       record.fallback,
+				AttemptCount:   record.attemptCount,
 			}
 			if record.usage != nil {
 				event.InputTokens = record.usage.InputTokens
@@ -235,78 +263,57 @@ func (p *Proxy) handleOperation(
 	}
 
 	creds := credentialsForOperation(r.Header, op == translator.OpMessages)
-	backend, err := snapshot.ResolveModel(entry, env.Model, creds, time.Now().UTC())
+	now := p.now()
+	resolution, err := snapshot.ResolveModel(entry, env.Model, creds, now)
 	if err != nil {
 		if errors.Is(err, xds.ErrModelBackendUnavailable) {
-			record.routeName = backend.RouteName
-			record.consumerName = backend.ConsumerName
+			record.routeName = resolution.RouteName
+			record.consumerName = resolution.ConsumerName
 			record.requestedModel = env.Model
 		}
 
 		return resolveError(err)
 	}
 
-	record.routeName = backend.RouteName
-	record.consumerName = backend.ConsumerName
-	record.backendName = backend.Name
+	record.routeName = resolution.RouteName
+	record.consumerName = resolution.ConsumerName
 	record.requestedModel = env.Model
-	record.upstreamModel = cmp.Or(backend.ModelNameOverride, env.Model)
 
-	tr, ok := translator.Lookup(op, backend.Schema.Name)
-	if !ok {
+	compatible := compatibleTargets(op, resolution.Targets)
+	if len(compatible) == 0 {
 		return errUnsupportedOperation
 	}
 
-	// 3. 按路由与调用方限流/配额规则执行准入判定。
-	admittedAt, err := p.checkRateLimit(ctx, backend)
+	// 3. 按路由与调用方限流/配额规则执行准入判定（单次请求只判定一次）。
+	admittedAt, err := p.checkRateLimit(ctx, resolution.RateLimit)
 	if err != nil {
 		return err
 	}
 
-	hasTokenLimit := backend.RateLimit.HasTokenRules()
+	hasTokenLimit := resolution.RateLimit.HasTokenRules()
 
-	// 4. 经 Translator 适配出站请求并通过受限 Envoy UDS 出口转发。
-	spec, err := tr.PrepareRequest(translator.RequestParams{
-		Envelope:          env,
-		ClientHeaders:     r.Header,
-		UpstreamModel:     record.upstreamModel,
-		ModelOverride:     backend.ModelNameOverride,
-		EnsureStreamUsage: hasTokenLimit,
-	})
+	// 4. 按优先级与权重排序候选上游，并在首字节发回前对 429/5xx/网络故障自动切换。
+	result, err := p.forwardWithFallback(ctx, r.Header, op, env, resolution, compatible, hasTokenLimit, now, record)
 	if err != nil {
-		if errors.Is(err, translator.ErrInvalidRequest) {
-			return errInvalidArgument
-		}
-
-		return errInternal
+		return err
 	}
 
-	outbound, err := newOutboundRequest(ctx, backend, spec)
-	if err != nil {
-		return errUnavailable
-	}
-
-	upstream, err := p.client.Do(outbound)
-	if err != nil {
-		switch {
-		case errors.Is(err, context.Canceled):
-			return errCanceled
-		case errors.Is(err, context.DeadlineExceeded):
-			return errDeadlineExceeded
-		default:
-			return errForwardFailed
-		}
-	}
+	upstream := result.response
+	record.backendName = result.backend.Name
+	record.upstreamModel = result.upstreamModel
+	record.statusCode = upstream.StatusCode
+	record.attemptCount = result.attempts
+	record.fallback = result.fallback
 
 	// 5. 经 Translator 包装响应流/提取用量并写回下游；启用 Token 配额时无论 ALS 开关均回写用量。
-	record.statusCode = upstream.StatusCode
 	trackUsage := reportUsage || hasTokenLimit || p.logger.Enabled(ctx, slog.LevelDebug)
-	usageFn, err := tr.WrapResponse(upstream, translator.ResponseParams{
+	usageFn, err := result.translator.WrapResponse(upstream, translator.ResponseParams{
 		RequestedModel: record.requestedModel,
-		State:          spec.State,
+		State:          result.spec.State,
 		TrackUsage:     trackUsage,
 	})
 	if err != nil {
+		_ = upstream.Body.Close()
 		if errors.Is(err, translator.ErrUpstreamResponse) {
 			return errForwardFailed
 		}
@@ -321,9 +328,18 @@ func (p *Proxy) handleOperation(
 			}
 
 			if hasTokenLimit && upstream.StatusCode >= http.StatusOK && upstream.StatusCode < http.StatusMultipleChoices {
-				p.recordTokenUsage(ctx, requestID, admittedAt, backend, record.usage)
+				p.recordTokenUsage(ctx, requestID, admittedAt, resolution, record.usage)
 			}
 		}()
+	}
+
+	upstream.Header.Del(headerIngateFallback)
+	upstream.Header.Del(headerIngateAttempts)
+	if result.fallback {
+		w.Header().Set(headerIngateFallback, "true")
+		if result.attempts > 1 {
+			w.Header().Set(headerIngateAttempts, strconv.FormatUint(uint64(result.attempts), 10))
+		}
 	}
 
 	if err := httpproxy.WriteUpstreamResponse(ctx, w, upstream, p.logger); err != nil {
@@ -333,15 +349,140 @@ func (p *Proxy) handleOperation(
 	return nil
 }
 
-func (p *Proxy) checkRateLimit(ctx context.Context, backend xds.ModelBackend) (time.Time, error) {
-	if !backend.RateLimit.HasRules(true) {
+func (p *Proxy) forwardWithFallback(
+	ctx context.Context,
+	clientHeaders http.Header,
+	op translator.Operation,
+	env *translator.RequestEnvelope,
+	resolution xds.ModelResolution,
+	compatible []xds.ModelBackend,
+	ensureStreamUsage bool,
+	now time.Time,
+	record *requestLog,
+) (forwardResult, error) {
+	candidates, minPriority := orderCandidates(compatible, env.Model, p.cooldown, now, p.randInt)
+	var attempts uint32
+
+	for i, backend := range candidates {
+		tr, _ := translator.Lookup(op, backend.Schema.Name)
+		upstreamModel := cmp.Or(backend.ModelNameOverride, env.Model)
+		record.backendName = backend.Name
+		record.upstreamModel = upstreamModel
+
+		spec, err := tr.PrepareRequest(translator.RequestParams{
+			Envelope:          env,
+			ClientHeaders:     clientHeaders,
+			UpstreamModel:     upstreamModel,
+			ModelOverride:     backend.ModelNameOverride,
+			EnsureStreamUsage: ensureStreamUsage,
+		})
+		if err != nil {
+			if errors.Is(err, translator.ErrInvalidRequest) {
+				return forwardResult{}, errInvalidArgument
+			}
+
+			return forwardResult{}, errInternal
+		}
+
+		outbound, err := newOutboundRequest(ctx, backend, spec)
+		if err != nil {
+			return forwardResult{}, errUnavailable
+		}
+
+		attempts++
+		record.attemptCount = attempts
+		hasNext := i < len(candidates)-1
+		key := cooldownKey{targetName: backend.TargetName, upstreamModel: upstreamModel}
+
+		upstream, err := p.client.Do(outbound)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+				return forwardResult{}, errCanceled
+			}
+
+			coolUntil := p.cooldown.markFailure(key, 0, "", p.now())
+			if hasNext && ctx.Err() == nil {
+				p.logFallbackAttempt(ctx, resolution.RouteName, env.Model, backend.Name, upstreamModel, 0, err, attempts, candidates[i+1].Name, coolUntil)
+				continue
+			}
+
+			record.fallback = attempts > 1 || backend.Priority > minPriority
+			if errors.Is(err, context.DeadlineExceeded) {
+				return forwardResult{}, errDeadlineExceeded
+			}
+
+			return forwardResult{}, errForwardFailed
+		}
+
+		if isRetryableStatus(upstream.StatusCode) {
+			coolUntil := p.cooldown.markFailure(key, upstream.StatusCode, upstream.Header.Get("Retry-After"), p.now())
+			if hasNext && ctx.Err() == nil {
+				drainAndClose(upstream.Body)
+				p.logFallbackAttempt(ctx, resolution.RouteName, env.Model, backend.Name, upstreamModel, upstream.StatusCode, nil, attempts, candidates[i+1].Name, coolUntil)
+				continue
+			}
+		} else if upstream.StatusCode >= http.StatusOK && upstream.StatusCode < http.StatusMultipleChoices {
+			p.cooldown.markSuccess(key)
+		}
+
+		return forwardResult{
+			backend:       backend,
+			upstreamModel: upstreamModel,
+			translator:    tr,
+			spec:          spec,
+			response:      upstream,
+			attempts:      attempts,
+			fallback:      attempts > 1 || backend.Priority > minPriority,
+		}, nil
+	}
+
+	return forwardResult{}, errUnavailable
+}
+
+func (p *Proxy) logFallbackAttempt(
+	ctx context.Context,
+	routeName string,
+	requestedModel string,
+	failedBackend string,
+	failedModel string,
+	statusCode int,
+	cause error,
+	attempt uint32,
+	nextBackend string,
+	cooldownUntil time.Time,
+) {
+	attrs := []any{
+		"route", routeName,
+		"requested_model", requestedModel,
+		"failed_backend", failedBackend,
+		"failed_model", failedModel,
+		"attempt", attempt,
+		"next_backend", nextBackend,
+	}
+	if statusCode > 0 {
+		attrs = append(attrs, "status", statusCode)
+	}
+
+	if cause != nil {
+		attrs = append(attrs, "err", cause)
+	}
+
+	if !cooldownUntil.IsZero() {
+		attrs = append(attrs, "cooldown_until", cooldownUntil.Format(time.RFC3339))
+	}
+
+	p.logger.WarnContext(ctx, "model upstream failed, falling back to next candidate", attrs...)
+}
+
+func (p *Proxy) checkRateLimit(ctx context.Context, rl xds.RateLimitContext) (time.Time, error) {
+	if !rl.HasRules(true) {
 		return time.Time{}, nil
 	}
 
 	if p.rateLimiter == nil {
-		failClosed := backend.RateLimit.FailClosed(true)
+		failClosed := rl.FailClosed(true)
 		p.logger.WarnContext(ctx, "rate limit policy client is not configured",
-			"namespace", backend.RateLimit.Namespace, "route", backend.RateLimit.RouteName, "fail_closed", failClosed)
+			"namespace", rl.Namespace, "route", rl.RouteName, "fail_closed", failClosed)
 		if failClosed {
 			return time.Time{}, errRateLimitUnavailable
 		}
@@ -349,7 +490,7 @@ func (p *Proxy) checkRateLimit(ctx context.Context, backend xds.ModelBackend) (t
 		return time.Now().UTC(), nil
 	}
 
-	decision := p.rateLimiter.Check(ctx, ratelimit.ScopeModelRoute, backend.RateLimit)
+	decision := p.rateLimiter.Check(ctx, ratelimit.ScopeModelRoute, rl)
 	if decision.Err != nil {
 		if errors.Is(decision.Err, context.DeadlineExceeded) {
 			return time.Time{}, errDeadlineExceeded
@@ -379,14 +520,14 @@ func (p *Proxy) recordTokenUsage(
 	ctx context.Context,
 	requestID string,
 	admittedAt time.Time,
-	backend xds.ModelBackend,
+	resolution xds.ModelResolution,
 	usage *translator.TokenUsage,
 ) {
 	if usage == nil {
 		p.logger.WarnContext(ctx, "model token usage unknown",
 			"reason", "usage_unknown",
-			"route", backend.RouteName,
-			"consumer", backend.ConsumerName,
+			"route", resolution.RouteName,
+			"consumer", resolution.ConsumerName,
 		)
 
 		return
@@ -406,7 +547,7 @@ func (p *Proxy) recordTokenUsage(
 		eventID = randomEventID()
 	}
 
-	p.rateLimiter.RecordTokens(ctx, eventID, admittedAt, total, backend.RateLimit)
+	p.rateLimiter.RecordTokens(ctx, eventID, admittedAt, total, resolution.RateLimit)
 }
 
 func (p *Proxy) serveModels(w http.ResponseWriter, r *http.Request) {
@@ -557,6 +698,26 @@ func newOutboundRequest(
 	return req, nil
 }
 
+func compatibleTargets(op translator.Operation, targets []xds.ModelBackend) []xds.ModelBackend {
+	out := make([]xds.ModelBackend, 0, len(targets))
+	for _, target := range targets {
+		if _, ok := translator.Lookup(op, target.Schema.Name); ok {
+			out = append(out, target)
+		}
+	}
+
+	return out
+}
+
+func drainAndClose(body io.ReadCloser) {
+	if body == nil {
+		return
+	}
+
+	_, _ = io.Copy(io.Discard, io.LimitReader(body, maxDrainBodyBytes))
+	_ = body.Close()
+}
+
 func logModelRequest(
 	ctx context.Context,
 	logger *slog.Logger,
@@ -591,6 +752,9 @@ func logModelRequest(
 		slog.String("entry", record.entry.HostName),
 		slog.String("route", record.routeName),
 		slog.String("consumer", record.consumerName),
+		slog.String("backend", record.backendName),
+		slog.Bool("fallback", record.fallback),
+		slog.Uint64("attempts", uint64(record.attemptCount)),
 		slog.Int("code", record.statusCode),
 		slog.String("reason", record.reason),
 		slog.Bool("interrupted", interrupted),

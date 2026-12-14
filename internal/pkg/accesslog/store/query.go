@@ -72,6 +72,8 @@ func (r *Reader) List(ctx context.Context, query accesslog.Query) (records []acc
 			anyIf(output_tokens, event_type = 'model_log') AS used_output,
 			anyIf(interrupted, event_type = 'model_log') AS stream_interrupted,
 			anyIf(reason, event_type = 'model_log') AS model_reason,
+			anyIf(fallback, event_type = 'model_log') AS model_fallback,
+			anyIf(attempt_count, event_type = 'model_log') AS model_attempt_count,
 			countIf(event_type = 'mcp_log') AS mcp_count,
 			anyIf(route_name, event_type = 'mcp_log') AS mcp_route,
 			anyIf(consumer_name, event_type = 'mcp_log') AS mcp_caller,
@@ -222,7 +224,7 @@ func scanRecord(rows driver.Rows) (accesslog.Record, error) {
 	var record accesslog.Record
 	var model accesslog.Model
 	var mcp accesslog.MCP
-	var status uint16
+	var status, attemptCount uint16
 	var modelCount, mcpCount uint64
 	entry := &record.Entry
 	err := rows.Scan(
@@ -231,6 +233,7 @@ func scanRecord(rows driver.Rows) (accesslog.Record, error) {
 		&modelCount,
 		&model.RouteName, &model.ConsumerName, &model.BackendName, &model.RequestedModel, &model.UpstreamModel,
 		&model.InputTokens, &model.OutputTokens, &model.Interrupted, &model.Reason,
+		&model.Fallback, &attemptCount,
 		&mcpCount, &mcp.RouteName, &mcp.ConsumerName, &mcp.BackendName, &mcp.MCPMethod, &mcp.MCPName,
 		&mcp.Interrupted, &mcp.Reason,
 	)
@@ -239,6 +242,7 @@ func scanRecord(rows driver.Rows) (accesslog.Record, error) {
 	}
 
 	entry.StatusCode = uint32(status)
+	model.AttemptCount = uint32(attemptCount)
 	if modelCount > 0 {
 		record.Model = &model
 	}
