@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package admin.v1;
 
+import "admin/v1/ratelimit.proto";
 import "buf/validate/validate.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
@@ -38,6 +39,12 @@ message CreateConsumerRequest {
   string display_name = 2 [(buf.validate.field).string = {
     min_len: 1
     max_len: 128
+  }];
+  // rate_limit 限制该调用方跨路由共享的请求频率（RPS/RPM）与 Token 配额（TPM/TPD），省略时不限流。
+  RateLimitConfig rate_limit = 3 [(buf.validate.field).cel = {
+    id: "consumer.rate_limit.allowed_metrics"
+    message: "Consumer supports request limits per second/minute and token limits per minute/day"
+    expression: "this.rules.all(rule, (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE]) || (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_TOKENS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_DAY]))"
   }];
 }
 
@@ -76,6 +83,12 @@ message UpdateConsumerRequest {
     min_len: 1
     max_len: 128
   }];
+  // rate_limit 替换该调用方的限流配置，省略时清空。
+  RateLimitConfig rate_limit = 5 [(buf.validate.field).cel = {
+    id: "consumer.rate_limit.allowed_metrics"
+    message: "Consumer supports request limits per second/minute and token limits per minute/day"
+    expression: "this.rules.all(rule, (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE]) || (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_TOKENS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_DAY]))"
+  }];
 }
 
 message UpdateConsumerReply {
@@ -95,4 +108,10 @@ message Consumer {
   string display_name = 3;
   google.protobuf.Timestamp create_time = 4;
   string version = 5;
+  // rate_limit 是该调用方已配置的跨路由限流策略。
+  RateLimitConfig rate_limit = 6 [(buf.validate.field).cel = {
+    id: "consumer.rate_limit.allowed_metrics"
+    message: "Consumer supports request limits per second/minute and token limits per minute/day"
+    expression: "this.rules.all(rule, (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE]) || (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_TOKENS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_DAY]))"
+  }];
 }

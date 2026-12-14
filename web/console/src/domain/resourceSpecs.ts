@@ -9,10 +9,19 @@ import type {
   MCPRoute,
   MCPRouteAuthentication,
   ModelRoute,
+  RateLimitConfig,
   ResourceSpec,
   Resources,
   Spec,
 } from './resourceTypes';
+
+export function rateLimitSpec(rateLimit?: RateLimitConfig | null): RateLimitConfig | undefined {
+  if (!rateLimit) return undefined;
+  return {
+    failureMode: rateLimit.failureMode || 'RATE_LIMIT_FAILURE_MODE_FAIL_OPEN',
+    rules: rateLimit.rules,
+  };
+}
 
 export function mcpBackendRefsSpec(refs: MCPBackendReference[] = []): MCPBackendReference[] {
   return refs.map(({ name, toolPrefix, tools }) => ({
@@ -82,12 +91,7 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
         displayName,
         parentRefs: route.parentRefs ?? [],
         rules: route.rules ?? [],
-        rateLimit: route.rateLimit
-          ? {
-              failureMode: route.rateLimit.failureMode || 'RATE_LIMIT_FAILURE_MODE_FAIL_OPEN',
-              rules: route.rateLimit.rules,
-            }
-          : undefined,
+        rateLimit: rateLimitSpec(route.rateLimit),
       };
       break;
     }
@@ -107,6 +111,7 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
             models: grant.models ?? [],
           })),
         },
+        rateLimit: rateLimitSpec(route.rateLimit),
       };
       break;
     }
@@ -118,6 +123,7 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
         path: route.path,
         backendRefs: mcpBackendRefsSpec(route.backendRefs),
         authentication: mcpRouteAuthenticationSpec(route),
+        rateLimit: rateLimitSpec(route.rateLimit),
       };
       break;
     }

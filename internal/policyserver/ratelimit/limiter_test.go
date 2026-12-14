@@ -106,7 +106,7 @@ func TestValidateRejectsInvalidParameters(t *testing.T) {
 		rules  []rule
 	}{
 		{"empty rules", target, nil},
-		{"unsupported scope", subject{scope: "consumer", namespace: target.namespace, id: target.id}, []rule{valid}},
+		{"unsupported scope", subject{scope: "unknown", namespace: target.namespace, id: target.id}, []rule{valid}},
 		{"invalid namespace", subject{scope: target.scope, namespace: "x:y", id: target.id}, []rule{valid}},
 		{"long namespace", subject{scope: target.scope, namespace: strings.Repeat("a", 64), id: target.id}, []rule{valid}},
 		{"unsafe id", subject{scope: target.scope, namespace: target.namespace, id: "api}{tag"}, []rule{valid}},
@@ -138,8 +138,10 @@ func TestValidateRejectsInvalidParameters(t *testing.T) {
 		})
 	}
 
-	if err := (subject{scope: target.scope, namespace: strings.Repeat("a", 63), id: "api.v1"}).validate(); err != nil {
-		t.Errorf("valid subject: %v", err)
+	for _, scope := range []subjectScope{scopeHTTPRoute, scopeModelRoute, scopeMCPRoute, scopeConsumer} {
+		if err := (subject{scope: scope, namespace: strings.Repeat("a", 63), id: "api.v1"}).validate(); err != nil {
+			t.Errorf("valid subject scope %q: %v", scope, err)
+		}
 	}
 
 	if err := validateRules([]rule{{name: strings.Repeat("a", 32), window: windowMinute, limit: min(int64(maxLimit), math.MaxInt), hits: 1}}); err != nil {

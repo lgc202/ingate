@@ -142,6 +142,27 @@ func (s *compilationSource) activeConsumerKeys() []*compiledConsumerKey {
 	return active
 }
 
+func (s *compilationSource) activeConsumerRateLimits() []*compiledConsumerRateLimit {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var active []*compiledConsumerRateLimit
+	for _, consumer := range s.consumers {
+		if !consumer.DeletionTimestamp.IsZero() || consumer.UID == "" || consumer.Spec.RateLimit == nil {
+			continue
+		}
+
+		active = append(active, &compiledConsumerRateLimit{
+			namespace:    consumer.Namespace,
+			consumerName: consumer.Name,
+			consumerUID:  consumer.UID,
+			rateLimit:    consumer.Spec.RateLimit,
+		})
+	}
+
+	return active
+}
+
 func watchResource[T client.Object, R any](
 	mu *sync.Mutex,
 	resourceCache cache.Cache,

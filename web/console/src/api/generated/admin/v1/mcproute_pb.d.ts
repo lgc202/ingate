@@ -5,6 +5,7 @@
 import type { GenFile, GenMessage, GenService } from '@bufbuild/protobuf/codegenv2';
 import type { Message } from '@bufbuild/protobuf';
 import type { ParentReference, ParentReferenceJson } from './gateway_pb';
+import type { RateLimitConfig, RateLimitConfigJson } from './ratelimit_pb';
 import type { Timestamp, TimestampJson } from '@bufbuild/protobuf/wkt';
 import type { ClientAuthMode, ClientAuthModeJson } from './modelroute_pb';
 
@@ -60,6 +61,13 @@ export declare type CreateMCPRouteRequest = Message<'admin.v1.CreateMCPRouteRequ
    * @generated from field: admin.v1.MCPRouteAuthentication authentication = 6;
    */
   authentication?: MCPRouteAuthentication | undefined;
+
+  /**
+   * rate_limit 限制整条 MCP 路由的每秒或每分钟请求数，省略时不限流。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 7;
+   */
+  rateLimit?: RateLimitConfig | undefined;
 };
 
 /**
@@ -109,6 +117,13 @@ export declare type CreateMCPRouteRequestJson = {
    * @generated from field: admin.v1.MCPRouteAuthentication authentication = 6;
    */
   authentication?: MCPRouteAuthenticationJson;
+
+  /**
+   * rate_limit 限制整条 MCP 路由的每秒或每分钟请求数，省略时不限流。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 7;
+   */
+  rateLimit?: RateLimitConfigJson;
 };
 
 /**
@@ -464,6 +479,13 @@ export declare type UpdateMCPRouteRequest = Message<'admin.v1.UpdateMCPRouteRequ
    * @generated from field: admin.v1.MCPRouteAuthentication authentication = 8;
    */
   authentication?: MCPRouteAuthentication | undefined;
+
+  /**
+   * rate_limit 替换整条 MCP 路由的限流配置，省略时清空。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 9;
+   */
+  rateLimit?: RateLimitConfig | undefined;
 };
 
 /**
@@ -527,6 +549,13 @@ export declare type UpdateMCPRouteRequestJson = {
    * @generated from field: admin.v1.MCPRouteAuthentication authentication = 8;
    */
   authentication?: MCPRouteAuthenticationJson;
+
+  /**
+   * rate_limit 替换整条 MCP 路由的限流配置，省略时清空。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 9;
+   */
+  rateLimit?: RateLimitConfigJson;
 };
 
 /**
@@ -717,6 +746,13 @@ export declare type MCPRoute = Message<'admin.v1.MCPRoute'> & {
    * @generated from field: admin.v1.MCPRouteAuthentication authentication = 9;
    */
   authentication?: MCPRouteAuthentication | undefined;
+
+  /**
+   * rate_limit 是已配置的 MCP 路由限流策略。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 10;
+   */
+  rateLimit?: RateLimitConfig | undefined;
 };
 
 /**
@@ -787,6 +823,13 @@ export declare type MCPRouteJson = {
    * @generated from field: admin.v1.MCPRouteAuthentication authentication = 9;
    */
   authentication?: MCPRouteAuthenticationJson;
+
+  /**
+   * rate_limit 是已配置的 MCP 路由限流策略。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 10;
+   */
+  rateLimit?: RateLimitConfigJson;
 };
 
 /**

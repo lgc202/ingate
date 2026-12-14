@@ -5,7 +5,7 @@
 import type { GenEnum, GenFile, GenMessage, GenService } from '@bufbuild/protobuf/codegenv2';
 import type { Message } from '@bufbuild/protobuf';
 import type { ParentReference, ParentReferenceJson } from './gateway_pb';
-import type { RouteRateLimitConfig, RouteRateLimitConfigJson } from './ratelimit_pb';
+import type { RateLimitConfig, RateLimitConfigJson } from './ratelimit_pb';
 import type { Timestamp, TimestampJson } from '@bufbuild/protobuf/wkt';
 import type { BackendReference, BackendReferenceJson } from './backend_pb';
 
@@ -51,9 +51,9 @@ export declare type CreateHTTPRouteRequest = Message<'admin.v1.CreateHTTPRouteRe
   /**
    * rate_limit 限制整条路由的每秒或每分钟请求数，省略时不限流。
    *
-   * @generated from field: admin.v1.RouteRateLimitConfig rate_limit = 5;
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 5;
    */
-  rateLimit?: RouteRateLimitConfig | undefined;
+  rateLimit?: RateLimitConfig | undefined;
 };
 
 /**
@@ -93,9 +93,9 @@ export declare type CreateHTTPRouteRequestJson = {
   /**
    * rate_limit 限制整条路由的每秒或每分钟请求数，省略时不限流。
    *
-   * @generated from field: admin.v1.RouteRateLimitConfig rate_limit = 5;
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 5;
    */
-  rateLimit?: RouteRateLimitConfigJson;
+  rateLimit?: RateLimitConfigJson;
 };
 
 /**
@@ -441,9 +441,9 @@ export declare type UpdateHTTPRouteRequest = Message<'admin.v1.UpdateHTTPRouteRe
   /**
    * rate_limit 替换整条路由的限流配置，省略时清空。
    *
-   * @generated from field: admin.v1.RouteRateLimitConfig rate_limit = 7;
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 7;
    */
-  rateLimit?: RouteRateLimitConfig | undefined;
+  rateLimit?: RateLimitConfig | undefined;
 };
 
 /**
@@ -497,9 +497,9 @@ export declare type UpdateHTTPRouteRequestJson = {
   /**
    * rate_limit 替换整条路由的限流配置，省略时清空。
    *
-   * @generated from field: admin.v1.RouteRateLimitConfig rate_limit = 7;
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 7;
    */
-  rateLimit?: RouteRateLimitConfigJson;
+  rateLimit?: RateLimitConfigJson;
 };
 
 /**
@@ -680,9 +680,9 @@ export declare type HTTPRoute = Message<'admin.v1.HTTPRoute'> & {
   /**
    * rate_limit 是已配置的路由限流策略。
    *
-   * @generated from field: admin.v1.RouteRateLimitConfig rate_limit = 8;
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 8;
    */
-  rateLimit?: RouteRateLimitConfig | undefined;
+  rateLimit?: RateLimitConfig | undefined;
 };
 
 /**
@@ -743,9 +743,9 @@ export declare type HTTPRouteJson = {
   /**
    * rate_limit 是已配置的路由限流策略。
    *
-   * @generated from field: admin.v1.RouteRateLimitConfig rate_limit = 8;
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 8;
    */
-  rateLimit?: RouteRateLimitConfigJson;
+  rateLimit?: RateLimitConfigJson;
 };
 
 /**

@@ -9,7 +9,6 @@ import (
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	"github.com/lgc202/ingate/internal/pkg/db"
 	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
-	"github.com/lgc202/ingate/internal/pkg/db/jsonb"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -143,7 +142,7 @@ func httpRouteFromDB(route dbgen.HTTPRoute) types.Resource[gatewayv1alpha1.HTTPR
 		Version:    route.Version,
 	}
 	result.Spec.DisplayName = route.DisplayName
-	result.Spec.RateLimit = httpRouteRateLimitFromDB(route.RateLimit)
+	result.Spec.RateLimit = rateLimitFromDB(route.RateLimit)
 
 	for _, ref := range route.Parents {
 		result.Spec.ParentRefs = append(result.Spec.ParentRefs, gatewayv1alpha1.ParentReference{
@@ -171,25 +170,4 @@ func httpRouteFromDB(route dbgen.HTTPRoute) types.Resource[gatewayv1alpha1.HTTPR
 	}
 
 	return result
-}
-
-func httpRouteRateLimitFromDB(config *jsonb.HTTPRouteRateLimit) *gatewayv1alpha1.RouteRateLimitConfig {
-	if config == nil {
-		return nil
-	}
-
-	rules := make([]gatewayv1alpha1.RateLimitRule, len(config.Rules))
-	for i, rule := range config.Rules {
-		rules[i] = gatewayv1alpha1.RateLimitRule{
-			Name:   rule.Name,
-			Metric: gatewayv1alpha1.RateLimitMetric(rule.Metric),
-			Window: gatewayv1alpha1.RateLimitWindow(rule.Window),
-			Limit:  rule.Limit,
-		}
-	}
-
-	return &gatewayv1alpha1.RouteRateLimitConfig{
-		FailureMode: gatewayv1alpha1.RateLimitFailureMode(config.FailureMode),
-		Rules:       rules,
-	}
 }

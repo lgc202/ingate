@@ -156,7 +156,9 @@ it('只在指定工具模式发现目录，切换服务时清空勾选并丢弃�
   );
 
   fireEvent.change(scope, { target: { value: 'all' } });
-  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(
+    within(screen.getByRole('group', { name: '第 1 个 MCP 服务' })).queryByRole('checkbox'),
+  ).toBeNull();
   expect(onChange).toHaveBeenLastCalledWith(
     expect.objectContaining({
       backendRefs: [{ name: 'docs', toolPrefix: 'git', tools: undefined }],

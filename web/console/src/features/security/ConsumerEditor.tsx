@@ -3,7 +3,9 @@ import { errorMessage } from '../../api/client';
 import { saveConsumer } from '../../api/security';
 import { FormDrawer } from '../../components/FormDrawer';
 import { Field } from '../../components/ui';
+import { rateLimitSpec, type RateLimitConfig } from '../../domain/resources';
 import type { Consumer } from '../../domain/security';
+import { RateLimitFields } from '../forms/RateLimitFields';
 
 export function ConsumerEditor({
   namespace,
@@ -17,6 +19,9 @@ export function ConsumerEditor({
   onSaved: (consumer: Consumer) => void;
 }) {
   const [displayName, setDisplayName] = useState(observed?.displayName ?? '');
+  const [rateLimit, setRateLimit] = useState<RateLimitConfig | undefined>(() =>
+    rateLimitSpec(observed?.rateLimit),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -27,7 +32,7 @@ export function ConsumerEditor({
     setBusy(true);
     setError('');
     try {
-      onSaved(await saveConsumer(namespace, displayName.trim(), observed));
+      onSaved(await saveConsumer(namespace, displayName.trim(), observed, rateLimit));
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -57,6 +62,7 @@ export function ConsumerEditor({
           onChange={(event) => setDisplayName(event.target.value)}
         />
       </Field>
+      <RateLimitFields allowTokens rateLimit={rateLimit} onChange={setRateLimit} />
     </FormDrawer>
   );
 }

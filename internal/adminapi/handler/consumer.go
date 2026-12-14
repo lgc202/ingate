@@ -23,6 +23,7 @@ func (h *consumerHandler) CreateConsumer(
 ) (*adminv1.CreateConsumerReply, error) {
 	created, err := h.service.Create(ctx, req.GetNamespace(), gatewayv1alpha1.ConsumerSpec{
 		DisplayName: req.GetDisplayName(),
+		RateLimit:   rateLimitFromProto(req.GetRateLimit()),
 	})
 	if err != nil {
 		return nil, errno.Consumer.From(err)
@@ -70,6 +71,7 @@ func (h *consumerHandler) UpdateConsumer(
 ) (*adminv1.UpdateConsumerReply, error) {
 	updated, err := h.service.Update(ctx, req.GetNamespace(), req.GetName(), req.GetVersion(), gatewayv1alpha1.ConsumerSpec{
 		DisplayName: req.GetDisplayName(),
+		RateLimit:   rateLimitFromProto(req.GetRateLimit()),
 	})
 	if err != nil {
 		return nil, errno.Consumer.From(err)
@@ -96,5 +98,6 @@ func consumerToProto(consumer types.Resource[gatewayv1alpha1.ConsumerSpec]) *adm
 		DisplayName: consumer.Spec.DisplayName,
 		CreateTime:  timestamppb.New(consumer.CreateTime),
 		Version:     consumer.Version,
+		RateLimit:   rateLimitToProto(consumer.Spec.RateLimit),
 	}
 }

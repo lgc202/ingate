@@ -13,6 +13,7 @@ import {
 import type { MCPBackendReference, MCPRoute, Spec } from '../../domain/resources';
 import { MCPToolPicker } from './MCPToolPicker';
 import { ParentsFields } from './ParentsFields';
+import { RateLimitFields } from './RateLimitFields';
 import { useRowKeys } from './rowKeys';
 
 const defaultBackendRefs: MCPBackendReference[] = [{ name: '', toolPrefix: '' }];
@@ -186,6 +187,10 @@ export function MCPRouteFields({
           })}
         </div>
       </Section>
+      <RateLimitFields
+        rateLimit={value.rateLimit}
+        onChange={(rateLimit) => onChange((current) => ({ ...current, rateLimit }))}
+      />
     </>
   );
 }

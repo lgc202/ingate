@@ -22,6 +22,10 @@ func ValidateConsumer(consumer *gateway.Consumer) field.ErrorList {
 		errs = append(errs, validateDisplayName(name, path)...)
 	}
 
+	if rateLimit := consumer.Spec.RateLimit; rateLimit != nil {
+		errs = append(errs, validateRateLimit(rateLimit.FailureMode, rateLimit.Rules, aiRateLimitWindows, field.NewPath("spec", "rateLimit"))...)
+	}
+
 	return errs
 }
 

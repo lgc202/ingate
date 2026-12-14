@@ -276,6 +276,11 @@ func (in PathMatch) OpenAPIModelName() string {
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
+func (in RateLimitConfig) OpenAPIModelName() string {
+	return "io.ingate.pkg.apis.gateway.v1alpha1.RateLimitConfig"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
 func (in RateLimitRule) OpenAPIModelName() string {
 	return "io.ingate.pkg.apis.gateway.v1alpha1.RateLimitRule"
 }
@@ -283,11 +288,6 @@ func (in RateLimitRule) OpenAPIModelName() string {
 // OpenAPIModelName returns the OpenAPI model name for this type.
 func (in RouteParentStatus) OpenAPIModelName() string {
 	return "io.ingate.pkg.apis.gateway.v1alpha1.RouteParentStatus"
-}
-
-// OpenAPIModelName returns the OpenAPI model name for this type.
-func (in RouteRateLimitConfig) OpenAPIModelName() string {
-	return "io.ingate.pkg.apis.gateway.v1alpha1.RouteRateLimitConfig"
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.

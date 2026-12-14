@@ -74,6 +74,10 @@ func validateMCPRouteSpec(spec *gateway.MCPRouteSpec, path *field.Path) field.Er
 		errs = append(errs, validateMCPRouteAuthentication(spec.Authentication, path.Child("authentication"))...)
 	}
 
+	if rateLimit := spec.RateLimit; rateLimit != nil {
+		errs = append(errs, validateRateLimit(rateLimit.FailureMode, rateLimit.Rules, requestRateLimitWindows, path.Child("rateLimit"))...)
+	}
+
 	return errs
 }
 

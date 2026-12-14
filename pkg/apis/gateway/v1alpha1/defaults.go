@@ -31,9 +31,7 @@ func NormalizeAISchema(schema APISchema) APISchema {
 
 // SetDefaultsHTTPRoute 应用缺省匹配路径和已配置限流的缺省故障策略。
 func SetDefaultsHTTPRoute(route *HTTPRoute) {
-	if rateLimit := route.Spec.RateLimit; rateLimit != nil && rateLimit.FailureMode == "" {
-		rateLimit.FailureMode = RateLimitFailureModeFailOpen
-	}
+	setDefaultsRateLimit(route.Spec.RateLimit)
 
 	for i := range route.Spec.Rules {
 		rule := &route.Spec.Rules[i]
@@ -58,8 +56,9 @@ func SetDefaultsHTTPRoute(route *HTTPRoute) {
 	}
 }
 
-// SetDefaultsModelRoute 应用已声明 Header 条件的缺省匹配方式和鉴权模式，保留空匹配及规则顺序。
+// SetDefaultsModelRoute 应用已声明 Header 条件的缺省匹配方式、鉴权模式和限流故障策略，保留空匹配及规则顺序。
 func SetDefaultsModelRoute(route *ModelRoute) {
+	setDefaultsRateLimit(route.Spec.RateLimit)
 	if auth := route.Spec.Authentication; auth != nil && auth.Mode == "" && len(auth.Grants) == 0 {
 		auth.Mode = ClientAuthModeNone
 	}
@@ -87,14 +86,26 @@ func SetDefaultsMCPBackend(backend *MCPBackend) {
 	setDefaultsUpstreamSecurityPolicy(backend.Spec.SecurityPolicy)
 }
 
-// SetDefaultsMCPRoute 为省略的入口路径设置 /mcp，保留显式值。
+// SetDefaultsMCPRoute 为省略的入口路径设置 /mcp，并补齐鉴权与限流缺省策略。
 func SetDefaultsMCPRoute(route *MCPRoute) {
+	setDefaultsRateLimit(route.Spec.RateLimit)
 	if route.Spec.Path == nil {
 		route.Spec.Path = ptr.To("/mcp")
 	}
 
 	if auth := route.Spec.Authentication; auth != nil && auth.Mode == "" && len(auth.Grants) == 0 {
 		auth.Mode = ClientAuthModeNone
+	}
+}
+
+// SetDefaultsConsumer 应用调用方已配置限流的缺省故障策略。
+func SetDefaultsConsumer(consumer *Consumer) {
+	setDefaultsRateLimit(consumer.Spec.RateLimit)
+}
+
+func setDefaultsRateLimit(config *RateLimitConfig) {
+	if config != nil && config.FailureMode == "" {
+		config.FailureMode = RateLimitFailureModeFailOpen
 	}
 }
 
@@ -162,6 +173,15 @@ func addDefaultingFuncs(scheme *runtime.Scheme) error {
 		list := obj.(*HTTPRouteList)
 		for i := range list.Items {
 			SetDefaultsHTTPRoute(&list.Items[i])
+		}
+	})
+	scheme.AddTypeDefaultingFunc(&Consumer{}, func(obj any) {
+		SetDefaultsConsumer(obj.(*Consumer))
+	})
+	scheme.AddTypeDefaultingFunc(&ConsumerList{}, func(obj any) {
+		list := obj.(*ConsumerList)
+		for i := range list.Items {
+			SetDefaultsConsumer(&list.Items[i])
 		}
 	})
 

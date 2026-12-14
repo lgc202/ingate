@@ -36,6 +36,8 @@ type MCPRouteSpec struct {
 	BackendRefs []MCPBackendReference `json:"backendRefs"`
 	// Authentication 省略时允许公开访问。
 	Authentication *MCPRouteAuthentication `json:"authentication,omitempty"`
+	// RateLimit 定义该路由的分布式请求限流策略；省略时不启用限流。
+	RateLimit *RateLimitConfig `json:"rateLimit,omitempty"`
 }
 
 // MCPRouteAuthentication 声明下游调用方鉴权及路由授权。

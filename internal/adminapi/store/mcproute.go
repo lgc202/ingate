@@ -145,6 +145,7 @@ func mcpRouteFromDB(route dbgen.MCPRoute) types.Resource[gatewayv1alpha1.MCPRout
 	}
 	result.Spec.DisplayName = route.DisplayName
 	result.Spec.Path = ptr.To(route.Path)
+	result.Spec.RateLimit = rateLimitFromDB(route.RateLimit)
 
 	for _, ref := range route.Parents {
 		result.Spec.ParentRefs = append(result.Spec.ParentRefs, gatewayv1alpha1.ParentReference{

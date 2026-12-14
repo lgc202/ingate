@@ -39,6 +39,10 @@ func (p *Proxy) callTool(
 		return nil, errUnavailable
 	}
 
+	if err := p.checkRateLimit(ctx, route); err != nil {
+		return nil, err
+	}
+
 	body, err := msg.rewriteToolCall(upstreamTool)
 	if err != nil {
 		return nil, errForwardFailed

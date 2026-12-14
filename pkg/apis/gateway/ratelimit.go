@@ -32,8 +32,8 @@ const (
 	RateLimitWindowDay RateLimitWindow = "Day"
 )
 
-// RouteRateLimitConfig 定义单条路由的限流策略。
-type RouteRateLimitConfig struct {
+// RateLimitConfig 定义路由或调用方的限流策略。
+type RateLimitConfig struct {
 	// FailureMode 省略时默认 FailOpen。
 	FailureMode RateLimitFailureMode `json:"failureMode,omitempty"`
 	// Rules 按声明顺序保存同时生效的限流规则，至少一条且最多八条。

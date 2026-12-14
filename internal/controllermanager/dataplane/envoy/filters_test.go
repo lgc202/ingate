@@ -287,7 +287,7 @@ func assertRouteRateLimitStage(t *testing.T, route string, limits []*routev3.Rat
 func testRouteRateLimit(mode gateway.RateLimitFailureMode) *dataplane.RouteRateLimit {
 	return &dataplane.RouteRateLimit{
 		Namespace: "team-a", Name: "orders",
-		RouteRateLimitConfig: gateway.RouteRateLimitConfig{FailureMode: mode, Rules: []gateway.RateLimitRule{
+		RateLimitConfig: gateway.RateLimitConfig{FailureMode: mode, Rules: []gateway.RateLimitRule{
 			{Name: "steady", Metric: gateway.RateLimitMetricRequests, Window: gateway.RateLimitWindowMinute, Limit: 1_000_000_000_000},
 			{Name: "burst", Metric: gateway.RateLimitMetricRequests, Window: gateway.RateLimitWindowSecond, Limit: 5},
 		}},

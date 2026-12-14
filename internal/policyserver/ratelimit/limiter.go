@@ -25,9 +25,14 @@ const (
 
 type subjectScope string
 
-const scopeHTTPRoute subjectScope = pkgrl.ScopeHTTPRoute
+const (
+	scopeHTTPRoute  subjectScope = pkgrl.ScopeHTTPRoute
+	scopeModelRoute subjectScope = "model_route"
+	scopeMCPRoute   subjectScope = "mcp_route"
+	scopeConsumer   subjectScope = "consumer"
+)
 
-// subject 标识共享计数的限流主体。ID 是路由名。
+// subject 标识共享计数的限流主体。ID 为路由名或调用方 UID。
 type subject struct {
 	scope     subjectScope
 	namespace string
@@ -39,6 +44,7 @@ type rateWindow string
 const (
 	windowSecond rateWindow = "second"
 	windowMinute rateWindow = "minute"
+	windowDay    rateWindow = "day"
 )
 
 // rule 是一条稳定命名的请求额度规则，hits 是本次请求要消耗的数量。
@@ -101,7 +107,9 @@ func (l *rateLimiter) allowRequests(ctx context.Context, target subject, rules [
 }
 
 func (s subject) validate() error {
-	if s.scope != scopeHTTPRoute {
+	switch s.scope {
+	case scopeHTTPRoute, scopeModelRoute, scopeMCPRoute, scopeConsumer:
+	default:
 		return errors.New("invalid rate limit scope")
 	}
 

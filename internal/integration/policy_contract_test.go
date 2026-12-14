@@ -18,7 +18,7 @@ import (
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/envoy"
-	"github.com/lgc202/ingate/internal/policy/ratelimit"
+	"github.com/lgc202/ingate/internal/policyserver/ratelimit"
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
 
@@ -33,7 +33,7 @@ func TestPolicyRLSDescriptorContract(t *testing.T) {
 					Name: "orders", Path: "/orders", PathType: dataplane.PathMatchPrefix, BackendName: "orders",
 					RateLimit: &dataplane.RouteRateLimit{
 						Namespace: "team-a", Name: "orders",
-						RouteRateLimitConfig: gateway.RouteRateLimitConfig{
+						RateLimitConfig: gateway.RateLimitConfig{
 							FailureMode: gateway.RateLimitFailureModeFailClosed,
 							Rules: []gateway.RateLimitRule{
 								{Name: "steady", Metric: gateway.RateLimitMetricRequests, Window: gateway.RateLimitWindowMinute, Limit: 1_000_000_000_000},

@@ -40,8 +40,8 @@ func TestCommandValidatesArgumentsAndLoadsSelectedConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.args[0], func(t *testing.T) {
 			cmd := newCommand()
-			if flag := cmd.Flags().Lookup("conf"); flag == nil || flag.DefValue != "configs/policy.yaml" {
-				t.Fatalf("--conf default = %v, want configs/policy.yaml", flag)
+			if flag := cmd.Flags().Lookup("conf"); flag == nil || flag.DefValue != "configs/policy-server.yaml" {
+				t.Fatalf("--conf default = %v, want configs/policy-server.yaml", flag)
 			}
 
 			var output bytes.Buffer

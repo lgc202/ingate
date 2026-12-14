@@ -1,11 +1,11 @@
-package policy
+package policyserver
 
 import (
 	"errors"
 	"path/filepath"
 
 	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
-	"github.com/lgc202/ingate/internal/policy/conf"
+	"github.com/lgc202/ingate/internal/policyserver/conf"
 )
 
 func loadConfig(path string) (*conf.Bootstrap, error) {

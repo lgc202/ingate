@@ -270,7 +270,7 @@ dev_status() {
 dev_logs() {
     require_config
     if [[ "${COMPONENT:-}" == data-plane ]]; then
-        compose --profile dataplane logs --follow --tail=100 envoy ai-proxy policy als sink-worker
+        compose --profile dataplane logs --follow --tail=100 envoy ai-proxy policy-server als sink-worker
         return
     fi
     local component

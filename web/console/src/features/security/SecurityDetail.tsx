@@ -21,6 +21,7 @@ import {
   type SecurityKind,
   type SecurityResource,
 } from '../../domain/security';
+import { RateLimitDetailSection } from '../detail/RouteDetails';
 
 export type UpstreamServiceRef = { kind: UpstreamServiceKind; name: string; label: string };
 
@@ -131,6 +132,7 @@ export function SecurityDetail({
                 <strong>{timestamp(caller.createTime)}</strong>
               </div>
             </div>
+            <RateLimitDetailSection rateLimit={caller.rateLimit} />
             <ConsumerRouteLinks consumer={caller} />
           </>
         ) : (

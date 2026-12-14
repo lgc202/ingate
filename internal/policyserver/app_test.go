@@ -1,6 +1,6 @@
 //go:build unix
 
-package policy
+package policyserver
 
 import (
 	"bytes"
@@ -24,6 +24,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
+	policyv1 "github.com/lgc202/ingate/api/policy/v1"
 	"github.com/lgc202/ingate/internal/pkg/unixsocket"
 )
 
@@ -73,7 +74,7 @@ func (panicService) ShouldRateLimit(_ context.Context, req *envoyrls.RateLimitRe
 
 func TestRunRecoversStaleSocketAndHoldsInstanceLock(t *testing.T) {
 	redis := miniredis.RunT(t)
-	dir, err := os.MkdirTemp("/tmp", "ingate-policy-")
+	dir, err := os.MkdirTemp("/tmp", "ingate-policy-server-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func TestRunRecoversStaleSocketAndHoldsInstanceLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	config := filepath.Join(dir, "policy.yaml")
+	config := filepath.Join(dir, "policy-server.yaml")
 	data := fmt.Sprintf("server:\n  socket: %s\n  max_concurrent_rls: 2\n  shutdown_timeout: 1s\nredis:\n  addrs: [%s]\n  ping_timeout: 1s\n", socket, redis.Addr())
 	if err := os.WriteFile(config, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
@@ -127,6 +128,31 @@ func TestRunRecoversStaleSocketAndHoldsInstanceLock(t *testing.T) {
 	}, grpc.WaitForReady(true))
 	if err != nil || response.GetOverallCode() != envoyrls.RateLimitResponse_OK || len(redis.Keys()) != 1 {
 		t.Fatalf("RLS on recovered socket = %v, %v, Redis keys %v, want allowed and one counter", response, err, redis.Keys())
+	}
+
+	checkConn, err := grpc.NewClient(
+		"passthrough:///policy-check-test",
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+		}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = checkConn.Close() })
+
+	checkReply, err := policyv1.NewRateLimitServiceClient(checkConn).CheckLimits(ctx, &policyv1.CheckLimitsRequest{
+		Targets: []*policyv1.LimitTarget{{
+			Scope:     policyv1.LimitScope_LIMIT_SCOPE_MODEL_ROUTE,
+			Namespace: "team-a",
+			SubjectId: "chat",
+			Rules:     []*policyv1.LimitRule{{Name: "rpm", Window: policyv1.LimitWindow_LIMIT_WINDOW_MINUTE, Limit: 2, Hits: 1}},
+		}},
+	}, grpc.WaitForReady(true))
+	if err != nil || !checkReply.GetAllowed() {
+		t.Fatalf("CheckLimits on same policy socket = %v, %v, want allowed", checkReply, err)
 	}
 
 	if second, err := unixsocket.Listen(socket); err == nil {

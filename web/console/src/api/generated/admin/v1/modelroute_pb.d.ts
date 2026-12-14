@@ -5,6 +5,7 @@
 import type { GenEnum, GenFile, GenMessage, GenService } from '@bufbuild/protobuf/codegenv2';
 import type { Message } from '@bufbuild/protobuf';
 import type { ParentReference, ParentReferenceJson } from './gateway_pb';
+import type { RateLimitConfig, RateLimitConfigJson } from './ratelimit_pb';
 import type { Timestamp, TimestampJson } from '@bufbuild/protobuf/wkt';
 
 /**
@@ -52,6 +53,13 @@ export declare type CreateModelRouteRequest = Message<'admin.v1.CreateModelRoute
    * @generated from field: admin.v1.ModelRouteAuthentication authentication = 5;
    */
   authentication?: ModelRouteAuthentication | undefined;
+
+  /**
+   * rate_limit 限制整条模型路由的请求频率（RPS/RPM）与 Token 配额（TPM/TPD），省略时不限流。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 6;
+   */
+  rateLimit?: RateLimitConfig | undefined;
 };
 
 /**
@@ -94,6 +102,13 @@ export declare type CreateModelRouteRequestJson = {
    * @generated from field: admin.v1.ModelRouteAuthentication authentication = 5;
    */
   authentication?: ModelRouteAuthenticationJson;
+
+  /**
+   * rate_limit 限制整条模型路由的请求频率（RPS/RPM）与 Token 配额（TPM/TPD），省略时不限流。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 6;
+   */
+  rateLimit?: RateLimitConfigJson;
 };
 
 /**
@@ -442,6 +457,13 @@ export declare type UpdateModelRouteRequest = Message<'admin.v1.UpdateModelRoute
    * @generated from field: admin.v1.ModelRouteAuthentication authentication = 7;
    */
   authentication?: ModelRouteAuthentication | undefined;
+
+  /**
+   * rate_limit 替换整条模型路由的限流配置，省略时清空。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 8;
+   */
+  rateLimit?: RateLimitConfig | undefined;
 };
 
 /**
@@ -498,6 +520,13 @@ export declare type UpdateModelRouteRequestJson = {
    * @generated from field: admin.v1.ModelRouteAuthentication authentication = 7;
    */
   authentication?: ModelRouteAuthenticationJson;
+
+  /**
+   * rate_limit 替换整条模型路由的限流配置，省略时清空。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 8;
+   */
+  rateLimit?: RateLimitConfigJson;
 };
 
 /**
@@ -681,6 +710,13 @@ export declare type ModelRoute = Message<'admin.v1.ModelRoute'> & {
    * @generated from field: admin.v1.ModelRouteAuthentication authentication = 8;
    */
   authentication?: ModelRouteAuthentication | undefined;
+
+  /**
+   * rate_limit 是已配置的模型路由限流策略。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 9;
+   */
+  rateLimit?: RateLimitConfig | undefined;
 };
 
 /**
@@ -744,6 +780,13 @@ export declare type ModelRouteJson = {
    * @generated from field: admin.v1.ModelRouteAuthentication authentication = 8;
    */
   authentication?: ModelRouteAuthenticationJson;
+
+  /**
+   * rate_limit 是已配置的模型路由限流策略。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 9;
+   */
+  rateLimit?: RateLimitConfigJson;
 };
 
 /**

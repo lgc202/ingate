@@ -451,6 +451,37 @@ test('HTTPRoute PUT preserves ordered limits and omits a disabled configuration'
   assert.equal('rateLimit' in disabled, false);
 });
 
+test('ModelRoute 与 MCPRoute PUT 保留限流配置并在禁用时省略字段', async () => {
+  const rateLimit = {
+    failureMode: 'RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED' as const,
+    rules: [
+      {
+        name: 'rpm',
+        metric: 'RATE_LIMIT_METRIC_REQUESTS' as const,
+        window: 'RATE_LIMIT_WINDOW_MINUTE' as const,
+        limit: '60',
+      },
+    ],
+  };
+  const modelRoute = { ...gateway, rateLimit };
+  const mcpRoute = { ...gateway, path: '/mcp', rateLimit };
+  const fetch = mockFetch(() => Response.json({ route: modelRoute }));
+
+  const modelSpec = resourceSpec('model-routes', modelRoute);
+  await saveResource('team-a', 'model-routes', modelSpec, modelRoute);
+  await saveResource('team-a', 'model-routes', { ...modelSpec, rateLimit: undefined }, modelRoute);
+
+  const mcpSpec = resourceSpec('mcp-routes', mcpRoute);
+  await saveResource('team-a', 'mcp-routes', mcpSpec, mcpRoute);
+  await saveResource('team-a', 'mcp-routes', { ...mcpSpec, rateLimit: undefined }, mcpRoute);
+
+  const payloads = fetch.mock.calls.map(([, options]) => JSON.parse(String(options.body)));
+  assert.deepEqual(payloads[0].rateLimit, rateLimit);
+  assert.equal('rateLimit' in payloads[1], false);
+  assert.deepEqual(payloads[2].rateLimit, rateLimit);
+  assert.equal('rateLimit' in payloads[3], false);
+});
+
 test('errorMessage 仅将版本冲突 409 提示为并发修改，保留重复存在类错误原文', () => {
   assert.match(
     errorMessage(new APIError(409, 'RESOURCE_VERSION_CONFLICT', 'stale')),

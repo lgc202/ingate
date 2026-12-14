@@ -57,7 +57,7 @@ func (q *Queries) DeleteModelRoute(ctx context.Context, arg DeleteModelRoutePara
 }
 
 const getModelRoute = `-- name: GetModelRoute :one
-SELECT id, namespace, name, display_name, parents, rules, authentication, version, created_at, updated_at
+SELECT id, namespace, name, display_name, parents, rules, authentication, rate_limit, version, created_at, updated_at
 FROM modelroutes
 WHERE namespace = $1
   AND name = $2
@@ -79,6 +79,7 @@ func (q *Queries) GetModelRoute(ctx context.Context, arg GetModelRouteParams) (M
 		&i.Parents,
 		&i.Rules,
 		&i.Authentication,
+		&i.RateLimit,
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -118,7 +119,7 @@ func (q *Queries) ListModelRouteKeys(ctx context.Context) ([]ListModelRouteKeysR
 }
 
 const listModelRoutes = `-- name: ListModelRoutes :many
-SELECT id, namespace, name, display_name, parents, rules, authentication, version, created_at, updated_at
+SELECT id, namespace, name, display_name, parents, rules, authentication, rate_limit, version, created_at, updated_at
 FROM modelroutes
 WHERE namespace = $1
   AND ($2::text IS NULL OR display_name LIKE $2 ESCAPE '!')
@@ -161,6 +162,7 @@ func (q *Queries) ListModelRoutes(ctx context.Context, arg ListModelRoutesParams
 			&i.Parents,
 			&i.Rules,
 			&i.Authentication,
+			&i.RateLimit,
 			&i.Version,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -176,7 +178,7 @@ func (q *Queries) ListModelRoutes(ctx context.Context, arg ListModelRoutesParams
 }
 
 const upsertModelRoute = `-- name: UpsertModelRoute :exec
-INSERT INTO modelroutes (namespace, name, display_name, parents, rules, authentication, version, created_at, updated_at)
+INSERT INTO modelroutes (namespace, name, display_name, parents, rules, authentication, rate_limit, version, created_at, updated_at)
 VALUES (
     $1,
     $2,
@@ -186,6 +188,7 @@ VALUES (
     $6,
     $7,
     $8,
+    $9,
     now()
 )
 ON CONFLICT (namespace, name) DO UPDATE SET
@@ -193,6 +196,7 @@ ON CONFLICT (namespace, name) DO UPDATE SET
     parents = EXCLUDED.parents,
     rules = EXCLUDED.rules,
     authentication = EXCLUDED.authentication,
+    rate_limit = EXCLUDED.rate_limit,
     version = EXCLUDED.version,
     created_at = EXCLUDED.created_at,
     updated_at = now()
@@ -205,6 +209,7 @@ type UpsertModelRouteParams struct {
 	Parents        []jsonb.RouteParent
 	Rules          []jsonb.ModelRouteRule
 	Authentication *jsonb.ModelRouteAuthentication
+	RateLimit      *jsonb.RateLimit
 	Version        string
 	CreatedAt      time.Time
 }
@@ -217,6 +222,7 @@ func (q *Queries) UpsertModelRoute(ctx context.Context, arg UpsertModelRoutePara
 		arg.Parents,
 		arg.Rules,
 		arg.Authentication,
+		arg.RateLimit,
 		arg.Version,
 		arg.CreatedAt,
 	)

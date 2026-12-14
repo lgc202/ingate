@@ -8,6 +8,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
+	"k8s.io/apimachinery/pkg/types"
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
@@ -150,6 +151,105 @@ func TestAIResourceTranslationRecoversRemovedBackend(t *testing.T) {
 
 		if !proto.Equal(recovered["mcp/team-a/tools"], before["mcp/team-a/tools"]) {
 			t.Error("compile(recreated model backend) replaced the unrelated MCP resource")
+		}
+	})
+}
+
+func TestAIResourceTranslationCompilesRateLimitsAndConsumerUID(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fixtures := twoEntryFixtures()
+		fixtures.modelRoutes.Items[0].Spec.RateLimit = &gatewayv1alpha1.RateLimitConfig{
+			FailureMode: gatewayv1alpha1.RateLimitFailureModeFailClosed,
+			Rules: []gatewayv1alpha1.RateLimitRule{
+				{Name: "rpm", Metric: gatewayv1alpha1.RateLimitMetricRequests, Window: gatewayv1alpha1.RateLimitWindowMinute, Limit: 60},
+			},
+		}
+		fixtures.mcpRoutes.Items[0].Spec.RateLimit = &gatewayv1alpha1.RateLimitConfig{
+			Rules: []gatewayv1alpha1.RateLimitRule{
+				{Name: "rps", Metric: gatewayv1alpha1.RateLimitMetricRequests, Window: gatewayv1alpha1.RateLimitWindowSecond, Limit: 5},
+			},
+		}
+
+		source, _ := newCompilationTestSource(t, fixtures)
+		startCompilationTestSource(t, source)
+		synctest.Wait()
+
+		resources := compiledAIResources(t, source.readPublication())
+		modelRule := resources["model/team-a/coding/rule/0"].GetModelRule()
+		wantModelLimit := &aidataplanev1.RateLimitConfig{
+			FailureMode: aidataplanev1.RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED,
+			Rules: []*aidataplanev1.RateLimitRule{{
+				Name:   "rpm",
+				Metric: aidataplanev1.RateLimitMetric_RATE_LIMIT_METRIC_REQUESTS,
+				Window: aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_MINUTE,
+				Limit:  60,
+			}},
+		}
+		if diff := cmp.Diff(wantModelLimit, modelRule.GetRateLimit(), protocmp.Transform()); diff != "" {
+			t.Errorf("ModelRule rate limit mismatch (-want +got):\n%s", diff)
+		}
+
+		mcpRoute := resources["mcp/team-a/tools"].GetMcpRoute()
+		wantMCPLimit := &aidataplanev1.RateLimitConfig{
+			FailureMode: aidataplanev1.RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_FAIL_OPEN,
+			Rules: []*aidataplanev1.RateLimitRule{{
+				Name:   "rps",
+				Metric: aidataplanev1.RateLimitMetric_RATE_LIMIT_METRIC_REQUESTS,
+				Window: aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_SECOND,
+				Limit:  5,
+			}},
+		}
+		if diff := cmp.Diff(wantMCPLimit, mcpRoute.GetRateLimit(), protocmp.Transform()); diff != "" {
+			t.Errorf("MCPRoute rate limit mismatch (-want +got):\n%s", diff)
+		}
+
+		consumerKeySrc := aiResourceSource{
+			consumerKey: &compiledConsumerKey{
+				key:          types.NamespacedName{Namespace: "team-a", Name: "key-1"},
+				valid:        true,
+				keyHash:      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+				consumerName: "app-a",
+				consumerUID:  "uid-app-a",
+			},
+		}
+		compiledKey, err := consumerKeySrc.Compile("consumer-key/team-a/key-1")
+		if err != nil {
+			t.Fatalf("Compile(consumerKey) error = %v", err)
+		}
+
+		if got := compiledKey.GetConsumerKey().GetConsumerUid(); got != "uid-app-a" {
+			t.Errorf("ConsumerKey.ConsumerUid = %q, want uid-app-a", got)
+		}
+
+		consumerLimitSrc := aiResourceSource{
+			consumerRateLimit: &compiledConsumerRateLimit{
+				namespace:    "team-a",
+				consumerName: "app-a",
+				consumerUID:  "uid-app-a",
+				rateLimit:    fixtures.modelRoutes.Items[0].Spec.RateLimit,
+			},
+		}
+		compiledLimit, err := consumerLimitSrc.Compile("consumer-rate-limit/team-a/app-a")
+		if err != nil {
+			t.Fatalf("Compile(consumerRateLimit) error = %v", err)
+		}
+
+		gotLimit := compiledLimit.GetConsumerRateLimit()
+		if gotLimit.GetConsumerUid() != "uid-app-a" ||
+			cmp.Diff(wantModelLimit, gotLimit.GetRateLimit(), protocmp.Transform()) != "" {
+			t.Errorf("ConsumerRateLimit = %+v, want uid-app-a and %+v", gotLimit, wantModelLimit)
+		}
+
+		changedLimitSrc := aiResourceSource{
+			consumerRateLimit: &compiledConsumerRateLimit{
+				namespace:    "team-a",
+				consumerName: "app-a",
+				consumerUID:  "uid-app-a-recreated",
+				rateLimit:    fixtures.modelRoutes.Items[0].Spec.RateLimit,
+			},
+		}
+		if consumerLimitSrc.Equal(changedLimitSrc) {
+			t.Error("Equal(recreated consumer UID) = true, want false")
 		}
 	})
 }

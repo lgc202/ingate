@@ -1,12 +1,12 @@
 syntax = "proto3";
 
-package policy.conf;
+package policyserver.conf;
 
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 import "pkg/conf/conf.proto";
 
-option go_package = "github.com/lgc202/ingate/internal/policy/conf;conf";
+option go_package = "github.com/lgc202/ingate/internal/policyserver/conf;conf";
 
 // Bootstrap 配置 HTTP RLS 监听、Redis 和运行日志。
 message Bootstrap {
@@ -23,4 +23,6 @@ message Server {
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}
   ];
+  // max_concurrent_check 为内部 CheckLimits RPC 的独立并发上限；为 0 时沿用 max_concurrent_rls。
+  uint32 max_concurrent_check = 4;
 }

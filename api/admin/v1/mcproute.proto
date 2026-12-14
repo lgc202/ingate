@@ -4,6 +4,7 @@ package admin.v1;
 
 import "admin/v1/gateway.proto";
 import "admin/v1/modelroute.proto";
+import "admin/v1/ratelimit.proto";
 import "buf/validate/validate.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
@@ -62,6 +63,12 @@ message CreateMCPRouteRequest {
   }];
   // authentication 省略时允许公开访问。
   MCPRouteAuthentication authentication = 6;
+  // rate_limit 限制整条 MCP 路由的每秒或每分钟请求数，省略时不限流。
+  RateLimitConfig rate_limit = 7 [(buf.validate.field).cel = {
+    id: "mcp_route.rate_limit.requests_only"
+    message: "MCPRoute supports request limits per second or minute only"
+    expression: "this.rules.all(rule, rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE])"
+  }];
 }
 
 // CreateMCPRouteReply 表示创建后的路由。
@@ -138,6 +145,12 @@ message UpdateMCPRouteRequest {
   }];
   // authentication 完整替换路由的访问权限，省略时允许公开访问。
   MCPRouteAuthentication authentication = 8;
+  // rate_limit 替换整条 MCP 路由的限流配置，省略时清空。
+  RateLimitConfig rate_limit = 9 [(buf.validate.field).cel = {
+    id: "mcp_route.rate_limit.requests_only"
+    message: "MCPRoute supports request limits per second or minute only"
+    expression: "this.rules.all(rule, rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE])"
+  }];
 }
 
 // UpdateMCPRouteReply 表示更新后的路由。
@@ -181,6 +194,12 @@ message MCPRoute {
   string namespace = 8;
   // authentication 保存该路由的下游访问权限。
   MCPRouteAuthentication authentication = 9;
+  // rate_limit 是已配置的 MCP 路由限流策略。
+  RateLimitConfig rate_limit = 10 [(buf.validate.field).cel = {
+    id: "mcp_route.rate_limit.requests_only"
+    message: "MCPRoute supports request limits per second or minute only"
+    expression: "this.rules.all(rule, rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE])"
+  }];
 }
 
 // MCPRouteAuthentication 声明调用方鉴权模式及整条路由的授权名单。

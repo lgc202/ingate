@@ -142,6 +142,7 @@ func modelRouteFromDB(route dbgen.ModelRoute) types.Resource[gatewayv1alpha1.Mod
 		CreateTime: route.CreatedAt,
 	}
 	result.Spec.DisplayName = route.DisplayName
+	result.Spec.RateLimit = rateLimitFromDB(route.RateLimit)
 	if authentication := route.Authentication; authentication != nil {
 		result.Spec.Authentication = &gatewayv1alpha1.ModelRouteAuthentication{
 			Mode: gatewayv1alpha1.ClientAuthMode(authentication.Mode),

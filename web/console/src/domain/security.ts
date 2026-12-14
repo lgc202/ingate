@@ -5,6 +5,7 @@ import type { CredentialJson, TLSCertificateJson } from '../api/generated/admin/
 import {
   type MCPRoute,
   type ModelRoute,
+  type RateLimitConfig,
   type Resource,
   type UpstreamCredentialSummary,
 } from './resources';
@@ -17,7 +18,10 @@ export type CredentialType = Exclude<
 export type Credential = Resource & CredentialJson;
 export type TLSCertificate = Required<Pick<TLSCertificateJson, 'certificate' | 'privateKey'>>;
 
-export type Consumer = Resource & ConsumerJson;
+export type Consumer = Resource &
+  Omit<ConsumerJson, keyof Resource | 'rateLimit'> & {
+    rateLimit?: RateLimitConfig | null;
+  };
 
 // 下游调用密钥引用所属调用方，明文仅在生成响应返回一次。
 export type ConsumerKey = Resource &

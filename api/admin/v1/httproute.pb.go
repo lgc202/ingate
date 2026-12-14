@@ -89,7 +89,7 @@ type CreateHTTPRouteRequest struct {
 	// namespace 是本次操作的目标命名空间，必须显式指定。
 	Namespace string `protobuf:"bytes,4,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// rate_limit 限制整条路由的每秒或每分钟请求数，省略时不限流。
-	RateLimit     *RouteRateLimitConfig `protobuf:"bytes,5,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
+	RateLimit     *RateLimitConfig `protobuf:"bytes,5,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -152,7 +152,7 @@ func (x *CreateHTTPRouteRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *CreateHTTPRouteRequest) GetRateLimit() *RouteRateLimitConfig {
+func (x *CreateHTTPRouteRequest) GetRateLimit() *RateLimitConfig {
 	if x != nil {
 		return x.RateLimit
 	}
@@ -468,7 +468,7 @@ type UpdateHTTPRouteRequest struct {
 	// namespace 是本次操作的目标命名空间，必须显式指定。
 	Namespace string `protobuf:"bytes,6,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// rate_limit 替换整条路由的限流配置，省略时清空。
-	RateLimit     *RouteRateLimitConfig `protobuf:"bytes,7,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
+	RateLimit     *RateLimitConfig `protobuf:"bytes,7,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -545,7 +545,7 @@ func (x *UpdateHTTPRouteRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *UpdateHTTPRouteRequest) GetRateLimit() *RouteRateLimitConfig {
+func (x *UpdateHTTPRouteRequest) GetRateLimit() *RateLimitConfig {
 	if x != nil {
 		return x.RateLimit
 	}
@@ -708,7 +708,7 @@ type HTTPRoute struct {
 	// namespace 是资源所属的命名空间。
 	Namespace string `protobuf:"bytes,7,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// rate_limit 是已配置的路由限流策略。
-	RateLimit     *RouteRateLimitConfig `protobuf:"bytes,8,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
+	RateLimit     *RateLimitConfig `protobuf:"bytes,8,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -792,7 +792,7 @@ func (x *HTTPRoute) GetNamespace() string {
 	return ""
 }
 
-func (x *HTTPRoute) GetRateLimit() *RouteRateLimitConfig {
+func (x *HTTPRoute) GetRateLimit() *RateLimitConfig {
 	if x != nil {
 		return x.RateLimit
 	}
@@ -968,7 +968,7 @@ var File_admin_v1_httproute_proto protoreflect.FileDescriptor
 
 const file_admin_v1_httproute_proto_rawDesc = "" +
 	"\n" +
-	"\x18admin/v1/httproute.proto\x12\badmin.v1\x1a\x16admin/v1/backend.proto\x1a\x16admin/v1/gateway.proto\x1a\x18admin/v1/ratelimit.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x93\x05\n" +
+	"\x18admin/v1/httproute.proto\x12\badmin.v1\x1a\x16admin/v1/backend.proto\x1a\x16admin/v1/gateway.proto\x1a\x18admin/v1/ratelimit.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8e\x05\n" +
 	"\x16CreateHTTPRouteRequest\x12+\n" +
 	"\fdisplay_name\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\vdisplayName\x12F\n" +
 	"\vparent_refs\x18\x02 \x03(\v2\x19.admin.v1.ParentReferenceB\n" +
@@ -976,9 +976,9 @@ const file_admin_v1_httproute_proto_rawDesc = "" +
 	"parentRefs\x129\n" +
 	"\x05rules\x18\x03 \x03(\v2\x17.admin.v1.HTTPRouteRuleB\n" +
 	"\xbaH\a\x92\x01\x04\b\x01\x10@R\x05rules\x12H\n" +
-	"\tnamespace\x18\x04 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12\xfe\x02\n" +
+	"\tnamespace\x18\x04 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12\xf9\x02\n" +
 	"\n" +
-	"rate_limit\x18\x05 \x01(\v2\x1e.admin.v1.RouteRateLimitConfigB\xbe\x02\xbaH\xba\x02\xba\x01\xb6\x02\n" +
+	"rate_limit\x18\x05 \x01(\v2\x19.admin.v1.RateLimitConfigB\xbe\x02\xbaH\xba\x02\xba\x01\xb6\x02\n" +
 	"#http_route.rate_limit.requests_only\x12;HTTPRoute supports request limits per second or minute only\x1a\xd1\x01this.rules.all(rule, rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE])R\trateLimit\"A\n" +
 	"\x14CreateHTTPRouteReply\x12)\n" +
 	"\x05route\x18\x01 \x01(\v2\x13.admin.v1.HTTPRouteR\x05route\"|\n" +
@@ -999,7 +999,7 @@ const file_admin_v1_httproute_proto_rawDesc = "" +
 	"\x13ListHTTPRoutesReply\x12+\n" +
 	"\x06routes\x18\x01 \x03(\v2\x13.admin.v1.HTTPRouteR\x06routes\x12\x1f\n" +
 	"\vtotal_count\x18\x02 \x01(\x03R\n" +
-	"totalCount\"\xd3\x05\n" +
+	"totalCount\"\xce\x05\n" +
 	"\x16UpdateHTTPRouteRequest\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12!\n" +
 	"\aversion\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aversion\x12F\n" +
@@ -1009,16 +1009,16 @@ const file_admin_v1_httproute_proto_rawDesc = "" +
 	"\x05rules\x18\x04 \x03(\v2\x17.admin.v1.HTTPRouteRuleB\n" +
 	"\xbaH\a\x92\x01\x04\b\x01\x10@R\x05rules\x12+\n" +
 	"\fdisplay_name\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\vdisplayName\x12H\n" +
-	"\tnamespace\x18\x06 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12\xfe\x02\n" +
+	"\tnamespace\x18\x06 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12\xf9\x02\n" +
 	"\n" +
-	"rate_limit\x18\a \x01(\v2\x1e.admin.v1.RouteRateLimitConfigB\xbe\x02\xbaH\xba\x02\xba\x01\xb6\x02\n" +
+	"rate_limit\x18\a \x01(\v2\x19.admin.v1.RateLimitConfigB\xbe\x02\xbaH\xba\x02\xba\x01\xb6\x02\n" +
 	"#http_route.rate_limit.requests_only\x12;HTTPRoute supports request limits per second or minute only\x1a\xd1\x01this.rules.all(rule, rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE])R\trateLimit\"A\n" +
 	"\x14UpdateHTTPRouteReply\x12)\n" +
 	"\x05route\x18\x01 \x01(\v2\x13.admin.v1.HTTPRouteR\x05route\"\x7f\n" +
 	"\x16DeleteHTTPRouteRequest\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12H\n" +
 	"\tnamespace\x18\x02 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\"\x16\n" +
-	"\x14DeleteHTTPRouteReply\"\xbb\x05\n" +
+	"\x14DeleteHTTPRouteReply\"\xb6\x05\n" +
 	"\tHTTPRoute\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12F\n" +
 	"\vparent_refs\x18\x02 \x03(\v2\x19.admin.v1.ParentReferenceB\n" +
@@ -1030,9 +1030,9 @@ const file_admin_v1_httproute_proto_rawDesc = "" +
 	"createTime\x12\x18\n" +
 	"\aversion\x18\x05 \x01(\tR\aversion\x12!\n" +
 	"\fdisplay_name\x18\x06 \x01(\tR\vdisplayName\x12\x1c\n" +
-	"\tnamespace\x18\a \x01(\tR\tnamespace\x12\xfe\x02\n" +
+	"\tnamespace\x18\a \x01(\tR\tnamespace\x12\xf9\x02\n" +
 	"\n" +
-	"rate_limit\x18\b \x01(\v2\x1e.admin.v1.RouteRateLimitConfigB\xbe\x02\xbaH\xba\x02\xba\x01\xb6\x02\n" +
+	"rate_limit\x18\b \x01(\v2\x19.admin.v1.RateLimitConfigB\xbe\x02\xbaH\xba\x02\xba\x01\xb6\x02\n" +
 	"#http_route.rate_limit.requests_only\x12;HTTPRoute supports request limits per second or minute only\x1a\xd1\x01this.rules.all(rule, rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE])R\trateLimit\"h\n" +
 	"\tPathMatch\x125\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x17.admin.v1.PathMatchTypeB\b\xbaH\x05\x82\x01\x02\x10\x01R\x04type\x12$\n" +
@@ -1086,25 +1086,25 @@ var file_admin_v1_httproute_proto_goTypes = []any{
 	(*HTTPRouteRule)(nil),          // 13: admin.v1.HTTPRouteRule
 	(*HTTPRouteMatch)(nil),         // 14: admin.v1.HTTPRouteMatch
 	(*ParentReference)(nil),        // 15: admin.v1.ParentReference
-	(*RouteRateLimitConfig)(nil),   // 16: admin.v1.RouteRateLimitConfig
+	(*RateLimitConfig)(nil),        // 16: admin.v1.RateLimitConfig
 	(*timestamppb.Timestamp)(nil),  // 17: google.protobuf.Timestamp
 	(*BackendReference)(nil),       // 18: admin.v1.BackendReference
 }
 var file_admin_v1_httproute_proto_depIdxs = []int32{
 	15, // 0: admin.v1.CreateHTTPRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
 	13, // 1: admin.v1.CreateHTTPRouteRequest.rules:type_name -> admin.v1.HTTPRouteRule
-	16, // 2: admin.v1.CreateHTTPRouteRequest.rate_limit:type_name -> admin.v1.RouteRateLimitConfig
+	16, // 2: admin.v1.CreateHTTPRouteRequest.rate_limit:type_name -> admin.v1.RateLimitConfig
 	11, // 3: admin.v1.CreateHTTPRouteReply.route:type_name -> admin.v1.HTTPRoute
 	11, // 4: admin.v1.GetHTTPRouteReply.route:type_name -> admin.v1.HTTPRoute
 	11, // 5: admin.v1.ListHTTPRoutesReply.routes:type_name -> admin.v1.HTTPRoute
 	15, // 6: admin.v1.UpdateHTTPRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
 	13, // 7: admin.v1.UpdateHTTPRouteRequest.rules:type_name -> admin.v1.HTTPRouteRule
-	16, // 8: admin.v1.UpdateHTTPRouteRequest.rate_limit:type_name -> admin.v1.RouteRateLimitConfig
+	16, // 8: admin.v1.UpdateHTTPRouteRequest.rate_limit:type_name -> admin.v1.RateLimitConfig
 	11, // 9: admin.v1.UpdateHTTPRouteReply.route:type_name -> admin.v1.HTTPRoute
 	15, // 10: admin.v1.HTTPRoute.parent_refs:type_name -> admin.v1.ParentReference
 	13, // 11: admin.v1.HTTPRoute.rules:type_name -> admin.v1.HTTPRouteRule
 	17, // 12: admin.v1.HTTPRoute.create_time:type_name -> google.protobuf.Timestamp
-	16, // 13: admin.v1.HTTPRoute.rate_limit:type_name -> admin.v1.RouteRateLimitConfig
+	16, // 13: admin.v1.HTTPRoute.rate_limit:type_name -> admin.v1.RateLimitConfig
 	0,  // 14: admin.v1.PathMatch.type:type_name -> admin.v1.PathMatchType
 	14, // 15: admin.v1.HTTPRouteRule.matches:type_name -> admin.v1.HTTPRouteMatch
 	18, // 16: admin.v1.HTTPRouteRule.backend_refs:type_name -> admin.v1.BackendReference

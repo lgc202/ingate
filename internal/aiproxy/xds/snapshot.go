@@ -34,13 +34,60 @@ var (
 type Snapshot struct {
 	entries             map[aidataplane.Entry]*entryView
 	consumerKeys        map[string]map[[32]byte]consumerKey
+	consumerRateLimits  map[consumerID]*RateLimit
 	modelAuthorizations map[routeKey]map[string]map[string]bool
 }
 
-// ModelBackend 是一次模型路由命中后的完整上游绑定（协议、模型改写、网络目标与出站凭据）。
+// RateLimitMetric 表示限流规则的计量维度。
+type RateLimitMetric string
+
+const (
+	// RateLimitMetricRequests 表示按请求次数计量。
+	RateLimitMetricRequests RateLimitMetric = "requests"
+	// RateLimitMetricTokens 表示按 Token 用量计量。
+	RateLimitMetricTokens RateLimitMetric = "tokens"
+)
+
+// RateLimitWindow 表示限流规则的时间窗口。
+type RateLimitWindow string
+
+const (
+	// RateLimitWindowSecond 表示每秒限流窗口。
+	RateLimitWindowSecond RateLimitWindow = "second"
+	// RateLimitWindowMinute 表示每分钟限流窗口。
+	RateLimitWindowMinute RateLimitWindow = "minute"
+	// RateLimitWindowDay 表示 UTC 自然日限流窗口。
+	RateLimitWindowDay RateLimitWindow = "day"
+)
+
+// RateLimit 保存路由或调用方的不可变限流与配额配置。
+type RateLimit struct {
+	FailClosed bool
+	Rules      []RateLimitRule
+}
+
+// RateLimitRule 保存单条限流或配额规则的名称、维度、窗口与上限。
+type RateLimitRule struct {
+	Name   string
+	Metric RateLimitMetric
+	Window RateLimitWindow
+	Limit  int64
+}
+
+// RateLimitContext 汇总单次请求命中的路由与调用方限流主体及规则，供限流客户端直接判定与回写。
+type RateLimitContext struct {
+	Namespace     string
+	RouteName     string
+	RouteLimit    *RateLimit
+	ConsumerUID   string
+	ConsumerLimit *RateLimit
+}
+
+// ModelBackend 是一次模型路由命中后的完整上游绑定（协议、模型改写、网络目标、限流上下文与出站凭据）。
 type ModelBackend struct {
 	RouteName         string
 	ConsumerName      string
+	RateLimit         RateLimitContext
 	Name              string
 	Schema            aidataplane.APISchema
 	ModelNameOverride string
@@ -54,10 +101,11 @@ type Model struct {
 	CreatedAt int64
 }
 
-// MCPRoute 保存命中后的 MCP 路由、已验证调用方、工具白名单及有序的上游目标列表。
+// MCPRoute 保存命中后的 MCP 路由、已验证调用方、限流上下文、工具白名单及有序的上游目标列表。
 type MCPRoute struct {
 	RouteName    string
 	ConsumerName string
+	RateLimit    RateLimitContext
 	Targets      []MCPTarget
 	allowedTools map[string]struct{}
 	byPrefix     map[string]int
@@ -107,7 +155,13 @@ type mcpCandidate struct {
 
 type consumerKey struct {
 	consumerName string
+	consumerUID  string
 	expiresAt    time.Time
+}
+
+type consumerID struct {
+	namespace string
+	uid       string
 }
 
 type routeKey struct {
@@ -140,16 +194,20 @@ func (s *Snapshot) ResolveModel(
 
 	backend := candidate.backend
 	if candidate.requireConsumerAuth {
-		consumerName, ok := s.authenticateConsumer(candidate.origin.Namespace, authorization, now)
+		key, ok := s.authenticateConsumer(candidate.origin.Namespace, authorization, now)
 		if !ok {
 			return ModelBackend{}, fmt.Errorf("route %q: %w", backend.RouteName, ErrConsumerUnauthorized)
 		}
 
-		if !s.modelAuthorized(candidate.origin, consumerName, modelName) {
+		if !s.modelAuthorized(candidate.origin, key.consumerName, modelName) {
 			return ModelBackend{}, fmt.Errorf("route %q: %w", backend.RouteName, ErrConsumerForbidden)
 		}
 
-		backend.ConsumerName = consumerName
+		backend.ConsumerName = key.consumerName
+		backend.RateLimit.ConsumerUID = key.consumerUID
+		if key.consumerUID != "" {
+			backend.RateLimit.ConsumerLimit = s.consumerRateLimits[consumerID{namespace: candidate.origin.Namespace, uid: key.consumerUID}]
+		}
 	}
 
 	if candidate.unavailable {
@@ -227,23 +285,78 @@ func (s *Snapshot) ResolveMCP(
 
 	route := candidate.route
 	if candidate.requireConsumerAuth {
-		consumerName, ok := s.authenticateConsumer(candidate.origin.Namespace, authorization, now)
+		key, ok := s.authenticateConsumer(candidate.origin.Namespace, authorization, now)
 		if !ok {
 			return MCPRoute{RouteName: route.RouteName},
 				fmt.Errorf("route %q: %w", route.RouteName, ErrConsumerUnauthorized)
 		}
 
-		tools, granted := candidate.grants[consumerName]
+		tools, granted := candidate.grants[key.consumerName]
 		if !granted {
-			return MCPRoute{RouteName: route.RouteName, ConsumerName: consumerName},
+			return MCPRoute{RouteName: route.RouteName, ConsumerName: key.consumerName},
 				fmt.Errorf("route %q: %w", route.RouteName, ErrConsumerForbidden)
 		}
 
-		route.ConsumerName = consumerName
+		route.ConsumerName = key.consumerName
+		route.RateLimit.ConsumerUID = key.consumerUID
+		if key.consumerUID != "" {
+			route.RateLimit.ConsumerLimit = s.consumerRateLimits[consumerID{namespace: candidate.origin.Namespace, uid: key.consumerUID}]
+		}
+
 		route.allowedTools = tools
 	}
 
 	return route, nil
+}
+
+// HasRules 返回当前配置在指定维度下是否包含生效规则。
+func (r *RateLimit) HasRules(includeTokens bool) bool {
+	if r == nil {
+		return false
+	}
+
+	if includeTokens {
+		return len(r.Rules) > 0
+	}
+
+	for _, rule := range r.Rules {
+		if rule.Metric == RateLimitMetricRequests {
+			return true
+		}
+	}
+
+	return false
+}
+
+// HasTokenRules 返回当前限流配置是否包含 Token 维度规则。
+func (r *RateLimit) HasTokenRules() bool {
+	if r == nil {
+		return false
+	}
+
+	for _, rule := range r.Rules {
+		if rule.Metric == RateLimitMetricTokens {
+			return true
+		}
+	}
+
+	return false
+}
+
+// HasRules 返回路由或调用方在指定维度下是否存在生效限流规则。
+func (c RateLimitContext) HasRules(includeTokens bool) bool {
+	return c.RouteLimit.HasRules(includeTokens) || (c.ConsumerUID != "" && c.ConsumerLimit.HasRules(includeTokens))
+}
+
+// FailClosed 返回在指定维度下生效的限流主体中，是否任意一方要求故障拒绝。
+func (c RateLimitContext) FailClosed(includeTokens bool) bool {
+	return (c.RouteLimit.HasRules(includeTokens) && c.RouteLimit.FailClosed) ||
+		(c.ConsumerUID != "" && c.ConsumerLimit.HasRules(includeTokens) && c.ConsumerLimit.FailClosed)
+}
+
+// HasTokenRules 返回路由或调用方限流配置中是否包含 Token 维度规则。
+func (c RateLimitContext) HasTokenRules() bool {
+	return c.RouteLimit.HasTokenRules() || (c.ConsumerUID != "" && c.ConsumerLimit.HasTokenRules())
 }
 
 // ApplyAuthentication 向出站请求头写入该模型后端的上游认证凭据。
@@ -286,15 +399,13 @@ func (a authCredential) apply(header http.Header) {
 	}
 }
 
-func (s *Snapshot) authenticateConsumer(namespace string, authorization []string, now time.Time) (string, bool) {
+func (s *Snapshot) authenticateConsumer(namespace string, authorization []string, now time.Time) (consumerKey, bool) {
 	token, ok := parseBearerToken(authorization)
 	if !ok {
-		return "", false
+		return consumerKey{}, false
 	}
 
-	key, found := s.lookupConsumerKey(namespace, sha256.Sum256([]byte(token)), now)
-
-	return key.consumerName, found
+	return s.lookupConsumerKey(namespace, sha256.Sum256([]byte(token)), now)
 }
 
 func (s *Snapshot) lookupConsumerKey(namespace string, digest [32]byte, now time.Time) (consumerKey, bool) {
@@ -319,6 +430,7 @@ func (s *Snapshot) modelAuthorized(origin *aidataplanev1.Origin, consumerName, m
 func buildSnapshot(resources map[string]*aidataplanev1.Resource) (*Snapshot, error) {
 	entries := make(map[aidataplane.Entry]*entryView)
 	consumerKeys := make(map[string]map[[32]byte]consumerKey)
+	consumerRateLimits := make(map[consumerID]*RateLimit)
 	modelAuths := make(map[routeKey]map[string]map[string]bool)
 
 	for name, resource := range resources {
@@ -336,6 +448,10 @@ func buildSnapshot(resources map[string]*aidataplanev1.Resource) (*Snapshot, err
 			}
 		case *aidataplanev1.Resource_ConsumerKey:
 			if err := addConsumerKey(consumerKeys, name, payload.ConsumerKey); err != nil {
+				return nil, err
+			}
+		case *aidataplanev1.Resource_ConsumerRateLimit:
+			if err := addConsumerRateLimit(consumerRateLimits, name, payload.ConsumerRateLimit); err != nil {
 				return nil, err
 			}
 		case *aidataplanev1.Resource_ModelRouteAuthorization:
@@ -368,6 +484,7 @@ func buildSnapshot(resources map[string]*aidataplanev1.Resource) (*Snapshot, err
 	return &Snapshot{
 		entries:             entries,
 		consumerKeys:        consumerKeys,
+		consumerRateLimits:  consumerRateLimits,
 		modelAuthorizations: modelAuths,
 	}, nil
 }
@@ -396,7 +513,10 @@ func addConsumerKey(
 		return fmt.Errorf("duplicate_key_hash: resource %q", resourceName)
 	}
 
-	item := consumerKey{consumerName: ck.ConsumerName}
+	item := consumerKey{
+		consumerName: ck.ConsumerName,
+		consumerUID:  ck.ConsumerUid,
+	}
 	if ck.ExpiresAt != nil {
 		item.expiresAt = ck.ExpiresAt.AsTime()
 	}
@@ -404,6 +524,83 @@ func addConsumerKey(
 	nsKeys[digest] = item
 
 	return nil
+}
+
+func addConsumerRateLimit(
+	dst map[consumerID]*RateLimit,
+	resourceName string,
+	rl *aidataplanev1.ConsumerRateLimit,
+) error {
+	if rl.GetNamespace() == "" || rl.GetConsumerUid() == "" {
+		return fmt.Errorf("invalid_consumer_rate_limit: resource %q", resourceName)
+	}
+
+	id := consumerID{namespace: rl.GetNamespace(), uid: rl.GetConsumerUid()}
+	if _, exists := dst[id]; exists {
+		return fmt.Errorf("duplicate_consumer_rate_limit: resource %q", resourceName)
+	}
+
+	if compiled := compileRateLimit(rl.GetRateLimit()); compiled != nil {
+		dst[id] = compiled
+	}
+
+	return nil
+}
+
+func compileRateLimit(cfg *aidataplanev1.RateLimitConfig) *RateLimit {
+	if cfg == nil || len(cfg.GetRules()) == 0 {
+		return nil
+	}
+
+	rules := make([]RateLimitRule, 0, len(cfg.GetRules()))
+	for _, item := range cfg.GetRules() {
+		if item.GetName() == "" || item.GetLimit() <= 0 {
+			continue
+		}
+
+		var metric RateLimitMetric
+		var window RateLimitWindow
+		switch item.GetMetric() {
+		case aidataplanev1.RateLimitMetric_RATE_LIMIT_METRIC_REQUESTS:
+			metric = RateLimitMetricRequests
+			switch item.GetWindow() {
+			case aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_SECOND:
+				window = RateLimitWindowSecond
+			case aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_MINUTE:
+				window = RateLimitWindowMinute
+			default:
+				continue
+			}
+		case aidataplanev1.RateLimitMetric_RATE_LIMIT_METRIC_TOKENS:
+			metric = RateLimitMetricTokens
+			switch item.GetWindow() {
+			case aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_MINUTE:
+				window = RateLimitWindowMinute
+			case aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_DAY:
+				window = RateLimitWindowDay
+			default:
+				continue
+			}
+		default:
+			continue
+		}
+
+		rules = append(rules, RateLimitRule{
+			Name:   item.GetName(),
+			Metric: metric,
+			Window: window,
+			Limit:  item.GetLimit(),
+		})
+	}
+
+	if len(rules) == 0 {
+		return nil
+	}
+
+	return &RateLimit{
+		FailClosed: cfg.GetFailureMode() == aidataplanev1.RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED,
+		Rules:      rules,
+	}
 }
 
 func addModelAuthorization(
@@ -520,6 +717,7 @@ func appendModelCandidates(
 	rule *aidataplanev1.ModelRule,
 	resources map[string]*aidataplanev1.Resource,
 ) []modelCandidate {
+	routeLimit := compileRateLimit(rule.GetRateLimit())
 	for index, match := range rule.Matches {
 		candidate := modelCandidate{
 			model:               match.GetExact(),
@@ -531,6 +729,11 @@ func appendModelCandidates(
 			matchIndex:          index,
 			backend: ModelBackend{
 				RouteName: fmt.Sprintf("%s/%s/rule/%d/match/%d", rule.GetOrigin().GetNamespace(), rule.GetOrigin().GetName(), rule.RuleIndex, index),
+				RateLimit: RateLimitContext{
+					Namespace:  rule.GetOrigin().GetNamespace(),
+					RouteName:  rule.GetOrigin().GetName(),
+					RouteLimit: routeLimit,
+				},
 			},
 		}
 		if target := rule.GetTarget(); target != nil {
@@ -564,8 +767,13 @@ func buildMCPCandidate(route *aidataplanev1.MCPRoute, resources map[string]*aida
 		grants:              make(map[string]map[string]struct{}, len(route.Grants)),
 		route: MCPRoute{
 			RouteName: route.GetOrigin().GetNamespace() + "/" + route.GetOrigin().GetName(),
-			Targets:   make([]MCPTarget, len(route.Targets)),
-			byPrefix:  make(map[string]int, len(route.Targets)),
+			RateLimit: RateLimitContext{
+				Namespace:  route.GetOrigin().GetNamespace(),
+				RouteName:  route.GetOrigin().GetName(),
+				RouteLimit: compileRateLimit(route.GetRateLimit()),
+			},
+			Targets:  make([]MCPTarget, len(route.Targets)),
+			byPrefix: make(map[string]int, len(route.Targets)),
 		},
 	}
 	for _, grant := range route.Grants {

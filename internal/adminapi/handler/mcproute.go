@@ -28,6 +28,7 @@ func (h *mcpRouteHandler) CreateMCPRoute(
 		Path:           req.Path,
 		BackendRefs:    mcpRouteBackendRefsFromProto(req.GetBackendRefs()),
 		Authentication: mcpRouteAuthenticationFromProto(req.GetAuthentication()),
+		RateLimit:      rateLimitFromProto(req.GetRateLimit()),
 	})
 	if err != nil {
 		return nil, errno.MCPRoute.From(err)
@@ -82,6 +83,7 @@ func (h *mcpRouteHandler) UpdateMCPRoute(
 		Path:           req.Path,
 		BackendRefs:    mcpRouteBackendRefsFromProto(req.GetBackendRefs()),
 		Authentication: mcpRouteAuthenticationFromProto(req.GetAuthentication()),
+		RateLimit:      rateLimitFromProto(req.GetRateLimit()),
 	})
 	if err != nil {
 		return nil, errno.MCPRoute.From(err)
@@ -155,6 +157,7 @@ func mcpRouteToProto(route types.Resource[gatewayv1alpha1.MCPRouteSpec]) *adminv
 		CreateTime:     timestamppb.New(route.CreateTime),
 		Version:        route.Version,
 		Authentication: mcpRouteAuthenticationToProto(route.Spec.Authentication),
+		RateLimit:      rateLimitToProto(route.Spec.RateLimit),
 	}
 
 	for _, ref := range route.Spec.ParentRefs {

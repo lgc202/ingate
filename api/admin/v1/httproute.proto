@@ -60,7 +60,7 @@ message CreateHTTPRouteRequest {
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
   }];
   // rate_limit 限制整条路由的每秒或每分钟请求数，省略时不限流。
-  RouteRateLimitConfig rate_limit = 5 [(buf.validate.field).cel = {
+  RateLimitConfig rate_limit = 5 [(buf.validate.field).cel = {
     id: "http_route.rate_limit.requests_only"
     message: "HTTPRoute supports request limits per second or minute only"
     expression: "this.rules.all(rule, rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE])"
@@ -138,7 +138,7 @@ message UpdateHTTPRouteRequest {
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
   }];
   // rate_limit 替换整条路由的限流配置，省略时清空。
-  RouteRateLimitConfig rate_limit = 7 [(buf.validate.field).cel = {
+  RateLimitConfig rate_limit = 7 [(buf.validate.field).cel = {
     id: "http_route.rate_limit.requests_only"
     message: "HTTPRoute supports request limits per second or minute only"
     expression: "this.rules.all(rule, rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE])"
@@ -183,7 +183,7 @@ message HTTPRoute {
   // namespace 是资源所属的命名空间。
   string namespace = 7;
   // rate_limit 是已配置的路由限流策略。
-  RouteRateLimitConfig rate_limit = 8 [(buf.validate.field).cel = {
+  RateLimitConfig rate_limit = 8 [(buf.validate.field).cel = {
     id: "http_route.rate_limit.requests_only"
     message: "HTTPRoute supports request limits per second or minute only"
     expression: "this.rules.all(rule, rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE])"

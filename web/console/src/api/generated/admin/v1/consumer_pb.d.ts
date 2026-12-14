@@ -4,6 +4,7 @@
 
 import type { GenFile, GenMessage, GenService } from '@bufbuild/protobuf/codegenv2';
 import type { Message } from '@bufbuild/protobuf';
+import type { RateLimitConfig, RateLimitConfigJson } from './ratelimit_pb';
 import type { Timestamp, TimestampJson } from '@bufbuild/protobuf/wkt';
 
 /**
@@ -24,6 +25,13 @@ export declare type CreateConsumerRequest = Message<'admin.v1.CreateConsumerRequ
    * @generated from field: string display_name = 2;
    */
   displayName: string;
+
+  /**
+   * rate_limit 限制该调用方跨路由共享的请求频率（RPS/RPM）与 Token 配额（TPM/TPD），省略时不限流。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 3;
+   */
+  rateLimit?: RateLimitConfig | undefined;
 };
 
 /**
@@ -39,6 +47,13 @@ export declare type CreateConsumerRequestJson = {
    * @generated from field: string display_name = 2;
    */
   displayName?: string;
+
+  /**
+   * rate_limit 限制该调用方跨路由共享的请求频率（RPS/RPM）与 Token 配额（TPM/TPD），省略时不限流。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 3;
+   */
+  rateLimit?: RateLimitConfigJson;
 };
 
 /**
@@ -258,6 +273,13 @@ export declare type UpdateConsumerRequest = Message<'admin.v1.UpdateConsumerRequ
    * @generated from field: string display_name = 4;
    */
   displayName: string;
+
+  /**
+   * rate_limit 替换该调用方的限流配置，省略时清空。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 5;
+   */
+  rateLimit?: RateLimitConfig | undefined;
 };
 
 /**
@@ -283,6 +305,13 @@ export declare type UpdateConsumerRequestJson = {
    * @generated from field: string display_name = 4;
    */
   displayName?: string;
+
+  /**
+   * rate_limit 替换该调用方的限流配置，省略时清空。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 5;
+   */
+  rateLimit?: RateLimitConfigJson;
 };
 
 /**
@@ -409,6 +438,13 @@ export declare type Consumer = Message<'admin.v1.Consumer'> & {
    * @generated from field: string version = 5;
    */
   version: string;
+
+  /**
+   * rate_limit 是该调用方已配置的跨路由限流策略。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 6;
+   */
+  rateLimit?: RateLimitConfig | undefined;
 };
 
 /**
@@ -439,6 +475,13 @@ export declare type ConsumerJson = {
    * @generated from field: string version = 5;
    */
   version?: string;
+
+  /**
+   * rate_limit 是该调用方已配置的跨路由限流策略。
+   *
+   * @generated from field: admin.v1.RateLimitConfig rate_limit = 6;
+   */
+  rateLimit?: RateLimitConfigJson;
 };
 
 /**

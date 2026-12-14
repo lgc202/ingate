@@ -78,6 +78,10 @@ func validateModelRouteSpec(spec *gateway.ModelRouteSpec, path *field.Path) fiel
 		errs = append(errs, validateModelRouteRule(&rule, rulePath)...)
 	}
 
+	if rateLimit := spec.RateLimit; rateLimit != nil {
+		errs = append(errs, validateRateLimit(rateLimit.FailureMode, rateLimit.Rules, aiRateLimitWindows, path.Child("rateLimit"))...)
+	}
+
 	return errs
 }
 

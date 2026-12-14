@@ -470,7 +470,7 @@ func TestCompileHTTPRouteSharesRateLimitAcrossMatches(t *testing.T) {
 	route := routeResource("orders", 1, "edge", "http", "backend", gatewayv1alpha1.PathMatchPrefix)
 	route.Namespace, route.Generation = "team-a", 7
 	route.Spec.Rules[0].Matches = append(route.Spec.Rules[0].Matches, gatewayv1alpha1.HTTPRouteMatch{})
-	route.Spec.RateLimit = &gatewayv1alpha1.RouteRateLimitConfig{
+	route.Spec.RateLimit = &gatewayv1alpha1.RateLimitConfig{
 		FailureMode: gatewayv1alpha1.RateLimitFailureModeFailClosed,
 		Rules: []gatewayv1alpha1.RateLimitRule{
 			{Name: "steady", Metric: gatewayv1alpha1.RateLimitMetricRequests, Window: gatewayv1alpha1.RateLimitWindowMinute, Limit: 100},
@@ -495,7 +495,7 @@ func TestCompileHTTPRouteSharesRateLimitAcrossMatches(t *testing.T) {
 
 	want := &dataplane.RouteRateLimit{
 		Namespace: "team-a", Name: "orders",
-		RouteRateLimitConfig: gatewayapi.RouteRateLimitConfig{
+		RateLimitConfig: gatewayapi.RateLimitConfig{
 			FailureMode: gatewayapi.RateLimitFailureModeFailClosed,
 			Rules: []gatewayapi.RateLimitRule{
 				{Name: "steady", Metric: gatewayapi.RateLimitMetricRequests, Window: gatewayapi.RateLimitWindowMinute, Limit: 100},

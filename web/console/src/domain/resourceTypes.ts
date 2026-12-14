@@ -98,18 +98,22 @@ export interface HTTPRule {
 export type RateLimitFailureMode =
   | 'RATE_LIMIT_FAILURE_MODE_FAIL_OPEN'
   | 'RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED';
-export type RateLimitWindow = 'RATE_LIMIT_WINDOW_SECOND' | 'RATE_LIMIT_WINDOW_MINUTE';
+export type RateLimitMetric = 'RATE_LIMIT_METRIC_REQUESTS' | 'RATE_LIMIT_METRIC_TOKENS';
+export type RateLimitWindow =
+  | 'RATE_LIMIT_WINDOW_SECOND'
+  | 'RATE_LIMIT_WINDOW_MINUTE'
+  | 'RATE_LIMIT_WINDOW_DAY';
 
-export interface HTTPRateLimitRule {
+export interface RateLimitRule {
   name: string;
-  metric: 'RATE_LIMIT_METRIC_REQUESTS';
+  metric: RateLimitMetric;
   window: RateLimitWindow;
   limit: string;
 }
 
-export interface HTTPRouteRateLimit {
+export interface RateLimitConfig {
   failureMode?: RateLimitFailureMode;
-  rules: HTTPRateLimitRule[];
+  rules: RateLimitRule[];
 }
 
 export const rateLimitFailureModes: Record<RateLimitFailureMode, string> = {
@@ -120,13 +124,29 @@ export const rateLimitFailureModes: Record<RateLimitFailureMode, string> = {
 export const rateLimitWindows: Record<RateLimitWindow, string> = {
   RATE_LIMIT_WINDOW_SECOND: '秒',
   RATE_LIMIT_WINDOW_MINUTE: '分钟',
+  RATE_LIMIT_WINDOW_DAY: '天',
 };
+
+export function describeRateLimitRule(rule: RateLimitRule): { label: string; unit: string } {
+  const windowLabel = rateLimitWindows[rule.window];
+  if (rule.metric === 'RATE_LIMIT_METRIC_TOKENS') {
+    return {
+      label: rule.window === 'RATE_LIMIT_WINDOW_DAY' ? '每日 Token 上限' : '每分钟 Token 上限',
+      unit: `Token / ${windowLabel}`,
+    };
+  }
+
+  return {
+    label: rule.window === 'RATE_LIMIT_WINDOW_SECOND' ? '每秒请求数（RPS）' : '每分钟请求数（RPM）',
+    unit: `次 / ${windowLabel}`,
+  };
+}
 
 export type HTTPRoute = Resource &
   Omit<HTTPRouteJson, keyof Resource | 'parentRefs' | 'rules' | 'rateLimit'> & {
     parentRefs?: ParentRef[];
     rules?: HTTPRule[];
-    rateLimit?: HTTPRouteRateLimit | null;
+    rateLimit?: RateLimitConfig | null;
   };
 
 interface ModelMatch {
@@ -160,10 +180,11 @@ export interface ModelRouteAuthentication {
 }
 
 export type ModelRoute = Resource &
-  Omit<ModelRouteJson, keyof Resource | 'parentRefs' | 'rules' | 'authentication'> & {
+  Omit<ModelRouteJson, keyof Resource | 'parentRefs' | 'rules' | 'authentication' | 'rateLimit'> & {
     parentRefs?: ParentRef[];
     rules?: ModelRule[];
     authentication?: ModelRouteAuthentication | null;
+    rateLimit?: RateLimitConfig | null;
   };
 
 export interface MCPBackendReference {
@@ -183,10 +204,14 @@ export interface MCPRouteAuthentication {
 }
 
 export type MCPRoute = Resource &
-  Omit<MCPRouteJson, keyof Resource | 'parentRefs' | 'backendRefs' | 'authentication'> & {
+  Omit<
+    MCPRouteJson,
+    keyof Resource | 'parentRefs' | 'backendRefs' | 'authentication' | 'rateLimit'
+  > & {
     parentRefs?: ParentRef[];
     backendRefs?: MCPBackendReference[];
     authentication?: MCPRouteAuthentication | null;
+    rateLimit?: RateLimitConfig | null;
   };
 
 export interface Resources {

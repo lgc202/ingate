@@ -11,11 +11,11 @@ import type { Message } from '@bufbuild/protobuf';
 export declare const file_admin_v1_ratelimit: GenFile;
 
 /**
- * RouteRateLimitConfig 定义单条路由的限流策略。
+ * RateLimitConfig 定义路由或调用方的限流策略。
  *
- * @generated from message admin.v1.RouteRateLimitConfig
+ * @generated from message admin.v1.RateLimitConfig
  */
-export declare type RouteRateLimitConfig = Message<'admin.v1.RouteRateLimitConfig'> & {
+export declare type RateLimitConfig = Message<'admin.v1.RateLimitConfig'> & {
   /**
    * failure_mode 省略或为 UNSPECIFIED 时由 API Server 默认填充 FAIL_OPEN。
    *
@@ -32,11 +32,11 @@ export declare type RouteRateLimitConfig = Message<'admin.v1.RouteRateLimitConfi
 };
 
 /**
- * RouteRateLimitConfig 定义单条路由的限流策略。
+ * RateLimitConfig 定义路由或调用方的限流策略。
  *
- * @generated from message admin.v1.RouteRateLimitConfig
+ * @generated from message admin.v1.RateLimitConfig
  */
-export declare type RouteRateLimitConfigJson = {
+export declare type RateLimitConfigJson = {
   /**
    * failure_mode 省略或为 UNSPECIFIED 时由 API Server 默认填充 FAIL_OPEN。
    *
@@ -53,12 +53,12 @@ export declare type RouteRateLimitConfigJson = {
 };
 
 /**
- * Describes the message admin.v1.RouteRateLimitConfig.
- * Use `create(RouteRateLimitConfigSchema)` to create a new message.
+ * Describes the message admin.v1.RateLimitConfig.
+ * Use `create(RateLimitConfigSchema)` to create a new message.
  */
-export declare const RouteRateLimitConfigSchema: GenMessage<
-  RouteRateLimitConfig,
-  { jsonType: RouteRateLimitConfigJson }
+export declare const RateLimitConfigSchema: GenMessage<
+  RateLimitConfig,
+  { jsonType: RateLimitConfigJson }
 >;
 
 /**

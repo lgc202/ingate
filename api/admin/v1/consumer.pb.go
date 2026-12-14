@@ -25,9 +25,11 @@ const (
 )
 
 type CreateConsumerRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	DisplayName   string                 `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Namespace   string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	DisplayName string                 `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	// rate_limit 限制该调用方跨路由共享的请求频率（RPS/RPM）与 Token 配额（TPM/TPD），省略时不限流。
+	RateLimit     *RateLimitConfig `protobuf:"bytes,3,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -74,6 +76,13 @@ func (x *CreateConsumerRequest) GetDisplayName() string {
 		return x.DisplayName
 	}
 	return ""
+}
+
+func (x *CreateConsumerRequest) GetRateLimit() *RateLimitConfig {
+	if x != nil {
+		return x.RateLimit
+	}
+	return nil
 }
 
 type CreateConsumerReply struct {
@@ -329,11 +338,13 @@ func (x *ListConsumersReply) GetNextPageToken() string {
 }
 
 type UpdateConsumerRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Version       string                 `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
-	DisplayName   string                 `protobuf:"bytes,4,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Namespace   string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Name        string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Version     string                 `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
+	DisplayName string                 `protobuf:"bytes,4,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	// rate_limit 替换该调用方的限流配置，省略时清空。
+	RateLimit     *RateLimitConfig `protobuf:"bytes,5,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -394,6 +405,13 @@ func (x *UpdateConsumerRequest) GetDisplayName() string {
 		return x.DisplayName
 	}
 	return ""
+}
+
+func (x *UpdateConsumerRequest) GetRateLimit() *RateLimitConfig {
+	if x != nil {
+		return x.RateLimit
+	}
+	return nil
 }
 
 type UpdateConsumerReply struct {
@@ -529,12 +547,14 @@ func (*DeleteConsumerReply) Descriptor() ([]byte, []int) {
 }
 
 type Consumer struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	DisplayName   string                 `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
-	Version       string                 `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Namespace   string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Name        string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	DisplayName string                 `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	CreateTime  *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	Version     string                 `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
+	// rate_limit 是该调用方已配置的跨路由限流策略。
+	RateLimit     *RateLimitConfig `protobuf:"bytes,6,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -604,15 +624,25 @@ func (x *Consumer) GetVersion() string {
 	return ""
 }
 
+func (x *Consumer) GetRateLimit() *RateLimitConfig {
+	if x != nil {
+		return x.RateLimit
+	}
+	return nil
+}
+
 var File_admin_v1_consumer_proto protoreflect.FileDescriptor
 
 const file_admin_v1_consumer_proto_rawDesc = "" +
 	"\n" +
-	"\x17admin/v1/consumer.proto\x12\badmin.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x91\x01\n" +
+	"\x17admin/v1/consumer.proto\x12\badmin.v1\x1a\x18admin/v1/ratelimit.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe2\x05\n" +
 	"\x15CreateConsumerRequest\x12I\n" +
 	"\tnamespace\x18\x01 \x01(\tB+\xbaH(r&2$^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$R\tnamespace\x12-\n" +
 	"\fdisplay_name\x18\x02 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\vdisplayName\"E\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\vdisplayName\x12\xce\x04\n" +
+	"\n" +
+	"rate_limit\x18\x03 \x01(\v2\x19.admin.v1.RateLimitConfigB\x93\x04\xbaH\x8f\x04\xba\x01\x8b\x04\n" +
+	"#consumer.rate_limit.allowed_metrics\x12RConsumer supports request limits per second/minute and token limits per minute/day\x1a\x8f\x03this.rules.all(rule, (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE]) || (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_TOKENS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_DAY]))R\trateLimit\"E\n" +
 	"\x13CreateConsumerReply\x12.\n" +
 	"\bconsumer\x18\x01 \x01(\v2\x12.admin.v1.ConsumerR\bconsumer\"|\n" +
 	"\x12GetConsumerRequest\x12I\n" +
@@ -628,26 +658,32 @@ const file_admin_v1_consumer_proto_rawDesc = "" +
 	"page_token\x18\x03 \x01(\tR\tpageToken\"n\n" +
 	"\x12ListConsumersReply\x120\n" +
 	"\tconsumers\x18\x01 \x03(\v2\x12.admin.v1.ConsumerR\tconsumers\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xd1\x01\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xa2\x06\n" +
 	"\x15UpdateConsumerRequest\x12I\n" +
 	"\tnamespace\x18\x01 \x01(\tB+\xbaH(r&2$^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$R\tnamespace\x12\x1b\n" +
 	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12!\n" +
 	"\aversion\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aversion\x12-\n" +
 	"\fdisplay_name\x18\x04 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\vdisplayName\"E\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\vdisplayName\x12\xce\x04\n" +
+	"\n" +
+	"rate_limit\x18\x05 \x01(\v2\x19.admin.v1.RateLimitConfigB\x93\x04\xbaH\x8f\x04\xba\x01\x8b\x04\n" +
+	"#consumer.rate_limit.allowed_metrics\x12RConsumer supports request limits per second/minute and token limits per minute/day\x1a\x8f\x03this.rules.all(rule, (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE]) || (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_TOKENS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_DAY]))R\trateLimit\"E\n" +
 	"\x13UpdateConsumerReply\x12.\n" +
 	"\bconsumer\x18\x01 \x01(\v2\x12.admin.v1.ConsumerR\bconsumer\"\x7f\n" +
 	"\x15DeleteConsumerRequest\x12I\n" +
 	"\tnamespace\x18\x01 \x01(\tB+\xbaH(r&2$^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$R\tnamespace\x12\x1b\n" +
 	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\"\x15\n" +
-	"\x13DeleteConsumerReply\"\xb6\x01\n" +
+	"\x13DeleteConsumerReply\"\x87\x06\n" +
 	"\bConsumer\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12!\n" +
 	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12;\n" +
 	"\vcreate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x12\x18\n" +
-	"\aversion\x18\x05 \x01(\tR\aversion2\xd7\x05\n" +
+	"\aversion\x18\x05 \x01(\tR\aversion\x12\xce\x04\n" +
+	"\n" +
+	"rate_limit\x18\x06 \x01(\v2\x19.admin.v1.RateLimitConfigB\x93\x04\xbaH\x8f\x04\xba\x01\x8b\x04\n" +
+	"#consumer.rate_limit.allowed_metrics\x12RConsumer supports request limits per second/minute and token limits per minute/day\x1a\x8f\x03this.rules.all(rule, (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE]) || (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_TOKENS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_DAY]))R\trateLimit2\xd7\x05\n" +
 	"\x0fConsumerService\x12\x8b\x01\n" +
 	"\x0eCreateConsumer\x12\x1f.admin.v1.CreateConsumerRequest\x1a\x1d.admin.v1.CreateConsumerReply\"9\x82\xd3\xe4\x93\x023:\x01*\"./api/admin/v1/namespaces/{namespace}/consumers\x12\x86\x01\n" +
 	"\vGetConsumer\x12\x1c.admin.v1.GetConsumerRequest\x1a\x1a.admin.v1.GetConsumerReply\"=\x82\xd3\xe4\x93\x027\x125/api/admin/v1/namespaces/{namespace}/consumers/{name}\x12\x85\x01\n" +
@@ -680,29 +716,33 @@ var file_admin_v1_consumer_proto_goTypes = []any{
 	(*DeleteConsumerRequest)(nil), // 8: admin.v1.DeleteConsumerRequest
 	(*DeleteConsumerReply)(nil),   // 9: admin.v1.DeleteConsumerReply
 	(*Consumer)(nil),              // 10: admin.v1.Consumer
-	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
+	(*RateLimitConfig)(nil),       // 11: admin.v1.RateLimitConfig
+	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
 }
 var file_admin_v1_consumer_proto_depIdxs = []int32{
-	10, // 0: admin.v1.CreateConsumerReply.consumer:type_name -> admin.v1.Consumer
-	10, // 1: admin.v1.GetConsumerReply.consumer:type_name -> admin.v1.Consumer
-	10, // 2: admin.v1.ListConsumersReply.consumers:type_name -> admin.v1.Consumer
-	10, // 3: admin.v1.UpdateConsumerReply.consumer:type_name -> admin.v1.Consumer
-	11, // 4: admin.v1.Consumer.create_time:type_name -> google.protobuf.Timestamp
-	0,  // 5: admin.v1.ConsumerService.CreateConsumer:input_type -> admin.v1.CreateConsumerRequest
-	2,  // 6: admin.v1.ConsumerService.GetConsumer:input_type -> admin.v1.GetConsumerRequest
-	4,  // 7: admin.v1.ConsumerService.ListConsumers:input_type -> admin.v1.ListConsumersRequest
-	6,  // 8: admin.v1.ConsumerService.UpdateConsumer:input_type -> admin.v1.UpdateConsumerRequest
-	8,  // 9: admin.v1.ConsumerService.DeleteConsumer:input_type -> admin.v1.DeleteConsumerRequest
-	1,  // 10: admin.v1.ConsumerService.CreateConsumer:output_type -> admin.v1.CreateConsumerReply
-	3,  // 11: admin.v1.ConsumerService.GetConsumer:output_type -> admin.v1.GetConsumerReply
-	5,  // 12: admin.v1.ConsumerService.ListConsumers:output_type -> admin.v1.ListConsumersReply
-	7,  // 13: admin.v1.ConsumerService.UpdateConsumer:output_type -> admin.v1.UpdateConsumerReply
-	9,  // 14: admin.v1.ConsumerService.DeleteConsumer:output_type -> admin.v1.DeleteConsumerReply
-	10, // [10:15] is the sub-list for method output_type
-	5,  // [5:10] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	11, // 0: admin.v1.CreateConsumerRequest.rate_limit:type_name -> admin.v1.RateLimitConfig
+	10, // 1: admin.v1.CreateConsumerReply.consumer:type_name -> admin.v1.Consumer
+	10, // 2: admin.v1.GetConsumerReply.consumer:type_name -> admin.v1.Consumer
+	10, // 3: admin.v1.ListConsumersReply.consumers:type_name -> admin.v1.Consumer
+	11, // 4: admin.v1.UpdateConsumerRequest.rate_limit:type_name -> admin.v1.RateLimitConfig
+	10, // 5: admin.v1.UpdateConsumerReply.consumer:type_name -> admin.v1.Consumer
+	12, // 6: admin.v1.Consumer.create_time:type_name -> google.protobuf.Timestamp
+	11, // 7: admin.v1.Consumer.rate_limit:type_name -> admin.v1.RateLimitConfig
+	0,  // 8: admin.v1.ConsumerService.CreateConsumer:input_type -> admin.v1.CreateConsumerRequest
+	2,  // 9: admin.v1.ConsumerService.GetConsumer:input_type -> admin.v1.GetConsumerRequest
+	4,  // 10: admin.v1.ConsumerService.ListConsumers:input_type -> admin.v1.ListConsumersRequest
+	6,  // 11: admin.v1.ConsumerService.UpdateConsumer:input_type -> admin.v1.UpdateConsumerRequest
+	8,  // 12: admin.v1.ConsumerService.DeleteConsumer:input_type -> admin.v1.DeleteConsumerRequest
+	1,  // 13: admin.v1.ConsumerService.CreateConsumer:output_type -> admin.v1.CreateConsumerReply
+	3,  // 14: admin.v1.ConsumerService.GetConsumer:output_type -> admin.v1.GetConsumerReply
+	5,  // 15: admin.v1.ConsumerService.ListConsumers:output_type -> admin.v1.ListConsumersReply
+	7,  // 16: admin.v1.ConsumerService.UpdateConsumer:output_type -> admin.v1.UpdateConsumerReply
+	9,  // 17: admin.v1.ConsumerService.DeleteConsumer:output_type -> admin.v1.DeleteConsumerReply
+	13, // [13:18] is the sub-list for method output_type
+	8,  // [8:13] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_admin_v1_consumer_proto_init() }
@@ -710,6 +750,7 @@ func file_admin_v1_consumer_proto_init() {
 	if File_admin_v1_consumer_proto != nil {
 		return
 	}
+	file_admin_v1_ratelimit_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

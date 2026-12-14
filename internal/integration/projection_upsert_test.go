@@ -143,14 +143,14 @@ func checkHTTPRouteRateLimitProjection(t *testing.T, ctx context.Context, q *dbg
 		t.Fatalf("GetHTTPRoute before checking rate limit: %v", err)
 	}
 
-	config := &jsonb.HTTPRouteRateLimit{
+	config := &jsonb.RateLimit{
 		FailureMode: "FailClosed",
-		Rules: []jsonb.HTTPRouteRateLimitRule{
+		Rules: []jsonb.RateLimitRule{
 			{Name: "minute", Metric: "Requests", Window: "Minute", Limit: 600},
 			{Name: "burst", Metric: "Requests", Window: "Second", Limit: 20},
 		},
 	}
-	for _, want := range []*jsonb.HTTPRouteRateLimit{config, nil} {
+	for _, want := range []*jsonb.RateLimit{config, nil} {
 		err := q.UpsertHTTPRoute(ctx, dbgen.UpsertHTTPRouteParams{
 			Namespace:   route.Namespace,
 			Name:        route.Name,

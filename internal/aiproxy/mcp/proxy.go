@@ -18,6 +18,7 @@ import (
 
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/httpproxy"
+	"github.com/lgc202/ingate/internal/aiproxy/ratelimit"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
@@ -25,20 +26,21 @@ import (
 )
 
 var (
-	errInvalidEntry        = &httpError{status: http.StatusBadRequest, reason: "INVALID_MCP_ENTRY", message: "invalid MCP entry"}
-	errOriginForbidden     = &httpError{status: http.StatusForbidden, reason: "MCP_ORIGIN_FORBIDDEN", message: "MCP origin is not allowed"}
-	errMethodNotAllowed    = &httpError{status: http.StatusMethodNotAllowed, reason: "MCP_METHOD_NOT_ALLOWED", message: "MCP entry only accepts POST", allow: http.MethodPost}
-	errUnsupportedEncoding = &httpError{status: http.StatusBadRequest, reason: "MCP_ENCODING_UNSUPPORTED", message: "compressed MCP requests are not supported"}
-	errRequestTooLarge     = &httpError{status: http.StatusRequestEntityTooLarge, reason: "MCP_REQUEST_TOO_LARGE", message: "MCP request body is too large"}
-	errRequestReadFailed   = &httpError{status: http.StatusBadRequest, reason: "MCP_REQUEST_READ_FAILED", message: "cannot read MCP request body"}
-	errUnauthorized        = &httpError{status: http.StatusUnauthorized, reason: "MCP_UNAUTHORIZED", message: "invalid or expired API key"}
-	errForbidden           = &httpError{status: http.StatusForbidden, reason: "MCP_FORBIDDEN", message: "API key is not authorized for this MCP request"}
-	errRouteNotFound       = &httpError{status: http.StatusNotFound, reason: "MCP_ROUTE_NOT_FOUND", message: "MCP route is not available at this entry"}
-	errUnavailable         = &httpError{status: http.StatusServiceUnavailable, reason: "MCP_UNAVAILABLE", message: "MCP service is unavailable"}
-	errForwardFailed       = &httpError{status: http.StatusBadGateway, reason: "MCP_FORWARD_FAILED", message: "MCP forwarding failed"}
-	errCanceled            = &httpError{status: httpproxy.StatusClientClosedRequest, reason: "REQUEST_CANCELED", message: "request was canceled"}
-	errDeadlineExceeded    = &httpError{status: http.StatusGatewayTimeout, reason: "DEADLINE_EXCEEDED", message: "request deadline exceeded"}
-	errInternal            = &httpError{status: http.StatusInternalServerError, reason: "INTERNAL_SERVER_ERROR", message: "internal server error"}
+	errInvalidEntry         = &httpError{status: http.StatusBadRequest, reason: "INVALID_MCP_ENTRY", message: "invalid MCP entry"}
+	errOriginForbidden      = &httpError{status: http.StatusForbidden, reason: "MCP_ORIGIN_FORBIDDEN", message: "MCP origin is not allowed"}
+	errMethodNotAllowed     = &httpError{status: http.StatusMethodNotAllowed, reason: "MCP_METHOD_NOT_ALLOWED", message: "MCP entry only accepts POST", allow: http.MethodPost}
+	errUnsupportedEncoding  = &httpError{status: http.StatusBadRequest, reason: "MCP_ENCODING_UNSUPPORTED", message: "compressed MCP requests are not supported"}
+	errRequestTooLarge      = &httpError{status: http.StatusRequestEntityTooLarge, reason: "MCP_REQUEST_TOO_LARGE", message: "MCP request body is too large"}
+	errRequestReadFailed    = &httpError{status: http.StatusBadRequest, reason: "MCP_REQUEST_READ_FAILED", message: "cannot read MCP request body"}
+	errUnauthorized         = &httpError{status: http.StatusUnauthorized, reason: "MCP_UNAUTHORIZED", message: "invalid or expired API key"}
+	errForbidden            = &httpError{status: http.StatusForbidden, reason: "MCP_FORBIDDEN", message: "API key is not authorized for this MCP request"}
+	errRouteNotFound        = &httpError{status: http.StatusNotFound, reason: "MCP_ROUTE_NOT_FOUND", message: "MCP route is not available at this entry"}
+	errUnavailable          = &httpError{status: http.StatusServiceUnavailable, reason: "MCP_UNAVAILABLE", message: "MCP service is unavailable"}
+	errRateLimitUnavailable = &httpError{status: http.StatusServiceUnavailable, reason: "RATE_LIMIT_UNAVAILABLE", message: "rate limit service is unavailable"}
+	errForwardFailed        = &httpError{status: http.StatusBadGateway, reason: "MCP_FORWARD_FAILED", message: "MCP forwarding failed"}
+	errCanceled             = &httpError{status: httpproxy.StatusClientClosedRequest, reason: "REQUEST_CANCELED", message: "request was canceled"}
+	errDeadlineExceeded     = &httpError{status: http.StatusGatewayTimeout, reason: "DEADLINE_EXCEEDED", message: "request deadline exceeded"}
+	errInternal             = &httpError{status: http.StatusInternalServerError, reason: "INTERNAL_SERVER_ERROR", message: "internal server error"}
 )
 
 // AccessLogReporter 接收 MCP 访问日志，并统计缺少公网请求标识而无法关联的记录。
@@ -54,24 +56,28 @@ type Options struct {
 	MaxBodyBytes int64
 	Logger       *slog.Logger
 	Reporter     AccessLogReporter
+	RateLimiter  *ratelimit.Client
 }
 
 // Proxy 处理受保护 Unix 入口上的 MCP Streamable HTTP 请求。
-// 负责同源校验、协议信封验证、鉴权选路、多后端工具聚合、工具调用转发与访问日志记录。
+// 负责同源校验、协议信封验证、鉴权选路、限流判定、多后端工具聚合、工具调用转发与访问日志记录。
 type Proxy struct {
 	xds          *xds.Client
 	client       *http.Client
 	maxBodyBytes int64
 	logger       *slog.Logger
 	reporter     AccessLogReporter
+	rateLimiter  *ratelimit.Client
 }
 
 type httpError struct {
-	status  int
-	reason  string
-	message string
-	allow   string
-	id      json.RawMessage
+	status     int
+	reason     string
+	message    string
+	allow      string
+	retryAfter string
+	rpcCode    int
+	id         json.RawMessage
 }
 
 type requestLog struct {
@@ -114,6 +120,7 @@ func New(opts Options) *Proxy {
 		maxBodyBytes: opts.MaxBodyBytes,
 		logger:       opts.Logger,
 		reporter:     opts.Reporter,
+		rateLimiter:  opts.RateLimiter,
 	}
 }
 
@@ -278,6 +285,10 @@ func (p *Proxy) dispatch(
 			return &protocolError{code: codeInvalidParams, message: "cursor is not supported on MCP route", id: msg.id}
 		}
 
+		if err := p.checkRateLimit(ctx, route); err != nil {
+			return withErrorID(err, msg.id)
+		}
+
 		tools, err := p.aggregateTools(ctx, route)
 		if err != nil {
 			return withErrorID(err, msg.id)
@@ -319,6 +330,44 @@ func (p *Proxy) dispatch(
 	}
 
 	return nil
+}
+
+func (p *Proxy) checkRateLimit(ctx context.Context, route xds.MCPRoute) error {
+	if !route.RateLimit.HasRules(false) {
+		return nil
+	}
+
+	if p.rateLimiter == nil {
+		failClosed := route.RateLimit.FailClosed(false)
+		p.logger.WarnContext(ctx, "rate limit policy client is not configured",
+			"namespace", route.RateLimit.Namespace, "route", route.RateLimit.RouteName, "fail_closed", failClosed)
+		if failClosed {
+			return errRateLimitUnavailable
+		}
+
+		return nil
+	}
+
+	decision := p.rateLimiter.Check(ctx, ratelimit.ScopeMCPRoute, route.RateLimit)
+	if decision.Err != nil {
+		return decision.Err
+	}
+
+	if decision.Unavailable {
+		return errRateLimitUnavailable
+	}
+
+	if decision.Allowed {
+		return nil
+	}
+
+	return &httpError{
+		status:     http.StatusTooManyRequests,
+		reason:     "RATE_LIMIT_EXCEEDED",
+		message:    "rate limit exceeded",
+		retryAfter: ratelimit.RetryAfterHeader(decision.RetryAfter),
+		rpcCode:    codeRateLimitExceeded,
+	}
 }
 
 func (e *httpError) Error() string {
@@ -377,11 +426,18 @@ func writeHTTPError(w http.ResponseWriter, record *requestLog, err error) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 	}
 
+	if he.retryAfter != "" {
+		w.Header().Set("Retry-After", he.retryAfter)
+	}
+
 	record.statusCode = he.status
 	record.reason = he.reason
-	code := codeInvalidRequest
-	if he.status >= http.StatusInternalServerError {
-		code = codeInternalError
+	code := he.rpcCode
+	if code == 0 {
+		code = codeInvalidRequest
+		if he.status >= http.StatusInternalServerError {
+			code = codeInternalError
+		}
 	}
 
 	writeJSONRPCError(w, he.status, code, he.message, he.id, nil)

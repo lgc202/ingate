@@ -194,3 +194,36 @@ test('调用方支持独立创建，密钥列表只传调用方和分页条件',
   assert.deepEqual(created, consumer);
   assert.deepEqual(page, { items: [], nextPageToken: '' });
 });
+
+test('调用方保存携带限流配置并在关闭时省略字段', async () => {
+  const rateLimit = {
+    failureMode: 'RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED' as const,
+    rules: [
+      {
+        name: 'rpm',
+        metric: 'RATE_LIMIT_METRIC_REQUESTS' as const,
+        window: 'RATE_LIMIT_WINDOW_MINUTE' as const,
+        limit: '120',
+      },
+    ],
+  };
+  const observed = {
+    name: 'consumer-1',
+    namespace: 'team-a',
+    displayName: '研发测试客户端',
+    version: '12',
+    rateLimit,
+  };
+  const bodies: Record<string, unknown>[] = [];
+  mockFetch(async (_url, options) => {
+    bodies.push(JSON.parse(String(options.body)));
+    return Response.json({ consumer: observed });
+  });
+
+  await saveConsumer('team-a', observed.displayName, undefined, rateLimit);
+  await saveConsumer('team-a', observed.displayName, observed, undefined);
+
+  assert.deepEqual(bodies[0], { displayName: observed.displayName, rateLimit });
+  assert.deepEqual(bodies[1], { displayName: observed.displayName, version: observed.version });
+  assert.equal('rateLimit' in bodies[1], false);
+});

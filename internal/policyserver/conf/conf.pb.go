@@ -2,7 +2,7 @@
 // versions:
 // 	protoc-gen-go v1.36.12
 // 	protoc        (unknown)
-// source: policy/conf/conf.proto
+// source: policyserver/conf/conf.proto
 
 package conf
 
@@ -36,7 +36,7 @@ type Bootstrap struct {
 
 func (x *Bootstrap) Reset() {
 	*x = Bootstrap{}
-	mi := &file_policy_conf_conf_proto_msgTypes[0]
+	mi := &file_policyserver_conf_conf_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -48,7 +48,7 @@ func (x *Bootstrap) String() string {
 func (*Bootstrap) ProtoMessage() {}
 
 func (x *Bootstrap) ProtoReflect() protoreflect.Message {
-	mi := &file_policy_conf_conf_proto_msgTypes[0]
+	mi := &file_policyserver_conf_conf_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -61,7 +61,7 @@ func (x *Bootstrap) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Bootstrap.ProtoReflect.Descriptor instead.
 func (*Bootstrap) Descriptor() ([]byte, []int) {
-	return file_policy_conf_conf_proto_rawDescGZIP(), []int{0}
+	return file_policyserver_conf_conf_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *Bootstrap) GetServer() *Server {
@@ -91,13 +91,15 @@ type Server struct {
 	Socket           string                 `protobuf:"bytes,1,opt,name=socket,proto3" json:"socket,omitempty"`
 	MaxConcurrentRls uint32                 `protobuf:"varint,2,opt,name=max_concurrent_rls,json=maxConcurrentRls,proto3" json:"max_concurrent_rls,omitempty"`
 	ShutdownTimeout  *durationpb.Duration   `protobuf:"bytes,3,opt,name=shutdown_timeout,json=shutdownTimeout,proto3" json:"shutdown_timeout,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// max_concurrent_check 为内部 CheckLimits RPC 的独立并发上限；为 0 时沿用 max_concurrent_rls。
+	MaxConcurrentCheck uint32 `protobuf:"varint,4,opt,name=max_concurrent_check,json=maxConcurrentCheck,proto3" json:"max_concurrent_check,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Server) Reset() {
 	*x = Server{}
-	mi := &file_policy_conf_conf_proto_msgTypes[1]
+	mi := &file_policyserver_conf_conf_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -109,7 +111,7 @@ func (x *Server) String() string {
 func (*Server) ProtoMessage() {}
 
 func (x *Server) ProtoReflect() protoreflect.Message {
-	mi := &file_policy_conf_conf_proto_msgTypes[1]
+	mi := &file_policyserver_conf_conf_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -122,7 +124,7 @@ func (x *Server) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Server.ProtoReflect.Descriptor instead.
 func (*Server) Descriptor() ([]byte, []int) {
-	return file_policy_conf_conf_proto_rawDescGZIP(), []int{1}
+	return file_policyserver_conf_conf_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Server) GetSocket() string {
@@ -146,45 +148,53 @@ func (x *Server) GetShutdownTimeout() *durationpb.Duration {
 	return nil
 }
 
-var File_policy_conf_conf_proto protoreflect.FileDescriptor
+func (x *Server) GetMaxConcurrentCheck() uint32 {
+	if x != nil {
+		return x.MaxConcurrentCheck
+	}
+	return 0
+}
 
-const file_policy_conf_conf_proto_rawDesc = "" +
+var File_policyserver_conf_conf_proto protoreflect.FileDescriptor
+
+const file_policyserver_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x16policy/conf/conf.proto\x12\vpolicy.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x13pkg/conf/conf.proto\"\x90\x01\n" +
-	"\tBootstrap\x123\n" +
-	"\x06server\x18\x01 \x01(\v2\x13.policy.conf.ServerB\x06\xbaH\x03\xc8\x01\x01R\x06server\x12-\n" +
+	"\x1cpolicyserver/conf/conf.proto\x12\x11policyserver.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x13pkg/conf/conf.proto\"\x96\x01\n" +
+	"\tBootstrap\x129\n" +
+	"\x06server\x18\x01 \x01(\v2\x19.policyserver.conf.ServerB\x06\xbaH\x03\xc8\x01\x01R\x06server\x12-\n" +
 	"\x05redis\x18\x02 \x01(\v2\x0f.pkg.conf.RedisB\x06\xbaH\x03\xc8\x01\x01R\x05redis\x12\x1f\n" +
-	"\x03log\x18\x03 \x01(\v2\r.pkg.conf.LogR\x03log\"\xb3\x01\n" +
+	"\x03log\x18\x03 \x01(\v2\r.pkg.conf.LogR\x03log\"\xe5\x01\n" +
 	"\x06Server\x12\x1f\n" +
 	"\x06socket\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06socket\x125\n" +
 	"\x12max_concurrent_rls\x18\x02 \x01(\rB\a\xbaH\x04*\x02 \x00R\x10maxConcurrentRls\x12Q\n" +
-	"\x10shutdown_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationB\v\xbaH\b\xc8\x01\x01\xaa\x01\x02*\x00R\x0fshutdownTimeoutB4Z2github.com/lgc202/ingate/internal/policy/conf;confb\x06proto3"
+	"\x10shutdown_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationB\v\xbaH\b\xc8\x01\x01\xaa\x01\x02*\x00R\x0fshutdownTimeout\x120\n" +
+	"\x14max_concurrent_check\x18\x04 \x01(\rR\x12maxConcurrentCheckB:Z8github.com/lgc202/ingate/internal/policyserver/conf;confb\x06proto3"
 
 var (
-	file_policy_conf_conf_proto_rawDescOnce sync.Once
-	file_policy_conf_conf_proto_rawDescData []byte
+	file_policyserver_conf_conf_proto_rawDescOnce sync.Once
+	file_policyserver_conf_conf_proto_rawDescData []byte
 )
 
-func file_policy_conf_conf_proto_rawDescGZIP() []byte {
-	file_policy_conf_conf_proto_rawDescOnce.Do(func() {
-		file_policy_conf_conf_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_policy_conf_conf_proto_rawDesc), len(file_policy_conf_conf_proto_rawDesc)))
+func file_policyserver_conf_conf_proto_rawDescGZIP() []byte {
+	file_policyserver_conf_conf_proto_rawDescOnce.Do(func() {
+		file_policyserver_conf_conf_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_policyserver_conf_conf_proto_rawDesc), len(file_policyserver_conf_conf_proto_rawDesc)))
 	})
-	return file_policy_conf_conf_proto_rawDescData
+	return file_policyserver_conf_conf_proto_rawDescData
 }
 
-var file_policy_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
-var file_policy_conf_conf_proto_goTypes = []any{
-	(*Bootstrap)(nil),           // 0: policy.conf.Bootstrap
-	(*Server)(nil),              // 1: policy.conf.Server
+var file_policyserver_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_policyserver_conf_conf_proto_goTypes = []any{
+	(*Bootstrap)(nil),           // 0: policyserver.conf.Bootstrap
+	(*Server)(nil),              // 1: policyserver.conf.Server
 	(*conf.Redis)(nil),          // 2: pkg.conf.Redis
 	(*conf.Log)(nil),            // 3: pkg.conf.Log
 	(*durationpb.Duration)(nil), // 4: google.protobuf.Duration
 }
-var file_policy_conf_conf_proto_depIdxs = []int32{
-	1, // 0: policy.conf.Bootstrap.server:type_name -> policy.conf.Server
-	2, // 1: policy.conf.Bootstrap.redis:type_name -> pkg.conf.Redis
-	3, // 2: policy.conf.Bootstrap.log:type_name -> pkg.conf.Log
-	4, // 3: policy.conf.Server.shutdown_timeout:type_name -> google.protobuf.Duration
+var file_policyserver_conf_conf_proto_depIdxs = []int32{
+	1, // 0: policyserver.conf.Bootstrap.server:type_name -> policyserver.conf.Server
+	2, // 1: policyserver.conf.Bootstrap.redis:type_name -> pkg.conf.Redis
+	3, // 2: policyserver.conf.Bootstrap.log:type_name -> pkg.conf.Log
+	4, // 3: policyserver.conf.Server.shutdown_timeout:type_name -> google.protobuf.Duration
 	4, // [4:4] is the sub-list for method output_type
 	4, // [4:4] is the sub-list for method input_type
 	4, // [4:4] is the sub-list for extension type_name
@@ -192,26 +202,26 @@ var file_policy_conf_conf_proto_depIdxs = []int32{
 	0, // [0:4] is the sub-list for field type_name
 }
 
-func init() { file_policy_conf_conf_proto_init() }
-func file_policy_conf_conf_proto_init() {
-	if File_policy_conf_conf_proto != nil {
+func init() { file_policyserver_conf_conf_proto_init() }
+func file_policyserver_conf_conf_proto_init() {
+	if File_policyserver_conf_conf_proto != nil {
 		return
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_policy_conf_conf_proto_rawDesc), len(file_policy_conf_conf_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_policyserver_conf_conf_proto_rawDesc), len(file_policyserver_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
 			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
-		GoTypes:           file_policy_conf_conf_proto_goTypes,
-		DependencyIndexes: file_policy_conf_conf_proto_depIdxs,
-		MessageInfos:      file_policy_conf_conf_proto_msgTypes,
+		GoTypes:           file_policyserver_conf_conf_proto_goTypes,
+		DependencyIndexes: file_policyserver_conf_conf_proto_depIdxs,
+		MessageInfos:      file_policyserver_conf_conf_proto_msgTypes,
 	}.Build()
-	File_policy_conf_conf_proto = out.File
-	file_policy_conf_conf_proto_goTypes = nil
-	file_policy_conf_conf_proto_depIdxs = nil
+	File_policyserver_conf_conf_proto = out.File
+	file_policyserver_conf_conf_proto_goTypes = nil
+	file_policyserver_conf_conf_proto_depIdxs = nil
 }

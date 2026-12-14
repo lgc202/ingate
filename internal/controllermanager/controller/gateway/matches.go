@@ -35,6 +35,7 @@ type modelRoute struct {
 	rules               []modelRule
 	requireConsumerAuth bool
 	grants              []gatewayv1alpha1.ModelRouteGrant
+	rateLimit           *gatewayv1alpha1.RateLimitConfig
 }
 
 type modelRule struct {
@@ -49,6 +50,7 @@ type mcpRoute struct {
 	match               aidataplane.MCPRoute
 	requireConsumerAuth bool
 	grants              []gatewayv1alpha1.MCPRouteGrant
+	rateLimit           *gatewayv1alpha1.RateLimitConfig
 }
 
 func compileHTTPRoute(route *gatewayv1alpha1.HTTPRoute) *httpRoute {
@@ -65,7 +67,7 @@ func compileHTTPRoute(route *gatewayv1alpha1.HTTPRoute) *httpRoute {
 
 		rateLimit = &dataplane.RouteRateLimit{
 			Namespace: route.Namespace, Name: route.Name,
-			RouteRateLimitConfig: gatewayapi.RouteRateLimitConfig{
+			RateLimitConfig: gatewayapi.RateLimitConfig{
 				FailureMode: gatewayapi.RateLimitFailureMode(config.FailureMode), Rules: rules,
 			},
 		}
@@ -98,6 +100,7 @@ func compileModelRoute(route *gatewayv1alpha1.ModelRoute) *modelRoute {
 	compiled := &modelRoute{
 		ObjectMeta: projectForwardingMeta(route),
 		parents:    slices.Clone(route.Spec.ParentRefs),
+		rateLimit:  cloneRateLimitConfig(route.Spec.RateLimit),
 	}
 	if authentication := route.Spec.Authentication; authentication != nil && authentication.Mode == gatewayv1alpha1.ClientAuthModeRequired {
 		compiled.requireConsumerAuth = true
@@ -148,6 +151,7 @@ func compileMCPRoute(route *gatewayv1alpha1.MCPRoute) *mcpRoute {
 		ObjectMeta: projectResourceMeta(route),
 		parents:    spec.ParentRefs,
 		refs:       spec.BackendRefs,
+		rateLimit:  cloneRateLimitConfig(spec.RateLimit),
 		match: aidataplane.MCPRoute{
 			Name: path.Join(route.Namespace, route.Name),
 			Path: ptr.Deref(spec.Path, "/mcp"),
@@ -181,4 +185,17 @@ func (r *modelRoute) ResourceName() string {
 // ResourceName 标识单个 MCPRoute 的编译结果。
 func (r *mcpRoute) ResourceName() string {
 	return path.Join(r.Namespace, r.Name)
+}
+
+func cloneRateLimitConfig(config *gatewayv1alpha1.RateLimitConfig) *gatewayv1alpha1.RateLimitConfig {
+	if config == nil || len(config.Rules) == 0 {
+		return nil
+	}
+
+	copied := config.DeepCopy()
+	if copied.FailureMode == "" {
+		copied.FailureMode = gatewayv1alpha1.RateLimitFailureModeFailOpen
+	}
+
+	return copied
 }

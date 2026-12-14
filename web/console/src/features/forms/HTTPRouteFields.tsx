@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react';
-import { HTTPRouteRateLimitFields } from './HTTPRouteRateLimitFields';
+import { RateLimitFields } from './RateLimitFields';
 import { useRowKeys } from './rowKeys';
 import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 import { Field, Section } from '../../components/ui';
@@ -219,7 +219,7 @@ export function HTTPRouteFields({
         <Plus />
         添加规则
       </button>
-      <HTTPRouteRateLimitFields
+      <RateLimitFields
         rateLimit={value.rateLimit}
         onChange={(rateLimit) => onChange((current) => ({ ...current, rateLimit }))}
       />

@@ -89,7 +89,7 @@ func TestUsageTrackerReadsReportedCounts(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			upstream := usageResponse(tt.mediaType, iotest.OneByteReader(strings.NewReader(tt.body)))
-			reader := newUsageTracker(upstream, tt.operation)
+			reader := newUsageTracker(upstream, tt.operation, false)
 			if reader == nil {
 				t.Fatalf("newUsageTracker(%q) = nil, want reader", tt.mediaType)
 			}
@@ -129,7 +129,7 @@ func TestUsageTrackerSkipsOversizedCapture(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			upstream := usageResponse(tt.mediaType, strings.NewReader(tt.body))
-			reader := newUsageTracker(upstream, chatCompletionUsageOp)
+			reader := newUsageTracker(upstream, chatCompletionUsageOp, false)
 			n, err := io.Copy(io.Discard, reader)
 			if err != nil || n != int64(len(tt.body)) {
 				t.Errorf("Copy(oversized %s) = %d, %v, want %d bytes and no error", tt.name, n, err, len(tt.body))
@@ -146,12 +146,36 @@ func TestUsageTrackerPreservesReadError(t *testing.T) {
 	const body = `{"usage":{"input_tokens":12,"output_tokens":3}}`
 	cause := errors.New("upstream interrupted")
 	upstream := usageResponse("application/json", io.MultiReader(strings.NewReader(body), iotest.ErrReader(cause)))
-	reader := newUsageTracker(upstream, responsesUsageOp)
+	reader := newUsageTracker(upstream, responsesUsageOp, false)
 
 	got, err := io.ReadAll(reader)
 
 	if !errors.Is(err, cause) || string(got) != body || reader.result() != nil {
 		t.Errorf("ReadAll(interrupted JSON) = %q, %v, usage %v, want original body, original error, and unknown usage", got, err, reader.result())
+	}
+}
+
+func TestUsageTrackerStripsInjectedUsageTailWithCRLF(t *testing.T) {
+	raw := "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\r\n\r\n" +
+		"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3}}\r\n\r\n" +
+		"data: [DONE]\r\n\r\n"
+	wantOut := "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\r\n\r\n" +
+		"data: [DONE]\r\n\r\n"
+
+	upstream := usageResponse("text/event-stream", iotest.OneByteReader(strings.NewReader(raw)))
+	reader := newUsageTracker(upstream, chatCompletionUsageOp, true)
+	got, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("ReadAll(stripped SSE) error = %v", err)
+	}
+
+	if string(got) != wantOut {
+		t.Errorf("ReadAll(stripped SSE) = %q, want %q", string(got), wantOut)
+	}
+
+	wantUsage := &tokenUsage{inputTokens: new(uint64(7)), outputTokens: new(uint64(3))}
+	if diff := cmp.Diff(wantUsage, reader.result(), cmp.AllowUnexported(tokenUsage{})); diff != "" {
+		t.Errorf("Usage(stripped SSE) mismatch (-want +got):\n%s", diff)
 	}
 }
 

@@ -59,14 +59,14 @@ type HTTPRouteBackendRef struct {
 	Name string `json:"name"`
 }
 
-// HTTPRouteRateLimit 保存请求限流配置及规则的声明顺序。
-type HTTPRouteRateLimit struct {
-	FailureMode string                   `json:"failureMode"`
-	Rules       []HTTPRouteRateLimitRule `json:"rules"`
+// RateLimit 保存路由请求限流配置及规则的声明顺序。
+type RateLimit struct {
+	FailureMode string          `json:"failureMode"`
+	Rules       []RateLimitRule `json:"rules"`
 }
 
-// HTTPRouteRateLimitRule 保存固定窗口内的请求上限。
-type HTTPRouteRateLimitRule struct {
+// RateLimitRule 保存固定窗口内的请求上限。
+type RateLimitRule struct {
 	Name   string `json:"name"`
 	Metric string `json:"metric"`
 	Window string `json:"window"`

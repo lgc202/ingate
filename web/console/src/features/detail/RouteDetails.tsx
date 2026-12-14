@@ -2,11 +2,12 @@ import { formatCount } from '../../domain/numbers';
 import { exposedMCPToolName } from '../../domain/mcpRoute';
 import { ResourceName } from '../../components/ResourceName';
 import {
+  describeRateLimitRule,
   rateLimitFailureModes,
-  rateLimitWindows,
   type HTTPRoute,
   type MCPRoute,
   type ModelRoute,
+  type RateLimitConfig,
 } from '../../domain/resources';
 
 function ParentRefsList({
@@ -29,6 +30,45 @@ function ParentRefsList({
           </div>
         ))}
       </div>
+    </section>
+  );
+}
+
+const ruleCount = new Intl.NumberFormat('zh-CN');
+
+export function RateLimitDetailSection({
+  rateLimit,
+  title = '限流与配额',
+}: {
+  rateLimit?: RateLimitConfig | null;
+  title?: string;
+}) {
+  return (
+    <section className="drawer-section">
+      <h3>{title}</h3>
+      {rateLimit ? (
+        <div className="kv-list">
+          {rateLimit.rules.map((rule) => {
+            const { label, unit } = describeRateLimitRule(rule);
+            return (
+              <div className="kv-row" key={rule.name}>
+                <span>{label}</span>
+                <strong>
+                  {formatCount(ruleCount, rule.limit)} {unit}
+                </strong>
+              </div>
+            );
+          })}
+          <div className="kv-row">
+            <span>限流服务不可用时</span>
+            <strong>
+              {rateLimitFailureModes[rateLimit.failureMode ?? 'RATE_LIMIT_FAILURE_MODE_FAIL_OPEN']}
+            </strong>
+          </div>
+        </div>
+      ) : (
+        <p className="muted">未启用</p>
+      )}
     </section>
   );
 }
@@ -71,14 +111,12 @@ export function ModelRouteDrawerBody({
           ))}
         </div>
       </section>
+      <RateLimitDetailSection rateLimit={route.rateLimit} />
     </>
   );
 }
 
-const ruleCount = new Intl.NumberFormat('zh-CN');
-
 export function HTTPRouteDrawerBody({ namespace, route }: { namespace: string; route: HTTPRoute }) {
-  const rateLimit = route.rateLimit;
   return (
     <>
       <ParentRefsList namespace={namespace} parents={route.parentRefs} />
@@ -108,33 +146,7 @@ export function HTTPRouteDrawerBody({ namespace, route }: { namespace: string; r
           ))}
         </div>
       </section>
-      <section className="drawer-section">
-        <h3>请求限流</h3>
-        {rateLimit ? (
-          <div className="kv-list">
-            <div className="kv-row">
-              <span>限流服务不可用时</span>
-              <strong>
-                {
-                  rateLimitFailureModes[
-                    rateLimit.failureMode ?? 'RATE_LIMIT_FAILURE_MODE_FAIL_OPEN'
-                  ]
-                }
-              </strong>
-            </div>
-            {rateLimit.rules.map((rule) => (
-              <div className="kv-row" key={rule.name}>
-                <span className="mono">{rule.name}</span>
-                <strong>
-                  {formatCount(ruleCount, rule.limit)} 次 / {rateLimitWindows[rule.window]}
-                </strong>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="muted">未启用</p>
-        )}
-      </section>
+      <RateLimitDetailSection title="请求限流" rateLimit={route.rateLimit} />
     </>
   );
 }
@@ -184,6 +196,7 @@ export function MCPRouteDrawerBody({ namespace, route }: { namespace: string; ro
           ))}
         </ul>
       </section>
+      <RateLimitDetailSection title="请求限流" rateLimit={route.rateLimit} />
     </>
   );
 }

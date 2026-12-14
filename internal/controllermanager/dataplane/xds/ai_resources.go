@@ -103,5 +103,5 @@ func (c *aiResourceCache) install(
 }
 
 func consumerKeyResource(name string) bool {
-	return strings.HasPrefix(name, "consumer-key/")
+	return strings.HasPrefix(name, "consumer-key/") || strings.HasPrefix(name, "consumer-rate-limit/")
 }

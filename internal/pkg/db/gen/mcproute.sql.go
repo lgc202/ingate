@@ -57,7 +57,7 @@ func (q *Queries) DeleteMCPRoute(ctx context.Context, arg DeleteMCPRouteParams) 
 }
 
 const getMCPRoute = `-- name: GetMCPRoute :one
-SELECT id, namespace, name, display_name, parents, path, backend_refs, authentication, version, created_at, updated_at
+SELECT id, namespace, name, display_name, parents, path, backend_refs, authentication, rate_limit, version, created_at, updated_at
 FROM mcproutes
 WHERE namespace = $1
   AND name = $2
@@ -80,6 +80,7 @@ func (q *Queries) GetMCPRoute(ctx context.Context, arg GetMCPRouteParams) (MCPRo
 		&i.Path,
 		&i.BackendRefs,
 		&i.Authentication,
+		&i.RateLimit,
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -119,7 +120,7 @@ func (q *Queries) ListMCPRouteKeys(ctx context.Context) ([]ListMCPRouteKeysRow, 
 }
 
 const listMCPRoutes = `-- name: ListMCPRoutes :many
-SELECT id, namespace, name, display_name, parents, path, backend_refs, authentication, version, created_at, updated_at
+SELECT id, namespace, name, display_name, parents, path, backend_refs, authentication, rate_limit, version, created_at, updated_at
 FROM mcproutes
 WHERE namespace = $1
   AND ($2::text IS NULL OR display_name LIKE $2 ESCAPE '!')
@@ -163,6 +164,7 @@ func (q *Queries) ListMCPRoutes(ctx context.Context, arg ListMCPRoutesParams) ([
 			&i.Path,
 			&i.BackendRefs,
 			&i.Authentication,
+			&i.RateLimit,
 			&i.Version,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -178,7 +180,7 @@ func (q *Queries) ListMCPRoutes(ctx context.Context, arg ListMCPRoutesParams) ([
 }
 
 const upsertMCPRoute = `-- name: UpsertMCPRoute :exec
-INSERT INTO mcproutes (namespace, name, display_name, parents, path, backend_refs, authentication, version, created_at, updated_at)
+INSERT INTO mcproutes (namespace, name, display_name, parents, path, backend_refs, authentication, rate_limit, version, created_at, updated_at)
 VALUES (
     $1,
     $2,
@@ -189,6 +191,7 @@ VALUES (
     $7,
     $8,
     $9,
+    $10,
     now()
 )
 ON CONFLICT (namespace, name) DO UPDATE SET
@@ -197,6 +200,7 @@ ON CONFLICT (namespace, name) DO UPDATE SET
     path = EXCLUDED.path,
     backend_refs = EXCLUDED.backend_refs,
     authentication = EXCLUDED.authentication,
+    rate_limit = EXCLUDED.rate_limit,
     version = EXCLUDED.version,
     created_at = EXCLUDED.created_at,
     updated_at = now()
@@ -210,6 +214,7 @@ type UpsertMCPRouteParams struct {
 	Path           string
 	BackendRefs    []jsonb.MCPRouteBackendRef
 	Authentication *jsonb.MCPRouteAuthentication
+	RateLimit      *jsonb.RateLimit
 	Version        string
 	CreatedAt      time.Time
 }
@@ -223,6 +228,7 @@ func (q *Queries) UpsertMCPRoute(ctx context.Context, arg UpsertMCPRouteParams) 
 		arg.Path,
 		arg.BackendRefs,
 		arg.Authentication,
+		arg.RateLimit,
 		arg.Version,
 		arg.CreatedAt,
 	)

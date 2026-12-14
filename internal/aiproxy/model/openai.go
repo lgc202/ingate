@@ -44,7 +44,10 @@ type modelItem struct {
 // 仅编码安全的公开状态码、原因码和消息，不读取内部错误原因。
 func WriteError(w http.ResponseWriter, status int, reason, message string) {
 	kind := "server_error"
-	if status < http.StatusInternalServerError {
+	switch {
+	case status == http.StatusTooManyRequests:
+		kind = "rate_limit_error"
+	case status < http.StatusInternalServerError:
 		kind = "invalid_request_error"
 	}
 
@@ -85,17 +88,80 @@ func parseResponses(body []byte) (*request, error) {
 	return req, nil
 }
 
-// rewriteModel 改写已校验请求的模型名并使用 req.fields 生成新正文。
-// 模型名未变化时返回原始正文，调用方只读。
-func rewriteModel(body []byte, req *request, modelNameOverride string) ([]byte, error) {
-	if modelNameOverride == "" || modelNameOverride == req.model {
-		return body, nil
+// prepareOutboundBody 改写模型名，并在启用 Token 配额的流式 Chat Completions 请求中自动补全 stream_options.include_usage=true。
+// 若模型名与流式选项均未变化，返回原始正文切片（只读）。
+func prepareOutboundBody(
+	body []byte,
+	req *request,
+	modelNameOverride string,
+	op usageOperation,
+	ensureStreamUsage bool,
+) ([]byte, bool, error) {
+	mutated := false
+	if modelNameOverride != "" && modelNameOverride != req.model {
+		encoded, _ := json.Marshal(modelNameOverride)
+		req.fields["model"] = encoded
+		mutated = true
 	}
 
-	encoded, _ := json.Marshal(modelNameOverride)
-	req.fields["model"] = encoded
+	injectedStreamUsage := false
+	if op == chatCompletionUsageOp && ensureStreamUsage && isStreamEnabled(req.fields["stream"]) {
+		if updated, injected := ensureIncludeUsage(req.fields["stream_options"]); injected {
+			req.fields["stream_options"] = updated
+			injectedStreamUsage = true
+			mutated = true
+		}
+	}
 
-	return json.Marshal(req.fields)
+	if !mutated {
+		return body, false, nil
+	}
+
+	encoded, err := json.Marshal(req.fields)
+	if err != nil {
+		return nil, false, err
+	}
+
+	return encoded, injectedStreamUsage, nil
+}
+
+func isStreamEnabled(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+
+	var enabled bool
+
+	return json.Unmarshal(raw, &enabled) == nil && enabled
+}
+
+func ensureIncludeUsage(raw json.RawMessage) (json.RawMessage, bool) {
+	var options map[string]json.RawMessage
+	if len(raw) > 0 && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &options); err != nil {
+			// 非对象格式保持原样交由上游报错，不擅自覆盖。
+			return nil, false
+		}
+	}
+
+	if options == nil {
+		options = make(map[string]json.RawMessage, 1)
+	}
+
+	if existing, ok := options["include_usage"]; ok {
+		var already bool
+		if json.Unmarshal(existing, &already) == nil && already {
+			return nil, false
+		}
+	}
+
+	options["include_usage"] = json.RawMessage("true")
+	encoded, err := json.Marshal(options)
+	if err != nil {
+		return nil, false
+	}
+
+	return encoded, true
 }
 
 // parseRequest 保留未知字段，仅统一两个创建操作的 JSON 对象与 model 边界。

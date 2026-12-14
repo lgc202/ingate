@@ -33,6 +33,8 @@ type ModelRouteSpec struct {
 	Rules []ModelRouteRule `json:"rules"`
 	// Authentication 控制下游调用方访问该路由时的虚拟 API Key 鉴权策略；省略默认匿名。
 	Authentication *ModelRouteAuthentication `json:"authentication,omitempty"`
+	// RateLimit 定义该路由的分布式请求限流策略；省略时不启用限流。
+	RateLimit *RateLimitConfig `json:"rateLimit,omitempty"`
 }
 
 // ModelRouteAuthentication 定义模型路由的下游调用方鉴权模式。

@@ -7,10 +7,6 @@ import (
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
 
-var httpRouteRateLimitWindows = map[gateway.RateLimitMetric][]gateway.RateLimitWindow{
-	gateway.RateLimitMetricRequests: {gateway.RateLimitWindowSecond, gateway.RateLimitWindowMinute},
-}
-
 // ValidateHTTPRoute 校验资源身份、父引用、HTTP 规则和路由限流配置。
 func ValidateHTTPRoute(route *gateway.HTTPRoute) field.ErrorList {
 	errs := apivalidation.ValidateObjectMeta(
@@ -94,7 +90,7 @@ func validateHTTPRouteSpec(spec *gateway.HTTPRouteSpec, path *field.Path) field.
 	}
 
 	if rateLimit := spec.RateLimit; rateLimit != nil {
-		errs = append(errs, validateRateLimit(rateLimit.FailureMode, rateLimit.Rules, httpRouteRateLimitWindows, path.Child("rateLimit"))...)
+		errs = append(errs, validateRateLimit(rateLimit.FailureMode, rateLimit.Rules, requestRateLimitWindows, path.Child("rateLimit"))...)
 	}
 
 	return errs

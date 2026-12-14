@@ -56,7 +56,7 @@ it('keeps path inputs attached to their rule when editing, reordering, and delet
   expect(screen.getByRole('textbox', { name: '请求路径 1-1' })).toBe(second);
 });
 
-it('edits ordered request limits and clears the setting when disabled', () => {
+it('edits request rate limits and clears the setting when disabled', () => {
   const onChange = vi.fn<(draft: Draft) => void>();
   renderWithQueries(<Form onChange={onChange} initial={{ displayName: 'Route' }} />);
 
@@ -64,32 +64,27 @@ it('edits ordered request limits and clears the setting when disabled', () => {
   fireEvent.change(screen.getByRole('combobox', { name: '限流服务不可用时' }), {
     target: { value: 'RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED' },
   });
-  const first = screen.getByRole('textbox', { name: '限流规则名称 1' });
-  fireEvent.change(first, { target: { value: 'burst' } });
-  fireEvent.change(screen.getByRole('spinbutton', { name: '请求上限 1' }), {
+  fireEvent.change(screen.getByRole('spinbutton', { name: '每秒请求数（RPS）' }), {
     target: { value: '25' },
   });
-  fireEvent.click(screen.getByRole('button', { name: '添加限流规则' }));
-  fireEvent.change(screen.getByRole('textbox', { name: '限流规则名称 2' }), {
-    target: { value: 'minute' },
+  fireEvent.change(screen.getByRole('spinbutton', { name: '每分钟请求数（RPM）' }), {
+    target: { value: '100' },
   });
-  fireEvent.click(screen.getByRole('button', { name: '上移限流规则 2' }));
 
-  expect(screen.getByRole('textbox', { name: '限流规则名称 2' })).toBe(first);
   expect(onChange.mock.lastCall?.[0].rateLimit).toEqual({
     failureMode: 'RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED',
     rules: [
       {
-        name: 'minute',
-        limit: '100',
-        metric: 'RATE_LIMIT_METRIC_REQUESTS',
-        window: 'RATE_LIMIT_WINDOW_MINUTE',
-      },
-      {
-        name: 'burst',
+        name: 'rps',
         limit: '25',
         metric: 'RATE_LIMIT_METRIC_REQUESTS',
         window: 'RATE_LIMIT_WINDOW_SECOND',
+      },
+      {
+        name: 'rpm',
+        limit: '100',
+        metric: 'RATE_LIMIT_METRIC_REQUESTS',
+        window: 'RATE_LIMIT_WINDOW_MINUTE',
       },
     ],
   });

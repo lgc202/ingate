@@ -64,7 +64,7 @@ type HTTPRoute struct {
 	DisplayName string
 	Parents     []jsonb.RouteParent
 	Rules       []jsonb.HTTPRouteRule
-	RateLimit   *jsonb.HTTPRouteRateLimit
+	RateLimit   *jsonb.RateLimit
 	Version     string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
@@ -92,6 +92,7 @@ type MCPRoute struct {
 	Path           string
 	BackendRefs    []jsonb.MCPRouteBackendRef
 	Authentication *jsonb.MCPRouteAuthentication
+	RateLimit      *jsonb.RateLimit
 	Version        string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
@@ -105,6 +106,7 @@ type ModelRoute struct {
 	Parents        []jsonb.RouteParent
 	Rules          []jsonb.ModelRouteRule
 	Authentication *jsonb.ModelRouteAuthentication
+	RateLimit      *jsonb.RateLimit
 	Version        string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time

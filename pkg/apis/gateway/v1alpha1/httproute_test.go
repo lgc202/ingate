@@ -16,24 +16,24 @@ func TestHTTPRouteRateLimitDefaulting(t *testing.T) {
 	rules := []RateLimitRule{{Name: "rps", Metric: RateLimitMetricRequests, Window: RateLimitWindowSecond, Limit: 10}}
 	for _, tt := range []struct {
 		name  string
-		input *RouteRateLimitConfig
-		want  *RouteRateLimitConfig
+		input *RateLimitConfig
+		want  *RateLimitConfig
 	}{
 		{name: "absent rate limit"},
 		{
 			name:  "omitted failure mode",
-			input: &RouteRateLimitConfig{Rules: rules},
-			want:  &RouteRateLimitConfig{FailureMode: RateLimitFailureModeFailOpen, Rules: rules},
+			input: &RateLimitConfig{Rules: rules},
+			want:  &RateLimitConfig{FailureMode: RateLimitFailureModeFailOpen, Rules: rules},
 		},
 		{
 			name:  "explicit failure mode",
-			input: &RouteRateLimitConfig{FailureMode: RateLimitFailureModeFailClosed, Rules: rules},
-			want:  &RouteRateLimitConfig{FailureMode: RateLimitFailureModeFailClosed, Rules: rules},
+			input: &RateLimitConfig{FailureMode: RateLimitFailureModeFailClosed, Rules: rules},
+			want:  &RateLimitConfig{FailureMode: RateLimitFailureModeFailClosed, Rules: rules},
 		},
 		{
 			name:  "unknown failure mode reaches validation",
-			input: &RouteRateLimitConfig{FailureMode: "Ignore", Rules: rules},
-			want:  &RouteRateLimitConfig{FailureMode: "Ignore", Rules: rules},
+			input: &RateLimitConfig{FailureMode: "Ignore", Rules: rules},
+			want:  &RateLimitConfig{FailureMode: "Ignore", Rules: rules},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -45,5 +45,33 @@ func TestHTTPRouteRateLimitDefaulting(t *testing.T) {
 				t.Errorf("HTTPRoute rate limit mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestRateLimitDefaultingAcrossResources(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := AddToScheme(scheme); err != nil {
+		t.Fatalf("AddToScheme() error = %v", err)
+	}
+
+	rules := []RateLimitRule{{Name: "rpm", Metric: RateLimitMetricRequests, Window: RateLimitWindowMinute, Limit: 60}}
+	want := &RateLimitConfig{FailureMode: RateLimitFailureModeFailOpen, Rules: rules}
+
+	modelRoute := &ModelRoute{Spec: ModelRouteSpec{RateLimit: &RateLimitConfig{Rules: rules}}}
+	scheme.Default(modelRoute)
+	if diff := cmp.Diff(want, modelRoute.Spec.RateLimit); diff != "" {
+		t.Errorf("ModelRoute rate limit mismatch (-want +got):\n%s", diff)
+	}
+
+	mcpRoute := &MCPRoute{Spec: MCPRouteSpec{RateLimit: &RateLimitConfig{Rules: rules}}}
+	scheme.Default(mcpRoute)
+	if diff := cmp.Diff(want, mcpRoute.Spec.RateLimit); diff != "" {
+		t.Errorf("MCPRoute rate limit mismatch (-want +got):\n%s", diff)
+	}
+
+	consumer := &Consumer{Spec: ConsumerSpec{DisplayName: "Team A", RateLimit: &RateLimitConfig{Rules: rules}}}
+	scheme.Default(consumer)
+	if diff := cmp.Diff(want, consumer.Spec.RateLimit); diff != "" {
+		t.Errorf("Consumer rate limit mismatch (-want +got):\n%s", diff)
 	}
 }

@@ -3,6 +3,7 @@ syntax = "proto3";
 package admin.v1;
 
 import "admin/v1/gateway.proto";
+import "admin/v1/ratelimit.proto";
 import "buf/validate/validate.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
@@ -65,6 +66,12 @@ message CreateModelRouteRequest {
   }];
   // authentication 控制下游调用方访问该模型路由时是否必须携带有效虚拟 API Key。
   ModelRouteAuthentication authentication = 5;
+  // rate_limit 限制整条模型路由的请求频率（RPS/RPM）与 Token 配额（TPM/TPD），省略时不限流。
+  RateLimitConfig rate_limit = 6 [(buf.validate.field).cel = {
+    id: "model_route.rate_limit.allowed_metrics"
+    message: "ModelRoute supports request limits per second/minute and token limits per minute/day"
+    expression: "this.rules.all(rule, (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE]) || (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_TOKENS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_DAY]))"
+  }];
 }
 
 // CreateModelRouteReply 表示创建后的路由。
@@ -148,6 +155,12 @@ message UpdateModelRouteRequest {
   }];
   // authentication 控制下游调用方访问该模型路由时是否必须携带有效虚拟 API Key。
   ModelRouteAuthentication authentication = 7;
+  // rate_limit 替换整条模型路由的限流配置，省略时清空。
+  RateLimitConfig rate_limit = 8 [(buf.validate.field).cel = {
+    id: "model_route.rate_limit.allowed_metrics"
+    message: "ModelRoute supports request limits per second/minute and token limits per minute/day"
+    expression: "this.rules.all(rule, (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE]) || (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_TOKENS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_DAY]))"
+  }];
 }
 
 // UpdateModelRouteReply 表示更新后的路由。
@@ -195,6 +208,12 @@ message ModelRoute {
   string namespace = 7;
   // authentication 声明该模型路由的下游调用方鉴权配置。
   ModelRouteAuthentication authentication = 8;
+  // rate_limit 是已配置的模型路由限流策略。
+  RateLimitConfig rate_limit = 9 [(buf.validate.field).cel = {
+    id: "model_route.rate_limit.allowed_metrics"
+    message: "ModelRoute supports request limits per second/minute and token limits per minute/day"
+    expression: "this.rules.all(rule, (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE]) || (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_TOKENS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_DAY]))"
+  }];
 }
 
 // ClientAuthMode 定义路由对下游调用方的鉴权模式。

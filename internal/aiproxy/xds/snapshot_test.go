@@ -929,3 +929,142 @@ func assertModelAuthorization(t *testing.T, config *Snapshot, want string) {
 		t.Error("outbound Authorization does not match the captured credential")
 	}
 }
+
+func TestSnapshotResolvesRouteAndConsumerRateLimitsByUID(t *testing.T) {
+	entry, rule := testResources()
+	rule.GetModelRule().RequireConsumerAuth = true
+	rule.GetModelRule().RateLimit = &aidataplanev1.RateLimitConfig{
+		FailureMode: aidataplanev1.RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED,
+		Rules: []*aidataplanev1.RateLimitRule{
+			{
+				Name:   "route-rpm",
+				Metric: aidataplanev1.RateLimitMetric_RATE_LIMIT_METRIC_REQUESTS,
+				Window: aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_MINUTE,
+				Limit:  60,
+			},
+		},
+	}
+
+	mcpRoute := testAuthenticatedMCPRoute(rule)
+	mcpRoute.GetMcpRoute().RequireConsumerAuth = true
+	mcpRoute.GetMcpRoute().Grants = []*aidataplanev1.MCPRouteGrant{{ConsumerName: "alice"}}
+	mcpRoute.GetMcpRoute().RateLimit = &aidataplanev1.RateLimitConfig{
+		FailureMode: aidataplanev1.RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_FAIL_OPEN,
+		Rules: []*aidataplanev1.RateLimitRule{
+			{
+				Name:   "mcp-rps",
+				Metric: aidataplanev1.RateLimitMetric_RATE_LIMIT_METRIC_REQUESTS,
+				Window: aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_SECOND,
+				Limit:  10,
+			},
+		},
+	}
+
+	keyV1 := testConsumerKey("team-a", "alice-key-1", "secret-v1", "alice", time.Time{})
+	keyV1.GetConsumerKey().ConsumerUid = "uid-v1"
+	keyV2 := testConsumerKey("team-a", "alice-key-2", "secret-v2", "alice", time.Time{})
+	keyV2.GetConsumerKey().ConsumerUid = "uid-v2"
+
+	consumerLimit := &aidataplanev1.Resource{
+		Name: "consumer-rate-limit/team-a/alice",
+		Payload: &aidataplanev1.Resource_ConsumerRateLimit{
+			ConsumerRateLimit: &aidataplanev1.ConsumerRateLimit{
+				Namespace:   "team-a",
+				ConsumerUid: "uid-v1",
+				RateLimit: &aidataplanev1.RateLimitConfig{
+					FailureMode: aidataplanev1.RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED,
+					Rules: []*aidataplanev1.RateLimitRule{
+						{
+							Name:   "consumer-rpm",
+							Metric: aidataplanev1.RateLimitMetric_RATE_LIMIT_METRIC_REQUESTS,
+							Window: aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_MINUTE,
+							Limit:  30,
+						},
+					},
+				},
+			},
+		},
+	}
+
+	client := NewClient(nil, "test", slog.New(slog.DiscardHandler))
+	applyTestBatch(
+		t,
+		client,
+		entry,
+		rule,
+		mcpRoute,
+		testAuthentication("upstream-secret"),
+		testModelAuthorization("team-a", "coding", "alice", "coding"),
+		keyV1,
+		keyV2,
+		consumerLimit,
+	)
+
+	snapshot, _ := client.Snapshot()
+	hostEntry := aidataplane.Entry{Port: 8080, HostName: "host"}
+
+	backendV1, err := snapshot.ResolveModel(hostEntry, "coding", []string{"Bearer secret-v1"}, time.Now())
+	if err != nil {
+		t.Fatalf("ResolveModel(v1) error = %v", err)
+	}
+
+	if backendV1.RateLimit.Namespace != "team-a" || backendV1.RateLimit.RouteName != "coding" || backendV1.RateLimit.ConsumerUID != "uid-v1" {
+		t.Errorf("ResolveModel(v1) identity = (%q, %q, %q), want (team-a, coding, uid-v1)",
+			backendV1.RateLimit.Namespace, backendV1.RateLimit.RouteName, backendV1.RateLimit.ConsumerUID)
+	}
+
+	wantRouteLimit := &RateLimit{
+		FailClosed: true,
+		Rules:      []RateLimitRule{{Name: "route-rpm", Metric: RateLimitMetricRequests, Window: RateLimitWindowMinute, Limit: 60}},
+	}
+	if diff := cmp.Diff(wantRouteLimit, backendV1.RateLimit.RouteLimit); diff != "" {
+		t.Errorf("ResolveModel(v1) RouteLimit mismatch (-want +got):\n%s", diff)
+	}
+
+	wantConsumerLimit := &RateLimit{
+		FailClosed: true,
+		Rules:      []RateLimitRule{{Name: "consumer-rpm", Metric: RateLimitMetricRequests, Window: RateLimitWindowMinute, Limit: 30}},
+	}
+	if diff := cmp.Diff(wantConsumerLimit, backendV1.RateLimit.ConsumerLimit); diff != "" {
+		t.Errorf("ResolveModel(v1) ConsumerLimit mismatch (-want +got):\n%s", diff)
+	}
+
+	// 同名但不同 UID 的 Consumer 不应命中旧 UID 的限流规则。
+	backendV2, err := snapshot.ResolveModel(hostEntry, "coding", []string{"Bearer secret-v2"}, time.Now())
+	if err != nil {
+		t.Fatalf("ResolveModel(v2) error = %v", err)
+	}
+
+	if backendV2.RateLimit.ConsumerUID != "uid-v2" || backendV2.RateLimit.ConsumerLimit != nil {
+		t.Errorf("ResolveModel(v2) = (uid=%q, consumerLimit=%+v), want uid-v2 and nil", backendV2.RateLimit.ConsumerUID, backendV2.RateLimit.ConsumerLimit)
+	}
+
+	resolvedMCP, err := snapshot.ResolveMCP(hostEntry, "/mcp", []string{"Bearer secret-v1"}, time.Now())
+	if err != nil {
+		t.Fatalf("ResolveMCP(v1) error = %v", err)
+	}
+
+	if resolvedMCP.RateLimit.Namespace != "team-a" || resolvedMCP.RateLimit.RouteName != "coding" || resolvedMCP.RateLimit.ConsumerUID != "uid-v1" {
+		t.Errorf("ResolveMCP(v1) identity = (%q, %q, %q), want (team-a, coding, uid-v1)",
+			resolvedMCP.RateLimit.Namespace, resolvedMCP.RateLimit.RouteName, resolvedMCP.RateLimit.ConsumerUID)
+	}
+
+	wantMCPLimit := &RateLimit{
+		FailClosed: false,
+		Rules:      []RateLimitRule{{Name: "mcp-rps", Metric: RateLimitMetricRequests, Window: RateLimitWindowSecond, Limit: 10}},
+	}
+	if diff := cmp.Diff(wantMCPLimit, resolvedMCP.RateLimit.RouteLimit); diff != "" {
+		t.Errorf("ResolveMCP(v1) RouteLimit mismatch (-want +got):\n%s", diff)
+	}
+
+	if diff := cmp.Diff(wantConsumerLimit, resolvedMCP.RateLimit.ConsumerLimit); diff != "" {
+		t.Errorf("ResolveMCP(v1) ConsumerLimit mismatch (-want +got):\n%s", diff)
+	}
+
+	// 重复的 ConsumerRateLimit 必须被拒绝。
+	duplicate := proto.CloneOf(consumerLimit)
+	duplicate.Name = "consumer-rate-limit/team-a/alice-dup"
+	if err := client.apply(testBatch(t, duplicate)); err == nil {
+		t.Fatal("apply(duplicate consumer rate limit) error = nil, want rejection")
+	}
+}

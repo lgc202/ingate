@@ -1,4 +1,4 @@
-package policy
+package policyserver
 
 import (
 	"os"
@@ -54,7 +54,7 @@ redis:
 }
 
 func TestExampleConfigs(t *testing.T) {
-	for _, path := range []string{"../../configs/policy.yaml", "../../deploy/dev/policy.yaml"} {
+	for _, path := range []string{"../../configs/policy-server.yaml", "../../deploy/dev/policy-server.yaml"} {
 		t.Run(path, func(t *testing.T) {
 			config, err := loadConfig(path)
 			if err != nil {

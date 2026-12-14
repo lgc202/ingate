@@ -20,6 +20,8 @@ message Bootstrap {
   pkg.conf.Log log = 4;
   // als 配置本地访问日志采集服务。省略时不向采集服务上报。
   ALS als = 5;
+  // policy 配置本地策略服务的 Unix socket 与单次判定超时。省略时未启用策略连接。
+  Policy policy = 6;
 }
 
 // Server 只配置已实现的 Unix HTTP 入口，不开放 TCP 或 gRPC 监听。
@@ -67,4 +69,11 @@ message Envoy {
 // ALS 配置本地访问日志采集服务的 Unix socket。
 message ALS {
   string socket = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+// Policy 配置本地策略服务的 Unix socket 与判定超时。
+message Policy {
+  string socket = 1 [(buf.validate.field).string.min_len = 1];
+  // timeout 为单次限流判定超时，省略时默认 50ms。
+  google.protobuf.Duration timeout = 2 [(buf.validate.field).duration.gt = {}];
 }

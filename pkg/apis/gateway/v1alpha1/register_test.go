@@ -67,7 +67,7 @@ func TestHTTPRouteAndBackendConversion(t *testing.T) {
 				Matches:     []HTTPRouteMatch{{Path: &PathMatch{Type: PathMatchPrefix, Value: "/api"}}},
 				BackendRefs: []BackendReference{{Name: "backend-1"}},
 			}},
-			RateLimit: &RouteRateLimitConfig{
+			RateLimit: &RateLimitConfig{
 				FailureMode: RateLimitFailureModeFailClosed,
 				Rules: []RateLimitRule{
 					{Name: "rps", Metric: RateLimitMetricRequests, Window: RateLimitWindowSecond, Limit: 10},
@@ -88,7 +88,7 @@ func TestHTTPRouteAndBackendConversion(t *testing.T) {
 			Matches:     []gateway.HTTPRouteMatch{{Path: &gateway.PathMatch{Type: gateway.PathMatchPrefix, Value: "/api"}}},
 			BackendRefs: []gateway.BackendReference{{Name: "backend-1"}},
 		}},
-		RateLimit: &gateway.RouteRateLimitConfig{
+		RateLimit: &gateway.RateLimitConfig{
 			FailureMode: gateway.RateLimitFailureModeFailClosed,
 			Rules: []gateway.RateLimitRule{
 				{Name: "rps", Metric: gateway.RateLimitMetricRequests, Window: gateway.RateLimitWindowSecond, Limit: 10},

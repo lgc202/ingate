@@ -87,8 +87,10 @@ type CreateModelRouteRequest struct {
 	Namespace string `protobuf:"bytes,4,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// authentication 控制下游调用方访问该模型路由时是否必须携带有效虚拟 API Key。
 	Authentication *ModelRouteAuthentication `protobuf:"bytes,5,opt,name=authentication,proto3" json:"authentication,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// rate_limit 限制整条模型路由的请求频率（RPS/RPM）与 Token 配额（TPM/TPD），省略时不限流。
+	RateLimit     *RateLimitConfig `protobuf:"bytes,6,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateModelRouteRequest) Reset() {
@@ -152,6 +154,13 @@ func (x *CreateModelRouteRequest) GetNamespace() string {
 func (x *CreateModelRouteRequest) GetAuthentication() *ModelRouteAuthentication {
 	if x != nil {
 		return x.Authentication
+	}
+	return nil
+}
+
+func (x *CreateModelRouteRequest) GetRateLimit() *RateLimitConfig {
+	if x != nil {
+		return x.RateLimit
 	}
 	return nil
 }
@@ -466,8 +475,10 @@ type UpdateModelRouteRequest struct {
 	Namespace string `protobuf:"bytes,6,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// authentication 控制下游调用方访问该模型路由时是否必须携带有效虚拟 API Key。
 	Authentication *ModelRouteAuthentication `protobuf:"bytes,7,opt,name=authentication,proto3" json:"authentication,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// rate_limit 替换整条模型路由的限流配置，省略时清空。
+	RateLimit     *RateLimitConfig `protobuf:"bytes,8,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateModelRouteRequest) Reset() {
@@ -545,6 +556,13 @@ func (x *UpdateModelRouteRequest) GetNamespace() string {
 func (x *UpdateModelRouteRequest) GetAuthentication() *ModelRouteAuthentication {
 	if x != nil {
 		return x.Authentication
+	}
+	return nil
+}
+
+func (x *UpdateModelRouteRequest) GetRateLimit() *RateLimitConfig {
+	if x != nil {
+		return x.RateLimit
 	}
 	return nil
 }
@@ -706,8 +724,10 @@ type ModelRoute struct {
 	Namespace string `protobuf:"bytes,7,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// authentication 声明该模型路由的下游调用方鉴权配置。
 	Authentication *ModelRouteAuthentication `protobuf:"bytes,8,opt,name=authentication,proto3" json:"authentication,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// rate_limit 是已配置的模型路由限流策略。
+	RateLimit     *RateLimitConfig `protobuf:"bytes,9,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ModelRoute) Reset() {
@@ -792,6 +812,13 @@ func (x *ModelRoute) GetNamespace() string {
 func (x *ModelRoute) GetAuthentication() *ModelRouteAuthentication {
 	if x != nil {
 		return x.Authentication
+	}
+	return nil
+}
+
+func (x *ModelRoute) GetRateLimit() *RateLimitConfig {
+	if x != nil {
+		return x.RateLimit
 	}
 	return nil
 }
@@ -1136,7 +1163,7 @@ var File_admin_v1_modelroute_proto protoreflect.FileDescriptor
 
 const file_admin_v1_modelroute_proto_rawDesc = "" +
 	"\n" +
-	"\x19admin/v1/modelroute.proto\x12\badmin.v1\x1a\x16admin/v1/gateway.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe0\x02\n" +
+	"\x19admin/v1/modelroute.proto\x12\badmin.v1\x1a\x16admin/v1/gateway.proto\x1a\x18admin/v1/ratelimit.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb6\a\n" +
 	"\x17CreateModelRouteRequest\x12+\n" +
 	"\fdisplay_name\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\vdisplayName\x12F\n" +
 	"\vparent_refs\x18\x02 \x03(\v2\x19.admin.v1.ParentReferenceB\n" +
@@ -1145,7 +1172,10 @@ const file_admin_v1_modelroute_proto_rawDesc = "" +
 	"\x05rules\x18\x03 \x03(\v2\x18.admin.v1.ModelRouteRuleB\n" +
 	"\xbaH\a\x92\x01\x04\b\x01\x10\x0fR\x05rules\x12H\n" +
 	"\tnamespace\x18\x04 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12J\n" +
-	"\x0eauthentication\x18\x05 \x01(\v2\".admin.v1.ModelRouteAuthenticationR\x0eauthentication\"C\n" +
+	"\x0eauthentication\x18\x05 \x01(\v2\".admin.v1.ModelRouteAuthenticationR\x0eauthentication\x12\xd3\x04\n" +
+	"\n" +
+	"rate_limit\x18\x06 \x01(\v2\x19.admin.v1.RateLimitConfigB\x98\x04\xbaH\x94\x04\xba\x01\x90\x04\n" +
+	"&model_route.rate_limit.allowed_metrics\x12TModelRoute supports request limits per second/minute and token limits per minute/day\x1a\x8f\x03this.rules.all(rule, (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE]) || (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_TOKENS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_DAY]))R\trateLimit\"C\n" +
 	"\x15CreateModelRouteReply\x12*\n" +
 	"\x05route\x18\x01 \x01(\v2\x14.admin.v1.ModelRouteR\x05route\"}\n" +
 	"\x14GetModelRouteRequest\x12\x1b\n" +
@@ -1165,7 +1195,7 @@ const file_admin_v1_modelroute_proto_rawDesc = "" +
 	"\x14ListModelRoutesReply\x12,\n" +
 	"\x06routes\x18\x01 \x03(\v2\x14.admin.v1.ModelRouteR\x06routes\x12\x1f\n" +
 	"\vtotal_count\x18\x02 \x01(\x03R\n" +
-	"totalCount\"\xa0\x03\n" +
+	"totalCount\"\xf6\a\n" +
 	"\x17UpdateModelRouteRequest\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12!\n" +
 	"\aversion\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aversion\x12F\n" +
@@ -1176,13 +1206,16 @@ const file_admin_v1_modelroute_proto_rawDesc = "" +
 	"\xbaH\a\x92\x01\x04\b\x01\x10\x0fR\x05rules\x12+\n" +
 	"\fdisplay_name\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\vdisplayName\x12H\n" +
 	"\tnamespace\x18\x06 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12J\n" +
-	"\x0eauthentication\x18\a \x01(\v2\".admin.v1.ModelRouteAuthenticationR\x0eauthentication\"C\n" +
+	"\x0eauthentication\x18\a \x01(\v2\".admin.v1.ModelRouteAuthenticationR\x0eauthentication\x12\xd3\x04\n" +
+	"\n" +
+	"rate_limit\x18\b \x01(\v2\x19.admin.v1.RateLimitConfigB\x98\x04\xbaH\x94\x04\xba\x01\x90\x04\n" +
+	"&model_route.rate_limit.allowed_metrics\x12TModelRoute supports request limits per second/minute and token limits per minute/day\x1a\x8f\x03this.rules.all(rule, (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE]) || (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_TOKENS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_DAY]))R\trateLimit\"C\n" +
 	"\x15UpdateModelRouteReply\x12*\n" +
 	"\x05route\x18\x01 \x01(\v2\x14.admin.v1.ModelRouteR\x05route\"\x80\x01\n" +
 	"\x17DeleteModelRouteRequest\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12H\n" +
 	"\tnamespace\x18\x02 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\"\x17\n" +
-	"\x15DeleteModelRouteReply\"\x88\x03\n" +
+	"\x15DeleteModelRouteReply\"\xde\a\n" +
 	"\n" +
 	"ModelRoute\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12F\n" +
@@ -1196,7 +1229,10 @@ const file_admin_v1_modelroute_proto_rawDesc = "" +
 	"\aversion\x18\x05 \x01(\tR\aversion\x12!\n" +
 	"\fdisplay_name\x18\x06 \x01(\tR\vdisplayName\x12\x1c\n" +
 	"\tnamespace\x18\a \x01(\tR\tnamespace\x12J\n" +
-	"\x0eauthentication\x18\b \x01(\v2\".admin.v1.ModelRouteAuthenticationR\x0eauthentication\"\xa2\x02\n" +
+	"\x0eauthentication\x18\b \x01(\v2\".admin.v1.ModelRouteAuthenticationR\x0eauthentication\x12\xd3\x04\n" +
+	"\n" +
+	"rate_limit\x18\t \x01(\v2\x19.admin.v1.RateLimitConfigB\x98\x04\xbaH\x94\x04\xba\x01\x90\x04\n" +
+	"&model_route.rate_limit.allowed_metrics\x12TModelRoute supports request limits per second/minute and token limits per minute/day\x1a\x8f\x03this.rules.all(rule, (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE]) || (rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_TOKENS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_DAY]))R\trateLimit\"\xa2\x02\n" +
 	"\x18ModelRouteAuthentication\x128\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x18.admin.v1.ClientAuthModeB\n" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x04mode\x12<\n" +
@@ -1264,43 +1300,47 @@ var file_admin_v1_modelroute_proto_goTypes = []any{
 	(*HTTPHeaderMatch)(nil),          // 16: admin.v1.HTTPHeaderMatch
 	(*AIBackendReference)(nil),       // 17: admin.v1.AIBackendReference
 	(*ParentReference)(nil),          // 18: admin.v1.ParentReference
-	(*timestamppb.Timestamp)(nil),    // 19: google.protobuf.Timestamp
+	(*RateLimitConfig)(nil),          // 19: admin.v1.RateLimitConfig
+	(*timestamppb.Timestamp)(nil),    // 20: google.protobuf.Timestamp
 }
 var file_admin_v1_modelroute_proto_depIdxs = []int32{
 	18, // 0: admin.v1.CreateModelRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
 	14, // 1: admin.v1.CreateModelRouteRequest.rules:type_name -> admin.v1.ModelRouteRule
 	12, // 2: admin.v1.CreateModelRouteRequest.authentication:type_name -> admin.v1.ModelRouteAuthentication
-	11, // 3: admin.v1.CreateModelRouteReply.route:type_name -> admin.v1.ModelRoute
-	11, // 4: admin.v1.GetModelRouteReply.route:type_name -> admin.v1.ModelRoute
-	11, // 5: admin.v1.ListModelRoutesReply.routes:type_name -> admin.v1.ModelRoute
-	18, // 6: admin.v1.UpdateModelRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
-	14, // 7: admin.v1.UpdateModelRouteRequest.rules:type_name -> admin.v1.ModelRouteRule
-	12, // 8: admin.v1.UpdateModelRouteRequest.authentication:type_name -> admin.v1.ModelRouteAuthentication
-	11, // 9: admin.v1.UpdateModelRouteReply.route:type_name -> admin.v1.ModelRoute
-	18, // 10: admin.v1.ModelRoute.parent_refs:type_name -> admin.v1.ParentReference
-	14, // 11: admin.v1.ModelRoute.rules:type_name -> admin.v1.ModelRouteRule
-	19, // 12: admin.v1.ModelRoute.create_time:type_name -> google.protobuf.Timestamp
-	12, // 13: admin.v1.ModelRoute.authentication:type_name -> admin.v1.ModelRouteAuthentication
-	0,  // 14: admin.v1.ModelRouteAuthentication.mode:type_name -> admin.v1.ClientAuthMode
-	13, // 15: admin.v1.ModelRouteAuthentication.grants:type_name -> admin.v1.ModelRouteGrant
-	15, // 16: admin.v1.ModelRouteRule.matches:type_name -> admin.v1.ModelRouteMatch
-	17, // 17: admin.v1.ModelRouteRule.backend_refs:type_name -> admin.v1.AIBackendReference
-	16, // 18: admin.v1.ModelRouteMatch.headers:type_name -> admin.v1.HTTPHeaderMatch
-	1,  // 19: admin.v1.ModelRouteService.CreateModelRoute:input_type -> admin.v1.CreateModelRouteRequest
-	3,  // 20: admin.v1.ModelRouteService.GetModelRoute:input_type -> admin.v1.GetModelRouteRequest
-	5,  // 21: admin.v1.ModelRouteService.ListModelRoutes:input_type -> admin.v1.ListModelRoutesRequest
-	7,  // 22: admin.v1.ModelRouteService.UpdateModelRoute:input_type -> admin.v1.UpdateModelRouteRequest
-	9,  // 23: admin.v1.ModelRouteService.DeleteModelRoute:input_type -> admin.v1.DeleteModelRouteRequest
-	2,  // 24: admin.v1.ModelRouteService.CreateModelRoute:output_type -> admin.v1.CreateModelRouteReply
-	4,  // 25: admin.v1.ModelRouteService.GetModelRoute:output_type -> admin.v1.GetModelRouteReply
-	6,  // 26: admin.v1.ModelRouteService.ListModelRoutes:output_type -> admin.v1.ListModelRoutesReply
-	8,  // 27: admin.v1.ModelRouteService.UpdateModelRoute:output_type -> admin.v1.UpdateModelRouteReply
-	10, // 28: admin.v1.ModelRouteService.DeleteModelRoute:output_type -> admin.v1.DeleteModelRouteReply
-	24, // [24:29] is the sub-list for method output_type
-	19, // [19:24] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	19, // 3: admin.v1.CreateModelRouteRequest.rate_limit:type_name -> admin.v1.RateLimitConfig
+	11, // 4: admin.v1.CreateModelRouteReply.route:type_name -> admin.v1.ModelRoute
+	11, // 5: admin.v1.GetModelRouteReply.route:type_name -> admin.v1.ModelRoute
+	11, // 6: admin.v1.ListModelRoutesReply.routes:type_name -> admin.v1.ModelRoute
+	18, // 7: admin.v1.UpdateModelRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
+	14, // 8: admin.v1.UpdateModelRouteRequest.rules:type_name -> admin.v1.ModelRouteRule
+	12, // 9: admin.v1.UpdateModelRouteRequest.authentication:type_name -> admin.v1.ModelRouteAuthentication
+	19, // 10: admin.v1.UpdateModelRouteRequest.rate_limit:type_name -> admin.v1.RateLimitConfig
+	11, // 11: admin.v1.UpdateModelRouteReply.route:type_name -> admin.v1.ModelRoute
+	18, // 12: admin.v1.ModelRoute.parent_refs:type_name -> admin.v1.ParentReference
+	14, // 13: admin.v1.ModelRoute.rules:type_name -> admin.v1.ModelRouteRule
+	20, // 14: admin.v1.ModelRoute.create_time:type_name -> google.protobuf.Timestamp
+	12, // 15: admin.v1.ModelRoute.authentication:type_name -> admin.v1.ModelRouteAuthentication
+	19, // 16: admin.v1.ModelRoute.rate_limit:type_name -> admin.v1.RateLimitConfig
+	0,  // 17: admin.v1.ModelRouteAuthentication.mode:type_name -> admin.v1.ClientAuthMode
+	13, // 18: admin.v1.ModelRouteAuthentication.grants:type_name -> admin.v1.ModelRouteGrant
+	15, // 19: admin.v1.ModelRouteRule.matches:type_name -> admin.v1.ModelRouteMatch
+	17, // 20: admin.v1.ModelRouteRule.backend_refs:type_name -> admin.v1.AIBackendReference
+	16, // 21: admin.v1.ModelRouteMatch.headers:type_name -> admin.v1.HTTPHeaderMatch
+	1,  // 22: admin.v1.ModelRouteService.CreateModelRoute:input_type -> admin.v1.CreateModelRouteRequest
+	3,  // 23: admin.v1.ModelRouteService.GetModelRoute:input_type -> admin.v1.GetModelRouteRequest
+	5,  // 24: admin.v1.ModelRouteService.ListModelRoutes:input_type -> admin.v1.ListModelRoutesRequest
+	7,  // 25: admin.v1.ModelRouteService.UpdateModelRoute:input_type -> admin.v1.UpdateModelRouteRequest
+	9,  // 26: admin.v1.ModelRouteService.DeleteModelRoute:input_type -> admin.v1.DeleteModelRouteRequest
+	2,  // 27: admin.v1.ModelRouteService.CreateModelRoute:output_type -> admin.v1.CreateModelRouteReply
+	4,  // 28: admin.v1.ModelRouteService.GetModelRoute:output_type -> admin.v1.GetModelRouteReply
+	6,  // 29: admin.v1.ModelRouteService.ListModelRoutes:output_type -> admin.v1.ListModelRoutesReply
+	8,  // 30: admin.v1.ModelRouteService.UpdateModelRoute:output_type -> admin.v1.UpdateModelRouteReply
+	10, // 31: admin.v1.ModelRouteService.DeleteModelRoute:output_type -> admin.v1.DeleteModelRouteReply
+	27, // [27:32] is the sub-list for method output_type
+	22, // [22:27] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_admin_v1_modelroute_proto_init() }
@@ -1309,6 +1349,7 @@ func file_admin_v1_modelroute_proto_init() {
 		return
 	}
 	file_admin_v1_gateway_proto_init()
+	file_admin_v1_ratelimit_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

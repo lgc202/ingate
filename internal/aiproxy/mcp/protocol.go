@@ -31,6 +31,7 @@ const (
 	codeInternalError              = jsonrpc.CodeInternalError
 	codeHeaderMismatch             = mcpsdk.CodeHeaderMismatch
 	codeUnsupportedProtocolVersion = mcpsdk.CodeUnsupportedProtocolVersion
+	codeRateLimitExceeded          = -32010
 
 	protocolVersionHeader = "MCP-Protocol-Version"
 	methodHeader          = "Mcp-Method"

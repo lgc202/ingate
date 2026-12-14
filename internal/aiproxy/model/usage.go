@@ -26,33 +26,39 @@ type tokenUsage struct {
 	outputTokens *uint64
 }
 
-type usageTracker struct {
-	io.ReadCloser
-
-	decode func([]byte) *tokenUsage
-	stream *usageEventStream
-	usage  *tokenUsage
-	body   []byte
-	done   bool
-}
-
 type responseTokenCounts struct {
 	InputTokens  *uint64 `json:"input_tokens"`
 	OutputTokens *uint64 `json:"output_tokens"`
 }
 
-// usageEventStream 保留一个待分派的 SSE 事件。超过限制的事件丢弃到下一个空行。
-type usageEventStream struct {
-	event       []byte
+type usageTracker struct {
+	io.ReadCloser
+
+	decode     func([]byte) *tokenUsage
+	sse        *sseFrameSplitter
+	stripUsage bool
+	out        []byte
+	eof        bool
+	readErr    error
+	usage      *tokenUsage
+	body       []byte
+	done       bool
+}
+
+// sseFrameSplitter 按 SSE 空行边界切分事件（兼容 \n、\r\n、\r），并限制单个事件的缓存大小。
+// 观测模式下直接零拷贝透传字节；过滤模式下按完整事件决定是否剥离网关注入的纯用量尾块。
+type sseFrameSplitter struct {
+	pending     []byte
 	started     bool
 	hasLineData bool
 	skipLF      bool
-	beyondLimit bool
-	usage       *tokenUsage
+	blankCR     bool
+	oversized   bool
 }
 
 // newUsageTracker 包装成功响应的 Body；返回 nil 时调用方直接读取原始 Body。
-func newUsageTracker(response *http.Response, operation usageOperation) *usageTracker {
+// 当 stripInjectedUsage 为 true 且响应为 Chat Completions SSE 时，提取用量并移除网关注入的纯用量尾块。
+func newUsageTracker(response *http.Response, operation usageOperation, stripInjectedUsage bool) *usageTracker {
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		return nil
 	}
@@ -81,14 +87,28 @@ func newUsageTracker(response *http.Response, operation usageOperation) *usageTr
 		reader.decode = responseEventUsage
 		if operation == chatCompletionUsageOp {
 			reader.decode = chatCompletionUsage
+			reader.stripUsage = stripInjectedUsage
 		}
 
-		reader.stream = &usageEventStream{}
+		reader.sse = &sseFrameSplitter{}
 	default:
 		return nil
 	}
 
 	return reader
+}
+
+func (u *tokenUsage) total() int64 {
+	var total uint64
+	if u.inputTokens != nil {
+		total += *u.inputTokens
+	}
+
+	if u.outputTokens != nil {
+		total += *u.outputTokens
+	}
+
+	return int64(total)
 }
 
 func (op usageOperation) publicPath() string {
@@ -108,11 +128,15 @@ func (op usageOperation) upstreamPath() string {
 }
 
 func (r *usageTracker) Read(p []byte) (int, error) {
+	if r.sse != nil && r.stripUsage {
+		return r.readFilteredSSE(p)
+	}
+
 	n, err := r.ReadCloser.Read(p)
-	if r.stream != nil {
-		r.stream.observe(p[:n], r.decode)
+	if r.sse != nil {
+		r.sse.feed(p[:n], nil, r.observeSSEEvent)
 		if err == io.EOF {
-			r.stream.finishEvent(r.decode)
+			r.sse.finish(r.observeSSEEvent)
 		}
 	} else {
 		r.observeJSON(p[:n], err == io.EOF)
@@ -122,11 +146,83 @@ func (r *usageTracker) Read(p []byte) (int, error) {
 }
 
 func (r *usageTracker) result() *tokenUsage {
-	if r.stream != nil {
-		return r.stream.usage
+	return r.usage
+}
+
+func (r *usageTracker) readFilteredSSE(p []byte) (int, error) {
+	if len(r.out) > 0 {
+		return r.drainOut(p), nil
 	}
 
-	return r.usage
+	if r.eof {
+		return 0, r.readErr
+	}
+
+	var buf [4096]byte
+	for len(r.out) == 0 && !r.eof {
+		n, err := r.ReadCloser.Read(buf[:])
+		if n > 0 {
+			r.sse.feed(buf[:n], r.appendOut, r.filterSSEEvent)
+		}
+
+		if err != nil {
+			r.sse.finish(r.filterSSEEvent)
+			r.eof = true
+			r.readErr = err
+		}
+	}
+
+	if len(r.out) > 0 {
+		return r.drainOut(p), nil
+	}
+
+	return 0, r.readErr
+}
+
+func (r *usageTracker) drainOut(p []byte) int {
+	n := copy(p, r.out)
+	if n == len(r.out) {
+		r.out = r.out[:0]
+	} else {
+		r.out = r.out[n:]
+	}
+
+	return n
+}
+
+func (r *usageTracker) appendOut(data []byte) {
+	r.out = append(r.out, data...)
+}
+
+func (r *usageTracker) observeSSEEvent(raw []byte, oversized bool) {
+	if oversized {
+		return
+	}
+
+	if data := extractUsageEventData(raw, !r.sse.started); len(data) != 0 {
+		if usage := r.decode(data); usage != nil {
+			r.usage = usage
+		}
+	}
+}
+
+func (r *usageTracker) filterSSEEvent(raw []byte, oversized bool) {
+	if oversized {
+		return
+	}
+
+	strip := false
+	if data := extractUsageEventData(raw, !r.sse.started); len(data) != 0 {
+		if usage := r.decode(data); usage != nil {
+			r.usage = usage
+		}
+
+		strip = isUsageOnlyChatChunk(data)
+	}
+
+	if !strip {
+		r.out = append(r.out, raw...)
+	}
 }
 
 func (r *usageTracker) observeJSON(chunk []byte, complete bool) {
@@ -149,11 +245,23 @@ func (r *usageTracker) observeJSON(chunk []byte, complete bool) {
 	}
 }
 
-func (s *usageEventStream) observe(chunk []byte, decode func([]byte) *tokenUsage) {
+func (s *sseFrameSplitter) feed(chunk []byte, onOverflow func([]byte), onEvent func([]byte, bool)) {
 	for len(chunk) > 0 {
+		if s.blankCR {
+			s.blankCR = false
+			if chunk[0] == '\n' {
+				s.appendBytes(chunk[:1], onOverflow)
+				chunk = chunk[1:]
+			}
+
+			s.emit(onEvent)
+			continue
+		}
+
 		if s.skipLF {
 			s.skipLF = false
 			if chunk[0] == '\n' {
+				s.appendBytes(chunk[:1], onOverflow)
 				chunk = chunk[1:]
 				continue
 			}
@@ -161,57 +269,102 @@ func (s *usageEventStream) observe(chunk []byte, decode func([]byte) *tokenUsage
 
 		end := bytes.IndexAny(chunk, "\r\n")
 		if end < 0 {
-			s.appendEvent(chunk)
+			s.appendBytes(chunk, onOverflow)
 			s.hasLineData = true
 
 			return
 		}
 
+		sep := chunk[end]
 		if end == 0 && !s.hasLineData {
-			s.finishEvent(decode)
-		} else {
-			s.appendEvent(chunk[:end])
-			s.appendEvent([]byte{'\n'})
-		}
-
-		s.hasLineData = false
-		s.skipLF = chunk[end] == '\r'
-		chunk = chunk[end+1:]
-	}
-}
-
-func (s *usageEventStream) appendEvent(chunk []byte) {
-	if s.beyondLimit {
-		return
-	}
-
-	if len(chunk) > maxUsageCaptureBytes-len(s.event) {
-		s.event = nil
-		s.beyondLimit = true
-
-		return
-	}
-
-	s.event = append(s.event, chunk...)
-}
-
-func (s *usageEventStream) finishEvent(decode func([]byte) *tokenUsage) {
-	if !s.beyondLimit && bytes.Contains(s.event, []byte(`"usage"`)) {
-		event := s.event
-		if !s.started {
-			event = bytes.TrimPrefix(event, []byte("\uFEFF"))
-		}
-
-		if data := eventData(event); len(data) != 0 {
-			if usage := decode(data); usage != nil {
-				s.usage = usage
+			s.appendBytes(chunk[:1], onOverflow)
+			chunk = chunk[1:]
+			if sep == '\r' {
+				s.blankCR = true
+			} else {
+				s.emit(onEvent)
 			}
+
+			continue
+		}
+
+		s.appendBytes(chunk[:end+1], onOverflow)
+		s.hasLineData = false
+		chunk = chunk[end+1:]
+		if sep == '\r' {
+			s.skipLF = true
 		}
 	}
+}
 
+func (s *sseFrameSplitter) finish(onEvent func([]byte, bool)) {
+	if len(s.pending) > 0 || s.oversized {
+		s.emit(onEvent)
+	}
+}
+
+func (s *sseFrameSplitter) appendBytes(data []byte, onOverflow func([]byte)) {
+	if s.oversized {
+		if onOverflow != nil {
+			onOverflow(data)
+		}
+
+		return
+	}
+
+	if len(data) > maxUsageCaptureBytes-len(s.pending) {
+		if onOverflow != nil {
+			onOverflow(s.pending)
+			onOverflow(data)
+		}
+
+		s.pending = s.pending[:0]
+		s.oversized = true
+
+		return
+	}
+
+	s.pending = append(s.pending, data...)
+}
+
+func (s *sseFrameSplitter) emit(onEvent func([]byte, bool)) {
+	onEvent(s.pending, s.oversized)
+	s.pending = s.pending[:0]
+	s.oversized = false
 	s.started = true
-	s.event = s.event[:0]
-	s.beyondLimit = false
+}
+
+func extractUsageEventData(raw []byte, firstEvent bool) []byte {
+	if !bytes.Contains(raw, []byte(`"usage"`)) {
+		return nil
+	}
+
+	event := raw
+	if firstEvent {
+		event = bytes.TrimPrefix(event, []byte("\uFEFF"))
+	}
+
+	normalized := bytes.ReplaceAll(event, []byte("\r\n"), []byte("\n"))
+	normalized = bytes.ReplaceAll(normalized, []byte("\r"), []byte("\n"))
+
+	return eventData(normalized)
+}
+
+func isUsageOnlyChatChunk(data []byte) bool {
+	var chunk struct {
+		Choices *[]json.RawMessage `json:"choices"`
+		Usage   *struct {
+			PromptTokens     *uint64 `json:"prompt_tokens"`
+			CompletionTokens *uint64 `json:"completion_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(data, &chunk); err != nil {
+		return false
+	}
+
+	return chunk.Usage != nil &&
+		(chunk.Usage.PromptTokens != nil || chunk.Usage.CompletionTokens != nil) &&
+		chunk.Choices != nil && len(*chunk.Choices) == 0
 }
 
 func chatCompletionUsage(body []byte) *tokenUsage {

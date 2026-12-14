@@ -103,7 +103,7 @@ func TestValidateHTTPRoute(t *testing.T) {
 		{
 			name: "request limit per second and minute",
 			update: func(r *gateway.HTTPRoute) {
-				r.Spec.RateLimit = &gateway.RouteRateLimitConfig{
+				r.Spec.RateLimit = &gateway.RateLimitConfig{
 					FailureMode: gateway.RateLimitFailureModeFailClosed,
 					Rules: []gateway.RateLimitRule{
 						{Name: "rps", Metric: gateway.RateLimitMetricRequests, Window: gateway.RateLimitWindowSecond, Limit: 10},
@@ -115,7 +115,7 @@ func TestValidateHTTPRoute(t *testing.T) {
 		{
 			name: "token limit",
 			update: func(r *gateway.HTTPRoute) {
-				r.Spec.RateLimit = &gateway.RouteRateLimitConfig{
+				r.Spec.RateLimit = &gateway.RateLimitConfig{
 					FailureMode: gateway.RateLimitFailureModeFailOpen,
 					Rules:       []gateway.RateLimitRule{{Name: "tpm", Metric: gateway.RateLimitMetricTokens, Window: gateway.RateLimitWindowMinute, Limit: 10}},
 				}
@@ -125,7 +125,7 @@ func TestValidateHTTPRoute(t *testing.T) {
 		{
 			name: "daily request limit",
 			update: func(r *gateway.HTTPRoute) {
-				r.Spec.RateLimit = &gateway.RouteRateLimitConfig{
+				r.Spec.RateLimit = &gateway.RateLimitConfig{
 					FailureMode: gateway.RateLimitFailureModeFailOpen,
 					Rules:       []gateway.RateLimitRule{{Name: "daily", Metric: gateway.RateLimitMetricRequests, Window: gateway.RateLimitWindowDay, Limit: 10}},
 				}

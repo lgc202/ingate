@@ -27,6 +27,7 @@ func (h *modelRouteHandler) CreateModelRoute(
 		Authentication: modelRouteAuthenticationFromProto(req.GetAuthentication()),
 		ParentRefs:     parentRefsFromProto(req.GetParentRefs()),
 		Rules:          modelRouteRulesFromProto(req.GetRules()),
+		RateLimit:      rateLimitFromProto(req.GetRateLimit()),
 	})
 	if err != nil {
 		return nil, errno.ModelRoute.From(err)
@@ -80,6 +81,7 @@ func (h *modelRouteHandler) UpdateModelRoute(
 		Authentication: modelRouteAuthenticationFromProto(req.GetAuthentication()),
 		ParentRefs:     parentRefsFromProto(req.GetParentRefs()),
 		Rules:          modelRouteRulesFromProto(req.GetRules()),
+		RateLimit:      rateLimitFromProto(req.GetRateLimit()),
 	})
 	if err != nil {
 		return nil, errno.ModelRoute.From(err)
@@ -166,6 +168,7 @@ func modelRouteToProto(route types.Resource[gatewayv1alpha1.ModelRouteSpec]) *ad
 		Name:           route.Name,
 		DisplayName:    route.Spec.DisplayName,
 		Authentication: modelRouteAuthenticationToProto(route.Spec.Authentication),
+		RateLimit:      rateLimitToProto(route.Spec.RateLimit),
 		CreateTime:     timestamppb.New(route.CreateTime),
 		Version:        route.Version,
 	}

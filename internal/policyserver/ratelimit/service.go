@@ -29,14 +29,10 @@ type Service struct {
 
 // NewService 创建具有独立非阻塞并发预算的限流 gRPC 服务。
 func NewService(client redis.UniversalClient, logger *slog.Logger, maxConcurrent uint32) *Service {
-	if logger == nil {
-		logger = slog.New(slog.DiscardHandler)
-	}
-
 	return &Service{
 		limiter: newRateLimiter(client),
 		logger:  logger,
-		active:  make(chan struct{}, max(1, maxConcurrent)),
+		active:  make(chan struct{}, maxConcurrent),
 	}
 }
 

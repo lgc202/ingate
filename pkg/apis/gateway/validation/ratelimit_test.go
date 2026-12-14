@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	"github.com/lgc202/ingate/pkg/apis/gateway"
@@ -130,5 +131,74 @@ func TestValidateRateLimitDoesNotReportDuplicateForInvalidEntries(t *testing.T) 
 
 	if len(errs) != 4 {
 		t.Errorf("validateRateLimit(invalid entries) error count = %d (%v), want 4 (2 required names, 2 unsupported metrics)", len(errs), errs)
+	}
+}
+
+func TestValidateRateLimitOnModelMCPRouteAndConsumer(t *testing.T) {
+	validLimit := &gateway.RateLimitConfig{
+		FailureMode: gateway.RateLimitFailureModeFailOpen,
+		Rules:       []gateway.RateLimitRule{{Name: "rpm", Metric: gateway.RateLimitMetricRequests, Window: gateway.RateLimitWindowMinute, Limit: 60}},
+	}
+	tokenLimit := &gateway.RateLimitConfig{
+		FailureMode: gateway.RateLimitFailureModeFailOpen,
+		Rules: []gateway.RateLimitRule{
+			{Name: "rpm", Metric: gateway.RateLimitMetricRequests, Window: gateway.RateLimitWindowMinute, Limit: 60},
+			{Name: "tpm", Metric: gateway.RateLimitMetricTokens, Window: gateway.RateLimitWindowMinute, Limit: 100000},
+			{Name: "tpd", Metric: gateway.RateLimitMetricTokens, Window: gateway.RateLimitWindowDay, Limit: 1000000},
+		},
+	}
+	invalidTokenSecond := &gateway.RateLimitConfig{
+		FailureMode: gateway.RateLimitFailureModeFailOpen,
+		Rules:       []gateway.RateLimitRule{{Name: "tps", Metric: gateway.RateLimitMetricTokens, Window: gateway.RateLimitWindowSecond, Limit: 100}},
+	}
+
+	modelRoute := &gateway.ModelRoute{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "dev", Name: "chat"},
+		Spec: gateway.ModelRouteSpec{
+			ParentRefs: []gateway.ParentReference{{Name: "edge"}},
+			Rules:      []gateway.ModelRouteRule{{BackendRefs: []gateway.AIBackendReference{{Name: "openai"}}}},
+			RateLimit:  tokenLimit,
+		},
+	}
+	if errs := ValidateModelRoute(modelRoute); len(errs) != 0 {
+		t.Errorf("ValidateModelRoute(valid request+token rateLimit) = %v, want none", errs)
+	}
+
+	modelRoute.Spec.RateLimit = invalidTokenSecond
+	if errs := ValidateModelRoute(modelRoute); len(errs) != 1 || errs[0].Field != "spec.rateLimit.rules[0].window" {
+		t.Errorf("ValidateModelRoute(tokens per second) = %v, want unsupported window error", errs)
+	}
+
+	mcpRoute := &gateway.MCPRoute{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "dev", Name: "tools"},
+		Spec: gateway.MCPRouteSpec{
+			ParentRefs:  []gateway.ParentReference{{Name: "edge"}},
+			BackendRefs: []gateway.MCPBackendReference{{Name: "docs", ToolPrefix: "docs"}},
+			RateLimit:   validLimit,
+		},
+	}
+	if errs := ValidateMCPRoute(mcpRoute); len(errs) != 0 {
+		t.Errorf("ValidateMCPRoute(valid rateLimit) = %v, want none", errs)
+	}
+
+	mcpRoute.Spec.RateLimit = tokenLimit
+	if errs := ValidateMCPRoute(mcpRoute); len(errs) != 2 || errs[0].Field != "spec.rateLimit.rules[1].metric" {
+		t.Errorf("ValidateMCPRoute(tokens metric) = %v, want unsupported metric errors", errs)
+	}
+
+	consumer := &gateway.Consumer{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "dev", Name: "app-a"},
+		Spec: gateway.ConsumerSpec{
+			DisplayName: "App A",
+			RateLimit:   tokenLimit,
+		},
+	}
+	if errs := ValidateConsumer(consumer); len(errs) != 0 {
+		t.Errorf("ValidateConsumer(valid request+token rateLimit) = %v, want none", errs)
+	}
+
+	consumer.Spec.RateLimit = invalidTokenSecond
+	if errs := ValidateConsumer(consumer); len(errs) != 1 || errs[0].Field != "spec.rateLimit.rules[0].window" {
+		t.Errorf("ValidateConsumer(tokens per second) = %v, want unsupported window error", errs)
 	}
 }

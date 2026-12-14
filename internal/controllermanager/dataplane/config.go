@@ -59,7 +59,7 @@ type Route struct {
 type RouteRateLimit struct {
 	Namespace string
 	Name      string
-	gateway.RouteRateLimitConfig
+	gateway.RateLimitConfig
 }
 
 // PathMatchType 是数据面使用的路径匹配方式。

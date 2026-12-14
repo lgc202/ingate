@@ -66,5 +66,20 @@ func validateStartupConfig(config *conf.Bootstrap) error {
 		}
 	}
 
+	if socket := config.GetPolicy().GetSocket(); socket != "" {
+		if !filepath.IsAbs(socket) || strings.ContainsRune(socket, 0) {
+			return errors.New("policy socket must be an absolute path without NUL")
+		}
+
+		cleanPolicy := filepath.Clean(socket)
+		if cleanPolicy == filepath.Clean(ingress) || cleanPolicy == filepath.Clean(egress) {
+			return errors.New("policy socket must differ from both AI sockets")
+		}
+
+		if alsSocket := config.GetAls().GetSocket(); alsSocket != "" && cleanPolicy == filepath.Clean(alsSocket) {
+			return errors.New("policy socket must differ from access log socket")
+		}
+	}
+
 	return nil
 }

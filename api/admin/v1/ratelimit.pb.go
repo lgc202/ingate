@@ -185,8 +185,8 @@ func (RateLimitWindow) EnumDescriptor() ([]byte, []int) {
 	return file_admin_v1_ratelimit_proto_rawDescGZIP(), []int{2}
 }
 
-// RouteRateLimitConfig 定义单条路由的限流策略。
-type RouteRateLimitConfig struct {
+// RateLimitConfig 定义路由或调用方的限流策略。
+type RateLimitConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// failure_mode 省略或为 UNSPECIFIED 时由 API Server 默认填充 FAIL_OPEN。
 	FailureMode RateLimitFailureMode `protobuf:"varint,1,opt,name=failure_mode,json=failureMode,proto3,enum=admin.v1.RateLimitFailureMode" json:"failure_mode,omitempty"`
@@ -196,20 +196,20 @@ type RouteRateLimitConfig struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *RouteRateLimitConfig) Reset() {
-	*x = RouteRateLimitConfig{}
+func (x *RateLimitConfig) Reset() {
+	*x = RateLimitConfig{}
 	mi := &file_admin_v1_ratelimit_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *RouteRateLimitConfig) String() string {
+func (x *RateLimitConfig) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*RouteRateLimitConfig) ProtoMessage() {}
+func (*RateLimitConfig) ProtoMessage() {}
 
-func (x *RouteRateLimitConfig) ProtoReflect() protoreflect.Message {
+func (x *RateLimitConfig) ProtoReflect() protoreflect.Message {
 	mi := &file_admin_v1_ratelimit_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -221,19 +221,19 @@ func (x *RouteRateLimitConfig) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use RouteRateLimitConfig.ProtoReflect.Descriptor instead.
-func (*RouteRateLimitConfig) Descriptor() ([]byte, []int) {
+// Deprecated: Use RateLimitConfig.ProtoReflect.Descriptor instead.
+func (*RateLimitConfig) Descriptor() ([]byte, []int) {
 	return file_admin_v1_ratelimit_proto_rawDescGZIP(), []int{0}
 }
 
-func (x *RouteRateLimitConfig) GetFailureMode() RateLimitFailureMode {
+func (x *RateLimitConfig) GetFailureMode() RateLimitFailureMode {
 	if x != nil {
 		return x.FailureMode
 	}
 	return RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_UNSPECIFIED
 }
 
-func (x *RouteRateLimitConfig) GetRules() []*RateLimitRule {
+func (x *RateLimitConfig) GetRules() []*RateLimitRule {
 	if x != nil {
 		return x.Rules
 	}
@@ -317,12 +317,12 @@ var File_admin_v1_ratelimit_proto protoreflect.FileDescriptor
 
 const file_admin_v1_ratelimit_proto_rawDesc = "" +
 	"\n" +
-	"\x18admin/v1/ratelimit.proto\x12\badmin.v1\x1a\x1bbuf/validate/validate.proto\"\xdf\x03\n" +
-	"\x14RouteRateLimitConfig\x12K\n" +
-	"\ffailure_mode\x18\x01 \x01(\x0e2\x1e.admin.v1.RateLimitFailureModeB\b\xbaH\x05\x82\x01\x02\x10\x01R\vfailureMode\x12\xf9\x02\n" +
-	"\x05rules\x18\x02 \x03(\v2\x17.admin.v1.RateLimitRuleB\xc9\x02\xbaH\xc5\x02\xba\x01d\n" +
-	"#route_rate_limit.rules.unique_names\x12\x19rule names must be unique\x1a\"this.map(rule, rule.name).unique()\xba\x01\xd3\x01\n" +
-	",route_rate_limit.rules.unique_metric_windows\x12-metric and window combinations must be unique\x1atsize(this) > 8 || this.all(rule, this.exists_one(other, other.metric == rule.metric && other.window == rule.window))\x92\x01\x04\b\x01\x10\bR\x05rules\"\xf3\x01\n" +
+	"\x18admin/v1/ratelimit.proto\x12\badmin.v1\x1a\x1bbuf/validate/validate.proto\"\xce\x03\n" +
+	"\x0fRateLimitConfig\x12K\n" +
+	"\ffailure_mode\x18\x01 \x01(\x0e2\x1e.admin.v1.RateLimitFailureModeB\b\xbaH\x05\x82\x01\x02\x10\x01R\vfailureMode\x12\xed\x02\n" +
+	"\x05rules\x18\x02 \x03(\v2\x17.admin.v1.RateLimitRuleB\xbd\x02\xbaH\xb9\x02\xba\x01^\n" +
+	"\x1drate_limit.rules.unique_names\x12\x19rule names must be unique\x1a\"this.map(rule, rule.name).unique()\xba\x01\xcd\x01\n" +
+	"&rate_limit.rules.unique_metric_windows\x12-metric and window combinations must be unique\x1atsize(this) > 8 || this.all(rule, this.exists_one(other, other.metric == rule.metric && other.window == rule.window))\x92\x01\x04\b\x01\x10\bR\x05rules\"\xf3\x01\n" +
 	"\rRateLimitRule\x12>\n" +
 	"\x04name\x18\x01 \x01(\tB*\xbaH'r%\x10\x01\x18 2\x1f^[a-z0-9]([a-z0-9-]*[a-z0-9])?$R\x04name\x12=\n" +
 	"\x06metric\x18\x02 \x01(\x0e2\x19.admin.v1.RateLimitMetricB\n" +
@@ -359,15 +359,15 @@ func file_admin_v1_ratelimit_proto_rawDescGZIP() []byte {
 var file_admin_v1_ratelimit_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
 var file_admin_v1_ratelimit_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_admin_v1_ratelimit_proto_goTypes = []any{
-	(RateLimitFailureMode)(0),    // 0: admin.v1.RateLimitFailureMode
-	(RateLimitMetric)(0),         // 1: admin.v1.RateLimitMetric
-	(RateLimitWindow)(0),         // 2: admin.v1.RateLimitWindow
-	(*RouteRateLimitConfig)(nil), // 3: admin.v1.RouteRateLimitConfig
-	(*RateLimitRule)(nil),        // 4: admin.v1.RateLimitRule
+	(RateLimitFailureMode)(0), // 0: admin.v1.RateLimitFailureMode
+	(RateLimitMetric)(0),      // 1: admin.v1.RateLimitMetric
+	(RateLimitWindow)(0),      // 2: admin.v1.RateLimitWindow
+	(*RateLimitConfig)(nil),   // 3: admin.v1.RateLimitConfig
+	(*RateLimitRule)(nil),     // 4: admin.v1.RateLimitRule
 }
 var file_admin_v1_ratelimit_proto_depIdxs = []int32{
-	0, // 0: admin.v1.RouteRateLimitConfig.failure_mode:type_name -> admin.v1.RateLimitFailureMode
-	4, // 1: admin.v1.RouteRateLimitConfig.rules:type_name -> admin.v1.RateLimitRule
+	0, // 0: admin.v1.RateLimitConfig.failure_mode:type_name -> admin.v1.RateLimitFailureMode
+	4, // 1: admin.v1.RateLimitConfig.rules:type_name -> admin.v1.RateLimitRule
 	1, // 2: admin.v1.RateLimitRule.metric:type_name -> admin.v1.RateLimitMetric
 	2, // 3: admin.v1.RateLimitRule.window:type_name -> admin.v1.RateLimitWindow
 	4, // [4:4] is the sub-list for method output_type

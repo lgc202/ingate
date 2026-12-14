@@ -169,7 +169,7 @@ func TestRewriteModelPreservesFields(t *testing.T) {
 	want := decodeRequest(t, body)
 	want["model"] = "code-v2"
 
-	encoded, err := rewriteModel(body, req, "code-v2")
+	encoded, _, err := prepareOutboundBody(body, req, "code-v2", chatCompletionUsageOp, false)
 	if err != nil {
 		t.Fatalf("rewriteModel(code-v2) error = %v", err)
 	}
@@ -184,7 +184,7 @@ func TestRewriteModelPreservesFields(t *testing.T) {
 
 	want["model"] = "other\"\\模型"
 
-	other, err := rewriteModel(body, req, "other\"\\模型")
+	other, _, err := prepareOutboundBody(body, req, "other\"\\模型", chatCompletionUsageOp, false)
 	if err != nil {
 		t.Fatalf("rewriteModel(escaped model) error = %v", err)
 	}
@@ -208,7 +208,7 @@ func TestRewriteModelReusesBodyOnlyIfUnchanged(t *testing.T) {
 			want["model"] = override
 		}
 
-		encoded, err := rewriteModel(body, req, override)
+		encoded, _, err := prepareOutboundBody(body, req, override, chatCompletionUsageOp, false)
 		if err != nil {
 			t.Fatalf("rewriteModel(%q) error = %v", override, err)
 		}
@@ -240,7 +240,7 @@ func TestRewriteModelReusesBodyOnlyIfUnchanged(t *testing.T) {
 
 	want := decodeRequest(t, original)
 	want["model"] = "code-v2"
-	encoded, err := rewriteModel(body, req, "code-v2")
+	encoded, _, err := prepareOutboundBody(body, req, "code-v2", chatCompletionUsageOp, false)
 	if err != nil {
 		t.Fatalf("rewriteModel(code-v2) error = %v", err)
 	}
@@ -264,7 +264,7 @@ func TestRewriteModelPreservesResponsesFields(t *testing.T) {
 	want := decodeRequest(t, body)
 	want["model"] = "code-v2"
 
-	encoded, err := rewriteModel(body, req, "code-v2")
+	encoded, _, err := prepareOutboundBody(body, req, "code-v2", responsesUsageOp, false)
 	if err != nil {
 		t.Fatalf("rewriteModel(Responses) error = %v", err)
 	}

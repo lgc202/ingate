@@ -19,6 +19,7 @@ import (
 type aiResourceSource struct {
 	authentication     *credentialSecret
 	consumerKey        *compiledConsumerKey
+	consumerRateLimit  *compiledConsumerRateLimit
 	modelAuthorization *modelRoute
 	entry              *listenerEntry
 	model              *modelRoute
@@ -49,6 +50,10 @@ func (s aiResourceSource) Equal(other dataplane.AIResource) bool {
 		return previous.consumerKey != nil && sameConsumerKey(s.consumerKey, previous.consumerKey)
 	}
 
+	if s.consumerRateLimit != nil {
+		return previous.consumerRateLimit != nil && sameConsumerRateLimit(s.consumerRateLimit, previous.consumerRateLimit)
+	}
+
 	if s.modelAuthorization != nil {
 		return previous.modelAuthorization != nil &&
 			slices.EqualFunc(s.modelAuthorization.grants, previous.modelAuthorization.grants, sameModelRouteGrant)
@@ -63,6 +68,7 @@ func (s aiResourceSource) Equal(other dataplane.AIResource) bool {
 		if previous.model == nil || s.ruleIndex != previous.ruleIndex ||
 			compareMeta(s.model.ObjectMeta, previous.model.ObjectMeta) != 0 ||
 			s.model.requireConsumerAuth != previous.model.requireConsumerAuth ||
+			!sameRateLimitConfig(s.model.rateLimit, previous.model.rateLimit) ||
 			s.modelTarget.GetTargetName() != previous.modelTarget.GetTargetName() ||
 			s.modelTarget.GetAuthenticationRef() != previous.modelTarget.GetAuthenticationRef() ||
 			s.modelTarget.GetAuthenticationHeader() != previous.modelTarget.GetAuthenticationHeader() ||
@@ -77,6 +83,7 @@ func (s aiResourceSource) Equal(other dataplane.AIResource) bool {
 	if previous.mcp == nil || compareMeta(s.mcp.ObjectMeta, previous.mcp.ObjectMeta) != 0 ||
 		s.mcp.match.Path != previous.mcp.match.Path ||
 		s.mcp.requireConsumerAuth != previous.mcp.requireConsumerAuth ||
+		!sameRateLimitConfig(s.mcp.rateLimit, previous.mcp.rateLimit) ||
 		!slices.EqualFunc(s.mcp.grants, previous.mcp.grants, sameMCPRouteGrant) {
 		return false
 	}
@@ -102,6 +109,7 @@ func (s aiResourceSource) Compile(name string) (*aidataplanev1.Resource, error) 
 			Name:         s.consumerKey.key.Name,
 			KeyHash:      s.consumerKey.keyHash,
 			ConsumerName: s.consumerKey.consumerName,
+			ConsumerUid:  string(s.consumerKey.consumerUID),
 		}
 		if s.consumerKey.expiresAt != nil {
 			compiled.ExpiresAt = timestamppb.New(*s.consumerKey.expiresAt)
@@ -110,6 +118,20 @@ func (s aiResourceSource) Compile(name string) (*aidataplanev1.Resource, error) 
 		return &aidataplanev1.Resource{
 			Name:    name,
 			Payload: &aidataplanev1.Resource_ConsumerKey{ConsumerKey: compiled},
+		}, nil
+	}
+
+	if s.consumerRateLimit != nil {
+		compiled := &aidataplanev1.ConsumerRateLimit{
+			Namespace:    s.consumerRateLimit.namespace,
+			ConsumerName: s.consumerRateLimit.consumerName,
+			ConsumerUid:  string(s.consumerRateLimit.consumerUID),
+			RateLimit:    compileAIRateLimit(s.consumerRateLimit.rateLimit),
+		}
+
+		return &aidataplanev1.Resource{
+			Name:    name,
+			Payload: &aidataplanev1.Resource_ConsumerRateLimit{ConsumerRateLimit: compiled},
 		}, nil
 	}
 
@@ -151,6 +173,7 @@ func (s aiResourceSource) Compile(name string) (*aidataplanev1.Resource, error) 
 			EntryRefs:           refs,
 			Outcome:             &aidataplanev1.ModelRule_Unavailable{Unavailable: &emptypb.Empty{}},
 			RequireConsumerAuth: s.model.requireConsumerAuth,
+			RateLimit:           compileAIRateLimit(s.model.rateLimit),
 		}
 		for _, match := range s.model.rules[s.ruleIndex].matches {
 			condition := &aidataplanev1.ModelMatch{Condition: &aidataplanev1.ModelMatch_All{All: &emptypb.Empty{}}}
@@ -174,6 +197,7 @@ func (s aiResourceSource) Compile(name string) (*aidataplanev1.Resource, error) 
 		EntryRefs:           refs,
 		Targets:             s.mcpTargets,
 		RequireConsumerAuth: s.mcp.requireConsumerAuth,
+		RateLimit:           compileAIRateLimit(s.mcp.rateLimit),
 	}
 	for _, grant := range s.mcp.grants {
 		compiled.Grants = append(compiled.Grants, &aidataplanev1.MCPRouteGrant{
@@ -194,7 +218,7 @@ func compareAIEntryReferences(a, b aiEntryReference) int {
 }
 
 func sameConsumerKey(a, b *compiledConsumerKey) bool {
-	if a.key != b.key || a.keyHash != b.keyHash || a.consumerName != b.consumerName {
+	if a.key != b.key || a.keyHash != b.keyHash || a.consumerName != b.consumerName || a.consumerUID != b.consumerUID {
 		return false
 	}
 
@@ -203,6 +227,59 @@ func sameConsumerKey(a, b *compiledConsumerKey) bool {
 	}
 
 	return a.expiresAt == nil || a.expiresAt.Equal(*b.expiresAt)
+}
+
+func sameConsumerRateLimit(a, b *compiledConsumerRateLimit) bool {
+	return a.namespace == b.namespace &&
+		a.consumerName == b.consumerName &&
+		a.consumerUID == b.consumerUID &&
+		sameRateLimitConfig(a.rateLimit, b.rateLimit)
+}
+
+func sameRateLimitConfig(a, b *gatewayv1alpha1.RateLimitConfig) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+
+	return a.FailureMode == b.FailureMode && slices.Equal(a.Rules, b.Rules)
+}
+
+func compileAIRateLimit(config *gatewayv1alpha1.RateLimitConfig) *aidataplanev1.RateLimitConfig {
+	if config == nil || len(config.Rules) == 0 {
+		return nil
+	}
+
+	mode := aidataplanev1.RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_FAIL_OPEN
+	if config.FailureMode == gatewayv1alpha1.RateLimitFailureModeFailClosed {
+		mode = aidataplanev1.RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED
+	}
+
+	rules := make([]*aidataplanev1.RateLimitRule, len(config.Rules))
+	for i, rule := range config.Rules {
+		metric := aidataplanev1.RateLimitMetric_RATE_LIMIT_METRIC_REQUESTS
+		if rule.Metric == gatewayv1alpha1.RateLimitMetricTokens {
+			metric = aidataplanev1.RateLimitMetric_RATE_LIMIT_METRIC_TOKENS
+		}
+
+		var window aidataplanev1.RateLimitWindow
+		switch rule.Window {
+		case gatewayv1alpha1.RateLimitWindowSecond:
+			window = aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_SECOND
+		case gatewayv1alpha1.RateLimitWindowMinute:
+			window = aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_MINUTE
+		case gatewayv1alpha1.RateLimitWindowDay:
+			window = aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_DAY
+		}
+
+		rules[i] = &aidataplanev1.RateLimitRule{
+			Name:   rule.Name,
+			Metric: metric,
+			Window: window,
+			Limit:  rule.Limit,
+		}
+	}
+
+	return &aidataplanev1.RateLimitConfig{FailureMode: mode, Rules: rules}
 }
 
 func sameModelRouteGrant(a, b gatewayv1alpha1.ModelRouteGrant) bool {

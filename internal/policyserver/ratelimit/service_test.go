@@ -203,10 +203,7 @@ func TestShouldRateLimitRejectsInvalidDescriptorsBeforeRedis(t *testing.T) {
 }
 
 func TestShouldRateLimitRejectsSaturationAndReleasesSlot(t *testing.T) {
-	client, service, _ := newTestServiceClient(t, slog.DiscardHandler, 0)
-	if cap(service.active) != 1 {
-		t.Fatalf("NewService(maxConcurrent=0) capacity = %d, want clamped to 1", cap(service.active))
-	}
+	client, service, _ := newTestServiceClient(t, slog.DiscardHandler, 1)
 
 	ctx := testContext(t)
 	req := request(testDescriptor("api", "burst", "second", "5"))

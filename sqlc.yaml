@@ -57,7 +57,7 @@ sql:
             go_type:
               import: "github.com/lgc202/ingate/internal/pkg/db/jsonb"
               package: "jsonb"
-              type: "HTTPRouteRateLimit"
+              type: "RateLimit"
               pointer: true
           - column: "aibackends.security_policy"
             go_type:
@@ -89,6 +89,12 @@ sql:
               package: "jsonb"
               type: "ModelRouteAuthentication"
               pointer: true
+          - column: "modelroutes.rate_limit"
+            go_type:
+              import: "github.com/lgc202/ingate/internal/pkg/db/jsonb"
+              package: "jsonb"
+              type: "RateLimit"
+              pointer: true
           - column: "mcproutes.parents"
             go_type:
               import: "github.com/lgc202/ingate/internal/pkg/db/jsonb"
@@ -106,4 +112,10 @@ sql:
               import: "github.com/lgc202/ingate/internal/pkg/db/jsonb"
               package: "jsonb"
               type: "MCPRouteAuthentication"
+              pointer: true
+          - column: "mcproutes.rate_limit"
+            go_type:
+              import: "github.com/lgc202/ingate/internal/pkg/db/jsonb"
+              package: "jsonb"
+              type: "RateLimit"
               pointer: true

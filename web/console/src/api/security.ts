@@ -1,4 +1,5 @@
 import { request } from './client';
+import { rateLimitSpec, type RateLimitConfig } from '../domain/resources';
 import {
   type Consumer,
   type ConsumerKey,
@@ -112,13 +113,20 @@ export async function saveConsumer(
   namespace: string,
   displayName: string,
   observed?: Consumer,
+  rateLimit?: RateLimitConfig | null,
 ): Promise<Consumer> {
   const path = collectionPath(namespace, 'consumers');
+  const normalizedRateLimit = rateLimitSpec(rateLimit);
+  const fields = {
+    displayName,
+    ...(normalizedRateLimit ? { rateLimit: normalizedRateLimit } : {}),
+  };
   const body = observed
-    ? ({ displayName, version: observed.version } satisfies Required<
-        Omit<UpdateConsumerRequestJson, 'namespace' | 'name'>
+    ? ({ ...fields, version: observed.version } satisfies Omit<
+        UpdateConsumerRequestJson,
+        'namespace' | 'name'
       >)
-    : ({ displayName } satisfies Required<Omit<CreateConsumerRequestJson, 'namespace'>>);
+    : (fields satisfies Omit<CreateConsumerRequestJson, 'namespace'>);
   const reply = await request<CreateConsumerReplyJson | UpdateConsumerReplyJson>(
     observed ? path + '/' + encodeURIComponent(observed.name) : path,
     { method: observed ? 'PUT' : 'POST', body: JSON.stringify(body) },

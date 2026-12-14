@@ -204,7 +204,7 @@ type UpsertHTTPRouteParams struct {
 	DisplayName string
 	Parents     []jsonb.RouteParent
 	Rules       []jsonb.HTTPRouteRule
-	RateLimit   *jsonb.HTTPRouteRateLimit
+	RateLimit   *jsonb.RateLimit
 	Version     string
 	CreatedAt   time.Time
 }

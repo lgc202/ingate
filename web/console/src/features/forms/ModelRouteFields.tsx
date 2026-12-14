@@ -8,6 +8,7 @@ import { Section } from '../../components/ui';
 import { ModelCombobox } from '../../components/ModelCombobox';
 import { ResourcePicker, type CreateResource } from '../../components/ResourcePicker';
 import { ParentsFields } from './ParentsFields';
+import { RateLimitFields } from './RateLimitFields';
 import {
   findModelRouteConflicts,
   modelRowsToRules,
@@ -191,6 +192,12 @@ export function ModelRouteFields({
           可匹配全部模型；实际模型名留空时，将请求中的对外模型名原样转发给服务。
         </p>
       </Section>
+
+      <RateLimitFields
+        allowTokens
+        rateLimit={value.rateLimit}
+        onChange={(rateLimit) => onChange((current) => ({ ...current, rateLimit }))}
+      />
     </>
   );
 }

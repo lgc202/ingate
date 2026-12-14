@@ -17,6 +17,15 @@ const (
 	maxRateLimitRuleLimit = 1_000_000_000_000
 )
 
+var requestRateLimitWindows = map[gateway.RateLimitMetric][]gateway.RateLimitWindow{
+	gateway.RateLimitMetricRequests: {gateway.RateLimitWindowSecond, gateway.RateLimitWindowMinute},
+}
+
+var aiRateLimitWindows = map[gateway.RateLimitMetric][]gateway.RateLimitWindow{
+	gateway.RateLimitMetricRequests: {gateway.RateLimitWindowSecond, gateway.RateLimitWindowMinute},
+	gateway.RateLimitMetricTokens:   {gateway.RateLimitWindowMinute, gateway.RateLimitWindowDay},
+}
+
 type rateLimitMetricWindow struct {
 	metric gateway.RateLimitMetric
 	window gateway.RateLimitWindow

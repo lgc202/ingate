@@ -15,4 +15,7 @@ envoy:
   egress_socket: /run/ingate/egress.sock
 als:
   socket: /run/ingate/als.sock
+policy:
+  socket: /run/ingate/policy.sock
+  timeout: 0.05s
 log: {level: info, format: json, outputs: [stdout]}

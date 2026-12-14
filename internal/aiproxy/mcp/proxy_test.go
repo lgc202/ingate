@@ -18,9 +18,15 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
+	policyv1 "github.com/lgc202/ingate/api/policy/v1"
+	"github.com/lgc202/ingate/internal/aiproxy/ratelimit"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
 	"github.com/lgc202/ingate/internal/aiproxy/xds/xdstest"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
@@ -48,6 +54,25 @@ type delayedReadError struct {
 type fakeAccessLogReporter struct {
 	event   *alsv1.MCPLog
 	missing int
+}
+
+type fakeRateLimitService struct {
+	calls []*policyv1.CheckLimitsRequest
+	reply *policyv1.CheckLimitsReply
+	err   error
+}
+
+func (f *fakeRateLimitService) CheckLimits(_ context.Context, req *policyv1.CheckLimitsRequest, _ ...grpc.CallOption) (*policyv1.CheckLimitsReply, error) {
+	f.calls = append(f.calls, req)
+	if f.err != nil {
+		return nil, f.err
+	}
+
+	return f.reply, nil
+}
+
+func (f *fakeRateLimitService) RecordTokens(_ context.Context, _ *policyv1.RecordTokensRequest, _ ...grpc.CallOption) (*policyv1.RecordTokensReply, error) {
+	return &policyv1.RecordTokensReply{}, nil
 }
 
 type mcpLogRecord struct {
@@ -651,4 +676,120 @@ func fixtureConfig(t *testing.T) *aidataplane.Config {
 	t.Helper()
 
 	return xdstest.LoadFixture(t, "../../pkg/aidataplane/testdata/v1.json")
+}
+
+func TestProxyMCPRateLimitExceededAndExemptMethods(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		resources := xdstest.Resources(t, *fixtureConfig(t))
+		for _, res := range resources {
+			if mr := res.GetMcpRoute(); mr != nil {
+				mr.RateLimit = &aidataplanev1.RateLimitConfig{
+					FailureMode: aidataplanev1.RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED,
+					Rules: []*aidataplanev1.RateLimitRule{{
+						Name:   "mcp-rpm",
+						Metric: aidataplanev1.RateLimitMetric_RATE_LIMIT_METRIC_REQUESTS,
+						Window: aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_MINUTE,
+						Limit:  30,
+					}},
+				}
+			}
+		}
+
+		policySvc := &fakeRateLimitService{
+			reply: &policyv1.CheckLimitsReply{
+				Allowed:         false,
+				DeniedScope:     policyv1.LimitScope_LIMIT_SCOPE_MCP_ROUTE,
+				DeniedSubjectId: "tools",
+				DeniedRule:      "mcp-rpm",
+				RetryAfter:      durationpb.New(2100 * time.Millisecond),
+			},
+		}
+		reporter := &fakeAccessLogReporter{}
+		proxy, source := newTestProxy(t, rejectUnexpectedRequest(t), 1024, reporter, fixtureConfig(t))
+		proxy.rateLimiter = ratelimit.NewClient(policySvc, 50*time.Millisecond, slog.New(slog.DiscardHandler))
+		source.PublishResources(t, resources)
+		synctest.Wait()
+
+		// 1. ping 与 server/discover 不触发限流。
+		pingBody := `{"jsonrpc":"2.0","id":"ping-1","method":"ping","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
+		pingReq := newTrustedMCPRequest(http.MethodPost, "/mcp", pingBody)
+		pingReq.Header.Set("Mcp-Method", "ping")
+		pingRecorder := httptest.NewRecorder()
+		proxy.ServeHTTP(pingRecorder, pingReq)
+
+		if pingRecorder.Code != http.StatusOK || len(policySvc.calls) != 0 {
+			t.Fatalf("ServeHTTP(ping) = (status=%d, policyCalls=%d), want (200, 0)", pingRecorder.Code, len(policySvc.calls))
+		}
+
+		// 2. tools/list 触发 1 次限流判定，超限返回 429 + Retry-After + JSON-RPC -32010 并保留 id。
+		listBody := `{"jsonrpc":"2.0","id":"list-42","method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
+		listReq := newTrustedMCPRequest(http.MethodPost, "/mcp", listBody)
+		listReq.Header.Set("X-Request-ID", "11111111-2222-3333-4444-555555555556")
+		listReq.Header.Set(accesslog.StartTimeHeader, time.Now().UTC().Format(time.RFC3339Nano))
+		listRecorder := httptest.NewRecorder()
+		proxy.ServeHTTP(listRecorder, listReq)
+
+		if listRecorder.Code != http.StatusTooManyRequests {
+			t.Fatalf("ServeHTTP(tools/list limited) status = %d, want 429, body = %s", listRecorder.Code, listRecorder.Body.String())
+		}
+
+		if got := listRecorder.Header().Get("Retry-After"); got != "3" {
+			t.Errorf("Retry-After = %q, want 3", got)
+		}
+
+		var rpcErr jsonRPCErrorResponse
+		if err := json.NewDecoder(listRecorder.Body).Decode(&rpcErr); err != nil {
+			t.Fatalf("decode MCP 429 response: %v", err)
+		}
+
+		if string(rpcErr.ID) != `"list-42"` || rpcErr.Error.Code != codeRateLimitExceeded {
+			t.Errorf("MCP 429 response = (id=%s, code=%d), want (\"list-42\", %d)", rpcErr.ID, rpcErr.Error.Code, codeRateLimitExceeded)
+		}
+
+		if reporter.event == nil || reporter.event.Reason != "RATE_LIMIT_EXCEEDED" || reporter.event.StatusCode != http.StatusTooManyRequests {
+			t.Errorf("ALS MCP event = %+v, want reason=RATE_LIMIT_EXCEEDED status=429", reporter.event)
+		}
+
+		// 3. tools/call 触发限流并返回 429 + JSON-RPC -32010 + 原始数值 id。
+		callReq := newTrustedMCPRequest(http.MethodPost, "/mcp", callToolBody)
+		callReq.Header.Set("Mcp-Method", methodCallTool)
+		callReq.Header.Set("Mcp-Name", "target-0__get_weather")
+		callRecorder := httptest.NewRecorder()
+		proxy.ServeHTTP(callRecorder, callReq)
+
+		if callRecorder.Code != http.StatusTooManyRequests {
+			t.Fatalf("ServeHTTP(tools/call limited) status = %d, want 429, body = %s", callRecorder.Code, callRecorder.Body.String())
+		}
+
+		var callErr jsonRPCErrorResponse
+		if err := json.NewDecoder(callRecorder.Body).Decode(&callErr); err != nil {
+			t.Fatalf("decode tools/call 429 response: %v", err)
+		}
+
+		if string(callErr.ID) != "1" || callErr.Error.Code != codeRateLimitExceeded {
+			t.Errorf("tools/call 429 response = (id=%s, code=%d), want (1, %d)", callErr.ID, callErr.Error.Code, codeRateLimitExceeded)
+		}
+
+		// 4. FailClosed 策略不可用返回 503 + JSON-RPC -32603。
+		policySvc.reply = nil
+		policySvc.err = status.Error(codes.Unavailable, "redis down")
+		call503Req := newTrustedMCPRequest(http.MethodPost, "/mcp", callToolBody)
+		call503Req.Header.Set("Mcp-Method", methodCallTool)
+		call503Req.Header.Set("Mcp-Name", "target-0__get_weather")
+		call503Recorder := httptest.NewRecorder()
+		proxy.ServeHTTP(call503Recorder, call503Req)
+
+		if call503Recorder.Code != http.StatusServiceUnavailable {
+			t.Fatalf("ServeHTTP(tools/call fail closed) status = %d, want 503", call503Recorder.Code)
+		}
+
+		var err503 jsonRPCErrorResponse
+		if err := json.NewDecoder(call503Recorder.Body).Decode(&err503); err != nil {
+			t.Fatalf("decode tools/call 503 response: %v", err)
+		}
+
+		if string(err503.ID) != "1" || err503.Error.Code != codeInternalError {
+			t.Errorf("tools/call 503 response = (id=%s, code=%d), want (1, %d)", err503.ID, err503.Error.Code, codeInternalError)
+		}
+	})
 }

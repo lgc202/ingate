@@ -340,6 +340,11 @@ func projectionTestCases() []projectionTestCase {
 						}},
 						BackendRefs: []gatewayv1alpha1.AIBackendReference{{Name: "models", ModelNameOverride: "provider-model"}},
 					}},
+					RateLimit: &gatewayv1alpha1.RateLimitConfig{
+						Rules: []gatewayv1alpha1.RateLimitRule{
+							{Name: "rpm", Metric: gatewayv1alpha1.RateLimitMetricRequests, Window: gatewayv1alpha1.RateLimitWindowMinute, Limit: 120},
+						},
+					},
 				},
 			},
 			newReconciler: func(c client.Client, q *dbgen.Queries) reconcile.Reconciler { return newModelRoute(c, q) },
@@ -351,6 +356,10 @@ func projectionTestCases() []projectionTestCase {
 						BackendRefs: []jsonb.ModelRouteBackendRef{{Name: "models", ModelNameOverride: "provider-model"}},
 					}},
 					&jsonb.ModelRouteAuthentication{Mode: "Required", Grants: []jsonb.ModelRouteGrant{{ConsumerName: "client-a", Models: []string{"model"}}}},
+					&jsonb.RateLimit{
+						FailureMode: "FailOpen",
+						Rules:       []jsonb.RateLimitRule{{Name: "rpm", Metric: "Requests", Window: "Minute", Limit: 120}},
+					},
 					version, createdAt,
 				}
 			},
@@ -406,6 +415,12 @@ func projectionTestCases() []projectionTestCase {
 						Mode:   gatewayv1alpha1.ClientAuthModeRequired,
 						Grants: []gatewayv1alpha1.MCPRouteGrant{{ConsumerName: "caller"}},
 					},
+					RateLimit: &gatewayv1alpha1.RateLimitConfig{
+						FailureMode: gatewayv1alpha1.RateLimitFailureModeFailClosed,
+						Rules: []gatewayv1alpha1.RateLimitRule{
+							{Name: "rps", Metric: gatewayv1alpha1.RateLimitMetricRequests, Window: gatewayv1alpha1.RateLimitWindowSecond, Limit: 10},
+						},
+					},
 				},
 			},
 			newReconciler: func(c client.Client, q *dbgen.Queries) reconcile.Reconciler { return newMCPRoute(c, q) },
@@ -414,6 +429,10 @@ func projectionTestCases() []projectionTestCase {
 					key.Namespace, key.Name, "工具路由", parents, "/tools/mcp/",
 					[]jsonb.MCPRouteBackendRef{{Name: "mcp-docs", ToolPrefix: "mcp-docs"}},
 					&jsonb.MCPRouteAuthentication{Mode: "Required", Grants: []jsonb.MCPRouteGrant{{ConsumerName: "caller"}}},
+					&jsonb.RateLimit{
+						FailureMode: "FailClosed",
+						Rules:       []jsonb.RateLimitRule{{Name: "rps", Metric: "Requests", Window: "Second", Limit: 10}},
+					},
 					version, createdAt,
 				}
 			},
@@ -444,7 +463,7 @@ func projectionTestCases() []projectionTestCase {
 				ObjectMeta: metadata,
 				Spec: gatewayv1alpha1.HTTPRouteSpec{
 					DisplayName: "订单路由",
-					RateLimit: &gatewayv1alpha1.RouteRateLimitConfig{
+					RateLimit: &gatewayv1alpha1.RateLimitConfig{
 						Rules: []gatewayv1alpha1.RateLimitRule{
 							{Name: "minute", Metric: gatewayv1alpha1.RateLimitMetricRequests, Window: gatewayv1alpha1.RateLimitWindowMinute, Limit: 600},
 							{Name: "second", Metric: gatewayv1alpha1.RateLimitMetricRequests, Window: gatewayv1alpha1.RateLimitWindowSecond, Limit: 20},
@@ -467,9 +486,9 @@ func projectionTestCases() []projectionTestCase {
 						Matches:     []jsonb.HTTPRouteMatch{{PathType: "PathPrefix", PathValue: "/api"}},
 						BackendRefs: []jsonb.HTTPRouteBackendRef{{Name: "backend"}},
 					}},
-					&jsonb.HTTPRouteRateLimit{
+					&jsonb.RateLimit{
 						FailureMode: "FailOpen",
-						Rules: []jsonb.HTTPRouteRateLimitRule{
+						Rules: []jsonb.RateLimitRule{
 							{Name: "minute", Metric: "Requests", Window: "Minute", Limit: 600},
 							{Name: "second", Metric: "Requests", Window: "Second", Limit: 20},
 						},

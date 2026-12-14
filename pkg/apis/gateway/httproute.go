@@ -32,7 +32,7 @@ type HTTPRouteSpec struct {
 	// +listType=atomic
 	Rules []HTTPRouteRule `json:"rules"`
 	// RateLimit 限制整条路由的每秒或每分钟请求数，省略时不限流。
-	RateLimit *RouteRateLimitConfig `json:"rateLimit,omitempty"`
+	RateLimit *RateLimitConfig `json:"rateLimit,omitempty"`
 }
 
 // ParentReference 引用 Gateway；省略 SectionName 时附着所有受支持的 HTTP Listener。

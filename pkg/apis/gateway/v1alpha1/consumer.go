@@ -28,4 +28,6 @@ type ConsumerList struct {
 type ConsumerSpec struct {
 	// DisplayName 用于控制台展示，路由与密钥通过资源名称引用调用方。
 	DisplayName string `json:"displayName"`
+	// RateLimit 定义该调用方跨路由共享的分布式请求限流策略；省略时不启用限流。
+	RateLimit *RateLimitConfig `json:"rateLimit,omitempty"`
 }

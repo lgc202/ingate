@@ -38,20 +38,20 @@ enum RateLimitWindow {
   RATE_LIMIT_WINDOW_DAY = 3;
 }
 
-// RouteRateLimitConfig 定义单条路由的限流策略。
-message RouteRateLimitConfig {
+// RateLimitConfig 定义路由或调用方的限流策略。
+message RateLimitConfig {
   // failure_mode 省略或为 UNSPECIFIED 时由 API Server 默认填充 FAIL_OPEN。
   RateLimitFailureMode failure_mode = 1 [(buf.validate.field).enum.defined_only = true];
   // rules 按声明顺序保存同时生效的限流规则。
   repeated RateLimitRule rules = 2 [
     (buf.validate.field).repeated = {min_items: 1, max_items: 8},
     (buf.validate.field).cel = {
-      id: "route_rate_limit.rules.unique_names"
+      id: "rate_limit.rules.unique_names"
       message: "rule names must be unique"
       expression: "this.map(rule, rule.name).unique()"
     },
     (buf.validate.field).cel = {
-      id: "route_rate_limit.rules.unique_metric_windows"
+      id: "rate_limit.rules.unique_metric_windows"
       message: "metric and window combinations must be unique"
       expression: "size(this) > 8 || this.all(rule, this.exists_one(other, other.metric == rule.metric && other.window == rule.window))"
     }

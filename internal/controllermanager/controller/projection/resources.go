@@ -64,25 +64,30 @@ func routeToProjection(route *gatewayv1alpha1.HTTPRoute) dbgen.UpsertHTTPRoutePa
 		DisplayName: route.Spec.DisplayName,
 		Parents:     parents,
 		Rules:       rules,
-		RateLimit:   httpRouteRateLimitToProjection(route.Spec.RateLimit),
+		RateLimit:   rateLimitToProjection(route.Spec.RateLimit),
 		Version:     route.ResourceVersion,
 		CreatedAt:   route.CreationTimestamp.UTC(),
 	}
 }
 
-func httpRouteRateLimitToProjection(config *gatewayv1alpha1.RouteRateLimitConfig) *jsonb.HTTPRouteRateLimit {
+func rateLimitToProjection(config *gatewayv1alpha1.RateLimitConfig) *jsonb.RateLimit {
 	if config == nil {
 		return nil
 	}
 
-	rules := make([]jsonb.HTTPRouteRateLimitRule, len(config.Rules))
+	failureMode := string(config.FailureMode)
+	if failureMode == "" {
+		failureMode = string(gatewayv1alpha1.RateLimitFailureModeFailOpen)
+	}
+
+	rules := make([]jsonb.RateLimitRule, len(config.Rules))
 	for i, rule := range config.Rules {
-		rules[i] = jsonb.HTTPRouteRateLimitRule{
+		rules[i] = jsonb.RateLimitRule{
 			Name: rule.Name, Metric: string(rule.Metric), Window: string(rule.Window), Limit: rule.Limit,
 		}
 	}
 
-	return &jsonb.HTTPRouteRateLimit{FailureMode: string(config.FailureMode), Rules: rules}
+	return &jsonb.RateLimit{FailureMode: failureMode, Rules: rules}
 }
 
 func backendToProjection(backend *gatewayv1alpha1.Backend) dbgen.UpsertBackendParams {
@@ -179,6 +184,7 @@ func modelRouteToProjection(route *gatewayv1alpha1.ModelRoute) dbgen.UpsertModel
 		DisplayName: route.Spec.DisplayName,
 		Parents:     parents,
 		Rules:       rules,
+		RateLimit:   rateLimitToProjection(route.Spec.RateLimit),
 		Version:     route.ResourceVersion,
 		CreatedAt:   route.CreationTimestamp.UTC(),
 	}
@@ -221,6 +227,7 @@ func mcpRouteToProjection(route *gatewayv1alpha1.MCPRoute) dbgen.UpsertMCPRouteP
 		Parents:     parents,
 		Path:        ptr.Deref(route.Spec.Path, "/mcp"),
 		BackendRefs: backendRefs,
+		RateLimit:   rateLimitToProjection(route.Spec.RateLimit),
 		Version:     route.ResourceVersion,
 		CreatedAt:   route.CreationTimestamp.UTC(),
 	}

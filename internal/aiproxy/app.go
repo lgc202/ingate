@@ -4,25 +4,28 @@
 // 启动装配：
 //
 //	Run() [app.go]
-//	  ├─ loadConfig()            [config.go]     加载并校验启动 YAML
-//	  ├─ xds.Dial()              [xds/client.go] 连接 Controller Delta ADS
-//	  ├─ newAccessLogReporter()  [accesslog.go]  启动 ALS 异步日志上报（可选）
-//	  ├─ unixsocket.Listen()                     监听 Envoy 入口 UDS
-//	  ├─ newServer()             [server.go]     装配 Envoy 出口连接池、model/mcp 代理与协议分流
-//	  └─ runApp()                [app.go]        并发运行 xds.Client.Run() 与 HTTP Server
+//	  ├─ loadConfig()            [config.go]        加载并校验启动 YAML
+//	  ├─ xds.Dial()              [xds/client.go]    连接 Controller Delta ADS
+//	  ├─ ratelimit.Dial()        [ratelimit/client.go] 连接本地 policy-server（可选）
+//	  ├─ newAccessLogReporter()  [accesslog.go]     启动 ALS 异步日志上报（可选）
+//	  ├─ unixsocket.Listen()                        监听 Envoy 入口 UDS
+//	  ├─ newServer()             [server.go]        装配 Envoy 出口连接池、model/mcp 代理与协议分流
+//	  └─ runApp()                [app.go]           并发运行 xds.Client.Run() 与 HTTP Server
 //
 // 请求处理：
 //
 //	Envoy 入口 UDS -> newHTTPServer [server.go] (按 X-Ingate-AI-Entry-Protocol 分流)
 //	  ├─ "model" -> model.Proxy [model/proxy.go]
-//	  │               ├─ xds.Client.Snapshot() [xds/snapshot.go] 鉴权选路
+//	  │               ├─ xds.Client.Snapshot() [xds/snapshot.go]    鉴权选路
+//	  │               ├─ ratelimit.Client      [ratelimit/client.go] 路由/调用方限流判定
 //	  │               ├─ openai.go             校验请求体与改写模型名
 //	  │               ├─ Envoy 出口 UDS         流式/非流式转发上游
 //	  │               ├─ usage.go              提取 Token 用量
 //	  │               └─ accesslog.go          异步上报 ALS
 //	  └─ "mcp"   -> mcp.Proxy   [mcp/proxy.go]
-//	                  ├─ xds.Client.Snapshot() [xds/snapshot.go] 鉴权选路由
+//	                  ├─ xds.Client.Snapshot() [xds/snapshot.go]    鉴权选路由
 //	                  ├─ protocol.go           校验 MCP 协议头与 JSON-RPC
+//	                  ├─ ratelimit.Client      [ratelimit/client.go] 路由/调用方限流判定
 //	                  ├─ catalog.go            tools/list 并发抓取与聚合
 //	                  ├─ forward.go            tools/call 流式转发到 Envoy 出口 UDS
 //	                  └─ accesslog.go          异步上报 ALS
@@ -41,6 +44,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/aiproxy/mcp"
 	"github.com/lgc202/ingate/internal/aiproxy/model"
+	"github.com/lgc202/ingate/internal/aiproxy/ratelimit"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 	"github.com/lgc202/ingate/internal/pkg/unixsocket"
@@ -56,6 +60,7 @@ type serverOptions struct {
 	maxRequestBodyBytes int64
 	logger              *slog.Logger
 	reporter            accessLogSink
+	rateLimiter         *ratelimit.Client
 }
 
 // Run 加载启动配置并运行唯一的 Kratos App，直到 Context 取消或框架收到停止信号。
@@ -94,6 +99,21 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		}
 	}()
 
+	var rateLimiter *ratelimit.Client
+	if socket := config.GetPolicy().GetSocket(); socket != "" {
+		policyClient, err := ratelimit.Dial(socket, config.GetPolicy().GetTimeout().AsDuration(), logger)
+		if err != nil {
+			return err
+		}
+
+		defer func() {
+			if err := policyClient.Close(); err != nil {
+				runErr = errors.Join(runErr, fmt.Errorf("close policy client: %w", err))
+			}
+		}()
+		rateLimiter = policyClient
+	}
+
 	var report accessLogSink
 	if socket := config.GetAls().GetSocket(); socket != "" {
 		reporter, err := newAccessLogReporter(ctx, socket, logger)
@@ -127,6 +147,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		maxRequestBodyBytes: config.GetServer().GetMaxRequestBodyBytes(),
 		logger:              logger,
 		reporter:            report,
+		rateLimiter:         rateLimiter,
 	})
 	defer closeIdle()
 
@@ -148,6 +169,7 @@ func newServer(opts serverOptions) (*kratoshttp.Server, func()) {
 		MaxBodyBytes: opts.maxRequestBodyBytes,
 		Logger:       opts.logger,
 		Reporter:     opts.reporter,
+		RateLimiter:  opts.rateLimiter,
 	})
 	mcpProxy := mcp.New(mcp.Options{
 		XDS:          opts.xds,
@@ -155,6 +177,7 @@ func newServer(opts serverOptions) (*kratoshttp.Server, func()) {
 		MaxBodyBytes: opts.maxRequestBodyBytes,
 		Logger:       opts.logger,
 		Reporter:     opts.reporter,
+		RateLimiter:  opts.rateLimiter,
 	})
 	httpServer := newHTTPServer(opts.listener, modelProxy, mcpProxy)
 

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,25 +20,27 @@ import (
 
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/httpproxy"
+	"github.com/lgc202/ingate/internal/aiproxy/ratelimit"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
 var (
-	errInvalidEntry        = &httpError{status: http.StatusBadRequest, reason: "INVALID_MODEL_ENTRY", message: "invalid model entry"}
-	errUnsupportedEncoding = &httpError{status: http.StatusUnsupportedMediaType, reason: "MODEL_ENCODING_UNSUPPORTED", message: "compressed model requests are not supported"}
-	errRequestTooLarge     = &httpError{status: http.StatusRequestEntityTooLarge, reason: "MODEL_REQUEST_TOO_LARGE", message: "model request body is too large"}
-	errRequestReadFailed   = &httpError{status: http.StatusBadRequest, reason: "MODEL_REQUEST_READ_FAILED", message: "cannot read model request body"}
-	errInvalidArgument     = &httpError{status: http.StatusBadRequest, reason: "MODEL_INVALID_ARGUMENT", message: "invalid model request"}
-	errUnauthorized        = &httpError{status: http.StatusUnauthorized, reason: "MODEL_UNAUTHORIZED", message: "invalid or expired API key"}
-	errForbidden           = &httpError{status: http.StatusForbidden, reason: "MODEL_FORBIDDEN", message: "API key is not authorized for this model"}
-	errModelNotFound       = &httpError{status: http.StatusNotFound, reason: "MODEL_NOT_FOUND", message: "model is not available at this entry"}
-	errUnavailable         = &httpError{status: http.StatusServiceUnavailable, reason: "MODEL_UNAVAILABLE", message: "model service is unavailable"}
-	errForwardFailed       = &httpError{status: http.StatusBadGateway, reason: "MODEL_FORWARD_FAILED", message: "model forwarding failed"}
-	errCanceled            = &httpError{status: httpproxy.StatusClientClosedRequest, reason: "REQUEST_CANCELED", message: "request was canceled"}
-	errDeadlineExceeded    = &httpError{status: http.StatusGatewayTimeout, reason: "DEADLINE_EXCEEDED", message: "request deadline exceeded"}
-	errInternal            = &httpError{status: http.StatusInternalServerError, reason: "INTERNAL_SERVER_ERROR", message: "internal server error"}
+	errInvalidEntry         = &httpError{status: http.StatusBadRequest, reason: "INVALID_MODEL_ENTRY", message: "invalid model entry"}
+	errUnsupportedEncoding  = &httpError{status: http.StatusUnsupportedMediaType, reason: "MODEL_ENCODING_UNSUPPORTED", message: "compressed model requests are not supported"}
+	errRequestTooLarge      = &httpError{status: http.StatusRequestEntityTooLarge, reason: "MODEL_REQUEST_TOO_LARGE", message: "model request body is too large"}
+	errRequestReadFailed    = &httpError{status: http.StatusBadRequest, reason: "MODEL_REQUEST_READ_FAILED", message: "cannot read model request body"}
+	errInvalidArgument      = &httpError{status: http.StatusBadRequest, reason: "MODEL_INVALID_ARGUMENT", message: "invalid model request"}
+	errUnauthorized         = &httpError{status: http.StatusUnauthorized, reason: "MODEL_UNAUTHORIZED", message: "invalid or expired API key"}
+	errForbidden            = &httpError{status: http.StatusForbidden, reason: "MODEL_FORBIDDEN", message: "API key is not authorized for this model"}
+	errModelNotFound        = &httpError{status: http.StatusNotFound, reason: "MODEL_NOT_FOUND", message: "model is not available at this entry"}
+	errUnavailable          = &httpError{status: http.StatusServiceUnavailable, reason: "MODEL_UNAVAILABLE", message: "model service is unavailable"}
+	errRateLimitUnavailable = &httpError{status: http.StatusServiceUnavailable, reason: "RATE_LIMIT_UNAVAILABLE", message: "rate limit service is unavailable"}
+	errForwardFailed        = &httpError{status: http.StatusBadGateway, reason: "MODEL_FORWARD_FAILED", message: "model forwarding failed"}
+	errCanceled             = &httpError{status: httpproxy.StatusClientClosedRequest, reason: "REQUEST_CANCELED", message: "request was canceled"}
+	errDeadlineExceeded     = &httpError{status: http.StatusGatewayTimeout, reason: "DEADLINE_EXCEEDED", message: "request deadline exceeded"}
+	errInternal             = &httpError{status: http.StatusInternalServerError, reason: "INTERNAL_SERVER_ERROR", message: "internal server error"}
 )
 
 // AccessLogReporter 接收模型访问日志，并统计缺少公网请求标识而无法关联的记录。
@@ -52,22 +56,26 @@ type Options struct {
 	MaxBodyBytes int64
 	Logger       *slog.Logger
 	Reporter     AccessLogReporter
+	RateLimiter  *ratelimit.Client
 }
 
 // Proxy 处理受保护 Unix 入口上的 OpenAI 模型请求（chat/completions、responses、models）。
-// 一次请求只捕获一份不可变快照，完成校验、鉴权选路、模型改写、流式转发与访问日志记录。
+// 一次请求只捕获一份不可变快照，完成校验、鉴权选路、限流判定、模型改写、流式转发与访问日志记录。
 type Proxy struct {
 	xds          *xds.Client
 	client       *http.Client
 	maxBodyBytes int64
 	logger       *slog.Logger
 	reporter     AccessLogReporter
+	rateLimiter  *ratelimit.Client
 }
 
 type httpError struct {
-	status  int
-	reason  string
-	message string
+	status     int
+	reason     string
+	code       string
+	message    string
+	retryAfter string
 }
 
 type requestLog struct {
@@ -91,6 +99,7 @@ func New(opts Options) *Proxy {
 		maxBodyBytes: opts.MaxBodyBytes,
 		logger:       opts.Logger,
 		reporter:     opts.Reporter,
+		rateLimiter:  opts.RateLimiter,
 	}
 }
 
@@ -134,7 +143,7 @@ func (p *Proxy) serveOperation(w http.ResponseWriter, r *http.Request, op usageO
 		p.finishOperation(ctx, op.publicPath(), started, hasIdentity, identity, record, completed)
 	}()
 
-	if err := p.handleOperation(ctx, w, r, op, p.reporter != nil && hasIdentity, &record); err != nil {
+	if err := p.handleOperation(ctx, w, r, op, p.reporter != nil && hasIdentity, identity.ID, &record); err != nil {
 		writeHTTPError(w, &record, err)
 	}
 
@@ -190,6 +199,7 @@ func (p *Proxy) handleOperation(
 	r *http.Request,
 	op usageOperation,
 	reportUsage bool,
+	requestID string,
 	record *requestLog,
 ) error {
 	// 1. 校验入口头、编码并按上限读取请求体。
@@ -243,8 +253,16 @@ func (p *Proxy) handleOperation(
 	record.requestedModel = req.model
 	record.upstreamModel = cmp.Or(backend.ModelNameOverride, req.model)
 
-	// 3. 按后端映射改写模型名，构造隔离的出站请求并发往 Envoy 出口。
-	payload, err := rewriteModel(body, req, backend.ModelNameOverride)
+	// 3. 按路由与调用方限流/配额规则执行准入判定。
+	admittedAt, err := p.checkRateLimit(ctx, backend)
+	if err != nil {
+		return err
+	}
+
+	hasTokenLimit := backend.RateLimit.HasTokenRules()
+
+	// 4. 按后端映射改写模型名，并为开启 Token 配额的流式 Chat 请求自动补全 include_usage。
+	payload, injectedStreamUsage, err := prepareOutboundBody(body, req, backend.ModelNameOverride, op, hasTokenLimit)
 	if err != nil {
 		return errInternal
 	}
@@ -266,13 +284,26 @@ func (p *Proxy) handleOperation(
 		}
 	}
 
-	// 4. 挂接响应流用量提取并按流式/非流式写回下游；已开始写回后出错交由 net/http 中止连接。
+	// 5. 挂接响应流用量提取并按流式/非流式写回下游；启用 Token 配额时无论 ALS 开关均采集并回写用量。
 	record.statusCode = upstream.StatusCode
-	if reportUsage || p.logger.Enabled(ctx, slog.LevelDebug) {
-		if tracker := newUsageTracker(upstream, op); tracker != nil {
+	var tracker *usageTracker
+	if reportUsage || hasTokenLimit || p.logger.Enabled(ctx, slog.LevelDebug) {
+		tracker = newUsageTracker(upstream, op, injectedStreamUsage)
+		if tracker != nil {
 			upstream.Body = tracker
-			defer func() { record.usage = tracker.result() }()
 		}
+	}
+
+	if tracker != nil || hasTokenLimit {
+		defer func() {
+			if tracker != nil {
+				record.usage = tracker.result()
+			}
+
+			if hasTokenLimit && upstream.StatusCode >= http.StatusOK && upstream.StatusCode < http.StatusMultipleChoices {
+				p.recordTokenUsage(ctx, requestID, admittedAt, backend, record.usage)
+			}
+		}()
 	}
 
 	if err := httpproxy.WriteUpstreamResponse(ctx, w, upstream, p.logger); err != nil {
@@ -280,6 +311,89 @@ func (p *Proxy) handleOperation(
 	}
 
 	return nil
+}
+
+func (p *Proxy) checkRateLimit(ctx context.Context, backend xds.ModelBackend) (time.Time, error) {
+	if !backend.RateLimit.HasRules(true) {
+		return time.Time{}, nil
+	}
+
+	if p.rateLimiter == nil {
+		failClosed := backend.RateLimit.FailClosed(true)
+		p.logger.WarnContext(ctx, "rate limit policy client is not configured",
+			"namespace", backend.RateLimit.Namespace, "route", backend.RateLimit.RouteName, "fail_closed", failClosed)
+		if failClosed {
+			return time.Time{}, errRateLimitUnavailable
+		}
+
+		return time.Now().UTC(), nil
+	}
+
+	decision := p.rateLimiter.Check(ctx, ratelimit.ScopeModelRoute, backend.RateLimit)
+	if decision.Err != nil {
+		if errors.Is(decision.Err, context.DeadlineExceeded) {
+			return time.Time{}, errDeadlineExceeded
+		}
+
+		return time.Time{}, errCanceled
+	}
+
+	if decision.Unavailable {
+		return time.Time{}, errRateLimitUnavailable
+	}
+
+	if decision.Allowed {
+		return decision.AdmittedAt, nil
+	}
+
+	return time.Time{}, &httpError{
+		status:     http.StatusTooManyRequests,
+		reason:     "RATE_LIMIT_EXCEEDED",
+		code:       "rate_limit_exceeded",
+		message:    "rate limit exceeded",
+		retryAfter: ratelimit.RetryAfterHeader(decision.RetryAfter),
+	}
+}
+
+func (p *Proxy) recordTokenUsage(
+	ctx context.Context,
+	requestID string,
+	admittedAt time.Time,
+	backend xds.ModelBackend,
+	usage *tokenUsage,
+) {
+	if usage == nil {
+		p.logger.WarnContext(ctx, "model token usage unknown",
+			"reason", "usage_unknown",
+			"route", backend.RouteName,
+			"consumer", backend.ConsumerName,
+		)
+
+		return
+	}
+
+	total := usage.total()
+	if total <= 0 {
+		return
+	}
+
+	if p.rateLimiter == nil {
+		return
+	}
+
+	eventID := requestID
+	if eventID == "" {
+		eventID = randomEventID()
+	}
+
+	p.rateLimiter.RecordTokens(ctx, eventID, admittedAt, total, backend.RateLimit)
+}
+
+func randomEventID() string {
+	var raw [16]byte
+	_, _ = rand.Read(raw[:])
+
+	return hex.EncodeToString(raw[:])
 }
 
 func (p *Proxy) serveModels(w http.ResponseWriter, r *http.Request) {
@@ -377,7 +491,11 @@ func writeHTTPError(w http.ResponseWriter, record *requestLog, err error) {
 
 	record.statusCode = he.status
 	record.reason = he.reason
-	WriteError(w, he.status, he.reason, he.message)
+	if he.retryAfter != "" {
+		w.Header().Set("Retry-After", he.retryAfter)
+	}
+
+	WriteError(w, he.status, cmp.Or(he.code, he.reason), he.message)
 }
 
 func resolveError(err error) error {

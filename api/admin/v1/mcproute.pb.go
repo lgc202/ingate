@@ -39,8 +39,10 @@ type CreateMCPRouteRequest struct {
 	Namespace string `protobuf:"bytes,5,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// authentication 省略时允许公开访问。
 	Authentication *MCPRouteAuthentication `protobuf:"bytes,6,opt,name=authentication,proto3" json:"authentication,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// rate_limit 限制整条 MCP 路由的每秒或每分钟请求数，省略时不限流。
+	RateLimit     *RateLimitConfig `protobuf:"bytes,7,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateMCPRouteRequest) Reset() {
@@ -111,6 +113,13 @@ func (x *CreateMCPRouteRequest) GetNamespace() string {
 func (x *CreateMCPRouteRequest) GetAuthentication() *MCPRouteAuthentication {
 	if x != nil {
 		return x.Authentication
+	}
+	return nil
+}
+
+func (x *CreateMCPRouteRequest) GetRateLimit() *RateLimitConfig {
+	if x != nil {
+		return x.RateLimit
 	}
 	return nil
 }
@@ -427,8 +436,10 @@ type UpdateMCPRouteRequest struct {
 	Namespace string `protobuf:"bytes,7,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// authentication 完整替换路由的访问权限，省略时允许公开访问。
 	Authentication *MCPRouteAuthentication `protobuf:"bytes,8,opt,name=authentication,proto3" json:"authentication,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// rate_limit 替换整条 MCP 路由的限流配置，省略时清空。
+	RateLimit     *RateLimitConfig `protobuf:"bytes,9,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateMCPRouteRequest) Reset() {
@@ -513,6 +524,13 @@ func (x *UpdateMCPRouteRequest) GetNamespace() string {
 func (x *UpdateMCPRouteRequest) GetAuthentication() *MCPRouteAuthentication {
 	if x != nil {
 		return x.Authentication
+	}
+	return nil
+}
+
+func (x *UpdateMCPRouteRequest) GetRateLimit() *RateLimitConfig {
+	if x != nil {
+		return x.RateLimit
 	}
 	return nil
 }
@@ -676,8 +694,10 @@ type MCPRoute struct {
 	Namespace string `protobuf:"bytes,8,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// authentication 保存该路由的下游访问权限。
 	Authentication *MCPRouteAuthentication `protobuf:"bytes,9,opt,name=authentication,proto3" json:"authentication,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// rate_limit 是已配置的 MCP 路由限流策略。
+	RateLimit     *RateLimitConfig `protobuf:"bytes,10,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MCPRoute) Reset() {
@@ -769,6 +789,13 @@ func (x *MCPRoute) GetNamespace() string {
 func (x *MCPRoute) GetAuthentication() *MCPRouteAuthentication {
 	if x != nil {
 		return x.Authentication
+	}
+	return nil
+}
+
+func (x *MCPRoute) GetRateLimit() *RateLimitConfig {
+	if x != nil {
+		return x.RateLimit
 	}
 	return nil
 }
@@ -949,7 +976,7 @@ var File_admin_v1_mcproute_proto protoreflect.FileDescriptor
 
 const file_admin_v1_mcproute_proto_rawDesc = "" +
 	"\n" +
-	"\x17admin/v1/mcproute.proto\x12\badmin.v1\x1a\x16admin/v1/gateway.proto\x1a\x19admin/v1/modelroute.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9f\x03\n" +
+	"\x17admin/v1/mcproute.proto\x12\badmin.v1\x1a\x16admin/v1/gateway.proto\x1a\x19admin/v1/modelroute.proto\x1a\x18admin/v1/ratelimit.proto\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x99\x06\n" +
 	"\x15CreateMCPRouteRequest\x12+\n" +
 	"\fdisplay_name\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\vdisplayName\x12F\n" +
 	"\vparent_refs\x18\x02 \x03(\v2\x19.admin.v1.ParentReferenceB\n" +
@@ -960,7 +987,10 @@ const file_admin_v1_mcproute_proto_rawDesc = "" +
 	"\fbackend_refs\x18\x04 \x03(\v2\x1d.admin.v1.MCPBackendReferenceB\n" +
 	"\xbaH\a\x92\x01\x04\b\x01\x10\x10R\vbackendRefs\x12H\n" +
 	"\tnamespace\x18\x05 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12H\n" +
-	"\x0eauthentication\x18\x06 \x01(\v2 .admin.v1.MCPRouteAuthenticationR\x0eauthenticationB\a\n" +
+	"\x0eauthentication\x18\x06 \x01(\v2 .admin.v1.MCPRouteAuthenticationR\x0eauthentication\x12\xf7\x02\n" +
+	"\n" +
+	"rate_limit\x18\a \x01(\v2\x19.admin.v1.RateLimitConfigB\xbc\x02\xbaH\xb8\x02\xba\x01\xb4\x02\n" +
+	"\"mcp_route.rate_limit.requests_only\x12:MCPRoute supports request limits per second or minute only\x1a\xd1\x01this.rules.all(rule, rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE])R\trateLimitB\a\n" +
 	"\x05_path\"?\n" +
 	"\x13CreateMCPRouteReply\x12(\n" +
 	"\x05route\x18\x01 \x01(\v2\x12.admin.v1.MCPRouteR\x05route\"{\n" +
@@ -981,7 +1011,7 @@ const file_admin_v1_mcproute_proto_rawDesc = "" +
 	"\x12ListMCPRoutesReply\x12*\n" +
 	"\x06routes\x18\x01 \x03(\v2\x12.admin.v1.MCPRouteR\x06routes\x12\x1f\n" +
 	"\vtotal_count\x18\x02 \x01(\x03R\n" +
-	"totalCount\"\xdf\x03\n" +
+	"totalCount\"\xd9\x06\n" +
 	"\x15UpdateMCPRouteRequest\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12!\n" +
 	"\aversion\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aversion\x12F\n" +
@@ -994,14 +1024,17 @@ const file_admin_v1_mcproute_proto_rawDesc = "" +
 	"\xbaH\a\x92\x01\x04\b\x01\x10\x10R\vbackendRefs\x12+\n" +
 	"\fdisplay_name\x18\x06 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\vdisplayName\x12H\n" +
 	"\tnamespace\x18\a \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\x12H\n" +
-	"\x0eauthentication\x18\b \x01(\v2 .admin.v1.MCPRouteAuthenticationR\x0eauthenticationB\a\n" +
+	"\x0eauthentication\x18\b \x01(\v2 .admin.v1.MCPRouteAuthenticationR\x0eauthentication\x12\xf7\x02\n" +
+	"\n" +
+	"rate_limit\x18\t \x01(\v2\x19.admin.v1.RateLimitConfigB\xbc\x02\xbaH\xb8\x02\xba\x01\xb4\x02\n" +
+	"\"mcp_route.rate_limit.requests_only\x12:MCPRoute supports request limits per second or minute only\x1a\xd1\x01this.rules.all(rule, rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE])R\trateLimitB\a\n" +
 	"\x05_path\"?\n" +
 	"\x13UpdateMCPRouteReply\x12(\n" +
 	"\x05route\x18\x01 \x01(\v2\x12.admin.v1.MCPRouteR\x05route\"~\n" +
 	"\x15DeleteMCPRouteRequest\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12H\n" +
 	"\tnamespace\x18\x02 \x01(\tB*\xbaH'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\tnamespace\"\x15\n" +
-	"\x13DeleteMCPRouteReply\"\xac\x03\n" +
+	"\x13DeleteMCPRouteReply\"\xa6\x06\n" +
 	"\bMCPRoute\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12F\n" +
 	"\vparent_refs\x18\x02 \x03(\v2\x19.admin.v1.ParentReferenceB\n" +
@@ -1014,7 +1047,11 @@ const file_admin_v1_mcproute_proto_rawDesc = "" +
 	"\aversion\x18\x06 \x01(\tR\aversion\x12!\n" +
 	"\fdisplay_name\x18\a \x01(\tR\vdisplayName\x12\x1c\n" +
 	"\tnamespace\x18\b \x01(\tR\tnamespace\x12H\n" +
-	"\x0eauthentication\x18\t \x01(\v2 .admin.v1.MCPRouteAuthenticationR\x0eauthenticationB\a\n" +
+	"\x0eauthentication\x18\t \x01(\v2 .admin.v1.MCPRouteAuthenticationR\x0eauthentication\x12\xf7\x02\n" +
+	"\n" +
+	"rate_limit\x18\n" +
+	" \x01(\v2\x19.admin.v1.RateLimitConfigB\xbc\x02\xbaH\xb8\x02\xba\x01\xb4\x02\n" +
+	"\"mcp_route.rate_limit.requests_only\x12:MCPRoute supports request limits per second or minute only\x1a\xd1\x01this.rules.all(rule, rule.metric == admin.v1.RateLimitMetric.RATE_LIMIT_METRIC_REQUESTS && rule.window in [admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_SECOND, admin.v1.RateLimitWindow.RATE_LIMIT_WINDOW_MINUTE])R\trateLimitB\a\n" +
 	"\x05_path\"\x9c\x02\n" +
 	"\x16MCPRouteAuthentication\x128\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x18.admin.v1.ClientAuthModeB\n" +
@@ -1065,41 +1102,45 @@ var file_admin_v1_mcproute_proto_goTypes = []any{
 	(*MCPRouteGrant)(nil),          // 12: admin.v1.MCPRouteGrant
 	(*MCPBackendReference)(nil),    // 13: admin.v1.MCPBackendReference
 	(*ParentReference)(nil),        // 14: admin.v1.ParentReference
-	(*timestamppb.Timestamp)(nil),  // 15: google.protobuf.Timestamp
-	(ClientAuthMode)(0),            // 16: admin.v1.ClientAuthMode
+	(*RateLimitConfig)(nil),        // 15: admin.v1.RateLimitConfig
+	(*timestamppb.Timestamp)(nil),  // 16: google.protobuf.Timestamp
+	(ClientAuthMode)(0),            // 17: admin.v1.ClientAuthMode
 }
 var file_admin_v1_mcproute_proto_depIdxs = []int32{
 	14, // 0: admin.v1.CreateMCPRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
 	13, // 1: admin.v1.CreateMCPRouteRequest.backend_refs:type_name -> admin.v1.MCPBackendReference
 	11, // 2: admin.v1.CreateMCPRouteRequest.authentication:type_name -> admin.v1.MCPRouteAuthentication
-	10, // 3: admin.v1.CreateMCPRouteReply.route:type_name -> admin.v1.MCPRoute
-	10, // 4: admin.v1.GetMCPRouteReply.route:type_name -> admin.v1.MCPRoute
-	10, // 5: admin.v1.ListMCPRoutesReply.routes:type_name -> admin.v1.MCPRoute
-	14, // 6: admin.v1.UpdateMCPRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
-	13, // 7: admin.v1.UpdateMCPRouteRequest.backend_refs:type_name -> admin.v1.MCPBackendReference
-	11, // 8: admin.v1.UpdateMCPRouteRequest.authentication:type_name -> admin.v1.MCPRouteAuthentication
-	10, // 9: admin.v1.UpdateMCPRouteReply.route:type_name -> admin.v1.MCPRoute
-	14, // 10: admin.v1.MCPRoute.parent_refs:type_name -> admin.v1.ParentReference
-	13, // 11: admin.v1.MCPRoute.backend_refs:type_name -> admin.v1.MCPBackendReference
-	15, // 12: admin.v1.MCPRoute.create_time:type_name -> google.protobuf.Timestamp
-	11, // 13: admin.v1.MCPRoute.authentication:type_name -> admin.v1.MCPRouteAuthentication
-	16, // 14: admin.v1.MCPRouteAuthentication.mode:type_name -> admin.v1.ClientAuthMode
-	12, // 15: admin.v1.MCPRouteAuthentication.grants:type_name -> admin.v1.MCPRouteGrant
-	0,  // 16: admin.v1.MCPRouteService.CreateMCPRoute:input_type -> admin.v1.CreateMCPRouteRequest
-	2,  // 17: admin.v1.MCPRouteService.GetMCPRoute:input_type -> admin.v1.GetMCPRouteRequest
-	4,  // 18: admin.v1.MCPRouteService.ListMCPRoutes:input_type -> admin.v1.ListMCPRoutesRequest
-	6,  // 19: admin.v1.MCPRouteService.UpdateMCPRoute:input_type -> admin.v1.UpdateMCPRouteRequest
-	8,  // 20: admin.v1.MCPRouteService.DeleteMCPRoute:input_type -> admin.v1.DeleteMCPRouteRequest
-	1,  // 21: admin.v1.MCPRouteService.CreateMCPRoute:output_type -> admin.v1.CreateMCPRouteReply
-	3,  // 22: admin.v1.MCPRouteService.GetMCPRoute:output_type -> admin.v1.GetMCPRouteReply
-	5,  // 23: admin.v1.MCPRouteService.ListMCPRoutes:output_type -> admin.v1.ListMCPRoutesReply
-	7,  // 24: admin.v1.MCPRouteService.UpdateMCPRoute:output_type -> admin.v1.UpdateMCPRouteReply
-	9,  // 25: admin.v1.MCPRouteService.DeleteMCPRoute:output_type -> admin.v1.DeleteMCPRouteReply
-	21, // [21:26] is the sub-list for method output_type
-	16, // [16:21] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	15, // 3: admin.v1.CreateMCPRouteRequest.rate_limit:type_name -> admin.v1.RateLimitConfig
+	10, // 4: admin.v1.CreateMCPRouteReply.route:type_name -> admin.v1.MCPRoute
+	10, // 5: admin.v1.GetMCPRouteReply.route:type_name -> admin.v1.MCPRoute
+	10, // 6: admin.v1.ListMCPRoutesReply.routes:type_name -> admin.v1.MCPRoute
+	14, // 7: admin.v1.UpdateMCPRouteRequest.parent_refs:type_name -> admin.v1.ParentReference
+	13, // 8: admin.v1.UpdateMCPRouteRequest.backend_refs:type_name -> admin.v1.MCPBackendReference
+	11, // 9: admin.v1.UpdateMCPRouteRequest.authentication:type_name -> admin.v1.MCPRouteAuthentication
+	15, // 10: admin.v1.UpdateMCPRouteRequest.rate_limit:type_name -> admin.v1.RateLimitConfig
+	10, // 11: admin.v1.UpdateMCPRouteReply.route:type_name -> admin.v1.MCPRoute
+	14, // 12: admin.v1.MCPRoute.parent_refs:type_name -> admin.v1.ParentReference
+	13, // 13: admin.v1.MCPRoute.backend_refs:type_name -> admin.v1.MCPBackendReference
+	16, // 14: admin.v1.MCPRoute.create_time:type_name -> google.protobuf.Timestamp
+	11, // 15: admin.v1.MCPRoute.authentication:type_name -> admin.v1.MCPRouteAuthentication
+	15, // 16: admin.v1.MCPRoute.rate_limit:type_name -> admin.v1.RateLimitConfig
+	17, // 17: admin.v1.MCPRouteAuthentication.mode:type_name -> admin.v1.ClientAuthMode
+	12, // 18: admin.v1.MCPRouteAuthentication.grants:type_name -> admin.v1.MCPRouteGrant
+	0,  // 19: admin.v1.MCPRouteService.CreateMCPRoute:input_type -> admin.v1.CreateMCPRouteRequest
+	2,  // 20: admin.v1.MCPRouteService.GetMCPRoute:input_type -> admin.v1.GetMCPRouteRequest
+	4,  // 21: admin.v1.MCPRouteService.ListMCPRoutes:input_type -> admin.v1.ListMCPRoutesRequest
+	6,  // 22: admin.v1.MCPRouteService.UpdateMCPRoute:input_type -> admin.v1.UpdateMCPRouteRequest
+	8,  // 23: admin.v1.MCPRouteService.DeleteMCPRoute:input_type -> admin.v1.DeleteMCPRouteRequest
+	1,  // 24: admin.v1.MCPRouteService.CreateMCPRoute:output_type -> admin.v1.CreateMCPRouteReply
+	3,  // 25: admin.v1.MCPRouteService.GetMCPRoute:output_type -> admin.v1.GetMCPRouteReply
+	5,  // 26: admin.v1.MCPRouteService.ListMCPRoutes:output_type -> admin.v1.ListMCPRoutesReply
+	7,  // 27: admin.v1.MCPRouteService.UpdateMCPRoute:output_type -> admin.v1.UpdateMCPRouteReply
+	9,  // 28: admin.v1.MCPRouteService.DeleteMCPRoute:output_type -> admin.v1.DeleteMCPRouteReply
+	24, // [24:29] is the sub-list for method output_type
+	19, // [19:24] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_admin_v1_mcproute_proto_init() }
@@ -1109,6 +1150,7 @@ func file_admin_v1_mcproute_proto_init() {
 	}
 	file_admin_v1_gateway_proto_init()
 	file_admin_v1_modelroute_proto_init()
+	file_admin_v1_ratelimit_proto_init()
 	file_admin_v1_mcproute_proto_msgTypes[0].OneofWrappers = []any{}
 	file_admin_v1_mcproute_proto_msgTypes[6].OneofWrappers = []any{}
 	file_admin_v1_mcproute_proto_msgTypes[10].OneofWrappers = []any{}

@@ -88,6 +88,13 @@ func TestLoadConfigRejectsInvalidInputs(t *testing.T) {
 		{name: "empty egress", data: strings.Replace(validStartupYAML, "/run/ingate/egress.sock", "''", 1)},
 		{name: "NUL egress", data: strings.Replace(validStartupYAML, "/run/ingate/egress.sock", `"/run/invalid\0.sock"`, 1)},
 		{name: "same socket", data: strings.Replace(validStartupYAML, "/run/ingate/egress.sock", "/run/ingate/./ingress.sock", 1)},
+		{name: "relative policy socket", data: validStartupYAML + "policy: {socket: policy.sock}\n"},
+		{name: "NUL policy socket", data: validStartupYAML + "policy: {socket: \"/run/policy\\0.sock\"}\n"},
+		{name: "policy matches ingress", data: validStartupYAML + "policy: {socket: /run/ingate/./ingress.sock}\n"},
+		{name: "policy matches egress", data: validStartupYAML + "policy: {socket: /run/ingate/./egress.sock}\n"},
+		{name: "policy matches als", data: validStartupYAML + "als: {socket: /run/ingate/als.sock}\npolicy: {socket: /run/ingate/./als.sock}\n"},
+		{name: "zero policy timeout", data: validStartupYAML + "policy: {socket: /run/ingate/policy.sock, timeout: 0s}\n"},
+		{name: "negative policy timeout", data: validStartupYAML + "policy: {socket: /run/ingate/policy.sock, timeout: -1s}\n"},
 		{name: "unknown log level", data: validStartupYAML + "log: {level: verbose}\n"},
 		{name: "unknown log format", data: validStartupYAML + "log: {format: xml}\n"},
 		{name: "unknown log output", data: validStartupYAML + "log: {outputs: [remote]}\n"},
@@ -227,6 +234,14 @@ func TestLoadConfigDevExample(t *testing.T) {
 
 	if config.GetAls().GetSocket() != "/run/ingate/als.sock" {
 		t.Errorf("loadConfig(deploy/dev/ai-proxy.yaml) als.socket = %q, want /run/ingate/als.sock", config.GetAls().GetSocket())
+	}
+
+	if config.GetPolicy().GetSocket() != "/run/ingate/policy.sock" {
+		t.Errorf("loadConfig(deploy/dev/ai-proxy.yaml) policy.socket = %q, want /run/ingate/policy.sock", config.GetPolicy().GetSocket())
+	}
+
+	if config.GetPolicy().GetTimeout().AsDuration() != 50*time.Millisecond {
+		t.Errorf("loadConfig(deploy/dev/ai-proxy.yaml) policy.timeout = %v, want 50ms", config.GetPolicy().GetTimeout().AsDuration())
 	}
 }
 

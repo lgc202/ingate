@@ -139,6 +139,7 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       als: {condition: service_healthy}
+      policy-server: {condition: service_healthy}
     volumes:
       - ingate-run:/run/ingate
       - ./ai-proxy.yaml:/etc/ingate/ai-proxy.yaml:ro
@@ -174,18 +175,18 @@ services:
       retries: 30
     stop_grace_period: 20s
 
-  policy:
+  policy-server:
     profiles: [dataplane]
     image: ${COMPOSE_PROJECT_NAME}-ai-proxy
     pull_policy: never
     restart: on-failure
-    entrypoint: [/usr/local/bin/ingate-policy]
-    command: [--conf, /etc/ingate/policy.yaml]
+    entrypoint: [/usr/local/bin/ingate-policy-server]
+    command: [--conf, /etc/ingate/policy-server.yaml]
     depends_on:
       redis: {condition: service_healthy}
     volumes:
       - ingate-run:/run/ingate
-      - ./policy.yaml:/etc/ingate/policy.yaml:ro
+      - ./policy-server.yaml:/etc/ingate/policy-server.yaml:ro
     healthcheck:
       test: [CMD, /usr/local/bin/socket-check, /run/ingate/policy.sock]
       interval: 2s
@@ -219,7 +220,7 @@ services:
     depends_on:
       als: {condition: service_healthy}
       ai-proxy: {condition: service_healthy}
-      policy: {condition: service_healthy}
+      policy-server: {condition: service_healthy}
     ports:
       - "127.0.0.1:18088:8080"
       - "127.0.0.1:18444:8443"

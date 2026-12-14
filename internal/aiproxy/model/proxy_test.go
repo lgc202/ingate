@@ -18,10 +18,17 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
+	policyv1 "github.com/lgc202/ingate/api/policy/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/httpproxy"
+	"github.com/lgc202/ingate/internal/aiproxy/ratelimit"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
 	"github.com/lgc202/ingate/internal/aiproxy/xds/xdstest"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
@@ -62,6 +69,28 @@ type delayedReadError struct {
 type fakeAccessLogReporter struct {
 	event   *alsv1.ModelLog
 	missing int
+}
+
+type fakeRateLimitService struct {
+	calls       []*policyv1.CheckLimitsRequest
+	recordCalls []*policyv1.RecordTokensRequest
+	reply       *policyv1.CheckLimitsReply
+	err         error
+}
+
+func (f *fakeRateLimitService) CheckLimits(_ context.Context, req *policyv1.CheckLimitsRequest, _ ...grpc.CallOption) (*policyv1.CheckLimitsReply, error) {
+	f.calls = append(f.calls, req)
+	if f.err != nil {
+		return nil, f.err
+	}
+
+	return f.reply, nil
+}
+
+func (f *fakeRateLimitService) RecordTokens(_ context.Context, req *policyv1.RecordTokensRequest, _ ...grpc.CallOption) (*policyv1.RecordTokensReply, error) {
+	f.recordCalls = append(f.recordCalls, req)
+
+	return &policyv1.RecordTokensReply{}, nil
 }
 
 type modelLogRecord struct {
@@ -851,4 +880,294 @@ func decodeJSONBody(t *testing.T, response *httptest.ResponseRecorder) map[strin
 	}
 
 	return result
+}
+
+func TestProxyModelRateLimitExceededAndFailureModes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		buildResources := func(failureMode aidataplanev1.RateLimitFailureMode) []*aidataplanev1.Resource {
+			resources := xdstest.Resources(t, *fixtureConfig(t))
+			for _, res := range resources {
+				if mr := res.GetModelRule(); mr != nil {
+					mr.RequireConsumerAuth = true
+					mr.RateLimit = &aidataplanev1.RateLimitConfig{
+						FailureMode: failureMode,
+						Rules: []*aidataplanev1.RateLimitRule{{
+							Name:   "route-rpm",
+							Metric: aidataplanev1.RateLimitMetric_RATE_LIMIT_METRIC_REQUESTS,
+							Window: aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_MINUTE,
+							Limit:  60,
+						}},
+					}
+				}
+			}
+
+			sum := sha256.Sum256([]byte("test-key"))
+			resources = append(resources,
+				&aidataplanev1.Resource{
+					Name: "consumer-key/team-a/alice-key",
+					Payload: &aidataplanev1.Resource_ConsumerKey{ConsumerKey: &aidataplanev1.ConsumerKey{
+						Namespace:    "team-a",
+						Name:         "alice-key",
+						KeyHash:      hex.EncodeToString(sum[:]),
+						ConsumerName: "alice",
+						ConsumerUid:  "uid-alice",
+					}},
+				},
+				&aidataplanev1.Resource{
+					Name: "consumer-rate-limit/team-a/alice",
+					Payload: &aidataplanev1.Resource_ConsumerRateLimit{ConsumerRateLimit: &aidataplanev1.ConsumerRateLimit{
+						Namespace:   "team-a",
+						ConsumerUid: "uid-alice",
+						RateLimit: &aidataplanev1.RateLimitConfig{
+							FailureMode: failureMode,
+							Rules: []*aidataplanev1.RateLimitRule{{
+								Name:   "consumer-rps",
+								Metric: aidataplanev1.RateLimitMetric_RATE_LIMIT_METRIC_REQUESTS,
+								Window: aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_SECOND,
+								Limit:  5,
+							}},
+						},
+					}},
+				},
+				&aidataplanev1.Resource{
+					Name: "model-authorization/team-a/coding",
+					Payload: &aidataplanev1.Resource_ModelRouteAuthorization{ModelRouteAuthorization: &aidataplanev1.ModelRouteAuthorization{
+						Namespace: "team-a",
+						RouteName: "coding",
+						Grants:    []*aidataplanev1.ModelRouteGrant{{ConsumerName: "alice", Models: []string{"coding"}}},
+					}},
+				},
+			)
+
+			return resources
+		}
+
+		// 1. 超限返回 429 + Retry-After + OpenAI rate_limit_error + ALS RATE_LIMIT_EXCEEDED，不转发上游。
+		policySvc := &fakeRateLimitService{
+			reply: &policyv1.CheckLimitsReply{
+				Allowed:         false,
+				DeniedScope:     policyv1.LimitScope_LIMIT_SCOPE_MODEL_ROUTE,
+				DeniedSubjectId: "coding",
+				DeniedRule:      "route-rpm",
+				RetryAfter:      durationpb.New(1500 * time.Millisecond),
+			},
+		}
+		reporter := &fakeAccessLogReporter{}
+		proxy, source := newTestProxy(t, rejectUnexpectedRequest(t), 1024, reporter, fixtureConfig(t))
+		proxy.rateLimiter = ratelimit.NewClient(policySvc, 50*time.Millisecond, slog.New(slog.DiscardHandler))
+		source.PublishResources(t, buildResources(aidataplanev1.RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED))
+		synctest.Wait()
+
+		req := newTrustedRequest(http.MethodPost, aidataplane.ModelChatCompletionsPath, `{"model":"coding"}`)
+		req.Header.Set("Authorization", "Bearer test-key")
+		req.Header.Set("X-Request-ID", "11111111-2222-3333-4444-555555555555")
+		req.Header.Set(accesslog.StartTimeHeader, time.Now().UTC().Format(time.RFC3339Nano))
+		recorder := httptest.NewRecorder()
+		proxy.ServeHTTP(recorder, req)
+
+		if recorder.Code != http.StatusTooManyRequests {
+			t.Fatalf("ServeHTTP(rate limited) status = %d, want 429, body = %s", recorder.Code, recorder.Body.String())
+		}
+
+		if got := recorder.Header().Get("Retry-After"); got != "2" {
+			t.Errorf("Retry-After = %q, want 2", got)
+		}
+
+		var errResp ErrorResponse
+		if err := json.NewDecoder(recorder.Body).Decode(&errResp); err != nil {
+			t.Fatalf("decode 429 error response: %v", err)
+		}
+
+		if errResp.Error.Type != "rate_limit_error" || errResp.Error.Code == nil || *errResp.Error.Code != "rate_limit_exceeded" {
+			t.Errorf("429 error body = %+v, want type=rate_limit_error code=rate_limit_exceeded", errResp.Error)
+		}
+
+		if reporter.event == nil || reporter.event.Reason != "RATE_LIMIT_EXCEEDED" || reporter.event.ConsumerName != "alice" {
+			t.Errorf("ALS event = %+v, want reason=RATE_LIMIT_EXCEEDED consumer=alice", reporter.event)
+		}
+
+		if len(policySvc.calls) != 1 || len(policySvc.calls[0].Targets) != 2 {
+			t.Fatalf("policy calls = %v, want 1 call with route + consumer targets", policySvc.calls)
+		}
+
+		if policySvc.calls[0].Targets[0].SubjectId != "coding" || policySvc.calls[0].Targets[1].SubjectId != "uid-alice" {
+			t.Errorf("policy targets = (%q, %q), want (coding, uid-alice)",
+				policySvc.calls[0].Targets[0].SubjectId, policySvc.calls[0].Targets[1].SubjectId)
+		}
+
+		// 2. FailClosed 遇策略故障返回 503，不转发上游。
+		policySvc.reply = nil
+		policySvc.err = status.Error(codes.Unavailable, "redis down")
+		recorder503 := httptest.NewRecorder()
+		req503 := newTrustedRequest(http.MethodPost, aidataplane.ModelChatCompletionsPath, `{"model":"coding"}`)
+		req503.Header.Set("Authorization", "Bearer test-key")
+		proxy.ServeHTTP(recorder503, req503)
+
+		if recorder503.Code != http.StatusServiceUnavailable {
+			t.Fatalf("ServeHTTP(fail closed error) status = %d, want 503", recorder503.Code)
+		}
+
+		// 3. FailOpen 遇策略故障降级放行到上游。
+		calledUpstream := false
+		proxy.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			calledUpstream = true
+			return upstreamResponse(http.StatusOK, `{"ok":true}`, http.Header{"Content-Type": {"application/json"}}), nil
+		})}
+		source.PublishResources(t, buildResources(aidataplanev1.RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_FAIL_OPEN))
+		synctest.Wait()
+
+		recorderOpen := httptest.NewRecorder()
+		reqOpen := newTrustedRequest(http.MethodPost, aidataplane.ModelChatCompletionsPath, `{"model":"coding"}`)
+		reqOpen.Header.Set("Authorization", "Bearer test-key")
+		proxy.ServeHTTP(recorderOpen, reqOpen)
+
+		if recorderOpen.Code != http.StatusOK || !calledUpstream {
+			t.Fatalf("ServeHTTP(fail open error) = (status=%d, calledUpstream=%t), want (200, true)", recorderOpen.Code, calledUpstream)
+		}
+
+		// 4. 未配置 policy client 时同样遵循 FailClosed（503）与 FailOpen（200）。
+		proxy.rateLimiter = nil
+		source.PublishResources(t, buildResources(aidataplanev1.RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED))
+		synctest.Wait()
+
+		recorderNilClosed := httptest.NewRecorder()
+		reqNilClosed := newTrustedRequest(http.MethodPost, aidataplane.ModelChatCompletionsPath, `{"model":"coding"}`)
+		reqNilClosed.Header.Set("Authorization", "Bearer test-key")
+		proxy.ServeHTTP(recorderNilClosed, reqNilClosed)
+		if recorderNilClosed.Code != http.StatusServiceUnavailable {
+			t.Fatalf("ServeHTTP(nil policy client, fail closed) status = %d, want 503", recorderNilClosed.Code)
+		}
+
+		calledUpstream = false
+		source.PublishResources(t, buildResources(aidataplanev1.RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_FAIL_OPEN))
+		synctest.Wait()
+
+		recorderNilOpen := httptest.NewRecorder()
+		reqNilOpen := newTrustedRequest(http.MethodPost, aidataplane.ModelChatCompletionsPath, `{"model":"coding"}`)
+		reqNilOpen.Header.Set("Authorization", "Bearer test-key")
+		proxy.ServeHTTP(recorderNilOpen, reqNilOpen)
+		if recorderNilOpen.Code != http.StatusOK || !calledUpstream {
+			t.Fatalf("ServeHTTP(nil policy client, fail open) = (status=%d, calledUpstream=%t), want (200, true)", recorderNilOpen.Code, calledUpstream)
+		}
+	})
+}
+
+func TestProxyModelTokenQuotaStreamInjectionStrippingAndRecording(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		resources := xdstest.Resources(t, *fixtureConfig(t))
+		for _, res := range resources {
+			if mr := res.GetModelRule(); mr != nil {
+				mr.RateLimit = &aidataplanev1.RateLimitConfig{
+					FailureMode: aidataplanev1.RateLimitFailureMode_RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED,
+					Rules: []*aidataplanev1.RateLimitRule{
+						{
+							Name:   "tpm",
+							Metric: aidataplanev1.RateLimitMetric_RATE_LIMIT_METRIC_TOKENS,
+							Window: aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_MINUTE,
+							Limit:  1000,
+						},
+						{
+							Name:   "tpd",
+							Metric: aidataplanev1.RateLimitMetric_RATE_LIMIT_METRIC_TOKENS,
+							Window: aidataplanev1.RateLimitWindow_RATE_LIMIT_WINDOW_DAY,
+							Limit:  10000,
+						},
+					},
+				}
+			}
+		}
+
+		admittedAt := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+		policySvc := &fakeRateLimitService{
+			reply: &policyv1.CheckLimitsReply{
+				Allowed:    true,
+				AdmittedAt: timestamppb.New(admittedAt),
+			},
+		}
+
+		ssePayload := "data: {\"id\":\"1\",\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n" +
+			"data: {\"id\":\"1\",\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":8}}\n\n" +
+			"data: [DONE]\n\n"
+
+		var outboundIncludeUsage bool
+		transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			var body struct {
+				StreamOptions *struct {
+					IncludeUsage bool `json:"include_usage"`
+				} `json:"stream_options"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode outbound body: %v", err)
+			}
+
+			outboundIncludeUsage = body.StreamOptions != nil && body.StreamOptions.IncludeUsage
+
+			return upstreamResponse(http.StatusOK, ssePayload, http.Header{"Content-Type": {"text/event-stream"}}), nil
+		})
+
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+		// reporter=nil：验证 Token 配额不再依赖 ALS/debug 日志开关。
+		proxy, source := newTestProxyWithLogger(t, transport, 1024, logger, nil, fixtureConfig(t))
+		proxy.rateLimiter = ratelimit.NewClient(policySvc, 50*time.Millisecond, logger)
+		source.PublishResources(t, resources)
+		synctest.Wait()
+
+		// 1. 客户端未要求 include_usage：网关自动注入、采集并回写 20 tokens，同时对客户端透明移除纯用量尾块。
+		req := newTrustedRequest(http.MethodPost, aidataplane.ModelChatCompletionsPath, `{"model":"coding","stream":true}`)
+		req.Header.Set("X-Request-ID", "11111111-2222-3333-4444-555555555557")
+		req.Header.Set(accesslog.StartTimeHeader, admittedAt.Format(time.RFC3339Nano))
+		recorder := httptest.NewRecorder()
+		proxy.ServeHTTP(recorder, req)
+
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("ServeHTTP(stream token quota) status = %d, want 200", recorder.Code)
+		}
+
+		if !outboundIncludeUsage {
+			t.Error("outbound request did not inject stream_options.include_usage=true")
+		}
+
+		gotBody := recorder.Body.String()
+		if strings.Contains(gotBody, `"usage"`) {
+			t.Errorf("client response leaked gateway-injected usage tail chunk: %s", gotBody)
+		}
+
+		if !strings.Contains(gotBody, `"content":"hi"`) || !strings.Contains(gotBody, "data: [DONE]") {
+			t.Errorf("client response lost content or DONE marker: %s", gotBody)
+		}
+
+		if len(policySvc.recordCalls) != 1 || policySvc.recordCalls[0].Tokens != 20 || policySvc.recordCalls[0].EventId != "11111111-2222-3333-4444-555555555557" {
+			t.Fatalf("RecordTokens calls = %+v, want 1 call with 20 tokens and request id", policySvc.recordCalls)
+		}
+
+		// 2. 客户端自己要求 include_usage=true：保留尾块原样返回，同时依然回写 20 tokens。
+		reqExplicit := newTrustedRequest(http.MethodPost, aidataplane.ModelChatCompletionsPath, `{"model":"coding","stream":true,"stream_options":{"include_usage":true}}`)
+		recorderExplicit := httptest.NewRecorder()
+		proxy.ServeHTTP(recorderExplicit, reqExplicit)
+
+		if !strings.Contains(recorderExplicit.Body.String(), `"prompt_tokens":12`) {
+			t.Errorf("client response stripped explicitly requested usage chunk: %s", recorderExplicit.Body.String())
+		}
+
+		if len(policySvc.recordCalls) != 2 || policySvc.recordCalls[1].Tokens != 20 {
+			t.Fatalf("RecordTokens calls after explicit include_usage = %+v, want 2 calls", policySvc.recordCalls)
+		}
+
+		// 3. 上游返回 200 但不带 usage：记 usage_unknown 告警，不回写 0 token。
+		proxy.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return upstreamResponse(http.StatusOK, `{"id":"2","choices":[]}`, http.Header{"Content-Type": {"application/json"}}), nil
+		})}
+		reqNoUsage := newTrustedRequest(http.MethodPost, aidataplane.ModelChatCompletionsPath, `{"model":"coding"}`)
+		recorderNoUsage := httptest.NewRecorder()
+		proxy.ServeHTTP(recorderNoUsage, reqNoUsage)
+
+		if len(policySvc.recordCalls) != 2 {
+			t.Errorf("missing usage triggered RecordTokens: got %d calls, want 2", len(policySvc.recordCalls))
+		}
+
+		if !strings.Contains(logs.String(), `"usage_unknown"`) {
+			t.Errorf("missing usage did not log usage_unknown warning: %s", logs.String())
+		}
+	})
 }

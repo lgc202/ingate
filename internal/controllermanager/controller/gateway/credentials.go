@@ -62,6 +62,14 @@ type compiledConsumerKey struct {
 	expiresAt    *time.Time
 }
 
+// compiledConsumerRateLimit 保存调用方实例跨路由共享的限流配置。
+type compiledConsumerRateLimit struct {
+	namespace    string
+	consumerName string
+	consumerUID  types.UID
+	rateLimit    *gatewayv1alpha1.RateLimitConfig
+}
+
 func compileBackendSecurityPolicy(key client.ObjectKey, policy *gatewayv1alpha1.UpstreamSecurityPolicy) backendSecurityPolicy {
 	if policy == nil {
 		return backendSecurityPolicy{}
@@ -129,11 +137,21 @@ func (k *compiledConsumerKey) ResourceName() string {
 	return path.Join(k.key.Namespace, k.key.Name)
 }
 
+// ResourceName 返回 Namespace/name 形式的依赖键。
+func (l *compiledConsumerRateLimit) ResourceName() string {
+	return path.Join(l.namespace, l.consumerName)
+}
+
 func projectConsumer(consumer *gatewayv1alpha1.Consumer) *gatewayv1alpha1.Consumer {
 	meta := projectForwardingMeta(consumer)
 	meta.UID = consumer.UID
 
-	return &gatewayv1alpha1.Consumer{ObjectMeta: meta}
+	return &gatewayv1alpha1.Consumer{
+		ObjectMeta: meta,
+		Spec: gatewayv1alpha1.ConsumerSpec{
+			RateLimit: cloneRateLimitConfig(consumer.Spec.RateLimit),
+		},
+	}
 }
 
 func compileConsumerKey(key *gatewayv1alpha1.ConsumerKey) *compiledConsumerKey {
