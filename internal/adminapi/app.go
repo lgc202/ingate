@@ -32,7 +32,8 @@ import (
 )
 
 const (
-	componentName = "ingate-admin-api"
+	componentName         = "ingate-admin-api"
+	clickHousePingTimeout = 5 * time.Second
 	// shutdownTimeout 限制 HTTP 排空等待，避免退出被长请求无限拖住。
 	shutdownTimeout = 10 * time.Second
 )
@@ -105,6 +106,18 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 				runErr = errors.Join(runErr, fmt.Errorf("close access log reader: %w", err))
 			}
 		}()
+
+		chPingTimeout := clickHousePingTimeout
+		if timeout := logConfig.GetPingTimeout().AsDuration(); timeout > 0 {
+			chPingTimeout = timeout
+		}
+
+		chPingCtx, cancelCHPing := context.WithTimeout(ctx, chPingTimeout)
+		defer cancelCHPing()
+		if err := logDB.Ping(chPingCtx); err != nil {
+			return fmt.Errorf("verify ClickHouse connection: %w", err)
+		}
+
 		accessLogReader = clickhouse.NewReader(logDB)
 	}
 

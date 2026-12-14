@@ -1,6 +1,6 @@
 # 本地开发运行
 
-开发环境将 MySQL、Redis、etcd 放在 Docker Compose 中；API Server、Controller、Admin API
+开发环境将 PostgreSQL、Redis、etcd、ClickHouse 和 Kafka 放在 Docker Compose 中；API Server、Controller、Admin API
 和前端在本机由独立 tmux 服务托管，也可交给 IDE 调试。修改业务代码只需重新构建、重启对应进程。
 本入口不改变生产配置，不安装 Kubernetes，不使用宿主的默认 kubeconfig。
 
@@ -23,14 +23,14 @@ Namespace → Controller → Admin API → 前端的顺序启动并检查入口�
 
 `dev-init` 也可单独生成 `.dev/`，目录权限为 0700，初始化文件权限为 0600，包含一年有效的本地 CA、
 API Server 服务端/客户端证书、独立 ADS CA 及三个角色的证书、独立 kubeconfig、
-随机 MySQL 口令和两个进程的配置。重复执行会拒绝覆盖。
+随机数据库口令和各组件配置。重复执行会拒绝覆盖。
 该目录已被 Git 忽略，不能提交、共享或用于生产；不要把开发 CA 加入系统信任库。
 镜像版本固定在 [Compose](../deploy/dev/compose.yaml)，使用 `pull_policy: missing`，
-本地有相同标签时直接复用，缺少时才拉取。当前采用本机已有的 `mysql:8.4.11`、
-`redis:7.4.9-bookworm` 和 `registry.k8s.io/etcd:3.6.4-0`，不使用浮动 `latest`。
+本地有相同标签时直接复用，缺少时才拉取。当前采用 `postgres:17-bookworm`、
+`redis:7.4.9-bookworm`、`registry.k8s.io/etcd:3.6.4-0`、`clickhouse:26.7.3.19` 和 `apache/kafka:4.3.1`，不使用浮动 `latest`。
 
-`dev-deps-up` 等待基础依赖健康（PostgreSQL、Redis、etcd、ClickHouse）；业务表迁移通过
-`ingate-admin-api migrate`（PostgreSQL）与 `ingate-sink-worker migrate`（ClickHouse）显式执行。脚本不会清空数据库、自动改写旧表或重建已有卷。
+`dev-deps-up` 等待基础依赖健康（PostgreSQL、Redis、etcd、ClickHouse、Kafka）；业务表与 Kafka Topic 初始化通过
+`ingate-admin-api migrate`（PostgreSQL）与 `ingate-sink-worker migrate`（ClickHouse + Kafka Topic）显式执行。脚本不会清空数据库、自动改写旧表或重建已有卷。
 一键启动中途失败立即返回失败，已启动的组件、依赖和日志保留用于排查；不会回滚数据库
 或自动停止原来就运行的组件。排查后重试 `dev-up` 或执行 `dev-down`。
 
@@ -107,16 +107,16 @@ make dev-admin
 ```
 
 `dev-namespace` 使用显式的 Ingate kubeconfig，有限重试 `/readyz`，成功后幂等创建 `dev`。
-不会创建宿主 Kubernetes Namespace。Controller 只运行一个副本，Get/List 的 MySQL 投影
+不会创建宿主 Kubernetes Namespace。Controller 只运行一个副本，Get/List 的 PostgreSQL 投影
 仍是异步的；Admin 写入成功不表示列表立即刷新或数据面已接收配置。
 
 | 入口 | 本地地址 |
 | --- | --- |
 | Ingate API Server（HTTPS） | `127.0.0.1:18443` |
-| Admin HTTP / gRPC | `127.0.0.1:8000` / `127.0.0.1:9000` |
+| Admin HTTP | `127.0.0.1:8000` |
 | Controller Delta ADS | `127.0.0.1:18000` |
 | Controller metrics / health | `127.0.0.1:18080` / `127.0.0.1:18081` |
-| MySQL / Redis / etcd | `127.0.0.1:13306` / `127.0.0.1:16379` / `127.0.0.1:12379` |
+| PostgreSQL / Redis / etcd / ClickHouse / Kafka | `127.0.0.1:15432` / `127.0.0.1:16379` / `127.0.0.1:12379` / `127.0.0.1:19090` / `127.0.0.1:19092` |
 | 前端 | `127.0.0.1:5173` |
 | Envoy 网关 HTTP / HTTPS 入口及本地管理口 | `127.0.0.1:18088` / `127.0.0.1:18444` / `127.0.0.1:19000` |
 
@@ -203,7 +203,7 @@ make dev-up EXCLUDE=data-plane
 
 开发证书使用测试 CA 时，可以通过 `curl --cacert ./test-ca.crt --resolve api.example.test:18444:127.0.0.1 https://api.example.test:18444/` 验证域名和证书。替换同一凭据的证书与私钥后，使用新的连接检查证书序列号。
 
-访问日志由 ALS 投递 Kafka，Sink Worker 去重后写入 ClickHouse。开发 Compose 预建 Kafka Topic 与 ClickHouse 读写账号；日志表和物化视图由 `make dev-migrate` 调用 `ingate-sink-worker migrate` 统一创建。控制台在「可观测性」下分别展示网关流量、模型用量和请求日志。趋势支持今天、近 7 天、近 15 天和近 30 天，明细保留 8 个 UTC 自然日。
+访问日志由 ALS 投递 Kafka，Sink Worker 去重后写入 ClickHouse。开发 Compose 维护 ClickHouse 读写账号；日志表、物化视图和 Kafka Topic 均由 `make dev-migrate` 调用 `ingate-sink-worker migrate` 统一初始化。控制台在「可观测性」下分别展示网关流量、模型用量和请求日志。趋势支持今天、近 7 天、近 15 天和近 30 天，明细保留 8 个 UTC 自然日。
 
 新的 `make dev-init` 为 ClickHouse 初始化、读取和写入分别生成口令，Admin API 使用只读凭据，Sink Worker 使用只写凭据。ClickHouse 的 `19090` 发布到宿主回环，Kafka 只监听 Compose 内网。已有开发目录可以保留证书和数据，启用日志查询前在 `.dev/compose.env` 配置 `CLICKHOUSE_SETUP_PASSWORD`、`CLICKHOUSE_READER_PASSWORD` 和 `CLICKHOUSE_WRITER_PASSWORD`，各自取一次 `openssl rand -hex 24` 的结果。然后在 `.dev/admin-api.yaml` 配置只读账号，并将 `server.http.timeout` 设为 `15s`。
 
@@ -302,7 +302,7 @@ make dev-deps-down
 ```
 
 停止依赖保留数据卷，重新启动对应服务后复用数据。没有自动删卷或全局 prune
-命令。不要单独删除 `.dev/` 后重新初始化：已有 MySQL 卷不会自动更新随机口令，新的 CA
+命令。不要单独删除 `.dev/` 后重新初始化：已有 PostgreSQL 卷不会自动更新随机口令，新的 CA
 也会使旧 kubeconfig 失效。重置需先确认本套卷可丢弃，再协调清理配置和数据。
 
 本机 Docker daemon 未启动时只能检查 Compose 结构与初始化产物，不能据此宣布真实依赖、
@@ -313,7 +313,7 @@ make dev-deps-down
 ## 参考
 
 - [Docker Compose 启动和健康依赖](https://docs.docker.com/compose/how-tos/startup-order/)
-- [MySQL 官方镜像初始化约定](https://hub.docker.com/_/mysql)
+- [PostgreSQL 官方镜像初始化约定](https://hub.docker.com/_/postgres)
 - [Redis 官方镜像](https://hub.docker.com/_/redis)
 - [etcd 官方容器参数](https://etcd.io/docs/v3.6/op-guide/container/)
 - [Kubernetes x509 客户端身份](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#x509-client-certs)

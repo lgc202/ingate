@@ -546,6 +546,7 @@ type ClickHouse struct {
 	Username      string                 `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
 	Password      string                 `protobuf:"bytes,4,opt,name=password,proto3" json:"password,omitempty"`
 	Tls           bool                   `protobuf:"varint,5,opt,name=tls,proto3" json:"tls,omitempty"`
+	PingTimeout   *durationpb.Duration   `protobuf:"bytes,6,opt,name=ping_timeout,json=pingTimeout,proto3" json:"ping_timeout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -615,6 +616,13 @@ func (x *ClickHouse) GetTls() bool {
 	return false
 }
 
+func (x *ClickHouse) GetPingTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.PingTimeout
+	}
+	return nil
+}
+
 var File_pkg_conf_conf_proto protoreflect.FileDescriptor
 
 const file_pkg_conf_conf_proto_rawDesc = "" +
@@ -675,14 +683,15 @@ const file_pkg_conf_conf_proto_rawDesc = "" +
 	"\busername\x18\x03 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x04 \x01(\tR\bpassword:\xe3\x01\xbaH\xdf\x01\x1a_\n" +
 	"\rkafka.brokers\x12\x1fKafka brokers must not be blank\x1a-this.brokers.all(broker, broker.trim() != '')\x1a|\n" +
-	"\x11kafka.credentials\x127Kafka username and password must be configured together\x1a.(this.username == '') == (this.password == '')\"\xf7\x02\n" +
+	"\x11kafka.credentials\x127Kafka username and password must be configured together\x1a.(this.username == '') == (this.password == '')\"\xbf\x03\n" +
 	"\n" +
 	"ClickHouse\x12,\n" +
 	"\taddresses\x18\x01 \x03(\tB\x0e\xbaH\v\x92\x01\b\b\x01\"\x04r\x02\x10\x01R\taddresses\x12#\n" +
 	"\bdatabase\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\bdatabase\x12\x1a\n" +
 	"\busername\x18\x03 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x04 \x01(\tR\bpassword\x12\x10\n" +
-	"\x03tls\x18\x05 \x01(\bR\x03tls:\xcb\x01\xbaH\xc7\x01\x1ak\n" +
+	"\x03tls\x18\x05 \x01(\bR\x03tls\x12F\n" +
+	"\fping_timeout\x18\x06 \x01(\v2\x19.google.protobuf.DurationB\b\xbaH\x05\xaa\x01\x02*\x00R\vpingTimeout:\xcb\x01\xbaH\xc7\x01\x1ak\n" +
 	"\x14clickhouse.addresses\x12&ClickHouse addresses must not be blank\x1a+this.addresses.all(addr, addr.trim() != '')\x1aX\n" +
 	"\x13clickhouse.database\x12%ClickHouse database must not be blank\x1a\x1athis.database.trim() != ''B1Z/github.com/lgc202/ingate/internal/pkg/conf;confb\x06proto3"
 
@@ -709,20 +718,21 @@ var file_pkg_conf_conf_proto_goTypes = []any{
 	(*durationpb.Duration)(nil), // 6: google.protobuf.Duration
 }
 var file_pkg_conf_conf_proto_depIdxs = []int32{
-	1, // 0: pkg.conf.Log.file:type_name -> pkg.conf.LogFile
-	6, // 1: pkg.conf.Postgres.connection_max_lifetime:type_name -> google.protobuf.Duration
-	6, // 2: pkg.conf.Postgres.connection_max_idle_time:type_name -> google.protobuf.Duration
-	6, // 3: pkg.conf.Postgres.ping_timeout:type_name -> google.protobuf.Duration
-	6, // 4: pkg.conf.Redis.dial_timeout:type_name -> google.protobuf.Duration
-	6, // 5: pkg.conf.Redis.read_timeout:type_name -> google.protobuf.Duration
-	6, // 6: pkg.conf.Redis.write_timeout:type_name -> google.protobuf.Duration
-	6, // 7: pkg.conf.Redis.pool_timeout:type_name -> google.protobuf.Duration
-	6, // 8: pkg.conf.Redis.ping_timeout:type_name -> google.protobuf.Duration
-	9, // [9:9] is the sub-list for method output_type
-	9, // [9:9] is the sub-list for method input_type
-	9, // [9:9] is the sub-list for extension type_name
-	9, // [9:9] is the sub-list for extension extendee
-	0, // [0:9] is the sub-list for field type_name
+	1,  // 0: pkg.conf.Log.file:type_name -> pkg.conf.LogFile
+	6,  // 1: pkg.conf.Postgres.connection_max_lifetime:type_name -> google.protobuf.Duration
+	6,  // 2: pkg.conf.Postgres.connection_max_idle_time:type_name -> google.protobuf.Duration
+	6,  // 3: pkg.conf.Postgres.ping_timeout:type_name -> google.protobuf.Duration
+	6,  // 4: pkg.conf.Redis.dial_timeout:type_name -> google.protobuf.Duration
+	6,  // 5: pkg.conf.Redis.read_timeout:type_name -> google.protobuf.Duration
+	6,  // 6: pkg.conf.Redis.write_timeout:type_name -> google.protobuf.Duration
+	6,  // 7: pkg.conf.Redis.pool_timeout:type_name -> google.protobuf.Duration
+	6,  // 8: pkg.conf.Redis.ping_timeout:type_name -> google.protobuf.Duration
+	6,  // 9: pkg.conf.ClickHouse.ping_timeout:type_name -> google.protobuf.Duration
+	10, // [10:10] is the sub-list for method output_type
+	10, // [10:10] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_pkg_conf_conf_proto_init() }

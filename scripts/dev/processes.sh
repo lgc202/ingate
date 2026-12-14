@@ -204,7 +204,7 @@ dev_up() {
         init_config
     fi
     require_config
-    compose up -d --wait --wait-timeout 180 postgres redis etcd clickhouse
+    compose up -d --wait --wait-timeout 180 postgres redis etcd clickhouse kafka
 
     # 迁移入口即使被排除调试也仍需构建；不重复启动、不自动重启已托管的组件。
     prepare_component admin-api

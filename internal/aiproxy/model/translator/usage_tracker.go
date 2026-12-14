@@ -16,15 +16,12 @@ import (
 type usageTracker struct {
 	io.ReadCloser
 
-	decode     func([]byte) *TokenUsage
-	splitter   *sse.Splitter
-	stripUsage bool
-	out        []byte
-	eof        bool
-	readErr    error
-	usage      *TokenUsage
-	body       []byte
-	done       bool
+	decode   func([]byte) *TokenUsage
+	splitter *sse.Splitter
+	filtered *sse.StreamTransformer
+	usage    *TokenUsage
+	body     []byte
+	done     bool
 }
 
 func newUsageTracker(resp *http.Response, op Operation, stripInjectedUsage bool) *usageTracker {
@@ -60,14 +57,23 @@ func newUsageTracker(resp *http.Response, op Operation, stripInjectedUsage bool)
 		switch op {
 		case OpChatCompletions:
 			tracker.decode = decodeChatCompletionUsage
-			tracker.stripUsage = stripInjectedUsage
+			if stripInjectedUsage {
+				tracker.filtered = sse.NewStreamTransformer(resp.Body, sse.StreamHandlers{
+					OnEvent: tracker.filterSSEEvent,
+					OnOverflow: func(data []byte) {
+						tracker.filtered.Write(data)
+					},
+				})
+			}
 		case OpMessages:
 			tracker.decode = decodeAnthropicEventUsage
 		default:
 			tracker.decode = decodeResponsesEventUsage
 		}
 
-		tracker.splitter = &sse.Splitter{}
+		if tracker.filtered == nil {
+			tracker.splitter = &sse.Splitter{}
+		}
 	default:
 		return nil
 	}
@@ -76,8 +82,8 @@ func newUsageTracker(resp *http.Response, op Operation, stripInjectedUsage bool)
 }
 
 func (r *usageTracker) Read(p []byte) (int, error) {
-	if r.splitter != nil && r.stripUsage {
-		return r.readFilteredSSE(p)
+	if r.filtered != nil {
+		return r.filtered.Read(p)
 	}
 
 	n, err := r.ReadCloser.Read(p)
@@ -95,51 +101,6 @@ func (r *usageTracker) Read(p []byte) (int, error) {
 
 func (r *usageTracker) result() *TokenUsage {
 	return r.usage
-}
-
-func (r *usageTracker) readFilteredSSE(p []byte) (int, error) {
-	if len(r.out) > 0 {
-		return r.drainOut(p), nil
-	}
-
-	if r.eof {
-		return 0, r.readErr
-	}
-
-	var buf [4096]byte
-	for len(r.out) == 0 && !r.eof {
-		n, err := r.ReadCloser.Read(buf[:])
-		if n > 0 {
-			r.splitter.Feed(buf[:n], r.appendOut, r.filterSSEEvent)
-		}
-
-		if err != nil {
-			r.splitter.Finish(r.filterSSEEvent)
-			r.eof = true
-			r.readErr = err
-		}
-	}
-
-	if len(r.out) > 0 {
-		return r.drainOut(p), nil
-	}
-
-	return 0, r.readErr
-}
-
-func (r *usageTracker) drainOut(p []byte) int {
-	n := copy(p, r.out)
-	if n == len(r.out) {
-		r.out = r.out[:0]
-	} else {
-		r.out = r.out[n:]
-	}
-
-	return n
-}
-
-func (r *usageTracker) appendOut(data []byte) {
-	r.out = append(r.out, data...)
 }
 
 func (r *usageTracker) observeSSEEvent(raw []byte, firstEvent, oversized bool) {
@@ -171,7 +132,7 @@ func (r *usageTracker) filterSSEEvent(raw []byte, firstEvent, oversized bool) {
 	}
 
 	if !strip {
-		r.out = append(r.out, raw...)
+		r.filtered.Write(raw)
 	}
 }
 

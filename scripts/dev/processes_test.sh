@@ -185,7 +185,7 @@ stop_component apiserver
         echo 'FAIL: stop_dataplane hid a stop failure' >&2
         exit 1
     fi
-    grep -Fxq -- '--profile dataplane stop kafka' "$events"
+    grep -Fxq -- '--profile dataplane stop envoy' "$events"
     grep -Fxq -- '--profile dataplane stop sink-worker' "$events"
 )
 

@@ -214,4 +214,5 @@ message ClickHouse {
   string username = 3;
   string password = 4;
   bool tls = 5;
+  google.protobuf.Duration ping_timeout = 6 [(buf.validate.field).duration.gt = {seconds: 0}];
 }

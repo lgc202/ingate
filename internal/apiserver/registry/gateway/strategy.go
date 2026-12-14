@@ -47,11 +47,10 @@ type specStrategy[T gatewayObject, Spec any] struct {
 }
 
 // mainResourceStrategy 为带 /status 子资源的主对象提供统一策略，写主资源时保护 status 不被覆盖。
-type mainResourceStrategy[T gatewayObject, Spec any] struct {
+type mainResourceStrategy[T gatewayObject, Spec, Status any] struct {
 	mainStrategy
 	specOf         func(T) *Spec
-	clearStatus    func(T)
-	copyStatus     func(dst, src T)
+	statusOf       func(T) *Status
 	prepare        func(T)
 	validate       func(T) field.ErrorList
 	validateUpdate func(T, T) field.ErrorList
@@ -111,31 +110,32 @@ func (s specStrategy[T, Spec]) ValidateUpdate(_ context.Context, obj, old runtim
 	return s.validateUpdate(obj.(T), old.(T))
 }
 
-func (s mainResourceStrategy[T, Spec]) PrepareForCreate(_ context.Context, obj runtime.Object) {
+func (s mainResourceStrategy[T, Spec, Status]) PrepareForCreate(_ context.Context, obj runtime.Object) {
 	o := obj.(T)
 	if s.prepare != nil {
 		s.prepare(o)
 	}
 
-	s.clearStatus(o)
+	var zero Status
+	*s.statusOf(o) = zero
 	o.SetGeneration(1)
 }
 
-func (s mainResourceStrategy[T, Spec]) PrepareForUpdate(_ context.Context, obj, old runtime.Object) {
+func (s mainResourceStrategy[T, Spec, Status]) PrepareForUpdate(_ context.Context, obj, old runtime.Object) {
 	next, prev := obj.(T), old.(T)
 	if s.prepare != nil {
 		s.prepare(next)
 	}
 
-	s.copyStatus(next, prev)
+	*s.statusOf(next) = *s.statusOf(prev)
 	next.SetGeneration(nextGeneration(prev.GetGeneration(), *s.specOf(prev), *s.specOf(next)))
 }
 
-func (s mainResourceStrategy[T, Spec]) Validate(_ context.Context, obj runtime.Object) field.ErrorList {
+func (s mainResourceStrategy[T, Spec, Status]) Validate(_ context.Context, obj runtime.Object) field.ErrorList {
 	return s.validate(obj.(T))
 }
 
-func (s mainResourceStrategy[T, Spec]) ValidateUpdate(_ context.Context, obj, old runtime.Object) field.ErrorList {
+func (s mainResourceStrategy[T, Spec, Status]) ValidateUpdate(_ context.Context, obj, old runtime.Object) field.ErrorList {
 	return s.validateUpdate(obj.(T), old.(T))
 }
 

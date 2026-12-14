@@ -17,16 +17,19 @@ const (
 )
 
 // recordTokensScript 在同一 hash slot 内原子校验幂等键并向当前准入窗口的各配额桶累加 Token。
+// 参数约定：KEYS[1] 与 ARGV[1] 为去重键与 TTL，KEYS[2..N] 与 ARGV[2..N] 为各配额桶与 TTL，ARGV[N+1] 为 tokens。
 // 首次写入或缺少 TTL 时设置桶过期时间；重复 event_id 直接返回 0，避免超时重试多扣。
 var recordTokensScript = redis.NewScript(`
-if redis.call("EXISTS", KEYS[1]) == 1 then
+if #ARGV ~= #KEYS + 1 then
+  return redis.error_reply("ERR invalid argument count")
+end
+if not redis.call("SET", KEYS[1], "1", "EX", tonumber(ARGV[1]), "NX") then
   return 0
 end
-redis.call("SET", KEYS[1], "1", "EX", tonumber(ARGV[2]))
-local tokens = tonumber(ARGV[1])
+local tokens = tonumber(ARGV[#KEYS + 1])
 for i = 2, #KEYS do
   local total = redis.call("INCRBY", KEYS[i], tokens)
-  local ttl = tonumber(ARGV[i + 1])
+  local ttl = tonumber(ARGV[i])
   if total == tokens or redis.call("TTL", KEYS[i]) < 0 then
     redis.call("EXPIRE", KEYS[i], ttl)
   end
@@ -105,13 +108,15 @@ func (q *tokenQuota) recordTokens(
 	keys := make([]string, 0, len(rules)+1)
 	args := make([]any, 0, len(rules)+2)
 	keys = append(keys, tokenDedupKey(tag, eventID))
-	args = append(args, tokens, tokenDedupTTLSeconds)
+	args = append(args, tokenDedupTTLSeconds)
 
 	for _, item := range rules {
 		start, _, ttl := tokenWindowBounds(admittedAt, item.window)
 		keys = append(keys, tokenBucketKey(tag, item.name, start))
 		args = append(args, int64(ttl/time.Second))
 	}
+
+	args = append(args, tokens)
 
 	if err := recordTokensScript.Run(ctx, q.client, keys, args...).Err(); err != nil {
 		return fmt.Errorf("record token quota usage: %w", err)

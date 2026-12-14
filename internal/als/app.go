@@ -49,7 +49,7 @@ func Run(ctx context.Context, path string) (runErr error) {
 	}()
 	logger = logger.With("service", "ingate-als")
 
-	options, err := kafka.Options(config.GetKafka())
+	options, err := kafka.ProducerOptions(config.GetKafka())
 	if err != nil {
 		return err
 	}

@@ -10,7 +10,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/selection"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	coreclient "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/metadata"
@@ -28,9 +30,20 @@ const (
 
 var (
 	// bearerAPIKey 匹配 RFC 6750 的 Bearer token 字符与尾部填充。
-	bearerAPIKey   = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
-	secretResource = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
+	bearerAPIKey              = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
+	secretResource            = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
+	managedCredentialSelector = mustManagedCredentialSelector()
 )
+
+type secretMergePatch struct {
+	Metadata secretMergePatchMeta `json:"metadata"`
+	Data     map[string][]byte    `json:"data,omitempty"`
+}
+
+type secretMergePatchMeta struct {
+	ResourceVersion string            `json:"resourceVersion"`
+	Annotations     map[string]string `json:"annotations"`
+}
 
 // Credential 使用原生 Secret 写入和元数据查询，向上层只交付管理所需字段。
 type Credential struct {
@@ -123,7 +136,7 @@ func (c *Credential) List(ctx context.Context, params types.CredentialListParams
 	}
 
 	list, err := c.metadata.Resource(secretResource).Namespace(params.Namespace).List(ctx, metav1.ListOptions{
-		LabelSelector: CredentialTypeLabel + "=" + kind,
+		LabelSelector: labels.SelectorFromSet(labels.Set{CredentialTypeLabel: kind}).String(),
 		Limit:         int64(params.PageSize),
 		Continue:      params.PageToken,
 	})
@@ -142,7 +155,7 @@ func (c *Credential) List(ctx context.Context, params types.CredentialListParams
 // ListMetadataByName 批量读取同空间已管理凭据的元数据，避免读取 Secret.data。
 func (c *Credential) ListMetadataByName(ctx context.Context, namespace string) (map[string]types.Credential, error) {
 	list, err := c.metadata.Resource(secretResource).Namespace(namespace).List(ctx, metav1.ListOptions{
-		LabelSelector: CredentialTypeLabel + " in (" + types.CredentialTypeAPIKey + "," + types.CredentialTypeTLS + ")",
+		LabelSelector: managedCredentialSelector,
 	})
 	if err != nil {
 		return nil, translateCredentialError(err)
@@ -172,14 +185,14 @@ func (c *Credential) Update(ctx context.Context, input CredentialWrite) (types.C
 		return types.Credential{}, errno.ErrConflict
 	}
 
-	patch := map[string]any{
-		"metadata": map[string]any{
-			"resourceVersion": input.Version,
-			"annotations":     map[string]string{CredentialDisplayNameAnnotation: input.DisplayName},
+	patch := secretMergePatch{
+		Metadata: secretMergePatchMeta{
+			ResourceVersion: input.Version,
+			Annotations:     map[string]string{CredentialDisplayNameAnnotation: input.DisplayName},
 		},
 	}
 	if _, data := secretData(input); data != nil {
-		patch["data"] = data
+		patch.Data = data
 	}
 
 	payload, err := json.Marshal(patch)
@@ -259,6 +272,19 @@ func credentialFromMetadata(meta metav1.ObjectMeta) types.Credential {
 
 func isManagedCredential(kind string) bool {
 	return kind == types.CredentialTypeAPIKey || kind == types.CredentialTypeTLS
+}
+
+func mustManagedCredentialSelector() string {
+	req, err := labels.NewRequirement(
+		CredentialTypeLabel,
+		selection.In,
+		[]string{types.CredentialTypeAPIKey, types.CredentialTypeTLS},
+	)
+	if err != nil {
+		panic(err)
+	}
+
+	return labels.NewSelector().Add(*req).String()
 }
 
 func translateCredentialError(err error) error {

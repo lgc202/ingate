@@ -6,7 +6,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	"github.com/lgc202/ingate/internal/pkg/db/postgres"
 	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
@@ -23,12 +22,7 @@ type Backend struct {
 
 // NewBackends 创建 Backend 存储门面。
 func NewBackends(client gatewayclient.BackendsGetter, pool postgres.Pool) *Backend {
-	var queries *dbgen.Queries
-	if pool != nil {
-		queries = dbgen.New(pool)
-	}
-
-	return &Backend{client: client, pool: pool, queries: queries}
+	return &Backend{client: client, pool: pool, queries: newQueries(pool)}
 }
 
 // Create 在 API Server 创建 Backend 并返回服务端保存后的状态。
@@ -38,12 +32,7 @@ func (b *Backend) Create(ctx context.Context, namespace, name string, spec gatew
 		Spec:       *spec.DeepCopy(),
 	}
 
-	created, err := b.client.Backends(namespace).Create(ctx, item, metav1.CreateOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.BackendSpec]{}, translateK8sError(err)
-	}
-
-	return resourceFromObject(created, *created.Spec.DeepCopy()), nil
+	return createResource(ctx, b.client.Backends(namespace), item, backendSpec)
 }
 
 // Get 从 PostgreSQL 查询模型读取单个 Backend。
@@ -61,59 +50,37 @@ func (b *Backend) List(ctx context.Context, params types.ListParams) (types.Page
 	displayName := postgres.LikePattern(params.DisplayName)
 	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
 
-	var total int64
-	var rows []dbgen.Backend
-	err := postgres.ReadOnlyTx(ctx, b.pool, func(q *dbgen.Queries) error {
-		var err error
-		total, err = q.CountBackends(ctx, dbgen.CountBackendsParams{
-			Namespace:   params.Namespace,
-			DisplayName: displayName,
-		})
-		if err != nil {
-			return err
-		}
-
-		rows, err = q.ListBackends(ctx, dbgen.ListBackendsParams{
-			Namespace:   params.Namespace,
-			DisplayName: displayName,
-			PageLimit:   limit,
-			PageOffset:  offset,
-		})
-
-		return err
-	})
-	if err != nil {
-		return types.Page[types.Resource[gatewayv1alpha1.BackendSpec]]{}, err
-	}
-
-	items := make([]types.Resource[gatewayv1alpha1.BackendSpec], len(rows))
-	for i, row := range rows {
-		items[i] = backendFromDB(row)
-	}
-
-	return types.Page[types.Resource[gatewayv1alpha1.BackendSpec]]{Items: items, TotalCount: total}, nil
+	return listProjectedPage(
+		ctx,
+		b.pool,
+		func(ctx context.Context, q *dbgen.Queries) (int64, error) {
+			return q.CountBackends(ctx, dbgen.CountBackendsParams{
+				Namespace:   params.Namespace,
+				DisplayName: displayName,
+			})
+		},
+		func(ctx context.Context, q *dbgen.Queries) ([]dbgen.Backend, error) {
+			return q.ListBackends(ctx, dbgen.ListBackendsParams{
+				Namespace:   params.Namespace,
+				DisplayName: displayName,
+				PageLimit:   limit,
+				PageOffset:  offset,
+			})
+		},
+		backendFromDB,
+	)
 }
 
 // Update 核对当前版本并在 API Server 完整替换 Backend Spec。
 func (b *Backend) Update(ctx context.Context, namespace, name, version string, spec gatewayv1alpha1.BackendSpec) (types.Resource[gatewayv1alpha1.BackendSpec], error) {
-	current, err := b.client.Backends(namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.BackendSpec]{}, translateK8sError(err)
-	}
-
-	if current.ResourceVersion != version {
-		return types.Resource[gatewayv1alpha1.BackendSpec]{}, errno.ErrConflict
-	}
-
-	next := current.DeepCopy()
-	next.Spec = *spec.DeepCopy()
-
-	updated, err := b.client.Backends(namespace).Update(ctx, next, metav1.UpdateOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.BackendSpec]{}, translateK8sError(err)
-	}
-
-	return resourceFromObject(updated, *updated.Spec.DeepCopy()), nil
+	return updateResource(
+		ctx,
+		b.client.Backends(namespace),
+		name,
+		version,
+		func(obj *gatewayv1alpha1.Backend) { obj.Spec = *spec.DeepCopy() },
+		backendSpec,
+	)
 }
 
 // Delete 从 API Server 删除指定 Backend。
@@ -165,6 +132,10 @@ func (b *Backend) GetByNames(
 	}
 
 	return result, nil
+}
+
+func backendSpec(obj *gatewayv1alpha1.Backend) gatewayv1alpha1.BackendSpec {
+	return *obj.Spec.DeepCopy()
 }
 
 func backendFromDB(backend dbgen.Backend) types.Resource[gatewayv1alpha1.BackendSpec] {

@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -13,8 +15,10 @@ import (
 )
 
 func main() {
-	// 服务模式的信号由 Kratos 持有。
-	if err := newCommand().ExecuteContext(context.Background()); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := newCommand().ExecuteContext(ctx)
+	stop()
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "ingate-ai-proxy: %v\n", err)
 		os.Exit(1)
 	}

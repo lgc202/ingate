@@ -15,8 +15,10 @@ import (
 )
 
 func main() {
-	// 服务模式的信号由 Kratos 持有。
-	if err := newCommand().ExecuteContext(context.Background()); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := newCommand().ExecuteContext(ctx)
+	stop()
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "ingate-admin-api: %v\n", err)
 		os.Exit(1)
 	}
@@ -42,16 +44,9 @@ func newCommand() *cobra.Command {
 		Short: "Apply pending database migrations and exit",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runMigration(cmd.Context(), config)
+			return adminapi.Migrate(cmd.Context(), config)
 		},
 	})
 
 	return cmd
-}
-
-func runMigration(ctx context.Context, config string) error {
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	return adminapi.Migrate(ctx, config)
 }

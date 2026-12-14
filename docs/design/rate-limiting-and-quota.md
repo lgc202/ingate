@@ -53,7 +53,7 @@ Model/MCP:   Client ─▶ Envoy (public) ─(UDS: ingress.sock)─▶ ingate-ai
                                                                   └──(UDS: policy.sock, 内部 Policy gRPC)──▶ ingate-policy-server ─▶ Redis
 ```
 
-- **`ingate-policy-server`**（`cmd/ingate-policy-server`，复用 `deploy/dev/aiproxy.Dockerfile` 镜像）：
+- **`ingate-policy-server`**（`cmd/ingate-policy-server`，复用 `deploy/dev/dataplane.Dockerfile` 镜像）：
   - 全数据面**唯一持有 Redis 连接**的进程，在单一 UDS（`/run/ingate/policy.sock`）上同时注册标准 Envoy RLS gRPC 与内部 `policy.v1.RateLimitService` gRPC，内部通过各自独立的非阻塞并发预算隔离链路。
   - 不订阅 Controller ADS，作为无状态策略执行器运行，降低控制面耦合与双端配置漂移。
   - UDS 监听复用 [unixsocket.Listen](../../internal/pkg/unixsocket/listener.go)（内含进程独占锁），保证容器强杀重启后自动恢复残留 socket。
@@ -240,7 +240,7 @@ Redis 操作失败时停止后续判定，已完成的扣减会保留。写入�
 
 ### 5. 本地开发环境接线（`deploy/dev/` & `scripts/dev/`）
 
-- `deploy/dev/aiproxy.Dockerfile` 同步编译 `ingate-policy-server` 二进制；
+- `deploy/dev/dataplane.Dockerfile` 同步编译 `ingate-policy-server` 二进制；
 - `deploy/dev/compose.yaml` 新增同数据面网络的 `policy-server` 容器（挂载 `/run/ingate`、连 `redis`、依赖健康检查 `test -S /run/ingate/policy.sock`）；
 - `scripts/dev/` 启动 `controller-manager` 时传入 `--policy-socket /run/ingate/policy.sock`，AI Proxy 同步连接同一 UDS。
 

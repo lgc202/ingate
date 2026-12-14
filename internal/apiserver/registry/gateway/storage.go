@@ -27,6 +27,36 @@ type crudStrategy interface {
 	rest.RESTDeleteStrategy
 }
 
+type gatewayObjectPtr[T any] interface {
+	*T
+	gatewayObject
+}
+
+type runtimeObjectPtr[L any] interface {
+	*L
+	runtime.Object
+}
+
+type statusResourceConfig[T, L, Spec, Status any, PT gatewayObjectPtr[T], PL runtimeObjectPtr[L]] struct {
+	Plural               string
+	Singular             string
+	Spec                 func(PT) *Spec
+	Status               func(PT) *Status
+	Prepare              func(PT)
+	Validate             func(PT) field.ErrorList
+	ValidateUpdate       func(PT, PT) field.ErrorList
+	ValidateStatusUpdate func(PT, PT) field.ErrorList
+}
+
+type specResourceConfig[T, L, Spec any, PT gatewayObjectPtr[T], PL runtimeObjectPtr[L]] struct {
+	Plural         string
+	Singular       string
+	Spec           func(PT) *Spec
+	Validate       func(PT) field.ErrorList
+	ValidateUpdate func(PT, PT) field.ErrorList
+	Attrs          storage.AttrFunc
+}
+
 type resourceRegistration struct {
 	plural   string
 	singular string
@@ -100,92 +130,85 @@ func NewStorage(
 	status := statusStrategy{baseStrategy: base}
 
 	registrations := []resourceRegistration{
-		registerStatusResource(
-			main, status, "gateways", "gateway",
-			func() *gatewayapi.Gateway { return &gatewayapi.Gateway{} },
-			func() runtime.Object { return &gatewayapi.GatewayList{} },
-			func(o *gatewayapi.Gateway) *gatewayapi.GatewaySpec { return &o.Spec },
-			func(o *gatewayapi.Gateway) { o.Status = gatewayapi.GatewayStatus{} },
-			func(dst, src *gatewayapi.Gateway) { dst.Status = src.Status },
-			nil,
-			gatewayvalidation.ValidateGateway, gatewayvalidation.ValidateGatewayUpdate, gatewayvalidation.ValidateGatewayStatusUpdate,
-		),
-		registerStatusResource(
-			main, status, "httproutes", "httproute",
-			func() *gatewayapi.HTTPRoute { return &gatewayapi.HTTPRoute{} },
-			func() runtime.Object { return &gatewayapi.HTTPRouteList{} },
-			func(o *gatewayapi.HTTPRoute) *gatewayapi.HTTPRouteSpec { return &o.Spec },
-			func(o *gatewayapi.HTTPRoute) { o.Status = gatewayapi.HTTPRouteStatus{} },
-			func(dst, src *gatewayapi.HTTPRoute) { dst.Status = src.Status },
-			nil,
-			gatewayvalidation.ValidateHTTPRoute, gatewayvalidation.ValidateHTTPRouteUpdate, gatewayvalidation.ValidateHTTPRouteStatusUpdate,
-		),
-		registerStatusResource(
-			main, status, "backends", "backend",
-			func() *gatewayapi.Backend { return &gatewayapi.Backend{} },
-			func() runtime.Object { return &gatewayapi.BackendList{} },
-			func(o *gatewayapi.Backend) *gatewayapi.BackendSpec { return &o.Spec },
-			func(o *gatewayapi.Backend) { o.Status = gatewayapi.BackendStatus{} },
-			func(dst, src *gatewayapi.Backend) { dst.Status = src.Status },
-			sortBackendEndpoints,
-			gatewayvalidation.ValidateBackend, gatewayvalidation.ValidateBackendUpdate, gatewayvalidation.ValidateBackendStatusUpdate,
-		),
-		registerStatusResource(
-			main, status, "aibackends", "aibackend",
-			func() *gatewayapi.AIBackend { return &gatewayapi.AIBackend{} },
-			func() runtime.Object { return &gatewayapi.AIBackendList{} },
-			func(o *gatewayapi.AIBackend) *gatewayapi.AIBackendSpec { return &o.Spec },
-			func(o *gatewayapi.AIBackend) { o.Status = gatewayapi.AIBackendStatus{} },
-			func(dst, src *gatewayapi.AIBackend) { dst.Status = src.Status },
-			nil,
-			gatewayvalidation.ValidateAIBackend, gatewayvalidation.ValidateAIBackendUpdate, gatewayvalidation.ValidateAIBackendStatusUpdate,
-		),
-		registerStatusResource(
-			main, status, "modelroutes", "modelroute",
-			func() *gatewayapi.ModelRoute { return &gatewayapi.ModelRoute{} },
-			func() runtime.Object { return &gatewayapi.ModelRouteList{} },
-			func(o *gatewayapi.ModelRoute) *gatewayapi.ModelRouteSpec { return &o.Spec },
-			func(o *gatewayapi.ModelRoute) { o.Status = gatewayapi.ModelRouteStatus{} },
-			func(dst, src *gatewayapi.ModelRoute) { dst.Status = src.Status },
-			nil,
-			gatewayvalidation.ValidateModelRoute, gatewayvalidation.ValidateModelRouteUpdate, gatewayvalidation.ValidateModelRouteStatusUpdate,
-		),
-		registerStatusResource(
-			main, status, "mcproutes", "mcproute",
-			func() *gatewayapi.MCPRoute { return &gatewayapi.MCPRoute{} },
-			func() runtime.Object { return &gatewayapi.MCPRouteList{} },
-			func(o *gatewayapi.MCPRoute) *gatewayapi.MCPRouteSpec { return &o.Spec },
-			func(o *gatewayapi.MCPRoute) { o.Status = gatewayapi.MCPRouteStatus{} },
-			func(dst, src *gatewayapi.MCPRoute) { dst.Status = src.Status },
-			nil,
-			gatewayvalidation.ValidateMCPRoute, gatewayvalidation.ValidateMCPRouteUpdate, gatewayvalidation.ValidateMCPRouteStatusUpdate,
-		),
-		registerStatusResource(
-			main, status, "mcpbackends", "mcpbackend",
-			func() *gatewayapi.MCPBackend { return &gatewayapi.MCPBackend{} },
-			func() runtime.Object { return &gatewayapi.MCPBackendList{} },
-			func(o *gatewayapi.MCPBackend) *gatewayapi.MCPBackendSpec { return &o.Spec },
-			func(o *gatewayapi.MCPBackend) { o.Status = gatewayapi.MCPBackendStatus{} },
-			func(dst, src *gatewayapi.MCPBackend) { dst.Status = src.Status },
-			nil,
-			gatewayvalidation.ValidateMCPBackend, gatewayvalidation.ValidateMCPBackendUpdate, gatewayvalidation.ValidateMCPBackendStatusUpdate,
-		),
-		registerSpecResource(
-			base, "consumerkeys", "consumerkey",
-			func() *gatewayapi.ConsumerKey { return &gatewayapi.ConsumerKey{} },
-			func() runtime.Object { return &gatewayapi.ConsumerKeyList{} },
-			func(o *gatewayapi.ConsumerKey) *gatewayapi.ConsumerKeySpec { return &o.Spec },
-			gatewayvalidation.ValidateConsumerKey, gatewayvalidation.ValidateConsumerKeyUpdate,
-			consumerKeyAttrs,
-		),
-		registerSpecResource(
-			base, "consumers", "consumer",
-			func() *gatewayapi.Consumer { return &gatewayapi.Consumer{} },
-			func() runtime.Object { return &gatewayapi.ConsumerList{} },
-			func(o *gatewayapi.Consumer) *gatewayapi.ConsumerSpec { return &o.Spec },
-			gatewayvalidation.ValidateConsumer, gatewayvalidation.ValidateConsumerUpdate,
-			nil,
-		),
+		registerStatusResource(main, status, statusResourceConfig[gatewayapi.Gateway, gatewayapi.GatewayList, gatewayapi.GatewaySpec, gatewayapi.GatewayStatus, *gatewayapi.Gateway, *gatewayapi.GatewayList]{
+			Plural:               "gateways",
+			Singular:             "gateway",
+			Spec:                 func(o *gatewayapi.Gateway) *gatewayapi.GatewaySpec { return &o.Spec },
+			Status:               func(o *gatewayapi.Gateway) *gatewayapi.GatewayStatus { return &o.Status },
+			Validate:             gatewayvalidation.ValidateGateway,
+			ValidateUpdate:       gatewayvalidation.ValidateGatewayUpdate,
+			ValidateStatusUpdate: gatewayvalidation.ValidateGatewayStatusUpdate,
+		}),
+		registerStatusResource(main, status, statusResourceConfig[gatewayapi.HTTPRoute, gatewayapi.HTTPRouteList, gatewayapi.HTTPRouteSpec, gatewayapi.HTTPRouteStatus, *gatewayapi.HTTPRoute, *gatewayapi.HTTPRouteList]{
+			Plural:               "httproutes",
+			Singular:             "httproute",
+			Spec:                 func(o *gatewayapi.HTTPRoute) *gatewayapi.HTTPRouteSpec { return &o.Spec },
+			Status:               func(o *gatewayapi.HTTPRoute) *gatewayapi.HTTPRouteStatus { return &o.Status },
+			Validate:             gatewayvalidation.ValidateHTTPRoute,
+			ValidateUpdate:       gatewayvalidation.ValidateHTTPRouteUpdate,
+			ValidateStatusUpdate: gatewayvalidation.ValidateHTTPRouteStatusUpdate,
+		}),
+		registerStatusResource(main, status, statusResourceConfig[gatewayapi.Backend, gatewayapi.BackendList, gatewayapi.BackendSpec, gatewayapi.BackendStatus, *gatewayapi.Backend, *gatewayapi.BackendList]{
+			Plural:               "backends",
+			Singular:             "backend",
+			Spec:                 func(o *gatewayapi.Backend) *gatewayapi.BackendSpec { return &o.Spec },
+			Status:               func(o *gatewayapi.Backend) *gatewayapi.BackendStatus { return &o.Status },
+			Prepare:              sortBackendEndpoints,
+			Validate:             gatewayvalidation.ValidateBackend,
+			ValidateUpdate:       gatewayvalidation.ValidateBackendUpdate,
+			ValidateStatusUpdate: gatewayvalidation.ValidateBackendStatusUpdate,
+		}),
+		registerStatusResource(main, status, statusResourceConfig[gatewayapi.AIBackend, gatewayapi.AIBackendList, gatewayapi.AIBackendSpec, gatewayapi.AIBackendStatus, *gatewayapi.AIBackend, *gatewayapi.AIBackendList]{
+			Plural:               "aibackends",
+			Singular:             "aibackend",
+			Spec:                 func(o *gatewayapi.AIBackend) *gatewayapi.AIBackendSpec { return &o.Spec },
+			Status:               func(o *gatewayapi.AIBackend) *gatewayapi.AIBackendStatus { return &o.Status },
+			Validate:             gatewayvalidation.ValidateAIBackend,
+			ValidateUpdate:       gatewayvalidation.ValidateAIBackendUpdate,
+			ValidateStatusUpdate: gatewayvalidation.ValidateAIBackendStatusUpdate,
+		}),
+		registerStatusResource(main, status, statusResourceConfig[gatewayapi.ModelRoute, gatewayapi.ModelRouteList, gatewayapi.ModelRouteSpec, gatewayapi.ModelRouteStatus, *gatewayapi.ModelRoute, *gatewayapi.ModelRouteList]{
+			Plural:               "modelroutes",
+			Singular:             "modelroute",
+			Spec:                 func(o *gatewayapi.ModelRoute) *gatewayapi.ModelRouteSpec { return &o.Spec },
+			Status:               func(o *gatewayapi.ModelRoute) *gatewayapi.ModelRouteStatus { return &o.Status },
+			Validate:             gatewayvalidation.ValidateModelRoute,
+			ValidateUpdate:       gatewayvalidation.ValidateModelRouteUpdate,
+			ValidateStatusUpdate: gatewayvalidation.ValidateModelRouteStatusUpdate,
+		}),
+		registerStatusResource(main, status, statusResourceConfig[gatewayapi.MCPRoute, gatewayapi.MCPRouteList, gatewayapi.MCPRouteSpec, gatewayapi.MCPRouteStatus, *gatewayapi.MCPRoute, *gatewayapi.MCPRouteList]{
+			Plural:               "mcproutes",
+			Singular:             "mcproute",
+			Spec:                 func(o *gatewayapi.MCPRoute) *gatewayapi.MCPRouteSpec { return &o.Spec },
+			Status:               func(o *gatewayapi.MCPRoute) *gatewayapi.MCPRouteStatus { return &o.Status },
+			Validate:             gatewayvalidation.ValidateMCPRoute,
+			ValidateUpdate:       gatewayvalidation.ValidateMCPRouteUpdate,
+			ValidateStatusUpdate: gatewayvalidation.ValidateMCPRouteStatusUpdate,
+		}),
+		registerStatusResource(main, status, statusResourceConfig[gatewayapi.MCPBackend, gatewayapi.MCPBackendList, gatewayapi.MCPBackendSpec, gatewayapi.MCPBackendStatus, *gatewayapi.MCPBackend, *gatewayapi.MCPBackendList]{
+			Plural:               "mcpbackends",
+			Singular:             "mcpbackend",
+			Spec:                 func(o *gatewayapi.MCPBackend) *gatewayapi.MCPBackendSpec { return &o.Spec },
+			Status:               func(o *gatewayapi.MCPBackend) *gatewayapi.MCPBackendStatus { return &o.Status },
+			Validate:             gatewayvalidation.ValidateMCPBackend,
+			ValidateUpdate:       gatewayvalidation.ValidateMCPBackendUpdate,
+			ValidateStatusUpdate: gatewayvalidation.ValidateMCPBackendStatusUpdate,
+		}),
+		registerSpecResource(base, specResourceConfig[gatewayapi.ConsumerKey, gatewayapi.ConsumerKeyList, gatewayapi.ConsumerKeySpec, *gatewayapi.ConsumerKey, *gatewayapi.ConsumerKeyList]{
+			Plural:         "consumerkeys",
+			Singular:       "consumerkey",
+			Spec:           func(o *gatewayapi.ConsumerKey) *gatewayapi.ConsumerKeySpec { return &o.Spec },
+			Validate:       gatewayvalidation.ValidateConsumerKey,
+			ValidateUpdate: gatewayvalidation.ValidateConsumerKeyUpdate,
+			Attrs:          consumerKeyAttrs,
+		}),
+		registerSpecResource(base, specResourceConfig[gatewayapi.Consumer, gatewayapi.ConsumerList, gatewayapi.ConsumerSpec, *gatewayapi.Consumer, *gatewayapi.ConsumerList]{
+			Plural:         "consumers",
+			Singular:       "consumer",
+			Spec:           func(o *gatewayapi.Consumer) *gatewayapi.ConsumerSpec { return &o.Spec },
+			Validate:       gatewayvalidation.ValidateConsumer,
+			ValidateUpdate: gatewayvalidation.ValidateConsumerUpdate,
+		}),
 	}
 
 	stores := make(map[string]rest.Storage, len(registrations)*2)
@@ -214,64 +237,48 @@ func NewStorage(
 	return stores, nil
 }
 
-func registerStatusResource[T gatewayObject, Spec any](
+func registerStatusResource[T, L, Spec, Status any, PT gatewayObjectPtr[T], PL runtimeObjectPtr[L]](
 	main mainStrategy,
 	status statusStrategy,
-	plural, singular string,
-	newObj func() T,
-	newList func() runtime.Object,
-	specOf func(T) *Spec,
-	clearStatus func(T),
-	copyStatus func(dst, src T),
-	prepare func(T),
-	validate func(T) field.ErrorList,
-	validateUpdate func(T, T) field.ErrorList,
-	validateStatus func(T, T) field.ErrorList,
+	cfg statusResourceConfig[T, L, Spec, Status, PT, PL],
 ) resourceRegistration {
 	return resourceRegistration{
-		plural:   plural,
-		singular: singular,
-		newObj:   func() runtime.Object { return newObj() },
-		newList:  newList,
-		strategy: mainResourceStrategy[T, Spec]{
+		plural:   cfg.Plural,
+		singular: cfg.Singular,
+		newObj:   func() runtime.Object { return PT(new(T)) },
+		newList:  func() runtime.Object { return PL(new(L)) },
+		strategy: mainResourceStrategy[PT, Spec, Status]{
 			mainStrategy:   main,
-			specOf:         specOf,
-			clearStatus:    clearStatus,
-			copyStatus:     copyStatus,
-			prepare:        prepare,
-			validate:       validate,
-			validateUpdate: validateUpdate,
+			specOf:         cfg.Spec,
+			statusOf:       cfg.Status,
+			prepare:        cfg.Prepare,
+			validate:       cfg.Validate,
+			validateUpdate: cfg.ValidateUpdate,
 		},
-		status: subresourceStatusStrategy[T, Spec]{
+		status: subresourceStatusStrategy[PT, Spec]{
 			statusStrategy: status,
-			specOf:         specOf,
-			validateUpdate: validateStatus,
+			specOf:         cfg.Spec,
+			validateUpdate: cfg.ValidateStatusUpdate,
 		},
 	}
 }
 
-func registerSpecResource[T gatewayObject, Spec any](
+func registerSpecResource[T, L, Spec any, PT gatewayObjectPtr[T], PL runtimeObjectPtr[L]](
 	base baseStrategy,
-	plural, singular string,
-	newObj func() T,
-	newList func() runtime.Object,
-	specOf func(T) *Spec,
-	validate func(T) field.ErrorList,
-	validateUpdate func(T, T) field.ErrorList,
-	attrs storage.AttrFunc,
+	cfg specResourceConfig[T, L, Spec, PT, PL],
 ) resourceRegistration {
 	return resourceRegistration{
-		plural:   plural,
-		singular: singular,
-		newObj:   func() runtime.Object { return newObj() },
-		newList:  newList,
-		strategy: specStrategy[T, Spec]{
+		plural:   cfg.Plural,
+		singular: cfg.Singular,
+		newObj:   func() runtime.Object { return PT(new(T)) },
+		newList:  func() runtime.Object { return PL(new(L)) },
+		strategy: specStrategy[PT, Spec]{
 			baseStrategy:   base,
-			specOf:         specOf,
-			validate:       validate,
-			validateUpdate: validateUpdate,
+			specOf:         cfg.Spec,
+			validate:       cfg.Validate,
+			validateUpdate: cfg.ValidateUpdate,
 		},
-		attrs: attrs,
+		attrs: cfg.Attrs,
 	}
 }
 

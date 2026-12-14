@@ -83,7 +83,12 @@ func Run(ctx context.Context, path string) (runErr error) {
 		}
 	}()
 
-	if err := pingDependencies(ctx, dedupClient, config.GetRedis().GetPingTimeout().AsDuration(), database); err != nil {
+	chPingTimeout := clickHousePingTimeout
+	if timeout := config.GetClickhouse().GetPingTimeout().AsDuration(); timeout > 0 {
+		chPingTimeout = timeout
+	}
+
+	if err := pingDependencies(ctx, dedupClient, config.GetRedis().GetPingTimeout().AsDuration(), database, chPingTimeout); err != nil {
 		return err
 	}
 
@@ -101,7 +106,7 @@ func Run(ctx context.Context, path string) (runErr error) {
 }
 
 func kafkaConsumerOptions(config *conf.Bootstrap) ([]kgo.Opt, error) {
-	options, err := kafka.Options(config.GetKafka())
+	options, err := kafka.ProducerOptions(config.GetKafka())
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +124,13 @@ func kafkaConsumerOptions(config *conf.Bootstrap) ([]kgo.Opt, error) {
 	), nil
 }
 
-func pingDependencies(ctx context.Context, dedupClient redis.UniversalClient, redisPingTimeout time.Duration, database driver.Conn) error {
+func pingDependencies(
+	ctx context.Context,
+	dedupClient redis.UniversalClient,
+	redisPingTimeout time.Duration,
+	database driver.Conn,
+	chPingTimeout time.Duration,
+) error {
 	redisProbe, cancelRedis := context.WithTimeout(ctx, redisPingTimeout)
 	defer cancelRedis()
 
@@ -127,7 +138,7 @@ func pingDependencies(ctx context.Context, dedupClient redis.UniversalClient, re
 		return fmt.Errorf("ping access log deduplication store: %w", err)
 	}
 
-	clickHouseProbe, cancelClickHouse := context.WithTimeout(ctx, clickHousePingTimeout)
+	clickHouseProbe, cancelClickHouse := context.WithTimeout(ctx, chPingTimeout)
 	defer cancelClickHouse()
 
 	if err := database.Ping(clickHouseProbe); err != nil {

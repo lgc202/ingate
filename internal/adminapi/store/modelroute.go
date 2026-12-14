@@ -5,7 +5,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	"github.com/lgc202/ingate/internal/pkg/db/postgres"
 	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
@@ -22,12 +21,7 @@ type ModelRoute struct {
 
 // NewModelRoutes 创建 ModelRoute 存储门面。
 func NewModelRoutes(client gatewayclient.ModelRoutesGetter, pool postgres.Pool) *ModelRoute {
-	var queries *dbgen.Queries
-	if pool != nil {
-		queries = dbgen.New(pool)
-	}
-
-	return &ModelRoute{client: client, pool: pool, queries: queries}
+	return &ModelRoute{client: client, pool: pool, queries: newQueries(pool)}
 }
 
 // Create 在 API Server 创建 ModelRoute 并返回服务端保存后的状态。
@@ -37,12 +31,7 @@ func (r *ModelRoute) Create(ctx context.Context, namespace, name string, spec ga
 		Spec:       *spec.DeepCopy(),
 	}
 
-	created, err := r.client.ModelRoutes(namespace).Create(ctx, item, metav1.CreateOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.ModelRouteSpec]{}, translateK8sError(err)
-	}
-
-	return resourceFromObject(created, *created.Spec.DeepCopy()), nil
+	return createResource(ctx, r.client.ModelRoutes(namespace), item, modelRouteSpec)
 }
 
 // Get 从 PostgreSQL 查询模型读取单个 ModelRoute。
@@ -70,68 +59,50 @@ func (r *ModelRoute) List(ctx context.Context, params types.RouteListParams) (ty
 	displayName := postgres.LikePattern(params.DisplayName)
 	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
 
-	var total int64
-	var rows []dbgen.ModelRoute
-	err = postgres.ReadOnlyTx(ctx, r.pool, func(q *dbgen.Queries) error {
-		var err error
-		total, err = q.CountModelRoutes(ctx, dbgen.CountModelRoutesParams{
-			Namespace:     params.Namespace,
-			DisplayName:   displayName,
-			GatewayFilter: gatewayFilter,
-			BackendFilter: backendFilter,
-		})
-		if err != nil {
-			return err
-		}
-
-		rows, err = q.ListModelRoutes(ctx, dbgen.ListModelRoutesParams{
-			Namespace:     params.Namespace,
-			DisplayName:   displayName,
-			GatewayFilter: gatewayFilter,
-			BackendFilter: backendFilter,
-			PageLimit:     limit,
-			PageOffset:    offset,
-		})
-
-		return err
-	})
-	if err != nil {
-		return types.Page[types.Resource[gatewayv1alpha1.ModelRouteSpec]]{}, err
-	}
-
-	items := make([]types.Resource[gatewayv1alpha1.ModelRouteSpec], len(rows))
-	for i, row := range rows {
-		items[i] = modelRouteFromDB(row)
-	}
-
-	return types.Page[types.Resource[gatewayv1alpha1.ModelRouteSpec]]{Items: items, TotalCount: total}, nil
+	return listProjectedPage(
+		ctx,
+		r.pool,
+		func(ctx context.Context, q *dbgen.Queries) (int64, error) {
+			return q.CountModelRoutes(ctx, dbgen.CountModelRoutesParams{
+				Namespace:     params.Namespace,
+				DisplayName:   displayName,
+				GatewayFilter: gatewayFilter,
+				BackendFilter: backendFilter,
+			})
+		},
+		func(ctx context.Context, q *dbgen.Queries) ([]dbgen.ModelRoute, error) {
+			return q.ListModelRoutes(ctx, dbgen.ListModelRoutesParams{
+				Namespace:     params.Namespace,
+				DisplayName:   displayName,
+				GatewayFilter: gatewayFilter,
+				BackendFilter: backendFilter,
+				PageLimit:     limit,
+				PageOffset:    offset,
+			})
+		},
+		modelRouteFromDB,
+	)
 }
 
 // Update 核对当前版本并在 API Server 完整替换 ModelRoute Spec。
 func (r *ModelRoute) Update(ctx context.Context, namespace, name, version string, spec gatewayv1alpha1.ModelRouteSpec) (types.Resource[gatewayv1alpha1.ModelRouteSpec], error) {
-	current, err := r.client.ModelRoutes(namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.ModelRouteSpec]{}, translateK8sError(err)
-	}
-
-	if current.ResourceVersion != version {
-		return types.Resource[gatewayv1alpha1.ModelRouteSpec]{}, errno.ErrConflict
-	}
-
-	next := current.DeepCopy()
-	next.Spec = *spec.DeepCopy()
-
-	updated, err := r.client.ModelRoutes(namespace).Update(ctx, next, metav1.UpdateOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.ModelRouteSpec]{}, translateK8sError(err)
-	}
-
-	return resourceFromObject(updated, *updated.Spec.DeepCopy()), nil
+	return updateResource(
+		ctx,
+		r.client.ModelRoutes(namespace),
+		name,
+		version,
+		func(obj *gatewayv1alpha1.ModelRoute) { obj.Spec = *spec.DeepCopy() },
+		modelRouteSpec,
+	)
 }
 
 // Delete 从 API Server 删除指定 ModelRoute。
 func (r *ModelRoute) Delete(ctx context.Context, namespace, name string) error {
 	return translateK8sError(r.client.ModelRoutes(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
+}
+
+func modelRouteSpec(obj *gatewayv1alpha1.ModelRoute) gatewayv1alpha1.ModelRouteSpec {
+	return *obj.Spec.DeepCopy()
 }
 
 func modelRouteFromDB(route dbgen.ModelRoute) types.Resource[gatewayv1alpha1.ModelRouteSpec] {

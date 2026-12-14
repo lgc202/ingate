@@ -220,7 +220,7 @@ func TestAIResourceTranslationCompilesConsumerKeysAndRequireAuth(t *testing.T) {
 		t.Fatal("compileModelRoute(Required).requireConsumerAuth = false, want true")
 	}
 
-	input := aiResourceSource{consumerKey: key}
+	input := aiConsumerKeyResource{key: key}
 	resource, err := input.Compile("consumer-key/team-a/key-1")
 	if err != nil {
 		t.Fatalf("compile(active key) error = %v, want nil", err)
@@ -237,10 +237,10 @@ func TestAIResourceTranslationCompilesConsumerKeysAndRequireAuth(t *testing.T) {
 	// Toggling requireConsumerAuth invalidates ModelRule cache.
 	routeNoAuth := *route
 	routeNoAuth.requireConsumerAuth = false
-	srcAuth := aiResourceSource{model: route, ruleIndex: 0}
-	srcNoAuth := aiResourceSource{model: &routeNoAuth, ruleIndex: 0}
+	srcAuth := aiModelRuleResource{route: route, ruleIndex: 0}
+	srcNoAuth := aiModelRuleResource{route: &routeNoAuth, ruleIndex: 0}
 	if srcNoAuth.Equal(srcAuth) {
-		t.Error("aiResourceSource.same() ignored requireConsumerAuth change")
+		t.Error("aiModelRuleResource.Equal() ignored requireConsumerAuth change")
 	}
 }
 

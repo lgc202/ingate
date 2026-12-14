@@ -20,11 +20,8 @@ import (
 type messagesToOpenAI struct{}
 
 type openAIToAnthropicStream struct {
-	src            io.ReadCloser
-	splitter       sse.Splitter
-	out            []byte
-	eof            bool
-	readErr        error
+	*sse.StreamTransformer
+
 	requestedModel string
 	messageID      string
 	model          string
@@ -79,10 +76,17 @@ func (messagesToOpenAI) WrapResponse(resp *http.Response, params ResponseParams)
 		return translateOpenAIJSONToAnthropic(resp, params.RequestedModel)
 	case "text/event-stream":
 		stream := &openAIToAnthropicStream{
-			src:            resp.Body,
 			requestedModel: params.RequestedModel,
 			activeToolIdx:  -1,
 		}
+		stream.StreamTransformer = sse.NewStreamTransformer(resp.Body, sse.StreamHandlers{
+			OnEvent: stream.handleEvent,
+			OnEOF: func() {
+				if stream.started && !stream.finished {
+					stream.emitFinish()
+				}
+			},
+		})
 		resp.Body = stream
 		resp.Header.Set("Content-Type", "text/event-stream; charset=utf-8")
 		resp.Header.Del("Content-Length")
@@ -94,57 +98,8 @@ func (messagesToOpenAI) WrapResponse(resp *http.Response, params ResponseParams)
 	}
 }
 
-func (s *openAIToAnthropicStream) Read(p []byte) (int, error) {
-	if len(s.out) > 0 {
-		return s.drainOut(p), nil
-	}
-
-	if s.eof {
-		return 0, s.readErr
-	}
-
-	var buf [4096]byte
-	for len(s.out) == 0 && !s.eof {
-		n, err := s.src.Read(buf[:])
-		if n > 0 {
-			s.splitter.Feed(buf[:n], nil, s.handleEvent)
-		}
-
-		if err != nil {
-			s.splitter.Finish(s.handleEvent)
-			if err == io.EOF && s.started && !s.finished {
-				s.emitFinish()
-			}
-
-			s.eof = true
-			s.readErr = err
-		}
-	}
-
-	if len(s.out) > 0 {
-		return s.drainOut(p), nil
-	}
-
-	return 0, s.readErr
-}
-
-func (s *openAIToAnthropicStream) Close() error {
-	return s.src.Close()
-}
-
 func (s *openAIToAnthropicStream) usage() *TokenUsage {
 	return s.collectedUsage
-}
-
-func (s *openAIToAnthropicStream) drainOut(p []byte) int {
-	n := copy(p, s.out)
-	if n == len(s.out) {
-		s.out = s.out[:0]
-	} else {
-		s.out = s.out[n:]
-	}
-
-	return n
 }
 
 func (s *openAIToAnthropicStream) handleEvent(raw []byte, firstEvent, oversized bool) {
@@ -308,11 +263,11 @@ func (s *openAIToAnthropicStream) emitSSE(eventName string, payload anthropic.St
 		return
 	}
 
-	s.out = append(s.out, "event: "...)
-	s.out = append(s.out, eventName...)
-	s.out = append(s.out, "\ndata: "...)
-	s.out = append(s.out, encoded...)
-	s.out = append(s.out, "\n\n"...)
+	s.WriteString("event: ")
+	s.WriteString(eventName)
+	s.WriteString("\ndata: ")
+	s.Write(encoded)
+	s.WriteString("\n\n")
 }
 
 func encodeAnthropicAsChat(body []byte, upstreamModel string) ([]byte, bool, error) {

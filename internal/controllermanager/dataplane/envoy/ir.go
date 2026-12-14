@@ -5,6 +5,12 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"time"
+
+	clusterv3 "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
+	routev3 "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
+	cachetypes "github.com/envoyproxy/go-control-plane/pkg/cache/types"
+	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
 
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
@@ -31,19 +37,14 @@ type resourceKey struct {
 	port int32
 }
 
-type resourceIR struct {
-	listener *dataplane.Listener
-	routes   *publicRouteIR
-	ingress  *ingressEntry
-	backend  *backendIR
-	secret   *dataplane.ListenerTLSSettings
-	targets  []egressTarget
+// resourceIR 将每种 Envoy IR 的数据、编译逻辑与产出 xDS 键内聚在同一具体类型上。
+type resourceIR interface {
+	compile(p *Publisher, name string) ([]cachetypes.Resource, error)
+	outputKeys(name string) []outputKey
 }
 
-type backendIR struct {
-	backend dataplane.Backend
-	http    bool
-	ai      bool
+type listenerIR struct {
+	listener dataplane.Listener
 }
 
 type publicRouteIR struct {
@@ -58,9 +59,140 @@ type ingressEntry struct {
 	mcp   []string
 }
 
+type backendIR struct {
+	backend dataplane.Backend
+	http    bool
+	ai      bool
+}
+
+type tlsSecretIR struct {
+	secret dataplane.ListenerTLSSettings
+}
+
+type ingressClusterIR struct{}
+
+type egressListenerIR struct{}
+
+type egressRoutesIR struct {
+	targets []egressTarget
+}
+
+type alsClusterIR struct{}
+
+type rlsClusterIR struct{}
+
 type egressTarget struct {
 	name    string
 	backend string
+}
+
+func (r *listenerIR) compile(p *Publisher, _ string) ([]cachetypes.Resource, error) {
+	options := publicHTTPOptions{accessLogEnabled: p.accessLogSocket != ""}
+	if p.policySocket != "" {
+		var err error
+		options.rateLimitFilters, err = newRateLimitFilters(p.rlsOpen, p.rlsClosed)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if isHTTPS(r.listener) {
+		return singleResource(newHTTPSListener(r.listener, options))
+	}
+
+	return singleResource(newListener(r.listener.Port, options))
+}
+
+func (*listenerIR) outputKeys(name string) []outputKey {
+	return []outputKey{{resourcev3.ListenerType, "listener/" + name}}
+}
+
+func (r *publicRouteIR) compile(p *Publisher, name string) ([]cachetypes.Resource, error) {
+	return singleResource(p.compilePublicRoute(name, r))
+}
+
+func (*publicRouteIR) outputKeys(name string) []outputKey {
+	return []outputKey{{resourcev3.RouteType, name}}
+}
+
+func (*ingressEntry) compile(*Publisher, string) ([]cachetypes.Resource, error) {
+	return nil, nil
+}
+
+func (*ingressEntry) outputKeys(string) []outputKey {
+	return nil
+}
+
+func (r *backendIR) compile(p *Publisher, _ string) ([]cachetypes.Resource, error) {
+	cluster, endpoints, err := newCluster(r.backend, p.systemCABundle)
+	if err != nil {
+		return nil, err
+	}
+
+	resources := []cachetypes.Resource{cluster}
+	if cluster.GetType() == clusterv3.Cluster_EDS {
+		resources = append(resources, endpoints)
+	}
+
+	return resources, nil
+}
+
+func (*backendIR) outputKeys(name string) []outputKey {
+	cluster := clusterName(name)
+	return []outputKey{{resourcev3.ClusterType, cluster}, {resourcev3.EndpointType, cluster}}
+}
+
+func (r *tlsSecretIR) compile(*Publisher, string) ([]cachetypes.Resource, error) {
+	return []cachetypes.Resource{newTLSSecret(r.secret)}, nil
+}
+
+func (*tlsSecretIR) outputKeys(name string) []outputKey {
+	return []outputKey{{resourcev3.SecretType, name}}
+}
+
+func (ingressClusterIR) compile(p *Publisher, _ string) ([]cachetypes.Resource, error) {
+	return []cachetypes.Resource{newSocketCluster(aiIngressCluster, p.aiIngressSocket, 5*time.Second, nil)}, nil
+}
+
+func (ingressClusterIR) outputKeys(string) []outputKey {
+	return []outputKey{{resourcev3.ClusterType, aiIngressCluster}}
+}
+
+func (egressListenerIR) compile(p *Publisher, _ string) ([]cachetypes.Resource, error) {
+	return singleResource(newAIListener(p.aiEgressSocket))
+}
+
+func (egressListenerIR) outputKeys(string) []outputKey {
+	return []outputKey{{resourcev3.ListenerType, aiEgressName}}
+}
+
+func (r egressRoutesIR) compile(*Publisher, string) ([]cachetypes.Resource, error) {
+	routes := make([]*routev3.Route, 0, len(r.targets)+1)
+	for _, target := range r.targets {
+		routes = append(routes, newAIEgressRoute(target.name, clusterName(target.backend)))
+	}
+
+	return []cachetypes.Resource{newAIEgressRoutes(routes)}, nil
+}
+
+func (egressRoutesIR) outputKeys(string) []outputKey {
+	return []outputKey{{resourcev3.RouteType, aiEgressName}}
+}
+
+func (alsClusterIR) compile(p *Publisher, _ string) ([]cachetypes.Resource, error) {
+	return singleResource(newGRPCSocketCluster(accessLogCluster, p.accessLogSocket, 3*time.Second))
+}
+
+func (alsClusterIR) outputKeys(string) []outputKey {
+	return []outputKey{{resourcev3.ClusterType, accessLogCluster}}
+}
+
+func (rlsClusterIR) compile(p *Publisher, _ string) ([]cachetypes.Resource, error) {
+	return singleResource(newGRPCSocketCluster(policyCluster, p.policySocket, p.rlsConnect))
+}
+
+func (rlsClusterIR) outputKeys(string) []outputKey {
+	return []outputKey{{resourcev3.ClusterType, policyCluster}}
 }
 
 func (p *Publisher) setHTTP(desired map[resourceKey]resourceIR, config dataplane.Config) {
@@ -69,13 +201,13 @@ func (p *Publisher) setHTTP(desired map[resourceKey]resourceIR, config dataplane
 		case publicListener, publicRoutes, listenerSecret, alsCluster, rlsCluster:
 			delete(desired, key)
 		case backendCluster:
-			if !current.backend.ai {
+			backend := current.(*backendIR)
+			if !backend.ai {
 				delete(desired, key)
 				continue
 			}
 
-			current.backend = &backendIR{backend: current.backend.backend, ai: true}
-			desired[key] = current
+			desired[key] = &backendIR{backend: backend.backend, ai: true}
 		}
 	}
 
@@ -89,7 +221,7 @@ func (p *Publisher) setHTTP(desired map[resourceKey]resourceIR, config dataplane
 			}
 
 			key := resourceKey{kind: listenerSecret, name: host.TLS.Name}
-			desired[key] = resourceIR{secret: new(*host.TLS)}
+			desired[key] = &tlsSecretIR{secret: *host.TLS}
 			shape.Hosts = append(shape.Hosts, dataplane.Host{Hostname: host.Hostname, TLS: &dataplane.ListenerTLSSettings{Name: host.TLS.Name}})
 		}
 
@@ -97,32 +229,32 @@ func (p *Publisher) setHTTP(desired map[resourceKey]resourceIR, config dataplane
 			for i := range routes.Hosts {
 				host := &routes.Hosts[i]
 				key := resourceKey{kind: publicRoutes, name: httpsRouteName(routes.Port, host.Hostname)}
-				desired[key] = resourceIR{routes: publicRoute(desired, routes.Port, routes.Hosts[i:i+1], true)}
+				desired[key] = publicRoute(desired, routes.Port, routes.Hosts[i:i+1], true)
 			}
 		} else {
 			key := resourceKey{kind: publicRoutes, name: routeName(routes.Port)}
-			desired[key] = resourceIR{routes: publicRoute(desired, routes.Port, routes.Hosts, false)}
+			desired[key] = publicRoute(desired, routes.Port, routes.Hosts, false)
 		}
 
-		desired[resourceKey{kind: publicListener, name: port}] = resourceIR{listener: &shape}
+		desired[resourceKey{kind: publicListener, name: port}] = &listenerIR{listener: shape}
 	}
 
 	if p.accessLogSocket != "" && len(config.Listeners) != 0 {
-		desired[resourceKey{kind: alsCluster}] = resourceIR{}
+		desired[resourceKey{kind: alsCluster}] = alsClusterIR{}
 	}
 
 	if p.policySocket != "" {
-		desired[resourceKey{kind: rlsCluster}] = resourceIR{}
+		desired[resourceKey{kind: rlsCluster}] = rlsClusterIR{}
 	}
 
 	for _, backend := range config.Backends {
 		key := resourceKey{kind: backendCluster, name: backend.Name}
 		next := &backendIR{backend: ownBackend(backend), http: true}
-		if current := desired[key].backend; current != nil {
+		if current, ok := desired[key].(*backendIR); ok {
 			next.ai = current.ai
 		}
 
-		desired[key] = resourceIR{backend: next}
+		desired[key] = next
 	}
 }
 
@@ -132,12 +264,13 @@ func (p *Publisher) setAI(desired map[resourceKey]resourceIR, config aidataplane
 		case publicAIEntry, ingressCluster, egressListener, egressRoutes:
 			delete(desired, key)
 		case backendCluster:
-			if !current.backend.http {
+			backend := current.(*backendIR)
+			if !backend.http {
 				delete(desired, key)
 				continue
 			}
 
-			desired[key] = resourceIR{backend: &backendIR{backend: current.backend.backend, http: true}}
+			desired[key] = &backendIR{backend: backend.backend, http: true}
 		}
 	}
 
@@ -148,8 +281,8 @@ func (p *Publisher) setAI(desired map[resourceKey]resourceIR, config aidataplane
 			entry := ingressForHost(host)
 			if entry.model || len(entry.mcp) != 0 {
 				key := resourceKey{kind: publicAIEntry, name: host.Name, port: listener.Port}
-				desired[key] = resourceIR{ingress: &entry}
-				desired[resourceKey{kind: ingressCluster}] = resourceIR{}
+				desired[key] = &entry
+				desired[resourceKey{kind: ingressCluster}] = ingressClusterIR{}
 			}
 
 			for _, route := range host.ModelRoutes {
@@ -175,9 +308,8 @@ func (p *Publisher) setAI(desired map[resourceKey]resourceIR, config aidataplane
 	}
 
 	for key, current := range desired {
-		if key.kind == publicRoutes {
-			route := current.routes
-			desired[key] = resourceIR{routes: publicRoute(desired, route.port, route.hosts, route.secure)}
+		if route, ok := current.(*publicRouteIR); ok {
+			desired[key] = publicRoute(desired, route.port, route.hosts, route.secure)
 		}
 	}
 
@@ -199,20 +331,20 @@ func (p *Publisher) setAI(desired map[resourceKey]resourceIR, config aidataplane
 		return errors.New("AI egress socket is required")
 	}
 
-	desired[resourceKey{kind: egressListener}] = resourceIR{}
-	desired[resourceKey{kind: egressRoutes}] = resourceIR{targets: targets}
+	desired[resourceKey{kind: egressListener}] = egressListenerIR{}
+	desired[resourceKey{kind: egressRoutes}] = egressRoutesIR{targets: targets}
 	for _, target := range targets {
 		key := resourceKey{kind: backendCluster, name: target.backend}
-		if current := desired[key].backend; current != nil && current.ai {
+		if current, ok := desired[key].(*backendIR); ok && current.ai {
 			continue
 		}
 
 		next := &backendIR{backend: networkBackend(networks[target.backend]), ai: true}
-		if current := desired[key].backend; current != nil {
+		if current, ok := desired[key].(*backendIR); ok {
 			next.http = current.http
 		}
 
-		desired[key] = resourceIR{backend: next}
+		desired[key] = next
 	}
 
 	return nil
@@ -221,8 +353,8 @@ func (p *Publisher) setAI(desired map[resourceKey]resourceIR, config aidataplane
 func publicRoute(desired map[resourceKey]resourceIR, port int32, hosts []dataplane.Host, secure bool) *publicRouteIR {
 	route := &publicRouteIR{port: port, hosts: hosts, secure: secure}
 	for _, host := range hosts {
-		entry := desired[resourceKey{kind: publicAIEntry, name: host.Name, port: port}].ingress
-		if entry == nil {
+		entry, ok := desired[resourceKey{kind: publicAIEntry, name: host.Name, port: port}].(*ingressEntry)
+		if !ok {
 			continue
 		}
 

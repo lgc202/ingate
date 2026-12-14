@@ -5,7 +5,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
@@ -28,12 +27,7 @@ func (c *Consumer) Create(ctx context.Context, namespace, name string, spec gate
 		Spec:       *spec.DeepCopy(),
 	}
 
-	created, err := c.client.Consumers(namespace).Create(ctx, item, metav1.CreateOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.ConsumerSpec]{}, translateK8sError(err)
-	}
-
-	return resourceFromObject(created, *created.Spec.DeepCopy()), nil
+	return createResource(ctx, c.client.Consumers(namespace), item, consumerSpec)
 }
 
 // Get 从 API Server 读取指定 Consumer。
@@ -43,7 +37,7 @@ func (c *Consumer) Get(ctx context.Context, namespace, name string) (types.Resou
 		return types.Resource[gatewayv1alpha1.ConsumerSpec]{}, translateK8sError(err)
 	}
 
-	return resourceFromObject(current, *current.Spec.DeepCopy()), nil
+	return resourceFromObject(current, consumerSpec(current)), nil
 }
 
 // List 使用 API Server 原生 Limit 和 Continue 游标列出指定命名空间下的 Consumer。
@@ -58,7 +52,7 @@ func (c *Consumer) List(ctx context.Context, params types.CursorParams) (types.P
 
 	items := make([]types.Resource[gatewayv1alpha1.ConsumerSpec], len(list.Items))
 	for i := range list.Items {
-		items[i] = resourceFromObject(&list.Items[i], *list.Items[i].Spec.DeepCopy())
+		items[i] = resourceFromObject(&list.Items[i], consumerSpec(&list.Items[i]))
 	}
 
 	return types.Page[types.Resource[gatewayv1alpha1.ConsumerSpec]]{
@@ -69,27 +63,21 @@ func (c *Consumer) List(ctx context.Context, params types.CursorParams) (types.P
 
 // Update 核对当前版本并在 API Server 完整替换 Consumer Spec。
 func (c *Consumer) Update(ctx context.Context, namespace, name, version string, spec gatewayv1alpha1.ConsumerSpec) (types.Resource[gatewayv1alpha1.ConsumerSpec], error) {
-	current, err := c.client.Consumers(namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.ConsumerSpec]{}, translateK8sError(err)
-	}
-
-	if current.ResourceVersion != version {
-		return types.Resource[gatewayv1alpha1.ConsumerSpec]{}, errno.ErrConflict
-	}
-
-	next := current.DeepCopy()
-	next.Spec = *spec.DeepCopy()
-
-	updated, err := c.client.Consumers(namespace).Update(ctx, next, metav1.UpdateOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.ConsumerSpec]{}, translateK8sError(err)
-	}
-
-	return resourceFromObject(updated, *updated.Spec.DeepCopy()), nil
+	return updateResource(
+		ctx,
+		c.client.Consumers(namespace),
+		name,
+		version,
+		func(obj *gatewayv1alpha1.Consumer) { obj.Spec = *spec.DeepCopy() },
+		consumerSpec,
+	)
 }
 
 // Delete 删除指定 Consumer。
 func (c *Consumer) Delete(ctx context.Context, namespace, name string) error {
 	return translateK8sError(c.client.Consumers(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
+}
+
+func consumerSpec(obj *gatewayv1alpha1.Consumer) gatewayv1alpha1.ConsumerSpec {
+	return *obj.Spec.DeepCopy()
 }

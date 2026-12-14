@@ -5,7 +5,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	"github.com/lgc202/ingate/internal/pkg/db/postgres"
 	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
@@ -22,12 +21,7 @@ type Gateway struct {
 
 // NewGateways 创建 Gateway 存储门面。
 func NewGateways(client gatewayclient.GatewaysGetter, pool postgres.Pool) *Gateway {
-	var queries *dbgen.Queries
-	if pool != nil {
-		queries = dbgen.New(pool)
-	}
-
-	return &Gateway{client: client, pool: pool, queries: queries}
+	return &Gateway{client: client, pool: pool, queries: newQueries(pool)}
 }
 
 // Create 在 API Server 创建 Gateway 并返回服务端保存后的状态。
@@ -37,12 +31,7 @@ func (g *Gateway) Create(ctx context.Context, namespace, name string, spec gatew
 		Spec:       *spec.DeepCopy(),
 	}
 
-	created, err := g.client.Gateways(namespace).Create(ctx, item, metav1.CreateOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.GatewaySpec]{}, translateK8sError(err)
-	}
-
-	return resourceFromObject(created, *created.Spec.DeepCopy()), nil
+	return createResource(ctx, g.client.Gateways(namespace), item, gatewaySpec)
 }
 
 // Get 从 PostgreSQL 查询模型读取单个 Gateway。
@@ -60,64 +49,46 @@ func (g *Gateway) List(ctx context.Context, params types.ListParams) (types.Page
 	displayName := postgres.LikePattern(params.DisplayName)
 	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
 
-	var total int64
-	var rows []dbgen.Gateway
-	err := postgres.ReadOnlyTx(ctx, g.pool, func(q *dbgen.Queries) error {
-		var err error
-		total, err = q.CountGateways(ctx, dbgen.CountGatewaysParams{
-			Namespace:   params.Namespace,
-			DisplayName: displayName,
-		})
-		if err != nil {
-			return err
-		}
-
-		rows, err = q.ListGateways(ctx, dbgen.ListGatewaysParams{
-			Namespace:   params.Namespace,
-			DisplayName: displayName,
-			PageLimit:   limit,
-			PageOffset:  offset,
-		})
-
-		return err
-	})
-	if err != nil {
-		return types.Page[types.Resource[gatewayv1alpha1.GatewaySpec]]{}, err
-	}
-
-	items := make([]types.Resource[gatewayv1alpha1.GatewaySpec], len(rows))
-	for i, row := range rows {
-		items[i] = gatewayFromDB(row)
-	}
-
-	return types.Page[types.Resource[gatewayv1alpha1.GatewaySpec]]{Items: items, TotalCount: total}, nil
+	return listProjectedPage(
+		ctx,
+		g.pool,
+		func(ctx context.Context, q *dbgen.Queries) (int64, error) {
+			return q.CountGateways(ctx, dbgen.CountGatewaysParams{
+				Namespace:   params.Namespace,
+				DisplayName: displayName,
+			})
+		},
+		func(ctx context.Context, q *dbgen.Queries) ([]dbgen.Gateway, error) {
+			return q.ListGateways(ctx, dbgen.ListGatewaysParams{
+				Namespace:   params.Namespace,
+				DisplayName: displayName,
+				PageLimit:   limit,
+				PageOffset:  offset,
+			})
+		},
+		gatewayFromDB,
+	)
 }
 
 // Update 核对当前版本并在 API Server 完整替换 Gateway Spec。
 func (g *Gateway) Update(ctx context.Context, namespace, name, version string, spec gatewayv1alpha1.GatewaySpec) (types.Resource[gatewayv1alpha1.GatewaySpec], error) {
-	current, err := g.client.Gateways(namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.GatewaySpec]{}, translateK8sError(err)
-	}
-
-	if current.ResourceVersion != version {
-		return types.Resource[gatewayv1alpha1.GatewaySpec]{}, errno.ErrConflict
-	}
-
-	next := current.DeepCopy()
-	next.Spec = *spec.DeepCopy()
-
-	updated, err := g.client.Gateways(namespace).Update(ctx, next, metav1.UpdateOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.GatewaySpec]{}, translateK8sError(err)
-	}
-
-	return resourceFromObject(updated, *updated.Spec.DeepCopy()), nil
+	return updateResource(
+		ctx,
+		g.client.Gateways(namespace),
+		name,
+		version,
+		func(obj *gatewayv1alpha1.Gateway) { obj.Spec = *spec.DeepCopy() },
+		gatewaySpec,
+	)
 }
 
 // Delete 从 API Server 删除指定 Gateway。
 func (g *Gateway) Delete(ctx context.Context, namespace, name string) error {
 	return translateK8sError(g.client.Gateways(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
+}
+
+func gatewaySpec(obj *gatewayv1alpha1.Gateway) gatewayv1alpha1.GatewaySpec {
+	return *obj.Spec.DeepCopy()
 }
 
 func gatewayFromDB(gateway dbgen.Gateway) types.Resource[gatewayv1alpha1.GatewaySpec] {

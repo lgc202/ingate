@@ -32,15 +32,10 @@ Manager 未配置可用选主，只能部署一个副本；多个 Envoy/AI Proxy
 
 ## 启动接线
 
-先准备 Ingate API 连接和 Manager 的 MySQL 配置。仓库配置只作示例，不包含可直接用于生产的连接凭据。
+先准备 Ingate API 连接和 Manager 的 PostgreSQL 配置。仓库配置只作示例，不包含可直接用于生产的连接凭据。
 
 ```sh
-go run ./cmd/ingate-controller-manager \
-  --kubeconfig /absolute/path/to/ingate.kubeconfig \
-  --config /absolute/path/to/controller-manager.yaml \
-  --xds-bind-address 127.0.0.1:18000 \
-  --ai-ingress-socket /run/ingate/ingress.sock \
-  --ai-egress-socket /run/ingate/egress.sock
+go run ./cmd/ingate-controller-manager --conf /absolute/path/to/controller-manager.yaml
 ```
 
 Envoy 的 bootstrap 使用 `DELTA_GRPC` 连接同一 ADS 地址，`node.cluster` 使用上述组名。
@@ -63,7 +58,7 @@ go run ./cmd/ingate-ai-proxy --conf configs/ai-proxy.yaml
 
 ## ADS mTLS
 
-Controller 启动配置增加以下内容，与现有 mysql 配置放在同一文件。
+Controller 启动配置增加以下内容，与现有 postgres 配置放在同一文件。
 
 ```yaml
 discovery_security:

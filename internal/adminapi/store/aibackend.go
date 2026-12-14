@@ -5,20 +5,12 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	"github.com/lgc202/ingate/internal/pkg/db/postgres"
 	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
-
-// UpstreamObservation 保存 API Server 中上游服务的权威配置与引用解析状态。
-type UpstreamObservation struct {
-	Policy     *gatewayv1alpha1.UpstreamSecurityPolicy
-	Generation int64
-	Conditions []metav1.Condition
-}
 
 // AIBackend 负责 AIBackend 资源的读写、权威状态观察与实时探测读取。
 type AIBackend struct {
@@ -29,12 +21,7 @@ type AIBackend struct {
 
 // NewAIBackends 创建 AIBackend 存储门面。
 func NewAIBackends(client gatewayclient.AIBackendsGetter, pool postgres.Pool) *AIBackend {
-	var queries *dbgen.Queries
-	if pool != nil {
-		queries = dbgen.New(pool)
-	}
-
-	return &AIBackend{client: client, pool: pool, queries: queries}
+	return &AIBackend{client: client, pool: pool, queries: newQueries(pool)}
 }
 
 // Create 在 API Server 创建 AIBackend 并返回服务端保存后的状态。
@@ -44,12 +31,7 @@ func (b *AIBackend) Create(ctx context.Context, namespace, name string, spec gat
 		Spec:       *spec.DeepCopy(),
 	}
 
-	created, err := b.client.AIBackends(namespace).Create(ctx, item, metav1.CreateOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.AIBackendSpec]{}, translateK8sError(err)
-	}
-
-	return resourceFromObject(created, *created.Spec.DeepCopy()), nil
+	return createResource(ctx, b.client.AIBackends(namespace), item, aiBackendSpec)
 }
 
 // Get 从 PostgreSQL 查询模型读取单个 AIBackend。
@@ -67,59 +49,37 @@ func (b *AIBackend) List(ctx context.Context, params types.ListParams) (types.Pa
 	displayName := postgres.LikePattern(params.DisplayName)
 	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
 
-	var total int64
-	var rows []dbgen.AIBackend
-	err := postgres.ReadOnlyTx(ctx, b.pool, func(q *dbgen.Queries) error {
-		var err error
-		total, err = q.CountAIBackends(ctx, dbgen.CountAIBackendsParams{
-			Namespace:   params.Namespace,
-			DisplayName: displayName,
-		})
-		if err != nil {
-			return err
-		}
-
-		rows, err = q.ListAIBackends(ctx, dbgen.ListAIBackendsParams{
-			Namespace:   params.Namespace,
-			DisplayName: displayName,
-			PageLimit:   limit,
-			PageOffset:  offset,
-		})
-
-		return err
-	})
-	if err != nil {
-		return types.Page[types.Resource[gatewayv1alpha1.AIBackendSpec]]{}, err
-	}
-
-	items := make([]types.Resource[gatewayv1alpha1.AIBackendSpec], len(rows))
-	for i, row := range rows {
-		items[i] = aiBackendFromDB(row)
-	}
-
-	return types.Page[types.Resource[gatewayv1alpha1.AIBackendSpec]]{Items: items, TotalCount: total}, nil
+	return listProjectedPage(
+		ctx,
+		b.pool,
+		func(ctx context.Context, q *dbgen.Queries) (int64, error) {
+			return q.CountAIBackends(ctx, dbgen.CountAIBackendsParams{
+				Namespace:   params.Namespace,
+				DisplayName: displayName,
+			})
+		},
+		func(ctx context.Context, q *dbgen.Queries) ([]dbgen.AIBackend, error) {
+			return q.ListAIBackends(ctx, dbgen.ListAIBackendsParams{
+				Namespace:   params.Namespace,
+				DisplayName: displayName,
+				PageLimit:   limit,
+				PageOffset:  offset,
+			})
+		},
+		aiBackendFromDB,
+	)
 }
 
 // Update 核对当前版本并在 API Server 完整替换 AIBackend Spec。
 func (b *AIBackend) Update(ctx context.Context, namespace, name, version string, spec gatewayv1alpha1.AIBackendSpec) (types.Resource[gatewayv1alpha1.AIBackendSpec], error) {
-	current, err := b.client.AIBackends(namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.AIBackendSpec]{}, translateK8sError(err)
-	}
-
-	if current.ResourceVersion != version {
-		return types.Resource[gatewayv1alpha1.AIBackendSpec]{}, errno.ErrConflict
-	}
-
-	next := current.DeepCopy()
-	next.Spec = *spec.DeepCopy()
-
-	updated, err := b.client.AIBackends(namespace).Update(ctx, next, metav1.UpdateOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.AIBackendSpec]{}, translateK8sError(err)
-	}
-
-	return resourceFromObject(updated, *updated.Spec.DeepCopy()), nil
+	return updateResource(
+		ctx,
+		b.client.AIBackends(namespace),
+		name,
+		version,
+		func(obj *gatewayv1alpha1.AIBackend) { obj.Spec = *spec.DeepCopy() },
+		aiBackendSpec,
+	)
 }
 
 // Delete 从 API Server 删除指定 AIBackend。
@@ -164,6 +124,10 @@ func (b *AIBackend) ListObservations(ctx context.Context, namespace string) (map
 	}
 
 	return result, nil
+}
+
+func aiBackendSpec(obj *gatewayv1alpha1.AIBackend) gatewayv1alpha1.AIBackendSpec {
+	return *obj.Spec.DeepCopy()
 }
 
 func aiBackendFromDB(backend dbgen.AIBackend) types.Resource[gatewayv1alpha1.AIBackendSpec] {

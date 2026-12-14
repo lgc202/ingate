@@ -5,7 +5,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	"github.com/lgc202/ingate/internal/pkg/db/postgres"
 	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
@@ -22,12 +21,7 @@ type HTTPRoute struct {
 
 // NewHTTPRoutes 创建 HTTPRoute 存储门面。
 func NewHTTPRoutes(client gatewayclient.HTTPRoutesGetter, pool postgres.Pool) *HTTPRoute {
-	var queries *dbgen.Queries
-	if pool != nil {
-		queries = dbgen.New(pool)
-	}
-
-	return &HTTPRoute{client: client, pool: pool, queries: queries}
+	return &HTTPRoute{client: client, pool: pool, queries: newQueries(pool)}
 }
 
 // Create 在 API Server 创建 HTTPRoute 并返回服务端保存后的状态。
@@ -37,12 +31,7 @@ func (r *HTTPRoute) Create(ctx context.Context, namespace, name string, spec gat
 		Spec:       *spec.DeepCopy(),
 	}
 
-	created, err := r.client.HTTPRoutes(namespace).Create(ctx, item, metav1.CreateOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.HTTPRouteSpec]{}, translateK8sError(err)
-	}
-
-	return resourceFromObject(created, *created.Spec.DeepCopy()), nil
+	return createResource(ctx, r.client.HTTPRoutes(namespace), item, httpRouteSpec)
 }
 
 // Get 从 PostgreSQL 查询模型读取单个 HTTPRoute。
@@ -70,68 +59,50 @@ func (r *HTTPRoute) List(ctx context.Context, params types.RouteListParams) (typ
 	displayName := postgres.LikePattern(params.DisplayName)
 	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
 
-	var total int64
-	var rows []dbgen.HTTPRoute
-	err = postgres.ReadOnlyTx(ctx, r.pool, func(q *dbgen.Queries) error {
-		var err error
-		total, err = q.CountHTTPRoutes(ctx, dbgen.CountHTTPRoutesParams{
-			Namespace:     params.Namespace,
-			DisplayName:   displayName,
-			GatewayFilter: gatewayFilter,
-			BackendFilter: backendFilter,
-		})
-		if err != nil {
-			return err
-		}
-
-		rows, err = q.ListHTTPRoutes(ctx, dbgen.ListHTTPRoutesParams{
-			Namespace:     params.Namespace,
-			DisplayName:   displayName,
-			GatewayFilter: gatewayFilter,
-			BackendFilter: backendFilter,
-			PageLimit:     limit,
-			PageOffset:    offset,
-		})
-
-		return err
-	})
-	if err != nil {
-		return types.Page[types.Resource[gatewayv1alpha1.HTTPRouteSpec]]{}, err
-	}
-
-	items := make([]types.Resource[gatewayv1alpha1.HTTPRouteSpec], len(rows))
-	for i, row := range rows {
-		items[i] = httpRouteFromDB(row)
-	}
-
-	return types.Page[types.Resource[gatewayv1alpha1.HTTPRouteSpec]]{Items: items, TotalCount: total}, nil
+	return listProjectedPage(
+		ctx,
+		r.pool,
+		func(ctx context.Context, q *dbgen.Queries) (int64, error) {
+			return q.CountHTTPRoutes(ctx, dbgen.CountHTTPRoutesParams{
+				Namespace:     params.Namespace,
+				DisplayName:   displayName,
+				GatewayFilter: gatewayFilter,
+				BackendFilter: backendFilter,
+			})
+		},
+		func(ctx context.Context, q *dbgen.Queries) ([]dbgen.HTTPRoute, error) {
+			return q.ListHTTPRoutes(ctx, dbgen.ListHTTPRoutesParams{
+				Namespace:     params.Namespace,
+				DisplayName:   displayName,
+				GatewayFilter: gatewayFilter,
+				BackendFilter: backendFilter,
+				PageLimit:     limit,
+				PageOffset:    offset,
+			})
+		},
+		httpRouteFromDB,
+	)
 }
 
 // Update 核对当前版本并在 API Server 完整替换 HTTPRoute Spec。
 func (r *HTTPRoute) Update(ctx context.Context, namespace, name, version string, spec gatewayv1alpha1.HTTPRouteSpec) (types.Resource[gatewayv1alpha1.HTTPRouteSpec], error) {
-	current, err := r.client.HTTPRoutes(namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.HTTPRouteSpec]{}, translateK8sError(err)
-	}
-
-	if current.ResourceVersion != version {
-		return types.Resource[gatewayv1alpha1.HTTPRouteSpec]{}, errno.ErrConflict
-	}
-
-	next := current.DeepCopy()
-	next.Spec = *spec.DeepCopy()
-
-	updated, err := r.client.HTTPRoutes(namespace).Update(ctx, next, metav1.UpdateOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.HTTPRouteSpec]{}, translateK8sError(err)
-	}
-
-	return resourceFromObject(updated, *updated.Spec.DeepCopy()), nil
+	return updateResource(
+		ctx,
+		r.client.HTTPRoutes(namespace),
+		name,
+		version,
+		func(obj *gatewayv1alpha1.HTTPRoute) { obj.Spec = *spec.DeepCopy() },
+		httpRouteSpec,
+	)
 }
 
 // Delete 从 API Server 删除指定 HTTPRoute。
 func (r *HTTPRoute) Delete(ctx context.Context, namespace, name string) error {
 	return translateK8sError(r.client.HTTPRoutes(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
+}
+
+func httpRouteSpec(obj *gatewayv1alpha1.HTTPRoute) gatewayv1alpha1.HTTPRouteSpec {
+	return *obj.Spec.DeepCopy()
 }
 
 func httpRouteFromDB(route dbgen.HTTPRoute) types.Resource[gatewayv1alpha1.HTTPRouteSpec] {

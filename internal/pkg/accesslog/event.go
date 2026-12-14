@@ -11,8 +11,14 @@ import (
 const (
 	// Topic 接收公网访问事件、模型事件与 MCP 事件。
 	Topic = "ingate.access-logs.v1"
+	// TopicPartitions 是访问日志主 Topic 的默认分区数。
+	TopicPartitions = 4
+	// TopicRetentionMS 是访问日志主 Topic 的默认消息留存时长（1 小时）。
+	TopicRetentionMS = "3600000"
 	// DeadLetterTopic 保存无法消费的事件坐标。
 	DeadLetterTopic = "ingate.access-logs.dlq.v1"
+	// DeadLetterTopicPartitions 是死信 Topic 的默认分区数。
+	DeadLetterTopicPartitions = 1
 	// MaxEventBytes 限制单条编码后的事件大小。
 	MaxEventBytes = 16 * 1024
 	// MaxBatchSize 限制接收、生产和消费每批的事件数量。

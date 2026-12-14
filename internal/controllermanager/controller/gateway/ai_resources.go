@@ -20,7 +20,9 @@ import (
 type aiResourceCompilation struct {
 	authentications    map[string]*backendAuthentication
 	mcpAuthentications map[string]*backendAuthentication
-	sources            map[string]aiResourceSource
+	resources          map[string]dataplane.AIResource
+	modelRules         map[string]*aiModelRuleResource
+	mcpRoutes          map[string]*aiMCPRouteResource
 	modelTargets       map[string]*aidataplanev1.ModelTarget
 	mcpTargets         map[string]string
 }
@@ -45,10 +47,19 @@ func (p publication) aiResources() (map[string]dataplane.AIResource, error) {
 		}
 	}
 
-	result := make(map[string]dataplane.AIResource, len(compilation.sources))
-	for name, source := range compilation.sources {
-		slices.SortFunc(source.refs, compareAIEntryReferences)
-		result[name] = source
+	result := make(map[string]dataplane.AIResource, len(compilation.resources)+len(compilation.modelRules)+len(compilation.mcpRoutes))
+	for name, resource := range compilation.resources {
+		result[name] = resource
+	}
+
+	for name, rule := range compilation.modelRules {
+		slices.SortFunc(rule.refs, compareAIEntryReferences)
+		result[name] = *rule
+	}
+
+	for name, route := range compilation.mcpRoutes {
+		slices.SortFunc(route.refs, compareAIEntryReferences)
+		result[name] = *route
 	}
 
 	return result, nil
@@ -59,7 +70,9 @@ func newAIResourceCompilation(snapshot publication) (*aiResourceCompilation, err
 	c := &aiResourceCompilation{
 		authentications:    snapshot.authentications,
 		mcpAuthentications: snapshot.mcpAuthentications,
-		sources:            make(map[string]aiResourceSource),
+		resources:          make(map[string]dataplane.AIResource),
+		modelRules:         make(map[string]*aiModelRuleResource),
+		mcpRoutes:          make(map[string]*aiMCPRouteResource),
 		modelTargets:       make(map[string]*aidataplanev1.ModelTarget, len(config.Backends)),
 		mcpTargets:         make(map[string]string, len(config.NetworkBackends)),
 	}
@@ -114,7 +127,7 @@ func protoAPISchemaName(name aidataplane.APISchemaName) (aidataplanev1.APISchema
 func (c *aiResourceCompilation) addEntry(table *entryTable) error {
 	port, hostName := table.entry.listener.Port, table.ai.Name
 	name := fmt.Sprintf("entry/%d/%s", port, hostName)
-	c.sources[name] = aiResourceSource{entry: table.entry}
+	c.resources[name] = aiEntryResource{entry: table.entry}
 
 	models := make(map[string]aidataplane.ModelRoute, len(table.ai.ModelRoutes))
 	for _, match := range table.ai.ModelRoutes {
@@ -124,7 +137,7 @@ func (c *aiResourceCompilation) addEntry(table *entryTable) error {
 	for _, route := range table.models {
 		if len(route.grants) > 0 {
 			name := "model-authorization/" + route.ResourceName()
-			c.sources[name] = aiResourceSource{modelAuthorization: route}
+			c.resources[name] = aiModelAuthResource{route: route}
 		}
 
 		for i, rule := range route.rules {
@@ -151,10 +164,13 @@ func (c *aiResourceCompilation) addModelRule(
 	entry *listenerEntry,
 ) {
 	name := fmt.Sprintf("model/%s/rule/%d", route.ResourceName(), index)
-	source := c.sources[name]
-	source.model = route
-	source.ruleIndex = index
-	if source.modelTargets == nil && len(compiledTargets) > 0 {
+	rule := c.modelRules[name]
+	if rule == nil {
+		rule = &aiModelRuleResource{route: route, ruleIndex: index}
+		c.modelRules[name] = rule
+	}
+
+	if rule.targets == nil && len(compiledTargets) > 0 {
 		// 按声明顺序解析每个可用引用；部分引用缺失时保留其余健康目标继续服务。
 		targetByBinding := make(map[string]aidataplane.ModelRouteTarget, len(compiledTargets))
 		for _, target := range compiledTargets {
@@ -192,19 +208,22 @@ func (c *aiResourceCompilation) addModelRule(
 			targets = append(targets, cloned)
 		}
 
-		source.modelTargets = targets
+		rule.targets = targets
 	}
 
-	source.refs = append(source.refs, aiEntryReference{port: entry.listener.Port, name: entry.ResourceName()})
-	c.sources[name] = source
+	rule.refs = append(rule.refs, aiEntryReference{port: entry.listener.Port, name: entry.ResourceName()})
 }
 
 func (c *aiResourceCompilation) addMCPRoute(route *mcpRoute, match aidataplane.MCPRoute, entry *listenerEntry) {
 	name := "mcp/" + route.ResourceName()
-	source := c.sources[name]
-	source.mcp = route
-	if source.mcpTargets == nil {
-		source.mcpTargets = make([]*aidataplanev1.MCPTarget, 0, len(route.refs))
+	item := c.mcpRoutes[name]
+	if item == nil {
+		item = &aiMCPRouteResource{route: route}
+		c.mcpRoutes[name] = item
+	}
+
+	if item.targets == nil {
+		item.targets = make([]*aidataplanev1.MCPTarget, 0, len(route.refs))
 		for i, ref := range route.refs {
 			target := &aidataplanev1.MCPTarget{
 				ToolPrefix:   ref.ToolPrefix,
@@ -230,18 +249,17 @@ func (c *aiResourceCompilation) addMCPRoute(route *mcpRoute, match aidataplane.M
 				target.Resolution = &aidataplanev1.MCPTarget_Endpoint{Endpoint: endpoint}
 			}
 
-			source.mcpTargets = append(source.mcpTargets, target)
+			item.targets = append(item.targets, target)
 		}
 	}
 
-	source.refs = append(source.refs, aiEntryReference{port: entry.listener.Port, name: entry.ResourceName()})
-	c.sources[name] = source
+	item.refs = append(item.refs, aiEntryReference{port: entry.listener.Port, name: entry.ResourceName()})
 }
 
 // addAuthentication 以 Secret 身份共用凭据；失效时仍由目标保留认证引用。
 func (c *aiResourceCompilation) addAuthentication(auth *backendAuthentication) {
 	if auth.secret != nil && auth.secret.valid {
-		c.sources[auth.policy.authRef] = aiResourceSource{authentication: auth.secret}
+		c.resources[auth.policy.authRef] = aiAuthResource{secret: auth.secret}
 	}
 }
 

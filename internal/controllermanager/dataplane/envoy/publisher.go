@@ -131,11 +131,10 @@ func (p *Publisher) PublishAI(ctx context.Context, config aidataplane.Config) er
 func (p *Publisher) PublishBackend(ctx context.Context, backend dataplane.Backend) error {
 	_, err := p.apply(ctx, false, func(desired map[resourceKey]resourceIR) error {
 		key := resourceKey{kind: backendCluster, name: backend.Name}
-		current := desired[key].backend
-		if current != nil {
+		if current, ok := desired[key].(*backendIR); ok {
 			next := *current
 			next.backend = ownBackend(backend)
-			desired[key] = resourceIR{backend: &next}
+			desired[key] = &next
 		}
 
 		return nil

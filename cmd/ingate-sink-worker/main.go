@@ -41,7 +41,7 @@ func newCommand() *cobra.Command {
 	command.SetVersionTemplate("{{.Version}}\n")
 	command.AddCommand(&cobra.Command{
 		Use:   "migrate",
-		Short: "Apply pending ClickHouse migrations and exit",
+		Short: "Apply pending ClickHouse migrations and ensure Kafka topics",
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			return sinkworker.Migrate(command.Context(), config)

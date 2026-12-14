@@ -203,8 +203,8 @@ func TestAIResourceTranslationCompilesRateLimitsAndConsumerUID(t *testing.T) {
 			t.Errorf("MCPRoute rate limit mismatch (-want +got):\n%s", diff)
 		}
 
-		consumerKeySrc := aiResourceSource{
-			consumerKey: &compiledConsumerKey{
+		consumerKeySrc := aiConsumerKeyResource{
+			key: &compiledConsumerKey{
 				key:          types.NamespacedName{Namespace: "team-a", Name: "key-1"},
 				valid:        true,
 				keyHash:      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -221,8 +221,8 @@ func TestAIResourceTranslationCompilesRateLimitsAndConsumerUID(t *testing.T) {
 			t.Errorf("ConsumerKey.ConsumerUid = %q, want uid-app-a", got)
 		}
 
-		consumerLimitSrc := aiResourceSource{
-			consumerRateLimit: &compiledConsumerRateLimit{
+		consumerLimitSrc := aiConsumerRateLimitResource{
+			limit: &compiledConsumerRateLimit{
 				namespace:    "team-a",
 				consumerName: "app-a",
 				consumerUID:  "uid-app-a",
@@ -240,8 +240,8 @@ func TestAIResourceTranslationCompilesRateLimitsAndConsumerUID(t *testing.T) {
 			t.Errorf("ConsumerRateLimit = %+v, want uid-app-a and %+v", gotLimit, wantModelLimit)
 		}
 
-		changedLimitSrc := aiResourceSource{
-			consumerRateLimit: &compiledConsumerRateLimit{
+		changedLimitSrc := aiConsumerRateLimitResource{
+			limit: &compiledConsumerRateLimit{
 				namespace:    "team-a",
 				consumerName: "app-a",
 				consumerUID:  "uid-app-a-recreated",

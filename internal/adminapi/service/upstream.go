@@ -71,6 +71,136 @@ type upstreamAuth struct {
 	value  string
 }
 
+type upstreamObservationStore interface {
+	GetObservation(ctx context.Context, namespace, name string) (store.UpstreamObservation, error)
+	ListObservations(ctx context.Context, namespace string) (map[string]store.UpstreamObservation, error)
+}
+
+type upstreamSummaryReader[S any] struct {
+	crud        *CRUD[S, types.ListParams]
+	observer    upstreamObservationStore
+	backends    *store.Backend
+	credentials *store.Credential
+	backendName func(S) string
+	policyOf    func(S) *gatewayv1alpha1.UpstreamSecurityPolicy
+}
+
+func (r upstreamSummaryReader[S]) get(
+	ctx context.Context,
+	namespace, name string,
+	includeSummary bool,
+) (UpstreamInfo[S], error) {
+	item, err := r.crud.Get(ctx, namespace, name)
+	if err != nil {
+		return UpstreamInfo[S]{}, err
+	}
+
+	result := UpstreamInfo[S]{Resource: item}
+	if !includeSummary {
+		return result, nil
+	}
+
+	backend, err := loadSingleBackend(ctx, r.backends, namespace, r.backendName(item.Spec))
+	if err != nil {
+		return UpstreamInfo[S]{}, err
+	}
+
+	result.Backend = backend
+	policy := r.policyOf(item.Spec)
+	if policy == nil {
+		return result, nil
+	}
+
+	observation, err := r.observer.GetObservation(ctx, namespace, item.Name)
+	if err != nil && !errors.Is(err, errno.ErrNotFound) {
+		return UpstreamInfo[S]{}, err
+	}
+
+	credential, err := loadSingleCredential(ctx, r.credentials, namespace, policy)
+	if err != nil {
+		return UpstreamInfo[S]{}, err
+	}
+
+	result.CredentialSummary = credentialSummary(policy, observation, credential)
+
+	return result, nil
+}
+
+func (r upstreamSummaryReader[S]) list(
+	ctx context.Context,
+	params UpstreamListParams,
+) (types.Page[UpstreamInfo[S]], error) {
+	page, err := r.crud.List(ctx, params.ListParams)
+	if err != nil {
+		return types.Page[UpstreamInfo[S]]{}, err
+	}
+
+	items := make([]UpstreamInfo[S], len(page.Items))
+	for i, item := range page.Items {
+		items[i].Resource = item
+	}
+
+	if params.IncludeSummary && len(items) > 0 {
+		if err := r.enrichBatch(ctx, params.Namespace, items); err != nil {
+			return types.Page[UpstreamInfo[S]]{}, err
+		}
+	}
+
+	return types.Page[UpstreamInfo[S]]{
+		Items:         items,
+		TotalCount:    page.TotalCount,
+		NextPageToken: page.NextPageToken,
+	}, nil
+}
+
+func (r upstreamSummaryReader[S]) enrichBatch(
+	ctx context.Context,
+	namespace string,
+	items []UpstreamInfo[S],
+) error {
+	backendNames := make([]string, len(items))
+	var hasPolicy, hasCredential bool
+	for i, item := range items {
+		policy := r.policyOf(item.Spec)
+		backendNames[i] = r.backendName(item.Spec)
+		hasPolicy = hasPolicy || policy != nil
+		hasCredential = hasCredential || credentialName(policy) != ""
+	}
+
+	backends, err := r.backends.GetByNames(ctx, namespace, backendNames)
+	if err != nil {
+		return err
+	}
+
+	var observations map[string]store.UpstreamObservation
+	if hasPolicy {
+		observations, err = r.observer.ListObservations(ctx, namespace)
+		if err != nil {
+			return err
+		}
+	}
+
+	var credentials map[string]types.Credential
+	if hasCredential {
+		credentials, err = r.credentials.ListMetadataByName(ctx, namespace)
+		if err != nil {
+			return err
+		}
+	}
+
+	for i, item := range items {
+		policy := r.policyOf(item.Spec)
+		items[i].Backend = backendSummary(backends, r.backendName(item.Spec))
+		items[i].CredentialSummary = credentialSummary(
+			policy,
+			observations[item.Name],
+			credentials[credentialName(policy)],
+		)
+	}
+
+	return nil
+}
+
 func loadDiscoverableBackend(
 	ctx context.Context,
 	backends *store.Backend,

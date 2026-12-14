@@ -25,11 +25,8 @@ type chatToAnthropicState struct {
 }
 
 type anthropicToOpenAIStream struct {
-	src                io.ReadCloser
-	splitter           sse.Splitter
-	out                []byte
-	eof                bool
-	readErr            error
+	*sse.StreamTransformer
+
 	requestedModel     string
 	includeStreamUsage bool
 	messageID          string
@@ -88,12 +85,14 @@ func (chatToAnthropic) WrapResponse(resp *http.Response, params ResponseParams) 
 		return translateAnthropicJSONToOpenAI(resp, params.RequestedModel)
 	case "text/event-stream":
 		stream := &anthropicToOpenAIStream{
-			src:                resp.Body,
 			requestedModel:     params.RequestedModel,
 			includeStreamUsage: state.includeStreamUsage,
 			created:            time.Now().Unix(),
 			toolIndices:        make(map[int]int),
 		}
+		stream.StreamTransformer = sse.NewStreamTransformer(resp.Body, sse.StreamHandlers{
+			OnEvent: stream.handleEvent,
+		})
 		resp.Body = stream
 		resp.Header.Set("Content-Type", "text/event-stream; charset=utf-8")
 		resp.Header.Del("Content-Length")
@@ -105,53 +104,8 @@ func (chatToAnthropic) WrapResponse(resp *http.Response, params ResponseParams) 
 	}
 }
 
-func (s *anthropicToOpenAIStream) Read(p []byte) (int, error) {
-	if len(s.out) > 0 {
-		return s.drainOut(p), nil
-	}
-
-	if s.eof {
-		return 0, s.readErr
-	}
-
-	var buf [4096]byte
-	for len(s.out) == 0 && !s.eof {
-		n, err := s.src.Read(buf[:])
-		if n > 0 {
-			s.splitter.Feed(buf[:n], nil, s.handleEvent)
-		}
-
-		if err != nil {
-			s.splitter.Finish(s.handleEvent)
-			s.eof = true
-			s.readErr = err
-		}
-	}
-
-	if len(s.out) > 0 {
-		return s.drainOut(p), nil
-	}
-
-	return 0, s.readErr
-}
-
-func (s *anthropicToOpenAIStream) Close() error {
-	return s.src.Close()
-}
-
 func (s *anthropicToOpenAIStream) usage() *TokenUsage {
 	return s.collectedUsage
-}
-
-func (s *anthropicToOpenAIStream) drainOut(p []byte) int {
-	n := copy(p, s.out)
-	if n == len(s.out) {
-		s.out = s.out[:0]
-	} else {
-		s.out = s.out[n:]
-	}
-
-	return n
 }
 
 func (s *anthropicToOpenAIStream) handleEvent(raw []byte, firstEvent, oversized bool) {
@@ -242,7 +196,7 @@ func (s *anthropicToOpenAIStream) handleEvent(raw []byte, firstEvent, oversized 
 		}
 
 		if !s.doneSent {
-			s.out = append(s.out, "data: [DONE]\n\n"...)
+			s.WriteString("data: [DONE]\n\n")
 			s.doneSent = true
 		}
 	}
@@ -280,9 +234,9 @@ func (s *anthropicToOpenAIStream) emitRawChunk(chunk openai.ChatChunk) {
 		return
 	}
 
-	s.out = append(s.out, "data: "...)
-	s.out = append(s.out, encoded...)
-	s.out = append(s.out, "\n\n"...)
+	s.WriteString("data: ")
+	s.Write(encoded)
+	s.WriteString("\n\n")
 }
 
 func encodeChatAsAnthropic(body []byte, upstreamModel string) ([]byte, bool, bool, error) {

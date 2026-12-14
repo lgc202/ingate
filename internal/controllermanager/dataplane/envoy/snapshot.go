@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"time"
 
-	clusterv3 "github.com/envoyproxy/go-control-plane/envoy/config/cluster/v3"
 	routev3 "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
 	cachetypes "github.com/envoyproxy/go-control-plane/pkg/cache/types"
 	cachev3 "github.com/envoyproxy/go-control-plane/pkg/cache/v3"
@@ -30,7 +28,7 @@ func (p *Publisher) compileSnapshot(
 ) (*cachev3.Snapshot, error) {
 	updates := make(map[resourcev3.Type]map[string]cachetypes.Resource)
 	for _, change := range changes {
-		for _, key := range outputKeys(change.Key) {
+		for _, key := range change.Value.outputKeys(change.Key.name) {
 			addResourceUpdate(updates, key, nil)
 		}
 	}
@@ -40,7 +38,7 @@ func (p *Publisher) compileSnapshot(
 			continue
 		}
 
-		resources, err := p.compile(change.Key, change.Value)
+		resources, err := change.Value.compile(p, change.Key.name)
 		if err != nil {
 			return nil, fmt.Errorf("compile Envoy IR %q: %w", change.Key.name, err)
 		}
@@ -79,61 +77,6 @@ func (p *Publisher) compileSnapshot(
 	}
 
 	return next, nil
-}
-
-func (p *Publisher) compile(key resourceKey, value resourceIR) ([]cachetypes.Resource, error) {
-	switch key.kind {
-	case publicListener:
-		options := publicHTTPOptions{accessLogEnabled: p.accessLogSocket != ""}
-		if p.policySocket != "" {
-			var err error
-			options.rateLimitFilters, err = newRateLimitFilters(p.rlsOpen, p.rlsClosed)
-			if err != nil {
-				return nil, err
-			}
-		}
-
-		if isHTTPS(*value.listener) {
-			return singleResource(newHTTPSListener(*value.listener, options))
-		}
-
-		return singleResource(newListener(value.listener.Port, options))
-	case publicRoutes:
-		return singleResource(p.compilePublicRoute(key.name, value.routes))
-	case publicAIEntry:
-		return nil, nil
-	case backendCluster:
-		cluster, endpoints, err := newCluster(value.backend.backend, p.systemCABundle)
-		if err != nil {
-			return nil, err
-		}
-
-		resources := []cachetypes.Resource{cluster}
-		if cluster.GetType() == clusterv3.Cluster_EDS {
-			resources = append(resources, endpoints)
-		}
-
-		return resources, nil
-	case listenerSecret:
-		return []cachetypes.Resource{newTLSSecret(*value.secret)}, nil
-	case ingressCluster:
-		return []cachetypes.Resource{newSocketCluster(aiIngressCluster, p.aiIngressSocket, 5*time.Second, nil)}, nil
-	case egressListener:
-		return singleResource(newAIListener(p.aiEgressSocket))
-	case egressRoutes:
-		routes := make([]*routev3.Route, 0, len(value.targets)+1)
-		for _, target := range value.targets {
-			routes = append(routes, newAIEgressRoute(target.name, clusterName(target.backend)))
-		}
-
-		return []cachetypes.Resource{newAIEgressRoutes(routes)}, nil
-	case alsCluster:
-		return singleResource(newGRPCSocketCluster(accessLogCluster, p.accessLogSocket, 3*time.Second))
-	case rlsCluster:
-		return singleResource(newGRPCSocketCluster(policyCluster, p.policySocket, p.rlsConnect))
-	default:
-		return nil, fmt.Errorf("unsupported Envoy IR kind %d", key.kind)
-	}
 }
 
 func (p *Publisher) compilePublicRoute(name string, input *publicRouteIR) (*routev3.RouteConfiguration, error) {
@@ -200,32 +143,6 @@ func (p *Publisher) compilePublicRoute(name string, input *publicRouteIR) (*rout
 	}
 
 	return config, nil
-}
-
-func outputKeys(key resourceKey) []outputKey {
-	switch key.kind {
-	case publicListener:
-		return []outputKey{{resourcev3.ListenerType, "listener/" + key.name}}
-	case publicRoutes:
-		return []outputKey{{resourcev3.RouteType, key.name}}
-	case backendCluster:
-		name := clusterName(key.name)
-		return []outputKey{{resourcev3.ClusterType, name}, {resourcev3.EndpointType, name}}
-	case listenerSecret:
-		return []outputKey{{resourcev3.SecretType, key.name}}
-	case ingressCluster:
-		return []outputKey{{resourcev3.ClusterType, aiIngressCluster}}
-	case egressListener:
-		return []outputKey{{resourcev3.ListenerType, aiEgressName}}
-	case egressRoutes:
-		return []outputKey{{resourcev3.RouteType, aiEgressName}}
-	case alsCluster:
-		return []outputKey{{resourcev3.ClusterType, accessLogCluster}}
-	case rlsCluster:
-		return []outputKey{{resourcev3.ClusterType, policyCluster}}
-	default:
-		return nil
-	}
 }
 
 func isHTTPS(listener dataplane.Listener) bool {

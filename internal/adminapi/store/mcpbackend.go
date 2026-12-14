@@ -6,7 +6,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	"github.com/lgc202/ingate/internal/pkg/db/postgres"
 	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
@@ -23,12 +22,7 @@ type MCPBackend struct {
 
 // NewMCPBackends 创建 MCPBackend 存储门面。
 func NewMCPBackends(client gatewayclient.MCPBackendsGetter, pool postgres.Pool) *MCPBackend {
-	var queries *dbgen.Queries
-	if pool != nil {
-		queries = dbgen.New(pool)
-	}
-
-	return &MCPBackend{client: client, pool: pool, queries: queries}
+	return &MCPBackend{client: client, pool: pool, queries: newQueries(pool)}
 }
 
 // Create 在 API Server 创建 MCPBackend 并返回服务端保存后的状态。
@@ -38,12 +32,7 @@ func (b *MCPBackend) Create(ctx context.Context, namespace, name string, spec ga
 		Spec:       *spec.DeepCopy(),
 	}
 
-	created, err := b.client.MCPBackends(namespace).Create(ctx, item, metav1.CreateOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.MCPBackendSpec]{}, translateK8sError(err)
-	}
-
-	return resourceFromObject(created, *created.Spec.DeepCopy()), nil
+	return createResource(ctx, b.client.MCPBackends(namespace), item, mcpBackendSpec)
 }
 
 // Get 从 PostgreSQL 查询模型读取单个 MCPBackend。
@@ -61,59 +50,37 @@ func (b *MCPBackend) List(ctx context.Context, params types.ListParams) (types.P
 	displayName := postgres.LikePattern(params.DisplayName)
 	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
 
-	var total int64
-	var rows []dbgen.MCPBackend
-	err := postgres.ReadOnlyTx(ctx, b.pool, func(q *dbgen.Queries) error {
-		var err error
-		total, err = q.CountMCPBackends(ctx, dbgen.CountMCPBackendsParams{
-			Namespace:   params.Namespace,
-			DisplayName: displayName,
-		})
-		if err != nil {
-			return err
-		}
-
-		rows, err = q.ListMCPBackends(ctx, dbgen.ListMCPBackendsParams{
-			Namespace:   params.Namespace,
-			DisplayName: displayName,
-			PageLimit:   limit,
-			PageOffset:  offset,
-		})
-
-		return err
-	})
-	if err != nil {
-		return types.Page[types.Resource[gatewayv1alpha1.MCPBackendSpec]]{}, err
-	}
-
-	items := make([]types.Resource[gatewayv1alpha1.MCPBackendSpec], len(rows))
-	for i, row := range rows {
-		items[i] = mcpBackendFromDB(row)
-	}
-
-	return types.Page[types.Resource[gatewayv1alpha1.MCPBackendSpec]]{Items: items, TotalCount: total}, nil
+	return listProjectedPage(
+		ctx,
+		b.pool,
+		func(ctx context.Context, q *dbgen.Queries) (int64, error) {
+			return q.CountMCPBackends(ctx, dbgen.CountMCPBackendsParams{
+				Namespace:   params.Namespace,
+				DisplayName: displayName,
+			})
+		},
+		func(ctx context.Context, q *dbgen.Queries) ([]dbgen.MCPBackend, error) {
+			return q.ListMCPBackends(ctx, dbgen.ListMCPBackendsParams{
+				Namespace:   params.Namespace,
+				DisplayName: displayName,
+				PageLimit:   limit,
+				PageOffset:  offset,
+			})
+		},
+		mcpBackendFromDB,
+	)
 }
 
 // Update 核对当前版本并在 API Server 完整替换 MCPBackend Spec。
 func (b *MCPBackend) Update(ctx context.Context, namespace, name, version string, spec gatewayv1alpha1.MCPBackendSpec) (types.Resource[gatewayv1alpha1.MCPBackendSpec], error) {
-	current, err := b.client.MCPBackends(namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.MCPBackendSpec]{}, translateK8sError(err)
-	}
-
-	if current.ResourceVersion != version {
-		return types.Resource[gatewayv1alpha1.MCPBackendSpec]{}, errno.ErrConflict
-	}
-
-	next := current.DeepCopy()
-	next.Spec = *spec.DeepCopy()
-
-	updated, err := b.client.MCPBackends(namespace).Update(ctx, next, metav1.UpdateOptions{})
-	if err != nil {
-		return types.Resource[gatewayv1alpha1.MCPBackendSpec]{}, translateK8sError(err)
-	}
-
-	return resourceFromObject(updated, *updated.Spec.DeepCopy()), nil
+	return updateResource(
+		ctx,
+		b.client.MCPBackends(namespace),
+		name,
+		version,
+		func(obj *gatewayv1alpha1.MCPBackend) { obj.Spec = *spec.DeepCopy() },
+		mcpBackendSpec,
+	)
 }
 
 // Delete 从 API Server 删除指定 MCPBackend。
@@ -158,6 +125,10 @@ func (b *MCPBackend) ListObservations(ctx context.Context, namespace string) (ma
 	}
 
 	return result, nil
+}
+
+func mcpBackendSpec(obj *gatewayv1alpha1.MCPBackend) gatewayv1alpha1.MCPBackendSpec {
+	return *obj.Spec.DeepCopy()
 }
 
 func mcpBackendFromDB(backend dbgen.MCPBackend) types.Resource[gatewayv1alpha1.MCPBackendSpec] {

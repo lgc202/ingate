@@ -150,6 +150,8 @@ redis:
 dedup_ttl: 900s
 EOF
     cat > "$config_dir/sink-worker-migrate.yaml" <<EOF
+kafka:
+  brokers: ['127.0.0.1:19092']
 clickhouse:
   addresses: ['127.0.0.1:19090']
   database: ingate
@@ -243,7 +245,7 @@ case "${1:-help}" in
         compose --profile '*' down
         ;;
     deps-status)
-        compose ps
+        compose --profile '*' ps
         ;;
     migrate)
         require_config
@@ -252,19 +254,16 @@ case "${1:-help}" in
         ;;
     apiserver)
         require_config
-        # 不依赖宿主集群：只保留本地 NamespaceLifecycle，不启动 Webhook/Policy/APF。
-        # 委托客户端指向显式的 Ingate 配置；高权限客户端通过上游组授权，无宿主查询。
+        # 独立运行默认项已在 NewOptions 中关闭宿主集群查找、APF 与不支持的 Webhook/Policy 准入。
         exec ./bin/ingate-apiserver \
             --bind-address=127.0.0.1 --secure-port=18443 \
             --etcd-servers=http://127.0.0.1:12379 \
             --cert-dir="$dev_dir" \
             --tls-cert-file="$dev_dir/server.crt" --tls-private-key-file="$dev_dir/server.key" \
-            --client-ca-file="$dev_dir/ca.crt" --authentication-skip-lookup=true \
+            --client-ca-file="$dev_dir/ca.crt" \
             --authentication-kubeconfig="$dev_dir/ingate.kubeconfig" \
             --authorization-kubeconfig="$dev_dir/ingate.kubeconfig" \
-            --kubeconfig="$dev_dir/ingate.kubeconfig" \
-            --enable-priority-and-fairness=false \
-            --disable-admission-plugins=MutatingAdmissionPolicy,MutatingAdmissionWebhook,ValidatingAdmissionPolicy,ValidatingAdmissionWebhook
+            --kubeconfig="$dev_dir/ingate.kubeconfig"
         ;;
     namespace)
         require_config

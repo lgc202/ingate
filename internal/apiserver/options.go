@@ -96,6 +96,16 @@ func NewOptions() (*Options, error) {
 		defaultEtcdPathPrefix,
 		codecs.LegacyCodec(corev1.SchemeGroupVersion, gatewayv1alpha1.SchemeGroupVersion),
 	)
+	// Ingate API Server 独立运行，不依赖宿主集群 ConfigMap、APF 或外部 Webhook/Policy 准入。
+	recommendedOptions.Authentication.SkipInClusterLookup = true
+	recommendedOptions.Features.EnablePriorityAndFairness = false
+	recommendedOptions.Admission.DisablePlugins = append(
+		recommendedOptions.Admission.DisablePlugins,
+		"MutatingAdmissionPolicy",
+		"MutatingAdmissionWebhook",
+		"ValidatingAdmissionPolicy",
+		"ValidatingAdmissionWebhook",
+	)
 
 	return &Options{
 		RecommendedOptions: recommendedOptions,

@@ -96,11 +96,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.
 		limits := r.sources.activeConsumerRateLimits()
 		resources := make(map[string]dataplane.AIResource, len(keys)+len(limits))
 		for _, key := range keys {
-			resources["consumer-key/"+key.ResourceName()] = aiResourceSource{consumerKey: key}
+			resources["consumer-key/"+key.ResourceName()] = aiConsumerKeyResource{key: key}
 		}
 
 		for _, limit := range limits {
-			resources["consumer-rate-limit/"+limit.ResourceName()] = aiResourceSource{consumerRateLimit: limit}
+			resources["consumer-rate-limit/"+limit.ResourceName()] = aiConsumerRateLimitResource{limit: limit}
 		}
 
 		return ctrl.Result{}, r.publisher.PublishConsumerKeys(ctx, resources)
