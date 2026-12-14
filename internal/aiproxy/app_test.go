@@ -195,20 +195,20 @@ func TestAppStopTimeoutCancelsOpenStream(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	clientXDS := xds.NewClient(source.Client, "shutdown", logger)
 
-	httpServer, closeIdle := newServer(serverOptions{
-		listener:            ingress,
+	handler, closeIdle := newServer(serverOptions{
 		xds:                 clientXDS,
 		egressSocket:        egress.Addr().String(),
 		maxRequestBodyBytes: 1024,
 		logger:              logger,
 	})
 	t.Cleanup(closeIdle)
-	app := newApp(ctx, 20*time.Millisecond, httpServer, logger)
+	runCtx, stopRun := context.WithCancel(ctx)
+	defer stopRun()
 	result := make(chan error, 1)
 	var worker sync.WaitGroup
-	worker.Go(func() { result <- runApp(ctx, app, clientXDS) })
+	worker.Go(func() { result <- runServer(runCtx, ingress, handler, 20*time.Millisecond, clientXDS) })
 	t.Cleanup(func() {
-		cancel()
+		stopRun()
 		worker.Wait()
 	})
 	if err := pollUntil(ctx, time.Second, func() bool {
@@ -245,21 +245,19 @@ func TestAppStopTimeoutCancelsOpenStream(t *testing.T) {
 		t.Fatalf("ReadString(shutdown stream) = (%q, %v), want first event before upstream completion", first, err)
 	}
 
-	if err := app.Stop(); err != nil {
-		t.Fatalf("Stop(application with open SSE) error = %v", err)
-	}
+	stopRun()
 
 	select {
 	case err := <-result:
 		if err != nil {
-			t.Errorf("runApp(shutdown deadline) error = %v, want native HTTP force-close completion", err)
+			t.Errorf("runServer(shutdown deadline) error = %v, want native HTTP force-close completion", err)
 		}
 	case <-ctx.Done():
-		t.Fatal("runApp(shutdown deadline) did not terminate open SSE")
+		t.Fatal("runServer(shutdown deadline) did not terminate open SSE")
 	}
 
 	if ctx.Err() != nil {
-		t.Error("runApp stopped because the outer test expired, not the configured shutdown timeout")
+		t.Error("runServer stopped because the outer test expired, not the configured shutdown timeout")
 	}
 
 	select {
@@ -269,7 +267,7 @@ func TestAppStopTimeoutCancelsOpenStream(t *testing.T) {
 	}
 
 	if _, loaded := clientXDS.Snapshot(); loaded {
-		t.Error("runApp returned before the xds.Client cleared its state")
+		t.Error("runServer returned before the xds.Client cleared its state")
 	}
 }
 
@@ -319,12 +317,11 @@ func TestNewHTTPServerConnectsModelPipeline(t *testing.T) {
 	peer := &httptest.Server{Listener: egress, Config: &http.Server{Handler: peerHandler}}
 	peer.Start()
 	t.Cleanup(peer.Close)
-	ingress := unixListener(t, "ingress.sock")
 
 	synctest.Test(t, func(t *testing.T) {
 		clientXDS := loadedConfig(t)
 		httpServer, closeIdle := newServer(serverOptions{
-			listener: ingress, xds: clientXDS, egressSocket: egress.Addr().String(), maxRequestBodyBytes: 1024, logger: slog.Default(),
+			xds: clientXDS, egressSocket: egress.Addr().String(), maxRequestBodyBytes: 1024, logger: slog.Default(),
 		})
 		t.Cleanup(closeIdle)
 		request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"coding","messages":[]}`))
@@ -337,11 +334,6 @@ func TestNewHTTPServerConnectsModelPipeline(t *testing.T) {
 
 		if response.Code != http.StatusAccepted || response.Body.String() != `{"accepted":true}` || calls.Load() != 1 {
 			t.Errorf("assembled model pipeline = (%d, %s, calls %d), want unchanged peer response and one call", response.Code, response.Body, calls.Load())
-		}
-
-		endpoint, err := httpServer.Endpoint()
-		if err != nil || endpoint.Scheme != "unix" || endpoint.Path != ingress.Addr().String() {
-			t.Errorf("Endpoint(assembled server) = (%v, %v), want supplied Unix listener", endpoint, err)
 		}
 
 		for _, tt := range []struct {
@@ -415,10 +407,9 @@ func TestNewHTTPServerLocalUnavailableErrors(t *testing.T) {
 					clientXDS = loadedConfig(t)
 				}
 
-				listener := unixListener(t, "ingress.sock")
 				egress := filepath.Join(unixSocketDirectory(t), "private-egress.sock")
 				httpServer, closeIdle := newServer(serverOptions{
-					listener: listener, xds: clientXDS, egressSocket: egress, maxRequestBodyBytes: 1024, logger: logger,
+					xds: clientXDS, egressSocket: egress, maxRequestBodyBytes: 1024, logger: logger,
 				})
 				t.Cleanup(closeIdle)
 				request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"coding"}`))
@@ -512,7 +503,7 @@ func testModelPipelineStream(t *testing.T, operationPath, event string) {
 
 	synctest.Test(t, func(t *testing.T) {
 		httpServer, closeIdle := newServer(serverOptions{
-			listener: ingress, xds: loadedConfig(t), egressSocket: egress.Addr().String(), maxRequestBodyBytes: 1024, logger: slog.Default(),
+			xds: loadedConfig(t), egressSocket: egress.Addr().String(), maxRequestBodyBytes: 1024, logger: slog.Default(),
 		})
 		t.Cleanup(closeIdle)
 		entry := &httptest.Server{Listener: ingress, Config: &http.Server{Handler: httpServer}}

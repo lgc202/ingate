@@ -10,11 +10,11 @@
 //	  ├─ newAccessLogReporter()  [accesslog.go]     启动 ALS 异步日志上报（可选）
 //	  ├─ unixsocket.Listen()                        监听 Envoy 入口 UDS
 //	  ├─ newServer()             [server.go]        装配 Envoy 出口连接池、model/mcp 代理与协议分流
-//	  └─ runApp()                [app.go]           并发运行 xds.Client.Run() 与 HTTP Server
+//	  └─ runServer()             [app.go]           并发运行 xds.Client.Run() 与标准库 HTTP Server
 //
 // 请求处理：
 //
-//	Envoy 入口 UDS -> newHTTPServer [server.go] (按 X-Ingate-AI-Entry-Protocol 分流)
+//	Envoy 入口 UDS -> newHTTPHandler [server.go] (按 X-Ingate-AI-Entry-Protocol 分流)
 //	  ├─ "model" -> model.Proxy [model/proxy.go]
 //	  │               ├─ xds.Client.Snapshot() [xds/snapshot.go]    鉴权选路
 //	  │               ├─ ratelimit.Client      [ratelimit/client.go] 路由/调用方限流判定
@@ -37,10 +37,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"time"
-
-	"github.com/go-kratos/kratos/v3"
-	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 
 	"github.com/lgc202/ingate/internal/aiproxy/mcp"
 	"github.com/lgc202/ingate/internal/aiproxy/model"
@@ -48,13 +46,14 @@ import (
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 	"github.com/lgc202/ingate/internal/pkg/unixsocket"
-	"github.com/lgc202/ingate/internal/pkg/version"
 )
 
-const componentName = "ingate-ai-proxy"
+const (
+	componentName     = "ingate-ai-proxy"
+	readHeaderTimeout = 10 * time.Second
+)
 
 type serverOptions struct {
-	listener            net.Listener
 	xds                 *xds.Client
 	egressSocket        string
 	maxRequestBodyBytes int64
@@ -63,7 +62,7 @@ type serverOptions struct {
 	rateLimiter         *ratelimit.Client
 }
 
-// Run 加载启动配置并运行唯一的 Kratos App，直到 Context 取消或框架收到停止信号。
+// Run 加载启动配置并运行 AI Proxy，直到 Context 取消或服务异常退出。
 // HTTP 先停止接收并有界排空，再取消、等待 xDS 订阅，最后关闭出站连接池与发现连接。
 // socket 目录由部署侧准备，监听器只在持锁时恢复归属当前用户的残留 socket。
 func Run(ctx context.Context, configFile string) (runErr error) {
@@ -140,8 +139,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		}
 	}()
 
-	httpServer, closeIdle := newServer(serverOptions{
-		listener:            listener,
+	handler, closeIdle := newServer(serverOptions{
 		xds:                 xdsClient,
 		egressSocket:        config.GetEnvoy().GetEgressSocket(),
 		maxRequestBodyBytes: config.GetServer().GetMaxRequestBodyBytes(),
@@ -151,17 +149,16 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 	})
 	defer closeIdle()
 
-	app := newApp(ctx, config.GetServer().GetShutdownTimeout().AsDuration(), httpServer, logger)
-	if err := runApp(ctx, app, xdsClient); err != nil {
+	if err := runServer(ctx, listener, handler, config.GetServer().GetShutdownTimeout().AsDuration(), xdsClient); err != nil {
 		return fmt.Errorf("run AI Proxy: %w", err)
 	}
 
 	return nil
 }
 
-// newServer 将专用 Envoy 出站 Client、模型代理与 MCP 代理装配到 Kratos HTTP Server。
-// 调用方拥有 Listener 与 xds.Client，并在排空 Server 后调用返回的清理函数释放出口空闲连接。
-func newServer(opts serverOptions) (*kratoshttp.Server, func()) {
+// newServer 将专用 Envoy 出站 Client、模型代理与 MCP 代理装配为协议分流处理器。
+// 调用方在排空 HTTP Server 后调用返回的清理函数释放出口空闲连接。
+func newServer(opts serverOptions) (http.Handler, func()) {
 	client := newEnvoyClient(opts.egressSocket)
 	modelProxy := model.New(model.Options{
 		XDS:          opts.xds,
@@ -179,43 +176,83 @@ func newServer(opts serverOptions) (*kratoshttp.Server, func()) {
 		Reporter:     opts.reporter,
 		RateLimiter:  opts.rateLimiter,
 	})
-	httpServer := newHTTPServer(opts.listener, modelProxy, mcpProxy)
 
-	return httpServer, client.CloseIdleConnections
+	return newHTTPHandler(modelProxy, mcpProxy), client.CloseIdleConnections
 }
 
-func newApp(ctx context.Context, stopTimeout time.Duration, httpServer *kratoshttp.Server, logger *slog.Logger) *kratos.App {
-	return kratos.New(
-		kratos.Context(ctx),
-		kratos.Name(componentName),
-		kratos.Version(version.Get().String()),
-		kratos.Logger(logger),
-		kratos.StopTimeout(stopTimeout),
-		kratos.Server(httpServer),
-	)
-}
+func runServer(
+	ctx context.Context,
+	listener net.Listener,
+	handler http.Handler,
+	shutdownTimeout time.Duration,
+	xdsClient *xds.Client,
+) error {
+	connCtx, cancelConns := context.WithCancel(context.Background())
+	defer cancelConns()
 
-func runApp(ctx context.Context, app *kratos.App, xdsClient *xds.Client) error {
+	// 普通 Web 的整次请求超时不适用于流式 SSE；仅限制请求头读取超时。
+	httpServer := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: readHeaderTimeout,
+		BaseContext:       func(net.Listener) context.Context { return connCtx },
+	}
+
 	// 正常信号退出时，ADS 订阅活到 HTTP 排空结束；其生命周期仍由本次运行拥有。
-	// WithoutCancel 只解除父取消，下面的显式取消与等待覆盖 App 的正常和失败返回。
-	watchCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		err := xdsClient.Run(watchCtx)
-		if err != nil && !errors.Is(err, context.Canceled) {
-			err = errors.Join(err, app.Stop())
-		}
+	// WithoutCancel 只解除父取消，下面的显式取消与等待覆盖正常和失败返回。
+	watchCtx, cancelWatch := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelWatch()
 
-		done <- err
+	xdsDone := make(chan error, 1)
+	go func() {
+		xdsDone <- xdsClient.Run(watchCtx)
 	}()
 
-	appErr := app.Run()
-	cancel()
-	xdsErr := <-done
+	serveDone := make(chan error, 1)
+	go func() {
+		err := httpServer.Serve(listener)
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
+		}
+
+		serveDone <- err
+	}()
+
+	var serveErr, xdsErr error
+	var serveExited, xdsExited bool
+	select {
+	case <-ctx.Done():
+	case serveErr = <-serveDone:
+		serveExited = true
+	case xdsErr = <-xdsDone:
+		xdsExited = true
+	}
+
+	shutdownErr := shutdownHTTPServer(httpServer, cancelConns, shutdownTimeout)
+	if !serveExited {
+		serveErr = <-serveDone
+	}
+
+	cancelWatch()
+	if !xdsExited {
+		xdsErr = <-xdsDone
+	}
+
 	if errors.Is(xdsErr, context.Canceled) {
 		xdsErr = nil
 	}
 
-	return errors.Join(appErr, xdsErr)
+	return errors.Join(serveErr, shutdownErr, xdsErr)
+}
+
+func shutdownHTTPServer(server *http.Server, cancelConns context.CancelFunc, timeout time.Duration) error {
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	err := server.Shutdown(shutdownCtx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		cancelConns()
+		return server.Close()
+	}
+
+	return err
 }

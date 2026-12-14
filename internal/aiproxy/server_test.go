@@ -118,8 +118,7 @@ func TestServerDispatchesProtocolBeforeRouting(t *testing.T) {
 		return nil, errors.New("unexpected upstream call")
 	})}
 	xdsClient := xds.NewClient(nil, "test", logger)
-	server := newHTTPServer(
-		unixListener(t, "dispatch.sock"),
+	server := newHTTPHandler(
 		model.New(model.Options{XDS: xdsClient, Client: client, MaxBodyBytes: 1024, Logger: logger, Reporter: report}),
 		mcp.New(mcp.Options{XDS: xdsClient, Client: client, MaxBodyBytes: 1024, Logger: logger, Reporter: report}),
 	)
@@ -234,8 +233,7 @@ func TestBackendAuthenticationOverHTTP(t *testing.T) {
 						Body:       io.NopCloser(strings.NewReader(`{}`)),
 					}, nil
 				})}
-				server := newHTTPServer(
-					unixListener(t, "auth.sock"),
+				server := newHTTPHandler(
 					model.New(model.Options{XDS: xdsClient, Client: client, MaxBodyBytes: 1024, Logger: logger}),
 					mcp.New(mcp.Options{XDS: xdsClient, Client: client, MaxBodyBytes: 1024, Logger: logger}),
 				)
@@ -344,11 +342,10 @@ func TestResponsesPipelinePreservesUpstreamMessages(t *testing.T) {
 			peer := &httptest.Server{Listener: egress, Config: &http.Server{Handler: peerHandler}}
 			peer.Start()
 			t.Cleanup(peer.Close)
-			ingress := unixListener(t, "ingress.sock")
 
 			synctest.Test(t, func(t *testing.T) {
 				httpServer, closeIdle := newServer(serverOptions{
-					listener: ingress, xds: loadedConfig(t), egressSocket: egress.Addr().String(), maxRequestBodyBytes: 2048, logger: slog.Default(),
+					xds: loadedConfig(t), egressSocket: egress.Addr().String(), maxRequestBodyBytes: 2048, logger: slog.Default(),
 				})
 				t.Cleanup(closeIdle)
 				body := `{"model":"coding","input":[{"role":"user","content":"hello"}],"stream":true,"previous_response_id":"resp_previous","vendor":{"large":9007199254740993}}`
@@ -375,10 +372,9 @@ func TestResponsesPipelinePreservesUpstreamMessages(t *testing.T) {
 }
 
 func TestResponsesPipelineDoesNotExposeOtherOperations(t *testing.T) {
-	ingress := unixListener(t, "ingress.sock")
 	synctest.Test(t, func(t *testing.T) {
 		httpServer, closeIdle := newServer(serverOptions{
-			listener: ingress, xds: loadedConfig(t), egressSocket: "/unused/egress.sock", maxRequestBodyBytes: 128, logger: slog.Default(),
+			xds: loadedConfig(t), egressSocket: "/unused/egress.sock", maxRequestBodyBytes: 128, logger: slog.Default(),
 		})
 		t.Cleanup(closeIdle)
 		for _, tt := range []struct {
@@ -408,11 +404,10 @@ func TestResponsesPipelineDoesNotExposeOtherOperations(t *testing.T) {
 }
 
 func TestResponsesPipelineRejectsInvalidRequests(t *testing.T) {
-	ingress := unixListener(t, "ingress.sock")
 	synctest.Test(t, func(t *testing.T) {
 		// 出口不存在；若拒绝输入错误地被转发，会得到 502 而非以下稳定的本地结果。
 		httpServer, closeIdle := newServer(serverOptions{
-			listener: ingress, xds: loadedConfig(t), egressSocket: "/unused/egress.sock", maxRequestBodyBytes: 128, logger: slog.Default(),
+			xds: loadedConfig(t), egressSocket: "/unused/egress.sock", maxRequestBodyBytes: 128, logger: slog.Default(),
 		})
 		t.Cleanup(closeIdle)
 		for _, tt := range []struct {
@@ -487,11 +482,10 @@ func TestNewHTTPServerConnectsMCPPipeline(t *testing.T) {
 	peer := &httptest.Server{Listener: egress, Config: &http.Server{Handler: peerHandler}}
 	peer.Start()
 	t.Cleanup(peer.Close)
-	ingress := unixListener(t, "ingress.sock")
 
 	synctest.Test(t, func(t *testing.T) {
 		httpServer, closeIdle := newServer(serverOptions{
-			listener: ingress, xds: loadedConfig(t), egressSocket: egress.Addr().String(), maxRequestBodyBytes: 1024, logger: slog.Default(),
+			xds: loadedConfig(t), egressSocket: egress.Addr().String(), maxRequestBodyBytes: 1024, logger: slog.Default(),
 		})
 		t.Cleanup(closeIdle)
 		request := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"target-0__search","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`))
@@ -637,7 +631,7 @@ func TestMCPPipelineStreamsBeforeCompletionAndCancelsUpstream(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		httpServer, closeIdle := newServer(serverOptions{
-			listener: ingress, xds: loadedConfig(t), egressSocket: egress.Addr().String(), maxRequestBodyBytes: 1024, logger: slog.Default(),
+			xds: loadedConfig(t), egressSocket: egress.Addr().String(), maxRequestBodyBytes: 1024, logger: slog.Default(),
 		})
 		t.Cleanup(closeIdle)
 		entry := &httptest.Server{Listener: ingress, Config: &http.Server{Handler: httpServer}}
@@ -784,7 +778,7 @@ func TestMCPPipelineExactEntriesAndResponses(t *testing.T) {
 		clientXDS := startTestXDSClient(t, source)
 
 		server, closeIdle := newServer(serverOptions{
-			listener: ingress, xds: clientXDS, egressSocket: egress.Addr().String(), maxRequestBodyBytes: 1024, logger: slog.Default(),
+			xds: clientXDS, egressSocket: egress.Addr().String(), maxRequestBodyBytes: 1024, logger: slog.Default(),
 		})
 		t.Cleanup(closeIdle)
 		entry := &httptest.Server{Listener: ingress, Config: &http.Server{Handler: server}}
@@ -1021,7 +1015,7 @@ func TestMCPPipelineAggregatesToolsAndIsolatesFailedTargets(t *testing.T) {
 
 	reporter := new(testReporter)
 	server, closeIdle := newServer(serverOptions{
-		listener: unixListener(t, "aggregate-in.sock"), xds: clientXDS, egressSocket: egress.Addr().String(), maxRequestBodyBytes: 4096, logger: logger, reporter: reporter,
+		xds: clientXDS, egressSocket: egress.Addr().String(), maxRequestBodyBytes: 4096, logger: logger, reporter: reporter,
 	})
 	t.Cleanup(closeIdle)
 	waitForTargets := func(githubUnavailable, jiraUnavailable bool) {

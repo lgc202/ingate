@@ -69,7 +69,7 @@ AI Proxy 从该入口当前生效的 ADS 配置读取列表，一次请求只使
 ### 代理包结构
 
 [model.Proxy](../../internal/aiproxy/model/proxy.go) 统一承担可信入口解析、有界读取、不可变快照捕获、
-模型选路、限流准入、固定出口转发、流式响应写回与访问日志记录；不依赖 Kratos 路由中间层，也不借 Context 传递可变状态。
+模型选路、限流准入、固定出口转发、流式响应写回与访问日志记录；直接基于标准库 `net/http` 运行，不借 Context 传递可变状态。
 
 协议线缆结构体与转换器采用单向分层解耦：
 
@@ -196,7 +196,7 @@ Ingate API Server 不具备 Pod 调度、kubelet 文件投射或 sidecar 注入�
 不是 Controller 本机要连接的文件。
 
 组合根 [Run](../../internal/aiproxy/app.go) 严格加载 protobuf 启动配置，创建日志、ADS 连接、
-Loader、受限目录下的 Unix Listener 与原生 Kratos App。
+xDS 客户端、受限目录下的 Unix Listener 与标准库 `net/http.Server`。
 HTTP 停止接收并按显式 shutdown_timeout 有界排空后，取消并等待 Loader，
 再关闭空闲出站连接、发现连接和日志。超时可能中断仍在进行的 SSE。
 
