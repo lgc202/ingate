@@ -1,5 +1,5 @@
 import { useRowKeys } from './rowKeys';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Field, Section } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
@@ -158,8 +158,14 @@ export function BackendFields({
 }) {
   const [urlText, setUrlText] = useState(() => formatBaseURL(value));
   const [showAdvanced, setShowAdvanced] = useState(() => needsAdvancedBackend(value));
+  const urlInputRef = useRef<HTMLInputElement>(null);
   const canReturnSimple = !needsAdvancedBackend(value);
   const parsed = parseBaseURL(urlText);
+  const urlError = !showAdvanced && urlText.trim() && !parsed.ok ? parsed.error : '';
+
+  useEffect(() => {
+    urlInputRef.current?.setCustomValidity(urlError);
+  }, [urlError]);
 
   return (
     <Section title="连接设置">
@@ -177,6 +183,7 @@ export function BackendFields({
           </div>
           <div className="field-control">
             <input
+              ref={urlInputRef}
               aria-label="服务地址 URL"
               className="mono"
               required
@@ -186,6 +193,9 @@ export function BackendFields({
                 const next = event.target.value;
                 setUrlText(next);
                 const result = parseBaseURL(next);
+                event.currentTarget.setCustomValidity(
+                  next.trim() && !result.ok ? result.error : '',
+                );
                 if (result.ok) {
                   onChange(applyBaseURLToBackend(result, value));
                 }
@@ -216,7 +226,7 @@ export function BackendFields({
                 type="button"
                 className="text-button"
                 onClick={() => {
-                  if (value.endpoints?.[0]?.address) setUrlText(formatBaseURL(value));
+                  setUrlText(value.endpoints?.[0]?.address ? formatBaseURL(value) : '');
                   setShowAdvanced(false);
                 }}
               >
@@ -228,8 +238,8 @@ export function BackendFields({
             value={value}
             onChange={(next) => {
               onChange(next);
-              if ((next.endpoints?.length ?? 0) === 1 && next.endpoints?.[0]?.address) {
-                setUrlText(formatBaseURL(next));
+              if ((next.endpoints?.length ?? 0) === 1) {
+                setUrlText(next.endpoints?.[0]?.address ? formatBaseURL(next) : '');
               }
             }}
           />

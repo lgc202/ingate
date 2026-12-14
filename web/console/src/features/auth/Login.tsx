@@ -3,7 +3,13 @@ import { ArrowRight } from 'lucide-react';
 import { errorMessage } from '../../api/client';
 import { login } from '../../api/auth';
 
-export function Login({ onLogin }: { onLogin: (username: string) => void }) {
+export function Login({
+  notice,
+  onLogin,
+}: {
+  notice?: string;
+  onLogin: (username: string) => void;
+}) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -58,6 +64,11 @@ export function Login({ onLogin }: { onLogin: (username: string) => void }) {
           onChange={(event) => setPassword(event.target.value)}
           disabled={busy}
         />
+        {notice && !error && (
+          <div className="notice success" role="status">
+            {notice}
+          </div>
+        )}
         {error && (
           <div className="notice error" role="alert">
             {error}

@@ -4,7 +4,7 @@ import { APIError, errorMessage } from '../../api/client';
 import { resourceKey } from '../../api/resourceQueries';
 import { saveResource } from '../../api/resources';
 import { saveCredential } from '../../api/security';
-import { securityKey } from '../../api/securityQueries';
+import { credentialServiceRefsKey, securityKey } from '../../api/securityQueries';
 import {
   labels,
   type AIBackend,
@@ -136,6 +136,7 @@ export function useSaveUpstreamService(namespace: string, target: SaveUpstreamTa
           { ...spec, schema: { name: 'OpenAI', prefix: nextPath } },
           target.observed,
         );
+        void queryClient.invalidateQueries({ queryKey: credentialServiceRefsKey(namespace) });
         if (mounted.current) target.onSaved(saved);
       } else {
         const saved = await saveResource(
@@ -144,6 +145,7 @@ export function useSaveUpstreamService(namespace: string, target: SaveUpstreamTa
           { ...spec, path: nextPath },
           target.observed,
         );
+        void queryClient.invalidateQueries({ queryKey: credentialServiceRefsKey(namespace) });
         if (mounted.current) target.onSaved(saved);
       }
     } catch (cause) {

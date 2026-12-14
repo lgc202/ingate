@@ -9,10 +9,14 @@ import {
   type CreatedConsumerKey,
 } from '../../api/security';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { resourceKey } from '../../api/resourceQueries';
 import { securityDetailQuery, securityKey, securityPageQuery } from '../../api/securityQueries';
 import {
   consumerKeyTitle,
+  credentialTitle,
+  type Consumer,
   type ConsumerKey,
+  type Credential,
   type SecurityKind,
   type SecurityResource,
 } from '../../domain/security';
@@ -87,6 +91,8 @@ function SecurityCollection({
   const [togglingName, setTogglingName] = useState('');
   const [createdSecret, setCreatedSecret] = useState<CreatedConsumerKey>();
   const openingRequest = useRef<AbortController | undefined>(undefined);
+  const toggleRequest = useRef<AbortController | undefined>(undefined);
+  const mounted = useRef(true);
   const result = useQuery(
     securityPageQuery(
       namespace,
@@ -105,7 +111,14 @@ function SecurityCollection({
   const label = certificateView ? 'TLS 证书' : labels[kind];
   const canCreate = kind !== 'consumer-keys' || consumer !== undefined;
 
-  useEffect(() => () => openingRequest.current?.abort(), []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      openingRequest.current?.abort();
+      toggleRequest.current?.abort();
+    };
+  }, []);
 
   const serviceRefs = useCredentialServiceRefs(
     namespace,
@@ -118,32 +131,59 @@ function SecurityCollection({
     void queryClient.invalidateQueries({ queryKey: securityKey(namespace) });
   };
 
+  const invalidateRelatedServices = () => {
+    if (kind !== 'credentials') return;
+    void queryClient.invalidateQueries({ queryKey: resourceKey(namespace, 'ai-backends') });
+    void queryClient.invalidateQueries({ queryKey: resourceKey(namespace, 'mcp-backends') });
+  };
+
   const saved = (resource: SecurityResource) => {
     setEditor(undefined);
-    showSuccess(`已保存${label}「${title(resource)}」`);
+    const resourceTitle =
+      kind === 'credentials'
+        ? credentialTitle(resource as Credential)
+        : kind === 'consumer-keys'
+          ? consumerKeyTitle(resource as ConsumerKey)
+          : title(resource as Consumer);
+    showSuccess(`已保存${label}「${resourceTitle}」`);
+    invalidateRelatedServices();
     refresh();
   };
 
   const toggleConsumerKey = async (key: ConsumerKey) => {
     if (togglingName || opening || deleting) return;
+    toggleRequest.current?.abort();
+    const controller = new AbortController();
+    toggleRequest.current = controller;
     setTogglingName(key.name);
     clearNotice();
     try {
-      const current = await getSecurityResource(namespace, 'consumer-keys', key.name);
+      const current = await getSecurityResource(
+        namespace,
+        'consumer-keys',
+        key.name,
+        controller.signal,
+      );
+      if (controller.signal.aborted || !mounted.current) return;
       const nextDisabled = !current.disabled;
       await updateConsumerKey(namespace, current, {
         displayName: current.displayName,
         disabled: nextDisabled,
         expiresAt: current.expiresAt ?? null,
       });
+      if (controller.signal.aborted || !mounted.current) return;
       showSuccess(
         (nextDisabled ? '已停用调用密钥「' : '已启用调用密钥「') + consumerKeyTitle(current) + '」',
       );
       refresh();
     } catch (cause) {
-      showError(cause);
+      if (!controller.signal.aborted && mounted.current) {
+        showError(cause);
+      }
     } finally {
-      setTogglingName('');
+      if (!controller.signal.aborted && mounted.current) {
+        setTogglingName('');
+      }
     }
   };
 
@@ -178,6 +218,7 @@ function SecurityCollection({
       await deleteSecurityResource(namespace, kind, candidate.name);
       setCandidate(undefined);
       showSuccess(label + '已删除');
+      invalidateRelatedServices();
       refresh();
     } catch (cause) {
       setDeleteError(errorMessage(cause));

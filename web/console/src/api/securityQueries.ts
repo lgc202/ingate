@@ -38,6 +38,7 @@ export function securityPageQuery<K extends SecurityKind>(
         consumerName,
         credentialType,
       ),
+    enabled: Boolean(namespace),
   });
 }
 
@@ -49,7 +50,7 @@ export function securityDetailQuery<K extends SecurityKind>(
   return queryOptions({
     queryKey: [...securityKey(namespace, kind), 'detail', name],
     queryFn: ({ signal }) => getSecurityResource(namespace, kind, name, signal),
-    enabled: Boolean(name),
+    enabled: Boolean(namespace && name),
   });
 }
 
@@ -73,5 +74,6 @@ export function consumerNameQuery(namespace: string, name: string) {
         throw cause;
       }
     },
+    enabled: Boolean(namespace && name),
   });
 }

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import type { CreateResource } from '../../components/ResourcePicker';
 import { FormDrawer } from '../../components/FormDrawer';
 import { Field } from '../../components/ui';
@@ -68,6 +68,13 @@ export function ResourceEditor(props: ResourceEditorProps) {
   return <ResourceForm {...props} />;
 }
 
+function updateDraft<T extends AnyResource>(
+  setDraft: Dispatch<SetStateAction<Spec<AnyResource>>>,
+): Dispatch<SetStateAction<Spec<T>>> {
+  return (next) =>
+    setDraft((current) => (typeof next === 'function' ? next(current as Spec<T>) : next));
+}
+
 function ResourceForm({
   namespace,
   kind,
@@ -129,7 +136,7 @@ function ResourceForm({
           onCreate={createRelated}
           namespace={namespace}
           value={draft as Spec<HTTPRoute>}
-          onChange={setDraft}
+          onChange={updateDraft<HTTPRoute>(setDraft)}
         />
       );
       break;
@@ -140,7 +147,7 @@ function ResourceForm({
           namespace={namespace}
           value={draft as Spec<ModelRoute>}
           savedRoute={observed as ModelRoute | undefined}
-          onChange={setDraft}
+          onChange={updateDraft<ModelRoute>(setDraft)}
         />
       );
       break;
@@ -150,7 +157,7 @@ function ResourceForm({
           onCreate={createRelated}
           namespace={namespace}
           value={draft as Spec<MCPRoute>}
-          onChange={setDraft}
+          onChange={updateDraft<MCPRoute>(setDraft)}
         />
       );
       break;
@@ -190,7 +197,9 @@ function ResourceForm({
           <input
             aria-label="资源名称"
             value={draft.displayName}
-            onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, displayName: event.target.value }))
+            }
             placeholder="便于辨认的展示名称"
           />
         </Field>

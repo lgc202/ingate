@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from 'react';
 import { HTTPRouteRateLimitFields } from './HTTPRouteRateLimitFields';
 import { useRowKeys } from './rowKeys';
 import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
@@ -14,20 +15,24 @@ export function HTTPRouteFields({
 }: {
   namespace: string;
   value: Spec<HTTPRoute>;
-  onChange: (value: Spec<HTTPRoute>) => void;
+  onChange: Dispatch<SetStateAction<Spec<HTTPRoute>>>;
   onCreate?: CreateResource;
 }) {
   const { keyFor, replace } = useRowKeys();
   const rules = value.rules ?? [];
   const update = (index: number, rule: HTTPRule) =>
-    onChange({
-      ...value,
-      rules: rules.map((item, current) => (current === index ? replace(item, rule) : item)),
-    });
+    onChange((current) => ({
+      ...current,
+      rules: (current.rules ?? []).map((item, position) =>
+        position === index ? replace(item, rule) : item,
+      ),
+    }));
   const move = (index: number, direction: number) => {
-    const next = [...rules];
-    [next[index], next[index + direction]] = [next[index + direction], next[index]];
-    onChange({ ...value, rules: next });
+    onChange((current) => {
+      const next = [...(current.rules ?? [])];
+      [next[index], next[index + direction]] = [next[index + direction], next[index]];
+      return { ...current, rules: next };
+    });
   };
 
   return (
@@ -36,7 +41,15 @@ export function HTTPRouteFields({
         onCreate={onCreate}
         namespace={namespace}
         parents={value.parentRefs ?? []}
-        onChange={(parentRefs) => onChange({ ...value, parentRefs })}
+        onChange={(nextParents) =>
+          onChange((current) => ({
+            ...current,
+            parentRefs:
+              typeof nextParents === 'function'
+                ? nextParents(current.parentRefs ?? [])
+                : nextParents,
+          }))
+        }
       />
       {rules.map((rule, index) => (
         <Section
@@ -68,10 +81,10 @@ export function HTTPRouteFields({
                 aria-label={`删除规则 ${index + 1}`}
                 disabled={rules.length <= 1}
                 onClick={() =>
-                  onChange({
-                    ...value,
-                    rules: rules.filter((_, current) => current !== index),
-                  })
+                  onChange((current) => ({
+                    ...current,
+                    rules: (current.rules ?? []).filter((_, position) => position !== index),
+                  }))
                 }
               >
                 <Trash2 />
@@ -191,16 +204,16 @@ export function HTTPRouteFields({
         className="button add-section"
         type="button"
         onClick={() =>
-          onChange({
-            ...value,
+          onChange((current) => ({
+            ...current,
             rules: [
-              ...rules,
+              ...(current.rules ?? []),
               {
                 matches: [{ path: { type: 'PATH_MATCH_TYPE_PREFIX', value: '/' } }],
                 backendRefs: [{ name: '' }],
               },
             ],
-          })
+          }))
         }
       >
         <Plus />
@@ -208,7 +221,7 @@ export function HTTPRouteFields({
       </button>
       <HTTPRouteRateLimitFields
         rateLimit={value.rateLimit}
-        onChange={(rateLimit) => onChange({ ...value, rateLimit })}
+        onChange={(rateLimit) => onChange((current) => ({ ...current, rateLimit }))}
       />
     </>
   );

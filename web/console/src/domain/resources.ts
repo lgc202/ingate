@@ -16,9 +16,9 @@ export function listenerProtocol(listener: Listener): 'HTTP' | 'HTTPS' {
 }
 
 export function formatUpstreamAuthHeader(policy?: UpstreamSecurityPolicy | null): string {
-  if (!policy) return '';
+  const auth = policy?.apiKey;
+  if (!auth) return '';
 
-  const auth = policy.apiKey;
   const authorization = !auth.header || auth.header.toLowerCase() === 'authorization';
   const header = authorization ? 'Authorization' : auth.header;
   const prefix = auth.prefix ?? (authorization ? 'Bearer ' : '');

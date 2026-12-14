@@ -41,7 +41,7 @@ export function mcpTestTarget(
 }
 
 export async function createMCPTestClient(url: URL, hostHeader?: string, callerKey?: string) {
-  const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client');
+  const { Client, StreamableHTTPClientTransport } = await import('./mcp-sdk');
   const client = new Client(
     { name: 'Ingate Console', version: '0.1.0' },
     {

@@ -9,11 +9,18 @@ import { isUpstreamServiceKind, type Kind } from '../../domain/resources';
 
 export function useProjectionSync(namespace: string, kind: Kind) {
   const queryClient = useQueryClient();
+  const mounted = useRef(true);
   const syncController = useRef<AbortController | undefined>(undefined);
   const [syncing, setSyncing] = useState(false);
   const { notice, showSuccess, showWarning, showError, clear: clearNotice } = useNotice(5000);
 
-  useEffect(() => () => syncController.current?.abort(), []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      syncController.current?.abort();
+    };
+  }, []);
 
   const cancelSync = () => {
     syncController.current?.abort();
@@ -21,6 +28,7 @@ export function useProjectionSync(namespace: string, kind: Kind) {
   };
 
   const syncAfterChange = async (change: SavedChange, message: string, onSynced?: () => void) => {
+    if (!mounted.current) return;
     syncController.current?.abort();
     const controller = new AbortController();
     syncController.current = controller;
@@ -38,21 +46,21 @@ export function useProjectionSync(namespace: string, kind: Kind) {
 
     try {
       const converged = await waitForProjection(namespace, kind, change, controller.signal);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || !mounted.current) return;
 
       if (!converged) showWarning(message + '，查询视图同步较慢，请稍后刷新。');
       onSynced?.();
     } catch (cause) {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && mounted.current) {
         showWarning(message + '，但刷新列表失败：' + errorMessage(cause));
       }
     } finally {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && mounted.current) {
         if (isUpstreamServiceKind(kind)) {
           void queryClient.invalidateQueries({ queryKey: credentialServiceRefsKey(namespace) });
         }
         await queryClient.invalidateQueries({ queryKey });
-        if (!controller.signal.aborted) setSyncing(false);
+        if (!controller.signal.aborted && mounted.current) setSyncing(false);
       }
     }
   };

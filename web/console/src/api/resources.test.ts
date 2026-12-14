@@ -11,7 +11,7 @@ import {
   discoverAIBackendModels,
   discoverMCPBackendTools,
 } from './resources';
-import { APIError } from './client';
+import { APIError, errorMessage } from './client';
 import {
   resourceSpec,
   type HTTPRoute,
@@ -449,4 +449,30 @@ test('HTTPRoute PUT preserves ordered limits and omits a disabled configuration'
   });
   assert.deepEqual(configured.rateLimit, route.rateLimit);
   assert.equal('rateLimit' in disabled, false);
+});
+
+test('errorMessage 仅将版本冲突 409 提示为并发修改，保留重复存在类错误原文', () => {
+  assert.match(
+    errorMessage(new APIError(409, 'RESOURCE_VERSION_CONFLICT', 'stale')),
+    /资源版本已变化/,
+  );
+  assert.match(errorMessage(new APIError(409, 'CONFLICT', 'stale')), /资源版本已变化/);
+  assert.equal(
+    errorMessage(new APIError(409, 'NAMESPACE_ALREADY_EXISTS', '命名空间已存在')),
+    '命名空间已存在',
+  );
+});
+
+test('只读模型发现端点网络失败时不会误报为写入未确认', async () => {
+  mockFetch(async () => {
+    throw new TypeError('network failed');
+  });
+
+  await assert.rejects(
+    discoverAIBackendModels('team-a', 'ai-deepseek'),
+    (error) =>
+      error instanceof APIError &&
+      error.reason === 'NETWORK_ERROR' &&
+      !error.message.includes('避免重复提交'),
+  );
 });

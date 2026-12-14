@@ -47,12 +47,6 @@ export interface CursorPage<T> {
   nextPageToken: string;
 }
 
-export interface ConsumerKeySpec {
-  displayName: string;
-  disabled: boolean;
-  expiresAt: string | null;
-}
-
 export interface CreatedConsumerKey {
   consumerKey: ConsumerKey;
   plaintextKey: string;
@@ -101,12 +95,15 @@ export async function listSecurityResources<K extends SecurityKind>(
 
 export async function listConsumers(namespace: string, signal: AbortSignal): Promise<Consumer[]> {
   const consumers: Consumer[] = [];
+  const seenTokens = new Set<string>();
   let token = '';
-  do {
+  for (let pageIndex = 0; pageIndex < 50; pageIndex++) {
     const page = await listSecurityResources(namespace, 'consumers', 200, token, signal);
     consumers.push(...page.items);
+    if (!page.nextPageToken || seenTokens.has(page.nextPageToken)) break;
+    seenTokens.add(page.nextPageToken);
     token = page.nextPageToken;
-  } while (token);
+  }
 
   return consumers;
 }
@@ -167,6 +164,12 @@ export async function saveCredential(
   );
 
   return unwrap('credentials', reply);
+}
+
+interface ConsumerKeySpec {
+  displayName: string;
+  disabled: boolean;
+  expiresAt: string | null;
 }
 
 export async function createConsumerKey(

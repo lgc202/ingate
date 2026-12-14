@@ -43,3 +43,25 @@ it('retries the selected cursor while preserving the applied request filters', a
     '?pageSize=20&statusCode=200&pageToken=next',
   ]);
 });
+
+it('refreshes when submitting unchanged filters even if URL params are in drilldown order', async () => {
+  const fetch = mockFetch(() =>
+    Response.json({ accessLogs: [{ requestId: 'req-1', path: '/v1/chat/completions' }] }),
+  );
+  renderWithQueries(
+    <MemoryRouter
+      initialEntries={[
+        '/observability/requests?namespace=demo&modelOnly=true&consumerName=caller-a',
+      ]}
+    >
+      <AccessLogsPage namespace="demo" />
+    </MemoryRouter>,
+  );
+
+  await screen.findByText('/v1/chat/completions');
+  expect(fetch.mock.calls.filter(([url]) => String(url).includes('/access-logs'))).toHaveLength(1);
+
+  fireEvent.click(screen.getByRole('button', { name: '查询' }));
+  await screen.findByText('/v1/chat/completions');
+  expect(fetch.mock.calls.filter(([url]) => String(url).includes('/access-logs'))).toHaveLength(2);
+});

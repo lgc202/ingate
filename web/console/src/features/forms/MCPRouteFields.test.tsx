@@ -39,10 +39,13 @@ function Form({
     <MCPRouteFields
       namespace="team-a"
       value={value}
-      onChange={(next) => {
-        setValue(next);
-        onChange(next);
-      }}
+      onChange={(next) =>
+        setValue((current) => {
+          const resolved = typeof next === 'function' ? next(current) : next;
+          onChange(resolved);
+          return resolved;
+        })
+      }
     />
   );
 }

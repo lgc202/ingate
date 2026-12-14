@@ -1,7 +1,7 @@
 import { useRowKeys } from './rowKeys';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useEffect, useEffectEvent, useState, type Dispatch, type SetStateAction } from 'react';
 import { resourceDetailQuery, resourcePageQuery } from '../../api/resourceQueries';
 import { Field, Section } from '../../components/ui';
 import {
@@ -19,7 +19,7 @@ export function ParentsFields({
 }: {
   namespace: string;
   parents: ParentRef[];
-  onChange: (parents: ParentRef[]) => void;
+  onChange: Dispatch<SetStateAction<ParentRef[]>>;
   onCreate?: CreateResource;
 }) {
   const { keyFor, replace } = useRowKeys();
@@ -62,7 +62,9 @@ export function ParentsFields({
     (singleGatewayPage.data?.total === 1 ? singleGatewayPage.data.items[0] : undefined);
 
   const update = (index: number, parent: ParentRef) =>
-    onChange(parents.map((item, current) => (current === index ? replace(item, parent) : item)));
+    onChange((current) =>
+      current.map((item, position) => (position === index ? replace(item, parent) : item)),
+    );
 
   const showCompact =
     !expanded && autoGateway && parents.length === 1 && parents[0].name === autoGateway.name;
@@ -97,7 +99,7 @@ export function ParentsFields({
           type="button"
           className="button"
           disabled={parents.length >= 16}
-          onClick={() => onChange([...parents, { name: '' }])}
+          onClick={() => onChange((current) => [...current, { name: '' }])}
         >
           <Plus />
           添加网关
@@ -140,7 +142,9 @@ export function ParentsFields({
             type="button"
             aria-label={`删除附着入口 ${index + 1}`}
             disabled={parents.length <= 1}
-            onClick={() => onChange(parents.filter((_, current) => current !== index))}
+            onClick={() =>
+              onChange((current) => current.filter((_, position) => position !== index))
+            }
           >
             <Trash2 />
           </button>

@@ -1,5 +1,5 @@
 import { useRowKeys } from './rowKeys';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { aiBackendModelsQuery, allModelRoutesQuery } from '../../api/resourceQueries';
@@ -26,7 +26,7 @@ export function ModelRouteFields({
   namespace: string;
   value: Spec<ModelRoute>;
   savedRoute?: ModelRoute;
-  onChange: (value: Spec<ModelRoute>) => void;
+  onChange: Dispatch<SetStateAction<Spec<ModelRoute>>>;
   onCreate?: CreateResource;
 }) {
   const { keyFor, replace } = useRowKeys();
@@ -48,10 +48,10 @@ export function ModelRouteFields({
 
   const commitRows = (nextRows: FlatModelRow[]) => {
     setRows(nextRows);
-    onChange({
-      ...value,
+    onChange((current) => ({
+      ...current,
       rules: modelRowsToRules(nextRows),
-    });
+    }));
   };
 
   const updateRow = (index: number, patch: Partial<FlatModelRow>) => {
@@ -66,7 +66,15 @@ export function ModelRouteFields({
         onCreate={onCreate}
         namespace={namespace}
         parents={value.parentRefs ?? []}
-        onChange={(parentRefs) => onChange({ ...value, parentRefs })}
+        onChange={(nextParents) =>
+          onChange((current) => ({
+            ...current,
+            parentRefs:
+              typeof nextParents === 'function'
+                ? nextParents(current.parentRefs ?? [])
+                : nextParents,
+          }))
+        }
       />
 
       <Section

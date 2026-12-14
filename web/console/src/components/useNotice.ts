@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { errorMessage } from '../api/client';
 
-export type NoticeTone = 'success' | 'warning' | 'error';
+type NoticeTone = 'success' | 'warning' | 'error';
 
 export interface Notice {
   message: string;

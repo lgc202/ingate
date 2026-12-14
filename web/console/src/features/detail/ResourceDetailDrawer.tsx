@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
-import { Drawer, EditorSurface, Tabs } from '../../components/ui';
+import { Drawer, EditorSurface, NoticeBanner, Tabs } from '../../components/ui';
+import type { Notice } from '../../components/useNotice';
 import {
   labels,
   timestamp,
@@ -35,6 +36,8 @@ export function ResourceDetailDrawer({
   kind,
   resource,
   initialTab,
+  notice,
+  onDismissNotice,
   onClose,
   onEdit,
   onPermissionsSaved,
@@ -45,6 +48,8 @@ export function ResourceDetailDrawer({
   kind: Kind;
   resource: AnyResource;
   initialTab: RouteDetailTab;
+  notice?: Notice;
+  onDismissNotice?: () => void;
   onClose: () => void;
   onEdit: () => void;
   onPermissionsSaved: (resource: ModelRoute | MCPRoute) => void;
@@ -60,6 +65,8 @@ export function ResourceDetailDrawer({
             : { kind, route: resource as MCPRoute }
         }
         initialTab={initialTab}
+        notice={notice}
+        onDismissNotice={onDismissNotice}
         onClose={onClose}
         onEdit={onEdit}
         onPermissionsSaved={onPermissionsSaved}
@@ -118,12 +125,16 @@ export function ResourceDetailDrawer({
 function AIRouteDetail({
   routeProps,
   initialTab,
+  notice,
+  onDismissNotice,
   onClose,
   onEdit,
   onPermissionsSaved,
 }: {
   routeProps: { kind: 'model-routes'; route: ModelRoute } | { kind: 'mcp-routes'; route: MCPRoute };
   initialTab: RouteDetailTab;
+  notice?: Notice;
+  onDismissNotice?: () => void;
   onClose: () => void;
   onEdit: () => void;
   onPermissionsSaved: (route: ModelRoute | MCPRoute) => void;
@@ -139,6 +150,7 @@ function AIRouteDetail({
       subtitle={routeProps.kind === 'mcp-routes' ? (routeProps.route.path ?? '/mcp') : undefined}
       breadcrumbs={[{ label: '路由', onClick: onClose }, { label: labels[kind] }]}
     >
+      <NoticeBanner notice={notice} onClose={onDismissNotice ?? (() => {})} />
       <Tabs
         label="路由详情"
         panelId={id}

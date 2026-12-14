@@ -138,6 +138,7 @@ export function Drawer({
   children,
   size = 'standard',
   active = true,
+  dismissible = true,
 }: {
   title: string;
   namespace: string;
@@ -146,6 +147,7 @@ export function Drawer({
   children: ReactNode;
   size?: 'compact' | 'standard';
   active?: boolean;
+  dismissible?: boolean;
 }) {
   const titleID = useId();
 
@@ -154,6 +156,7 @@ export function Drawer({
       className={'drawer ' + size}
       labelledBy={titleID}
       active={active}
+      dismissible={dismissible}
       dismissOnBackdrop
       onClose={onClose}
     >
@@ -163,7 +166,12 @@ export function Drawer({
             <h2 id={titleID}>{title}</h2>
             <span className="drawer-namespace">{namespace}</span>
           </div>
-          <button className="icon-button" aria-label="关闭抽屉" onClick={onClose}>
+          <button
+            className="icon-button"
+            aria-label="关闭抽屉"
+            disabled={!dismissible}
+            onClick={onClose}
+          >
             <X />
           </button>
         </header>

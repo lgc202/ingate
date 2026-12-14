@@ -12,7 +12,11 @@ export class APIError extends Error {
 
 export async function request<T>(
   path: string,
-  { notifyUnauthorized = true, ...options }: RequestInit & { notifyUnauthorized?: boolean } = {},
+  {
+    notifyUnauthorized = true,
+    mutating,
+    ...options
+  }: RequestInit & { notifyUnauthorized?: boolean; mutating?: boolean } = {},
 ): Promise<T> {
   const headers = new Headers(options.headers);
   headers.set('Accept', 'application/protojson');
@@ -33,10 +37,11 @@ export async function request<T>(
     text = await response.text();
   } catch (cause) {
     if (options.signal?.aborted) throw cause;
+    const isWrite = mutating ?? Boolean(options.body || options.method === 'DELETE');
     throw new APIError(
       0,
       'NETWORK_ERROR',
-      options.body || options.method === 'DELETE'
+      isWrite
         ? '未能确认写入结果，请刷新查询后再决定是否重试，避免重复提交。'
         : '无法连接管理 API 或请求超时，请检查服务和同源代理。',
     );
@@ -74,7 +79,11 @@ export function errorMessage(error: unknown): string {
   if (error instanceof APIError && error.status === 401) {
     return '会话已过期，请重新登录。';
   }
-  if (error instanceof APIError && error.status === 409)
+  if (
+    error instanceof APIError &&
+    error.status === 409 &&
+    (error.reason === 'CONFLICT' || error.reason.endsWith('_CONFLICT'))
+  )
     return '资源版本已变化，请刷新后重新编辑；不会自动覆盖其他人的修改。';
 
   return error instanceof Error ? error.message : '操作失败，请重试。';

@@ -18,10 +18,13 @@ function Form({ initial, onChange }: { initial: Draft; onChange: (draft: Draft) 
     <HTTPRouteFields
       namespace="team-a"
       value={draft}
-      onChange={(next) => {
-        setDraft(next);
-        onChange(next);
-      }}
+      onChange={(next) =>
+        setDraft((current) => {
+          const resolved = typeof next === 'function' ? next(current) : next;
+          onChange(resolved);
+          return resolved;
+        })
+      }
     />
   );
 }

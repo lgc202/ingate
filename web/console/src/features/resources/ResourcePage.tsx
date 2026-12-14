@@ -202,6 +202,8 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
       kind={kind}
       resource={detail.resource}
       initialTab={detail.tab}
+      notice={isAIRoute ? notice : undefined}
+      onDismissNotice={clearNotice}
       onClose={closeDetail}
       onEdit={() => {
         closeDetail();

@@ -32,7 +32,7 @@ export function resourceDetailQuery<K extends Kind>(
   return queryOptions({
     queryKey: [...resourceKey(namespace, kind), 'detail', name, includeObservation],
     queryFn: ({ signal }) => getResource(namespace, kind, name, signal, includeObservation),
-    enabled: Boolean(name),
+    enabled: Boolean(namespace && name),
   });
 }
 

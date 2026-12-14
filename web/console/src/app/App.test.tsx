@@ -77,3 +77,84 @@ it('clears the account error when a protected request signals expiry', async () 
   pending.resolve();
   expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
 });
+
+function stubDialog() {
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value() {
+        this.setAttribute('open', '');
+      },
+    },
+    close: {
+      configurable: true,
+      value() {
+        this.removeAttribute('open');
+      },
+    },
+  });
+  return () => {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+  };
+}
+
+it('clears the session and returns to login after changing password', async () => {
+  const restoreDialog = stubDialog();
+  try {
+    mockFetch((url: string, options: RequestInit) => {
+      if (url.endsWith('/accounts/me')) return Response.json({ account: { username: 'admin' } });
+      if (url.endsWith('/accounts/me/password') && options.method === 'POST') {
+        return Response.json({});
+      }
+      return Response.json({ namespaces: [] });
+    });
+    const { queryClient } = openApp();
+    queryClient.setQueryData(['protected-data'], { private: true });
+
+    fireEvent.click(await screen.findByRole('button', { name: '修改密码' }));
+    fireEvent.change(screen.getByLabelText('当前密码'), { target: { value: 'old-password' } });
+    fireEvent.change(screen.getByLabelText('新密码'), { target: { value: 'new-password-123' } });
+    fireEvent.change(screen.getByLabelText('确认新密码'), {
+      target: { value: 'new-password-123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '确认修改' }));
+
+    expect(await screen.findByRole('heading', { name: '登录控制台' })).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('密码已修改');
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+  } finally {
+    cleanup();
+    restoreDialog();
+  }
+});
+
+it('closes the password modal when session expires before re-login', async () => {
+  const restoreDialog = stubDialog();
+  try {
+    mockFetch((url: string) => {
+      if (url.endsWith('/accounts/me')) return Response.json({ account: { username: 'admin' } });
+      if (url.endsWith('/auth/login')) return Response.json({ account: { username: 'admin' } });
+      return Response.json({ namespaces: [] });
+    });
+    openApp();
+
+    fireEvent.click(await screen.findByRole('button', { name: '修改密码' }));
+    expect(screen.getByLabelText('当前密码')).toBeTruthy();
+
+    act(() => {
+      window.dispatchEvent(new Event('ingate:unauthorized'));
+    });
+    expect(await screen.findByRole('heading', { name: '登录控制台' })).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'admin' } });
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'secret' } });
+    fireEvent.click(screen.getByRole('button', { name: '登录' }));
+
+    expect(await screen.findByRole('button', { name: '退出登录' })).toBeTruthy();
+    expect(screen.queryByLabelText('当前密码')).toBeNull();
+  } finally {
+    cleanup();
+    restoreDialog();
+  }
+});

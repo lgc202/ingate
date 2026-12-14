@@ -72,3 +72,53 @@ it('closes a drawer via the backdrop fallback and cleans up its modal lifecycle'
     Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
   }
 });
+
+it('preserves typed input on Enter without arrow navigation and sets closedby=none when non-dismissible', () => {
+  const show = vi.fn();
+  const close = vi.fn();
+  Object.defineProperties(HTMLElement.prototype, {
+    showPopover: { configurable: true, value: vi.fn() },
+    hidePopover: { configurable: true, value: vi.fn() },
+  });
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value: show },
+    close: { configurable: true, value: close },
+  });
+  try {
+    const onChange = vi.fn();
+    render(
+      <ModelCombobox
+        label="实际模型"
+        value="custom-model"
+        placeholder="输入模型"
+        emptyOptionLabel="与对外模型名相同"
+        models={[{ id: 'custom-model-v2' }]}
+        onChange={onChange}
+      />,
+    );
+    const input = screen.getByRole('combobox', { name: '实际模型' });
+
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith('custom-model-v2');
+
+    const { container } = render(
+      <ModalDialog className="dialog" labelledBy="busy-title" dismissible={false} onClose={vi.fn()}>
+        <h2 id="busy-title">Busy</h2>
+      </ModalDialog>,
+    );
+    expect(container.querySelector('dialog')?.getAttribute('closedby')).toBe('none');
+  } finally {
+    cleanup();
+    Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+    Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover');
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+  }
+});

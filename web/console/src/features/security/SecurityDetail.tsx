@@ -155,7 +155,7 @@ export function SecurityDetail({
                 {relatedServices?.length ? (
                   <div className="kv-list">
                     {relatedServices.map(({ kind: serviceKind, name, label }) => (
-                      <div className="kv-row" key={name}>
+                      <div className="kv-row" key={`${serviceKind}:${name}`}>
                         <span>{labels[serviceKind]}</span>
                         <strong title={name}>{label}</strong>
                       </div>

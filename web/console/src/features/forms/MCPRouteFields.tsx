@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type Dispatch, type SetStateAction } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { errorMessage } from '../../api/client';
 import { mcpBackendToolsQuery } from '../../api/resourceQueries';
@@ -25,7 +25,7 @@ export function MCPRouteFields({
 }: {
   namespace: string;
   value: Spec<MCPRoute>;
-  onChange: (value: Spec<MCPRoute>) => void;
+  onChange: Dispatch<SetStateAction<Spec<MCPRoute>>>;
   onCreate?: CreateResource;
 }) {
   const backendRefs = value.backendRefs?.length ? value.backendRefs : defaultBackendRefs;
@@ -34,18 +34,27 @@ export function MCPRouteFields({
   const multiple = backendRefs.length > 1;
 
   function updateRef(index: number, ref: MCPBackendReference) {
-    onChange({
-      ...value,
-      backendRefs: backendRefs.map((current, i) => (i === index ? replace(current, ref) : current)),
+    onChange((current) => {
+      const refs = current.backendRefs?.length ? current.backendRefs : defaultBackendRefs;
+      return {
+        ...current,
+        backendRefs: refs.map((item, i) => (i === index ? replace(item, ref) : item)),
+      };
     });
   }
 
   function addRef() {
-    onChange({ ...value, backendRefs: [...backendRefs, { name: '', toolPrefix: '' }] });
+    onChange((current) => {
+      const refs = current.backendRefs?.length ? current.backendRefs : defaultBackendRefs;
+      return { ...current, backendRefs: [...refs, { name: '', toolPrefix: '' }] };
+    });
   }
 
   function removeRef(index: number) {
-    onChange({ ...value, backendRefs: backendRefs.filter((_, i) => i !== index) });
+    onChange((current) => {
+      const refs = current.backendRefs?.length ? current.backendRefs : defaultBackendRefs;
+      return { ...current, backendRefs: refs.filter((_, i) => i !== index) };
+    });
   }
 
   return (
@@ -54,7 +63,15 @@ export function MCPRouteFields({
         onCreate={onCreate}
         namespace={namespace}
         parents={value.parentRefs ?? []}
-        onChange={(parentRefs) => onChange({ ...value, parentRefs })}
+        onChange={(nextParents) =>
+          onChange((current) => ({
+            ...current,
+            parentRefs:
+              typeof nextParents === 'function'
+                ? nextParents(current.parentRefs ?? [])
+                : nextParents,
+          }))
+        }
       />
       <Section title="请求匹配">
         <Field label="入口路径" help="客户端访问的完整路径，当前采用精确匹配。留空不是有效路径。">
@@ -62,7 +79,7 @@ export function MCPRouteFields({
             aria-label="入口路径"
             required
             value={value.path ?? '/mcp'}
-            onChange={(event) => onChange({ ...value, path: event.target.value })}
+            onChange={(event) => onChange((current) => ({ ...current, path: event.target.value }))}
           />
         </Field>
       </Section>

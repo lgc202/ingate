@@ -10,14 +10,12 @@ export function CredentialEditor({
   observed,
   onClose,
   onSaved,
-  returnLabel,
   tls = false,
 }: {
   namespace: string;
   observed?: Credential;
   onClose: () => void;
   onSaved: (credential: Credential) => void;
-  returnLabel?: string;
   tls?: boolean;
 }) {
   const [displayName, setDisplayName] = useState(observed?.displayName ?? '');
@@ -60,10 +58,8 @@ export function CredentialEditor({
       busy={busy}
       error={error}
       autoComplete="off"
-      cancelLabel={returnLabel || '取消'}
-      submitLabel={
-        busy ? '保存中…' : observed ? '保存修改' : returnLabel ? '保存凭据并继续' : '创建凭据'
-      }
+      cancelLabel="取消"
+      submitLabel={busy ? '保存中…' : observed ? '保存修改' : '创建凭据'}
       onClose={onClose}
       onSubmit={(event) => void submit(event)}
     >

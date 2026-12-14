@@ -36,6 +36,13 @@ test('rulesToModelRows 与 modelRowsToRules 往返保留同名透传、别名映
   assert.deepEqual(rulesToModelRows(rules), rows);
 });
 
+test('空 headers 匹配项按通配符模型行还原，不退化为空字符串', () => {
+  const rows = rulesToModelRows([
+    { matches: [{}], backendRefs: [{ name: 'ai-fallback', modelNameOverride: '' }] },
+  ]);
+  assert.deepEqual(rows, [{ clientModel: '*', backendName: 'ai-fallback', upstreamModel: '' }]);
+});
+
 test('同名提示只匹配共享网关监听入口的其他路由', () => {
   const draft: ModelRoute = {
     name: 'editing',

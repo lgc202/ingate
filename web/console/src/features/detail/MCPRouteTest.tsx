@@ -96,14 +96,14 @@ function MCPEntryTest({ target, requiresAuth }: { target: MCPTestTarget; require
     () => () => {
       request.current?.abort();
       request.current = null;
-      void client.current?.close();
+      void client.current?.close().catch(() => {});
       client.current = null;
     },
     [],
   );
 
   function clearConnection() {
-    void client.current?.close();
+    void client.current?.close().catch(() => {});
     client.current = null;
     setTools(undefined);
     setConnectionError('');
@@ -124,7 +124,7 @@ function MCPEntryTest({ target, requiresAuth }: { target: MCPTestTarget; require
         requiresAuth ? callerKey.trim() : undefined,
       );
       if (controller.signal.aborted) {
-        await next.close();
+        await next.close().catch(() => {});
         return;
       }
       client.current = next;
@@ -135,7 +135,7 @@ function MCPEntryTest({ target, requiresAuth }: { target: MCPTestTarget; require
         setConnectionError(mcpTestError(error));
         const failed = client.current;
         client.current = null;
-        await failed?.close();
+        await failed?.close().catch(() => {});
       }
     } finally {
       if (request.current === controller) {

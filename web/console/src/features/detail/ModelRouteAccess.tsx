@@ -52,9 +52,14 @@ export function ModelRouteAccess({
     });
   };
 
-  const extraModels = draft?.extraModels.split('\n').filter(Boolean) ?? [];
+  const extraModels =
+    draft?.extraModels
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean) ?? [];
   const selectedModels = [...new Set([...(draft?.models ?? []), ...extraModels])];
-  const selectedModelsValid = selectedModels.length > 0 && selectedModels.length <= 128;
+  const tooManyModels = selectedModels.length > 128;
+  const selectedModelsValid = selectedModels.length > 0 && !tooManyModels;
   const saveGrant = async () => {
     if (!draft?.consumerName || (!draft.allModels && !selectedModelsValid)) return;
     const models = draft.allModels ? [] : selectedModels;
@@ -193,6 +198,11 @@ export function ModelRouteAccess({
                   />
                 )}
               </div>
+              {tooManyModels && (
+                <p className="notice error" role="alert">
+                  最多只能授权 128 个模型，当前已选 {selectedModels.length} 个。
+                </p>
+              )}
             </Field>
           )}
           <div className="route-access-actions">

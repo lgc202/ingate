@@ -18,12 +18,17 @@ export function ModalDialog({
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const closingProgrammatically = useRef(false);
 
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!active || !element) return;
+    closingProgrammatically.current = false;
     element.showModal();
-    return () => element.close();
+    return () => {
+      closingProgrammatically.current = true;
+      element.close();
+    };
   }, [active]);
 
   return (
@@ -31,10 +36,14 @@ export function ModalDialog({
       ref={dialog}
       className={className}
       aria-labelledby={labelledBy}
-      closedby={dismissOnBackdrop && dismissible ? 'any' : 'closerequest'}
+      closedby={!dismissible ? 'none' : dismissOnBackdrop ? 'any' : 'closerequest'}
       onCancel={(event) => {
         event.preventDefault();
         if (dismissible) onClose();
+      }}
+      onClose={() => {
+        // 浏览器强制关闭（如连按 Escape）时同步关闭 React 状态，避免不可见遮罩残留。
+        if (!closingProgrammatically.current && active) onClose();
       }}
       onClick={(event) => {
         const element = event.currentTarget;

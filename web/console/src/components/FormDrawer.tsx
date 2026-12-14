@@ -41,6 +41,7 @@ export function FormDrawer({
     <Drawer
       size={size}
       active={active}
+      dismissible={!busy}
       namespace={namespace}
       title={title}
       onClose={close}

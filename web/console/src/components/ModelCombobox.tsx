@@ -31,7 +31,7 @@ export function ModelCombobox({
 }) {
   const [open, setOpen] = useState(false);
   const [filtering, setFiltering] = useState(false);
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState(-1);
   const control = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -51,7 +51,7 @@ export function ModelCombobox({
       detail: item.ownedBy || undefined,
     })),
   ];
-  const activeIndex = Math.min(active, Math.max(0, options.length - 1));
+  const activeIndex = active >= 0 ? Math.min(active, options.length - 1) : -1;
 
   useAnchoredPopover(open, control, panel, setOpen, {
     minWidth: 220,
@@ -85,7 +85,7 @@ export function ModelCombobox({
           placeholder={placeholder}
           onFocus={() => {
             setFiltering(false);
-            setActive(0);
+            setActive(-1);
             setOpen(true);
           }}
           onClick={() => {
@@ -95,7 +95,7 @@ export function ModelCombobox({
           onChange={(event) => {
             onChange(event.target.value);
             setFiltering(true);
-            setActive(0);
+            setActive(-1);
             setOpen(true);
           }}
           onBlur={(event) => {
@@ -107,15 +107,19 @@ export function ModelCombobox({
             if (event.key === 'ArrowDown') {
               event.preventDefault();
               setOpen(true);
-              setActive((prev) => Math.min(options.length - 1, prev + 1));
+              setActive((prev) =>
+                options.length === 0 ? -1 : prev < 0 ? 0 : Math.min(options.length - 1, prev + 1),
+              );
               return;
             }
             if (event.key === 'ArrowUp') {
               event.preventDefault();
-              setActive((prev) => Math.max(0, prev - 1));
+              setActive((prev) =>
+                options.length === 0 ? -1 : prev <= 0 ? options.length - 1 : prev - 1,
+              );
               return;
             }
-            if (event.key === 'Enter' && open && options[activeIndex]) {
+            if (event.key === 'Enter' && open && activeIndex >= 0 && options[activeIndex]) {
               event.preventDefault();
               choose(options[activeIndex].value);
             }

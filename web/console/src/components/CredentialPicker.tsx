@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { securityDetailQuery, securityKey, securityPageQuery } from '../api/securityQueries';
 import { APIError, errorMessage } from '../api/client';
@@ -22,8 +22,21 @@ export function CredentialPicker({
   const [pageIndex, setPageIndex] = useState(0);
   const queryClient = useQueryClient();
   const [created, setCreated] = useState<Credential>();
+
+  useEffect(() => {
+    setTokens(['']);
+    setPageIndex(0);
+  }, [namespace, credentialType]);
+
   const result = useQuery(
-    securityPageQuery(namespace, 'credentials', 20, tokens[pageIndex], undefined, credentialType),
+    securityPageQuery(
+      namespace,
+      'credentials',
+      20,
+      tokens[pageIndex] ?? '',
+      undefined,
+      credentialType,
+    ),
   );
   const detail = useQuery(securityDetailQuery(namespace, 'credentials', value));
   const selected =
@@ -34,7 +47,7 @@ export function CredentialPicker({
     detail.error && !(detail.error instanceof APIError && detail.error.status === 404)
       ? errorMessage(detail.error)
       : '';
-  const isTLS = credentialType === 'CREDENTIAL_TYPE_TLS_CERTIFICATE';
+  const isTLSFilter = credentialType === 'CREDENTIAL_TYPE_TLS_CERTIFICATE';
   const items = result.data?.items ?? [];
 
   const option = (credential: Credential) => ({
@@ -43,14 +56,14 @@ export function CredentialPicker({
     detail:
       items.filter((item) => credentialTitle(item) === credentialTitle(credential)).length > 1
         ? credential.name
-        : isTLS
+        : credential.type === 'CREDENTIAL_TYPE_TLS_CERTIFICATE'
           ? 'TLS 证书'
           : 'API Key',
   });
 
   return (
     <ResourceSelect
-      label={isTLS ? 'TLS 证书' : '服务凭据'}
+      label={isTLSFilter ? 'TLS 证书' : '服务凭据'}
       value={value}
       options={items.map(option)}
       selected={selected?.name === value ? option(selected) : undefined}

@@ -44,16 +44,20 @@ export function useSession() {
     if (!checkingAccount && !account) queryClient.clear();
   }, [checkingAccount, account, queryClient]);
 
+  const clearSession = () => {
+    queryClient.clear();
+    setAccountError('');
+    setAccount('');
+  };
+
   const endSession = async () => {
     try {
       await logout();
-      queryClient.clear();
-      setAccountError('');
-      setAccount('');
+      clearSession();
     } catch (cause) {
       setAccountError(errorMessage(cause));
     }
   };
 
-  return { account, setAccount, checkingAccount, accountError, endSession };
+  return { account, setAccount, checkingAccount, accountError, endSession, clearSession };
 }

@@ -25,7 +25,16 @@ export function rulesToModelRows(rules: ModelRule[]): FlatModelRow[] {
     }
 
     for (const match of rule.matches) {
-      const clientModel = match.headers?.[0]?.value ?? '';
+      if (!match.headers?.length) {
+        rows.push({
+          clientModel: '*',
+          backendName,
+          upstreamModel: override,
+        });
+        continue;
+      }
+
+      const clientModel = match.headers[0]?.value ?? '';
       rows.push({
         clientModel,
         backendName,

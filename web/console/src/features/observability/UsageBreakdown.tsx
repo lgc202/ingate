@@ -77,12 +77,10 @@ export function UsageBreakdown({
   mode,
   namespace,
   period,
-  refresh,
 }: {
   mode: Mode;
   namespace: string;
   period?: Period;
-  refresh: number;
 }) {
   const { title, sort, dimensions, columns } = presentations[mode];
   const [dimensionIndex, setDimensionIndex] = useState(0);
@@ -112,14 +110,6 @@ export function UsageBreakdown({
       </header>
       {period ? (
         <UsageTable
-          key={JSON.stringify([
-            mode,
-            namespace,
-            period.start,
-            period.end,
-            dimension.groupBy,
-            refresh,
-          ])}
           mode={mode}
           namespace={namespace}
           period={period}
@@ -181,6 +171,7 @@ function UsageTable({
     endTime: new Date(end).toISOString(),
   });
   if (mode === 'mcp') drilldown.set('mcpOnly', 'true');
+  if (mode === 'model') drilldown.set('modelOnly', 'true');
 
   return (
     <>

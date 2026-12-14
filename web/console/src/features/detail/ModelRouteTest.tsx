@@ -35,7 +35,7 @@ export function ModelRouteTest({
   const models = extractRouteModels(route);
   const requireAuth = isModelRouteAuthRequired(route);
   const parentRefs = route.parentRefs;
-  const { gateways } = useRouteGateways(namespace, parentRefs);
+  const { gateways, settled } = useRouteGateways(namespace, parentRefs);
   const [entryID, setEntryID] = useState('');
   const [customAddress, setCustomAddress] = useState<string>();
   const [endpoint, setEndpoint] = useState<ModelEndpointKind>('chat-completions');
@@ -49,13 +49,11 @@ export function ModelRouteTest({
   const [copiedCommand, setCopiedCommand] = useState('');
   const request = useRef<AbortController | null>(null);
   const form = useRef<HTMLFormElement>(null);
-  const testButton = useRef<HTMLButtonElement>(null);
-  const openedTest = useRef(false);
+  const focusFormOnOpen = useRef(false);
   const modelOptions = useId();
 
   useEffect(() => {
     if (!testing) {
-      if (openedTest.current) testButton.current?.focus();
       setKey('');
       setResult(undefined);
       setError('');
@@ -63,8 +61,10 @@ export function ModelRouteTest({
       return;
     }
 
-    openedTest.current = true;
-    form.current?.focus();
+    if (focusFormOnOpen.current) {
+      focusFormOnOpen.current = false;
+      form.current?.focus();
+    }
     return () => {
       const current = request.current;
       request.current = null;
@@ -182,7 +182,14 @@ export function ModelRouteTest({
               </button>
             </div>
             {copyButton}
-            <button ref={testButton} type="button" className="button small" onClick={onTest}>
+            <button
+              type="button"
+              className="button small"
+              onClick={() => {
+                focusFormOnOpen.current = true;
+                onTest();
+              }}
+            >
               测试调用
             </button>
           </div>
@@ -206,7 +213,7 @@ export function ModelRouteTest({
           <pre className="code-snippet">
             <code>{curl}</code>
           </pre>
-        ) : gateways !== undefined && !origin ? (
+        ) : settled && !origin ? (
           <p className="field-hint">在测试调用中填写网关地址后可生成示例。</p>
         ) : null}
         {error && (
@@ -256,9 +263,7 @@ export function ModelRouteTest({
               aria-label="网关地址"
               type="url"
               value={rawAddress}
-              placeholder={
-                gateways === undefined ? '正在读取网关入口…' : '例如：https://ai.example.com'
-              }
+              placeholder={!settled ? '正在读取网关入口…' : '例如：https://ai.example.com'}
               onChange={(event) => setCustomAddress(event.target.value)}
               required
             />

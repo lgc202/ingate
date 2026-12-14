@@ -1,8 +1,7 @@
-import { Component, useState, type ErrorInfo, type ReactNode } from 'react';
+import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { Login } from '../features/auth/Login';
-import { NoticeBanner, StatePanel } from '../components/ui';
-import { useNotice } from '../components/useNotice';
+import { StatePanel } from '../components/ui';
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
 import { Sidebar } from './Sidebar';
 import { WorkspaceRoutes } from './WorkspaceRoutes';
@@ -14,14 +13,15 @@ export function App() {
   const [params] = useSearchParams();
   const namespace = params.get('namespace') ?? '';
   const search = namespace ? '?' + new URLSearchParams({ namespace }) : '';
-  const { account, accountError, checkingAccount, setAccount, endSession } = useSession();
+  const { account, accountError, checkingAccount, setAccount, endSession, clearSession } =
+    useSession();
   const { theme, toggleTheme } = useTheme();
   const [changingPassword, setChangingPassword] = useState(false);
-  const {
-    notice: passwordNotice,
-    showSuccess: showPasswordNotice,
-    clear: clearPasswordNotice,
-  } = useNotice(4000);
+  const [loginNotice, setLoginNotice] = useState('');
+
+  useEffect(() => {
+    if (!account) setChangingPassword(false);
+  }, [account]);
 
   if (checkingAccount) return <StatePanel title="正在验证会话" />;
   if (accountError)
@@ -32,7 +32,16 @@ export function App() {
         onRetry={() => window.location.reload()}
       />
     );
-  if (!account) return <Login onLogin={setAccount} />;
+  if (!account)
+    return (
+      <Login
+        notice={loginNotice}
+        onLogin={(username) => {
+          setLoginNotice('');
+          setAccount(username);
+        }}
+      />
+    );
 
   return (
     <ErrorBoundary resetKey={location.pathname + location.search}>
@@ -44,10 +53,12 @@ export function App() {
           theme={theme}
           onToggleTheme={toggleTheme}
           onChangePassword={() => setChangingPassword(true)}
-          onLogout={() => void endSession()}
+          onLogout={() => {
+            setLoginNotice('');
+            void endSession();
+          }}
         />
         <div className="workspace">
-          <NoticeBanner notice={passwordNotice} onClose={clearPasswordNotice} />
           <main className="content">
             <WorkspaceRoutes namespace={namespace} search={search} params={params} />
           </main>
@@ -59,7 +70,8 @@ export function App() {
           onClose={() => setChangingPassword(false)}
           onChanged={() => {
             setChangingPassword(false);
-            showPasswordNotice('密码已修改。');
+            setLoginNotice('密码已修改，请使用新密码重新登录。');
+            clearSession();
           }}
         />
       )}

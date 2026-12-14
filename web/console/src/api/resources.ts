@@ -167,6 +167,7 @@ export async function discoverAIBackendModels(
     {
       method: 'POST',
       body: '{}',
+      mutating: false,
       signal,
     },
   );
@@ -181,7 +182,7 @@ export async function discoverMCPBackendTools(
   try {
     const reply = await request<{ toolNames?: string[] }>(
       `${collectionPath(namespace, 'mcp-backends')}/${encodeURIComponent(mcpBackendName)}:discoverTools`,
-      { method: 'POST', body: '{}', signal },
+      { method: 'POST', body: '{}', mutating: false, signal },
     );
 
     return reply.toolNames ?? [];

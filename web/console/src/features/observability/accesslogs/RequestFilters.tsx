@@ -60,7 +60,7 @@ export function RequestFilters({
         next.set(name, value);
       }
     }
-    if (next.toString() === params.toString()) {
+    if (sameParams(next, params)) {
       onRefresh(true);
     } else {
       onFiltersChange(next);
@@ -209,4 +209,16 @@ export function RequestFilters({
       />
     </form>
   );
+}
+
+function sameParams(a: URLSearchParams, b: URLSearchParams): boolean {
+  if (a.size !== b.size) return false;
+  for (const key of a.keys()) {
+    const left = a.getAll(key);
+    const right = b.getAll(key);
+    if (left.length !== right.length || left.some((value, index) => value !== right[index])) {
+      return false;
+    }
+  }
+  return true;
 }

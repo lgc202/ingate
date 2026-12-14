@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, RefreshCw } from 'lucide-react';
 import { errorMessage } from '../../api/client';
@@ -79,7 +79,7 @@ export function ObservabilityMetrics({
   view: ObservabilityView;
 }) {
   const [range, setRange] = useState<Range>(1);
-  const [revision, setRevision] = useState(0);
+  const queryClient = useQueryClient();
 
   const daily = range > 1;
   const mcp = view === 'mcp';
@@ -90,13 +90,21 @@ export function ObservabilityMetrics({
     data: overview,
     error,
     isFetching,
+    refetch,
   } = useQuery({
-    queryKey: ['observability-stats', namespace, mcp, range, revision],
+    queryKey: ['observability-stats', namespace, mcp, range],
     queryFn: ({ signal }) => fetchOverview(namespace, mcp, range, daily, signal),
   });
 
   const failure = error ? errorMessage(error) : '';
-  const refresh = () => setRevision((value) => value + 1);
+  const refresh = () => {
+    void refetch();
+    if (models || mcp) {
+      void queryClient.invalidateQueries({
+        queryKey: ['usage-groups', namespace, mcp ? 'mcp' : 'model'],
+      });
+    }
+  };
   const totals = overview?.totals;
   const requests = safeBigInt(totals?.requestCount) ?? 0n;
   const clientErrors = safeBigInt(totals?.response4xxCount) ?? 0n;
@@ -283,7 +291,6 @@ export function ObservabilityMetrics({
               mode={mcp ? 'mcp' : 'model'}
               namespace={namespace}
               period={overview?.period}
-              refresh={revision}
             />
           )}
         </>

@@ -62,6 +62,12 @@ export function useResourceFilters({
   const clearFilters = () => {
     setDraft({ displayName: '', gatewayName: '', backendName: '' });
     setQuery({ pageNum: 1, pageSize: query.pageSize });
+    if (routeFilters && (urlGateway || urlBackend)) {
+      const next = new URLSearchParams(params);
+      next.delete('gatewayName');
+      next.delete('backendName');
+      setParams(next, { replace: true });
+    }
   };
 
   const apply = (event: FormEvent) => {
@@ -92,15 +98,6 @@ export function useResourceFilters({
 
   const reset = () => {
     clearFilters();
-    if (routeFilters && (urlGateway || urlBackend)) {
-      setParams(
-        {
-          namespace,
-          ...(kind !== defaultKind ? { kind } : {}),
-        },
-        { replace: true },
-      );
-    }
     if (query.pageNum === 1 && !query.displayName && !query.gatewayName && !query.backendName)
       void result.refetch();
   };
