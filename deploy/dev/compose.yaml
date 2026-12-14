@@ -187,7 +187,7 @@ services:
       - ingate-run:/run/ingate
       - ./policy.yaml:/etc/ingate/policy.yaml:ro
     healthcheck:
-      test: [CMD, /usr/local/bin/socket-check, /run/ingate/policy-rls.sock]
+      test: [CMD, /usr/local/bin/socket-check, /run/ingate/policy.sock]
       interval: 2s
       timeout: 2s
       retries: 30

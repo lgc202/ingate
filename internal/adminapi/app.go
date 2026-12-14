@@ -1,11 +1,11 @@
-// Package adminapi 组装对外的 HTTP 和 gRPC 管理接口及其依赖。
+// Package adminapi 组装对外的 HTTP 管理接口及其依赖。
 //
 // 启动与请求链路：
 //
 //	Run() [app.go] -> loadConfig() -> Open API Server / PostgreSQL / Redis / (ClickHouse)
-//	  └─ store.NewSet() -> service.NewSet() -> Bootstrap admin -> server.New() [HTTP + gRPC]
+//	  └─ store.NewSet() -> service.NewSet() -> Bootstrap admin -> server.New() [HTTP]
 //	       └─ server [Logging / SanitizeErrors / Recovery / Auth / Validate / Codec / Browser]
-//	            └─ handler [Protobuf HTTP/gRPC adapters]
+//	            └─ handler [Protobuf HTTP adapters]
 //	                 └─ service [CRUD / Account / Credential / ConsumerKey / Upstream / AccessLog]
 //	                      ├─ store [API Server / PostgreSQL / Redis / ClickHouse]
 //	                      └─ discovery [Outbound OpenAI / MCP discovery]
@@ -35,7 +35,7 @@ import (
 
 const (
 	componentName = "ingate-admin-api"
-	// shutdownTimeout 限制 HTTP/gRPC 排空等待，避免退出被长请求无限拖住。
+	// shutdownTimeout 限制 HTTP 排空等待，避免退出被长请求无限拖住。
 	shutdownTimeout = 10 * time.Second
 )
 
@@ -132,7 +132,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 }
 
 func newApp(ctx context.Context, config *conf.Bootstrap, services *service.Set, logger *slog.Logger) *kratos.App {
-	httpServer, grpcServer := server.New(config.GetServer(), services, logger)
+	httpServer := server.New(config.GetServer(), services, logger)
 
 	return kratos.New(
 		kratos.Context(ctx),
@@ -140,6 +140,6 @@ func newApp(ctx context.Context, config *conf.Bootstrap, services *service.Set, 
 		kratos.Version(version.Get().String()),
 		kratos.Logger(logger),
 		kratos.StopTimeout(shutdownTimeout),
-		kratos.Server(httpServer, grpcServer),
+		kratos.Server(httpServer),
 	)
 }

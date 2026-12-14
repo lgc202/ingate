@@ -104,10 +104,10 @@ func TestAccessLogEnabledOnlyOnPublicListener(t *testing.T) {
 	}
 }
 
-const testPolicySocket = "/run/ingate/policy-rls.sock"
+const testPolicySocket = "/run/ingate/policy.sock"
 
 func TestPolicyRLSResources(t *testing.T) {
-	publisher := NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock", WithPolicyRLSSocket(testPolicySocket))
+	publisher := NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock", WithPolicySocket(testPolicySocket))
 	ai := aiFixture(t)
 	if err := publisher.PublishAI(t.Context(), ai); err != nil {
 		t.Fatalf("PublishAI(fixture) error = %v, want nil", err)
@@ -155,7 +155,7 @@ func TestPolicyRLSResources(t *testing.T) {
 		}
 	}
 
-	cluster := snapshot.GetResources(resourcev3.ClusterType)[policyRLSCluster].(*clusterv3.Cluster)
+	cluster := snapshot.GetResources(resourcev3.ClusterType)[policyCluster].(*clusterv3.Cluster)
 	if err := cluster.ValidateAll(); err != nil {
 		t.Errorf("Cluster.ValidateAll(ingate_policy_rls) error = %v, want nil", err)
 	}
@@ -199,13 +199,13 @@ func TestPolicyRLSDisabledRejectsLimitedRoute(t *testing.T) {
 	publisher := NewPublisher("", "")
 	config := twoPortConfig()
 	snapshot := publishTestSnapshot(t, publisher, config)
-	if snapshot.GetResources(resourcev3.ClusterType)[policyRLSCluster] != nil {
+	if snapshot.GetResources(resourcev3.ClusterType)[policyCluster] != nil {
 		t.Error("unconfigured policy RLS produced a cluster, want none")
 	}
 
 	config.Listeners[0].Hosts[0].Routes[0].RateLimit = testRouteRateLimit("")
 	err := publisher.Publish(t.Context(), config)
-	if err == nil || !strings.Contains(err.Error(), `HTTPRoute "team-a/orders" has spec.rateLimit but --policy-rls-socket is not configured`) {
+	if err == nil || !strings.Contains(err.Error(), `HTTPRoute "team-a/orders" has spec.rateLimit but policy socket is not configured`) {
 		t.Errorf("Publish(limited route without socket) error = %v, want actionable route/flag error", err)
 	}
 
@@ -219,7 +219,7 @@ func TestPolicyRLSUpdateRecompilesRoutesOnly(t *testing.T) {
 	config := twoPortConfig()
 	route := &config.Listeners[0].Hosts[0].Routes[0]
 	route.RateLimit = testRouteRateLimit("")
-	publisher := NewPublisher("", "", WithPolicyRLSSocket(testPolicySocket))
+	publisher := NewPublisher("", "", WithPolicySocket(testPolicySocket))
 	first := publishTestSnapshot(t, publisher, config)
 
 	route.RateLimit.Rules[0].Limit = 91
@@ -264,7 +264,7 @@ func assertPolicyRateLimitFilters(t *testing.T, listener string, filters []*hcmv
 		if filters[i].GetName() != want.name || config.GetStage() != uint32(i) || config.GetDomain() != "ingate" ||
 			config.GetTimeout().AsDuration() != want.time || config.GetFailureModeDeny() != (want.status == 503) ||
 			uint32(config.GetStatusOnError().GetCode()) != want.status || config.GetMetadataNamespace() != "ingate.ratelimit" ||
-			service.GetTransportApiVersion() != corev3.ApiVersion_V3 || service.GetGrpcService().GetEnvoyGrpc().GetClusterName() != policyRLSCluster {
+			service.GetTransportApiVersion() != corev3.ApiVersion_V3 || service.GetGrpcService().GetEnvoyGrpc().GetClusterName() != policyCluster {
 			t.Errorf("listener %q filter stage %d = %v, want %q with timeout %s, error status %d and ingate v3 RLS", listener, i, filters[i], want.name, want.time, want.status)
 		}
 	}

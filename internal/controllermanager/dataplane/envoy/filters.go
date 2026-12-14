@@ -28,7 +28,7 @@ import (
 
 const (
 	accessLogCluster     = "internal/als"
-	policyRLSCluster     = "internal/policy-rls"
+	policyCluster        = "internal/policy"
 	failOpenFilterName   = "ingate.filters.http.ratelimit.fail_open"
 	failClosedFilterName = "ingate.filters.http.ratelimit.fail_closed"
 	failOpenStage        = 0
@@ -78,7 +78,7 @@ func newRateLimitFilters(openTimeout, closedTimeout time.Duration) ([]*hcmv3.Htt
 	service := &rlsconfigv3.RateLimitServiceConfig{
 		TransportApiVersion: corev3.ApiVersion_V3,
 		GrpcService: &corev3.GrpcService{TargetSpecifier: &corev3.GrpcService_EnvoyGrpc_{
-			EnvoyGrpc: &corev3.GrpcService_EnvoyGrpc{ClusterName: policyRLSCluster},
+			EnvoyGrpc: &corev3.GrpcService_EnvoyGrpc{ClusterName: policyCluster},
 		}},
 	}
 	open, err := newRateLimitFilter(failOpenFilterName, &ratelimitv3.RateLimit{

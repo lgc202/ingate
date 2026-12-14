@@ -111,8 +111,7 @@ CLICKHOUSE_WRITER_PASSWORD=$clickhouse_writer_password
 EOF
     cat > "$config_dir/admin-api.yaml" <<EOF
 server:
-  http: {network: tcp, addr: '127.0.0.1:8000', timeout: 15s}
-  grpc: {network: tcp, addr: '127.0.0.1:9000', timeout: 5s}
+  http: {addr: '127.0.0.1:8000', timeout: 15s}
 api_server:
   kubeconfig: .dev/ingate.kubeconfig
 postgres:
@@ -151,6 +150,17 @@ redis:
 dedup_ttl: 900s
 EOF
     cat > "$config_dir/controller-manager.yaml" <<EOF
+server:
+  xds_bind_address: 127.0.0.1:18000
+  metrics_bind_address: 127.0.0.1:18080
+  health_probe_bind_address: 127.0.0.1:18081
+api_server:
+  kubeconfig: .dev/ingate.kubeconfig
+dataplane:
+  ai_ingress_socket: /run/ingate/ingress.sock
+  ai_egress_socket: /run/ingate/egress.sock
+  access_log_socket: /run/ingate/als.sock
+  policy_socket: /run/ingate/policy.sock
 postgres:
   dsn: 'postgres://ingate:$postgres_password@127.0.0.1:15432/ingate?sslmode=disable'
   max_connections: 20
@@ -260,12 +270,7 @@ case "${1:-help}" in
         ;;
     controller)
         require_config
-        exec ./bin/ingate-controller-manager --kubeconfig "$dev_dir/ingate.kubeconfig" \
-            --config .dev/controller-manager.yaml --xds-bind-address 127.0.0.1:18000 \
-            --ai-ingress-socket /run/ingate/ingress.sock --ai-egress-socket /run/ingate/egress.sock \
-            --access-log-socket /run/ingate/als.sock \
-            --policy-rls-socket /run/ingate/policy-rls.sock \
-            --metrics-bind-address 127.0.0.1:18080 --health-probe-bind-address 127.0.0.1:18081
+        exec ./bin/ingate-controller-manager --conf .dev/controller-manager.yaml
         ;;
     admin)
         require_config

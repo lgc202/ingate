@@ -95,7 +95,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 	}()
 
 	var report accessLogSink
-	if socket := config.GetAccessLogSocket(); socket != "" {
+	if socket := config.GetAls().GetSocket(); socket != "" {
 		reporter, err := newAccessLogReporter(ctx, socket, logger)
 		if err != nil {
 			return err

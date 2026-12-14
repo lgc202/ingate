@@ -56,7 +56,7 @@ func validateStartupConfig(config *conf.Bootstrap) error {
 		return errors.New("AI ingress and egress sockets must differ")
 	}
 
-	if socket := config.GetAccessLogSocket(); socket != "" {
+	if socket := config.GetAls().GetSocket(); socket != "" {
 		if !filepath.IsAbs(socket) || strings.ContainsRune(socket, 0) {
 			return errors.New("access log socket must be an absolute path without NUL")
 		}

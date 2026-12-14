@@ -17,7 +17,7 @@ message Bootstrap {
 
 // Server 配置私有 Unix socket 和服务资源上限。
 message Server {
-  string rls_socket = 1 [(buf.validate.field).string.min_len = 1];
+  string socket = 1 [(buf.validate.field).string.min_len = 1];
   uint32 max_concurrent_rls = 2 [(buf.validate.field).uint32.gt = 0];
   google.protobuf.Duration shutdown_timeout = 3 [
     (buf.validate.field).required = true,

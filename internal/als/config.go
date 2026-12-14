@@ -14,7 +14,8 @@ func loadConfig(path string) (*conf.Bootstrap, error) {
 		return nil, err
 	}
 
-	if !filepath.IsAbs(config.GetSocket()) {
+	socket := config.GetServer().GetSocket()
+	if !filepath.IsAbs(socket) {
 		return nil, errors.New("ALS socket must be an absolute path")
 	}
 
@@ -22,7 +23,7 @@ func loadConfig(path string) (*conf.Bootstrap, error) {
 		return nil, errors.New("ALS queue path must be an absolute path")
 	}
 
-	if filepath.Clean(config.GetSocket()) == filepath.Clean(config.GetQueuePath()) {
+	if filepath.Clean(socket) == filepath.Clean(config.GetQueuePath()) {
 		return nil, errors.New("ALS socket and queue paths must differ")
 	}
 

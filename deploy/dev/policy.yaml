@@ -1,5 +1,5 @@
 server:
-  rls_socket: /run/ingate/policy-rls.sock
+  socket: /run/ingate/policy.sock
   max_concurrent_rls: 256
   shutdown_timeout: 5s
 redis:

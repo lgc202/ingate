@@ -395,11 +395,11 @@ func TestSnapshotValidationRejectsMissingListenerServiceClusters(t *testing.T) {
 		kind resourceKind
 	}{
 		{name: accessLogCluster, kind: alsCluster},
-		{name: policyRLSCluster, kind: rlsCluster},
+		{name: policyCluster, kind: rlsCluster},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			publisher := NewPublisher("", "",
-				WithAccessLogSocket("/run/ingate/als.sock"), WithPolicyRLSSocket("/run/ingate/policy.sock"),
+				WithAccessLogSocket("/run/ingate/als.sock"), WithPolicySocket("/run/ingate/policy.sock"),
 			)
 			before := publishTestSnapshot(t, publisher, twoPortConfig())
 

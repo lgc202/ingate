@@ -1,14 +1,14 @@
-// Package policy 运行数据面私有策略服务（Envoy RateLimitService），基于 Redis 执行 HTTP 路由限流判定。
+// Package policy 运行数据面私有策略服务，按策略域组织并挂载 Envoy gRPC 扩展（当前包含 HTTP 路由限流）。
 //
 // 启动与请求链路：
 //
 //	Run() [app.go]
-//	  ├─ loadConfig()        [config.go]         加载并校验启动 YAML
-//	  ├─ redisclient.New() + Ping                连接并探测 Redis
-//	  ├─ unixsocket.Listen()                     监听 Envoy RLS UDS
-//	  ├─ rls.New()           [rls/server.go]     注册 Envoy v3 RateLimitService
-//	  │    └─ ShouldRateLimit -> parseRequest [rls/descriptor.go] -> limiter.AllowRequests (Redis)
-//	  └─ serve()             [app.go]            运行 gRPC Server 并在退出时限时排空在途 RPC
+//	  ├─ loadConfig()          [config.go]            加载并校验启动 YAML
+//	  ├─ redisclient.New() + Ping                     连接并探测 Redis
+//	  ├─ unixsocket.Listen()                          监听策略服务 UDS
+//	  ├─ ratelimit.NewService  [ratelimit/service.go] 注册 Envoy v3 RateLimitService
+//	  │    └─ ShouldRateLimit -> parseRequest [descriptor.go] -> rateLimiter [limiter.go]
+//	  └─ serve()               [app.go]               运行唯一 gRPC Server 并在退出时限时排空在途 RPC
 package policy
 
 import (
@@ -29,8 +29,7 @@ import (
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
 	"github.com/lgc202/ingate/internal/pkg/unixsocket"
-	"github.com/lgc202/ingate/internal/policy/limiter"
-	"github.com/lgc202/ingate/internal/policy/rls"
+	"github.com/lgc202/ingate/internal/policy/ratelimit"
 )
 
 // Run 探测 Redis 后启动 HTTP RLS，并在退出时排空在途 RPC。
@@ -53,7 +52,7 @@ func Run(ctx context.Context, path string) (runErr error) {
 
 	logger = logger.With("service", "ingate-policy")
 	serverConfig := config.GetServer()
-	socket := serverConfig.GetRlsSocket()
+	socket := serverConfig.GetSocket()
 
 	client, err := redisclient.New(config.GetRedis())
 	if err != nil {
@@ -84,9 +83,8 @@ func Run(ctx context.Context, path string) (runErr error) {
 		}
 	}()
 
-	engine := limiter.New(client)
 	server := newServer(logger)
-	envoyrls.RegisterRateLimitServiceServer(server, rls.New(engine, logger, serverConfig.GetMaxConcurrentRls()))
+	envoyrls.RegisterRateLimitServiceServer(server, ratelimit.NewService(client, logger, serverConfig.GetMaxConcurrentRls()))
 
 	logger.InfoContext(ctx, "policy RLS listening", "socket", socket)
 
@@ -128,8 +126,9 @@ func serve(ctx context.Context, server *grpc.Server, listener net.Listener, time
 		select {
 		case <-drained:
 		case <-timer.C:
-			logger.WarnContext(ctx, "policy RLS shutdown deadline exceeded")
+			logger.WarnContext(context.WithoutCancel(ctx), "policy RLS shutdown deadline exceeded")
 			server.Stop()
+			<-drained
 		}
 
 		err = <-done

@@ -35,10 +35,10 @@ type Bootstrap struct {
 	Envoy *Envoy `protobuf:"bytes,3,opt,name=envoy,proto3" json:"envoy,omitempty"`
 	// log 配置普通运行日志；省略时使用 info、JSON 和 stdout。
 	Log *conf.Log `protobuf:"bytes,4,opt,name=log,proto3" json:"log,omitempty"`
-	// access_log_socket 配置本地 ALS。省略时不向采集服务上报。
-	AccessLogSocket string `protobuf:"bytes,5,opt,name=access_log_socket,json=accessLogSocket,proto3" json:"access_log_socket,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// als 配置本地访问日志采集服务。省略时不向采集服务上报。
+	Als           *ALS `protobuf:"bytes,5,opt,name=als,proto3" json:"als,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Bootstrap) Reset() {
@@ -99,11 +99,11 @@ func (x *Bootstrap) GetLog() *conf.Log {
 	return nil
 }
 
-func (x *Bootstrap) GetAccessLogSocket() string {
+func (x *Bootstrap) GetAls() *ALS {
 	if x != nil {
-		return x.AccessLogSocket
+		return x.Als
 	}
-	return ""
+	return nil
 }
 
 // Server 只配置已实现的 Unix HTTP 入口，不开放 TCP 或 gRPC 监听。
@@ -358,17 +358,62 @@ func (x *Envoy) GetEgressSocket() string {
 	return ""
 }
 
+// ALS 配置本地访问日志采集服务的 Unix socket。
+type ALS struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Socket        string                 `protobuf:"bytes,1,opt,name=socket,proto3" json:"socket,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ALS) Reset() {
+	*x = ALS{}
+	mi := &file_aiproxy_conf_conf_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ALS) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ALS) ProtoMessage() {}
+
+func (x *ALS) ProtoReflect() protoreflect.Message {
+	mi := &file_aiproxy_conf_conf_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ALS.ProtoReflect.Descriptor instead.
+func (*ALS) Descriptor() ([]byte, []int) {
+	return file_aiproxy_conf_conf_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ALS) GetSocket() string {
+	if x != nil {
+		return x.Socket
+	}
+	return ""
+}
+
 var File_aiproxy_conf_conf_proto protoreflect.FileDescriptor
 
 const file_aiproxy_conf_conf_proto_rawDesc = "" +
 	"\n" +
-	"\x17aiproxy/conf/conf.proto\x12\faiproxy.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x13pkg/conf/conf.proto\"\x80\x02\n" +
+	"\x17aiproxy/conf/conf.proto\x12\faiproxy.conf\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x13pkg/conf/conf.proto\"\xf9\x01\n" +
 	"\tBootstrap\x124\n" +
 	"\x06server\x18\x01 \x01(\v2\x14.aiproxy.conf.ServerB\x06\xbaH\x03\xc8\x01\x01R\x06server\x12=\n" +
 	"\tdiscovery\x18\x02 \x01(\v2\x17.aiproxy.conf.DiscoveryB\x06\xbaH\x03\xc8\x01\x01R\tdiscovery\x121\n" +
 	"\x05envoy\x18\x03 \x01(\v2\x13.aiproxy.conf.EnvoyB\x06\xbaH\x03\xc8\x01\x01R\x05envoy\x12\x1f\n" +
-	"\x03log\x18\x04 \x01(\v2\r.pkg.conf.LogR\x03log\x12*\n" +
-	"\x11access_log_socket\x18\x05 \x01(\tR\x0faccessLogSocket\"\xba\x01\n" +
+	"\x03log\x18\x04 \x01(\v2\r.pkg.conf.LogR\x03log\x12#\n" +
+	"\x03als\x18\x05 \x01(\v2\x11.aiproxy.conf.ALSR\x03als\"\xba\x01\n" +
 	"\x06Server\x12\x1f\n" +
 	"\x06socket\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06socket\x12<\n" +
 	"\x16max_request_body_bytes\x18\x02 \x01(\x03B\a\xbaH\x04\"\x02 \x00R\x13maxRequestBodyBytes\x12Q\n" +
@@ -385,7 +430,9 @@ const file_aiproxy_conf_conf_proto_rawDesc = "" +
 	"\x10certificate_file\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x0fcertificateFile\x121\n" +
 	"\x10private_key_file\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x0eprivateKeyFile\"5\n" +
 	"\x05Envoy\x12,\n" +
-	"\regress_socket\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\fegressSocketB5Z3github.com/lgc202/ingate/internal/aiproxy/conf;confb\x06proto3"
+	"\regress_socket\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\fegressSocket\"&\n" +
+	"\x03ALS\x12\x1f\n" +
+	"\x06socket\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06socketB5Z3github.com/lgc202/ingate/internal/aiproxy/conf;confb\x06proto3"
 
 var (
 	file_aiproxy_conf_conf_proto_rawDescOnce sync.Once
@@ -399,28 +446,30 @@ func file_aiproxy_conf_conf_proto_rawDescGZIP() []byte {
 	return file_aiproxy_conf_conf_proto_rawDescData
 }
 
-var file_aiproxy_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_aiproxy_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_aiproxy_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),           // 0: aiproxy.conf.Bootstrap
 	(*Server)(nil),              // 1: aiproxy.conf.Server
 	(*Discovery)(nil),           // 2: aiproxy.conf.Discovery
 	(*DiscoveryTLS)(nil),        // 3: aiproxy.conf.DiscoveryTLS
 	(*Envoy)(nil),               // 4: aiproxy.conf.Envoy
-	(*conf.Log)(nil),            // 5: pkg.conf.Log
-	(*durationpb.Duration)(nil), // 6: google.protobuf.Duration
+	(*ALS)(nil),                 // 5: aiproxy.conf.ALS
+	(*conf.Log)(nil),            // 6: pkg.conf.Log
+	(*durationpb.Duration)(nil), // 7: google.protobuf.Duration
 }
 var file_aiproxy_conf_conf_proto_depIdxs = []int32{
 	1, // 0: aiproxy.conf.Bootstrap.server:type_name -> aiproxy.conf.Server
 	2, // 1: aiproxy.conf.Bootstrap.discovery:type_name -> aiproxy.conf.Discovery
 	4, // 2: aiproxy.conf.Bootstrap.envoy:type_name -> aiproxy.conf.Envoy
-	5, // 3: aiproxy.conf.Bootstrap.log:type_name -> pkg.conf.Log
-	6, // 4: aiproxy.conf.Server.shutdown_timeout:type_name -> google.protobuf.Duration
-	3, // 5: aiproxy.conf.Discovery.tls:type_name -> aiproxy.conf.DiscoveryTLS
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	6, // 3: aiproxy.conf.Bootstrap.log:type_name -> pkg.conf.Log
+	5, // 4: aiproxy.conf.Bootstrap.als:type_name -> aiproxy.conf.ALS
+	7, // 5: aiproxy.conf.Server.shutdown_timeout:type_name -> google.protobuf.Duration
+	3, // 6: aiproxy.conf.Discovery.tls:type_name -> aiproxy.conf.DiscoveryTLS
+	7, // [7:7] is the sub-list for method output_type
+	7, // [7:7] is the sub-list for method input_type
+	7, // [7:7] is the sub-list for extension type_name
+	7, // [7:7] is the sub-list for extension extendee
+	0, // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_aiproxy_conf_conf_proto_init() }
@@ -434,7 +483,7 @@ func file_aiproxy_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_aiproxy_conf_conf_proto_rawDesc), len(file_aiproxy_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

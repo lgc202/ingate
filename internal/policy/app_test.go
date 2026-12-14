@@ -96,7 +96,7 @@ func TestRunRecoversStaleSocketAndHoldsInstanceLock(t *testing.T) {
 	}
 
 	config := filepath.Join(dir, "policy.yaml")
-	data := fmt.Sprintf("server:\n  rls_socket: %s\n  max_concurrent_rls: 2\n  shutdown_timeout: 1s\nredis:\n  addrs: [%s]\n  ping_timeout: 1s\n", socket, redis.Addr())
+	data := fmt.Sprintf("server:\n  socket: %s\n  max_concurrent_rls: 2\n  shutdown_timeout: 1s\nredis:\n  addrs: [%s]\n  ping_timeout: 1s\n", socket, redis.Addr())
 	if err := os.WriteFile(config, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,5 @@
-socket: /run/ingate/als.sock
+server:
+  socket: /run/ingate/als.sock
 kafka:
   brokers: ["127.0.0.1:9092"]
 queue_path: /var/lib/ingate/access-logs/queue

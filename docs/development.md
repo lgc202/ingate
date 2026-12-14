@@ -162,24 +162,24 @@ Admin API 进程中设置 `INGATE_INITIAL_ADMIN_PASSWORD`，已有账户的密�
 不接收或存储 Token。写操作要求自定义头与同源 Origin，不开放跨源 CORS。
 Vite 代理显式保留 Host，部署代理也须保留公开 Host，不能改写为内部服务地址。
 本机使用浏览器的 loopback 安全上下文例外；外部部署必须提供 HTTPS，登录限流仍未完成。
-CLI/gRPC 继续使用原有 Bearer 登录响应和认证。浏览器会话失效后回到登录页。
+非浏览器客户端继续使用原有 Bearer 登录响应和认证。浏览器会话失效后回到登录页。
 
 IDE 可直接运行 `cmd/ingate-*`，工作目录设为仓库根目录；参数以
 [启动脚本](../scripts/dev.sh)各分支为准，Admin 使用 `--conf .dev/admin-api.yaml`，
-Controller 使用 `--config .dev/controller-manager.yaml` 和显式 kubeconfig。
+Controller 使用 `--conf .dev/controller-manager.yaml`。
 修改 Go 代码后执行 `make build BINS=对应二进制` 并重启该进程即可，不需重建依赖容器。
 
 ## 数据面边界
 
 默认启动 Envoy、AI Proxy、Policy 和 ALS 容器，使用独立命名卷在 `/run/ingate` 下共享
-`ingress.sock`、`egress.sock`、`policy-rls.sock` 和 `als.sock`，避免跨 macOS 与 Linux 共享 UDS。
+`ingress.sock`、`egress.sock`、`policy.sock` 和 `als.sock`，避免跨 macOS 与 Linux 共享 UDS。
 容器按镜像配置的用户直接启动。Socket 的权限为 `0660`。使用不同用户部署时，共享目录须赋予受信任的工作组
 所需的访问权限，并让新建 Socket 继承该组。AI Proxy、Policy、ALS 和 Sink Worker 在本机交叉编译，镜像构建上下文只包含二进制，
 不包含 `.dev/` 的证书或口令；运行镜像复用缓存的 `envoyproxy/envoy:v1.39.1` 及其系统 CA。
 
 ALS 等待 Kafka 主题初始化。Envoy 等待 ALS、AI Proxy 和 Policy 的 Socket 接受连接后再启动。
-开发启动脚本为 Controller 配置上述 Socket 路径。配置了 `spec.rateLimit` 的 HTTPRoute 需要
-`--policy-rls-socket /run/ingate/policy-rls.sock`。Policy 连接 Compose 内的 `redis:6379`。
+开发启动脚本在 `.dev/controller-manager.yaml` 中为 Controller 配置上述 Socket 路径。配置了 `spec.rateLimit` 的 HTTPRoute 需要
+`dataplane.policy_socket: /run/ingate/policy.sock`。Policy 连接 Compose 内的 `redis:6379`。
 Envoy 和 AI Proxy 通过 `host.docker.internal:18000`
 连接宿主的 mTLS Delta ADS；该接线已在 macOS/OrbStack 验证。其他容器运行时仍需确认能访问
 宿主回环监听，不因容器内 `127.0.0.1` 与宿主相同而假设可用，脚本不把 ADS 暴露到所有网卡。

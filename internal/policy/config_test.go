@@ -9,7 +9,7 @@ import (
 
 func TestLoadConfigRequiresValidServerAndRedis(t *testing.T) {
 	const valid = `server:
-  rls_socket: /run/ingate/policy-rls.sock
+  socket: /run/ingate/policy.sock
   max_concurrent_rls: 256
   shutdown_timeout: 2s
 redis:
@@ -48,6 +48,21 @@ redis:
 
 			if _, err := loadConfig(path); err == nil {
 				t.Error("loadConfig() error = nil, want validation error")
+			}
+		})
+	}
+}
+
+func TestExampleConfigs(t *testing.T) {
+	for _, path := range []string{"../../configs/policy.yaml", "../../deploy/dev/policy.yaml"} {
+		t.Run(path, func(t *testing.T) {
+			config, err := loadConfig(path)
+			if err != nil {
+				t.Fatalf("loadConfig(%s) error = %v, want nil", path, err)
+			}
+
+			if config.GetServer().GetSocket() != "/run/ingate/policy.sock" {
+				t.Errorf("loadConfig(%s) socket = %q, want /run/ingate/policy.sock", path, config.GetServer().GetSocket())
 			}
 		})
 	}

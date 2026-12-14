@@ -66,7 +66,7 @@ func Run(ctx context.Context, path string) (runErr error) {
 
 	defer client.Close()
 
-	listener, err := unixsocket.Listen(config.GetSocket())
+	listener, err := unixsocket.Listen(config.GetServer().GetSocket())
 	if err != nil {
 		return err
 	}

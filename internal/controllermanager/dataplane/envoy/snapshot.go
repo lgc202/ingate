@@ -85,7 +85,7 @@ func (p *Publisher) compile(key resourceKey, value resourceIR) ([]cachetypes.Res
 	switch key.kind {
 	case publicListener:
 		options := publicHTTPOptions{accessLogEnabled: p.accessLogSocket != ""}
-		if p.policyRLSSocket != "" {
+		if p.policySocket != "" {
 			var err error
 			options.rateLimitFilters, err = newRateLimitFilters(p.rlsOpen, p.rlsClosed)
 			if err != nil {
@@ -130,18 +130,18 @@ func (p *Publisher) compile(key resourceKey, value resourceIR) ([]cachetypes.Res
 	case alsCluster:
 		return singleResource(newGRPCSocketCluster(accessLogCluster, p.accessLogSocket, 3*time.Second))
 	case rlsCluster:
-		return singleResource(newGRPCSocketCluster(policyRLSCluster, p.policyRLSSocket, p.rlsConnect))
+		return singleResource(newGRPCSocketCluster(policyCluster, p.policySocket, p.rlsConnect))
 	default:
 		return nil, fmt.Errorf("unsupported Envoy IR kind %d", key.kind)
 	}
 }
 
 func (p *Publisher) compilePublicRoute(name string, input *publicRouteIR) (*routev3.RouteConfiguration, error) {
-	if p.policyRLSSocket == "" {
+	if p.policySocket == "" {
 		for _, host := range input.hosts {
 			for _, route := range host.Routes {
 				if limit := route.RateLimit; limit != nil {
-					return nil, fmt.Errorf("HTTPRoute %q has spec.rateLimit but --policy-rls-socket is not configured", limit.Namespace+"/"+limit.Name)
+					return nil, fmt.Errorf("HTTPRoute %q has spec.rateLimit but policy socket is not configured", limit.Namespace+"/"+limit.Name)
 				}
 			}
 		}
@@ -217,7 +217,7 @@ func outputKeys(key resourceKey) []outputKey {
 	case alsCluster:
 		return []outputKey{{resourcev3.ClusterType, accessLogCluster}}
 	case rlsCluster:
-		return []outputKey{{resourcev3.ClusterType, policyRLSCluster}}
+		return []outputKey{{resourcev3.ClusterType, policyCluster}}
 	default:
 		return nil
 	}

@@ -23,7 +23,7 @@ component_ports() {
     case "$1" in
         apiserver) echo 18443 ;;
         controller) echo '18000 18080 18081' ;;
-        admin-api) echo '8000 9000' ;;
+        admin-api) echo 8000 ;;
         web) echo 5173 ;;
     esac
 }

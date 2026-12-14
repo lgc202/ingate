@@ -27,7 +27,7 @@ const (
 // Bootstrap 表示 Admin API 启动所需的配置。
 type Bootstrap struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// server 配置入站服务。
+	// server 配置入站 HTTP 服务。
 	Server *Server `protobuf:"bytes,1,opt,name=server,proto3" json:"server,omitempty"`
 	// api_server 配置声明式 API Server 客户端。
 	ApiServer *APIServer `protobuf:"bytes,2,opt,name=api_server,json=apiServer,proto3" json:"api_server,omitempty"`
@@ -115,13 +115,11 @@ func (x *Bootstrap) GetClickhouse() *conf.ClickHouse {
 	return nil
 }
 
-// Server 配置 HTTP 和 gRPC 入站服务。
+// Server 配置入站 HTTP 服务。
 type Server struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// http 配置 HTTP 服务。
-	Http *Server_HTTP `protobuf:"bytes,1,opt,name=http,proto3" json:"http,omitempty"`
-	// grpc 配置 gRPC 服务。
-	Grpc          *Server_GRPC `protobuf:"bytes,2,opt,name=grpc,proto3" json:"grpc,omitempty"`
+	Http          *Server_HTTP `protobuf:"bytes,1,opt,name=http,proto3" json:"http,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -159,13 +157,6 @@ func (*Server) Descriptor() ([]byte, []int) {
 func (x *Server) GetHttp() *Server_HTTP {
 	if x != nil {
 		return x.Http
-	}
-	return nil
-}
-
-func (x *Server) GetGrpc() *Server_GRPC {
-	if x != nil {
-		return x.Grpc
 	}
 	return nil
 }
@@ -219,12 +210,10 @@ func (x *APIServer) GetKubeconfig() string {
 // HTTP 配置 HTTP 服务。
 type Server_HTTP struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// network 是监听使用的 TCP 网络类型。
-	Network string `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
 	// addr 是 HTTP 服务的监听地址。
-	Addr string `protobuf:"bytes,2,opt,name=addr,proto3" json:"addr,omitempty"`
+	Addr string `protobuf:"bytes,1,opt,name=addr,proto3" json:"addr,omitempty"`
 	// timeout 是一次 HTTP 请求允许执行的最长时间。
-	Timeout       *durationpb.Duration `protobuf:"bytes,3,opt,name=timeout,proto3" json:"timeout,omitempty"`
+	Timeout       *durationpb.Duration `protobuf:"bytes,2,opt,name=timeout,proto3" json:"timeout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -259,13 +248,6 @@ func (*Server_HTTP) Descriptor() ([]byte, []int) {
 	return file_adminapi_conf_conf_proto_rawDescGZIP(), []int{1, 0}
 }
 
-func (x *Server_HTTP) GetNetwork() string {
-	if x != nil {
-		return x.Network
-	}
-	return ""
-}
-
 func (x *Server_HTTP) GetAddr() string {
 	if x != nil {
 		return x.Addr
@@ -274,70 +256,6 @@ func (x *Server_HTTP) GetAddr() string {
 }
 
 func (x *Server_HTTP) GetTimeout() *durationpb.Duration {
-	if x != nil {
-		return x.Timeout
-	}
-	return nil
-}
-
-// GRPC 配置 gRPC 服务。
-type Server_GRPC struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// network 是监听使用的 TCP 网络类型。
-	Network string `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
-	// addr 是 gRPC 服务的监听地址。
-	Addr string `protobuf:"bytes,2,opt,name=addr,proto3" json:"addr,omitempty"`
-	// timeout 是一次 gRPC 调用允许执行的最长时间。
-	Timeout       *durationpb.Duration `protobuf:"bytes,3,opt,name=timeout,proto3" json:"timeout,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Server_GRPC) Reset() {
-	*x = Server_GRPC{}
-	mi := &file_adminapi_conf_conf_proto_msgTypes[4]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Server_GRPC) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Server_GRPC) ProtoMessage() {}
-
-func (x *Server_GRPC) ProtoReflect() protoreflect.Message {
-	mi := &file_adminapi_conf_conf_proto_msgTypes[4]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Server_GRPC.ProtoReflect.Descriptor instead.
-func (*Server_GRPC) Descriptor() ([]byte, []int) {
-	return file_adminapi_conf_conf_proto_rawDescGZIP(), []int{1, 1}
-}
-
-func (x *Server_GRPC) GetNetwork() string {
-	if x != nil {
-		return x.Network
-	}
-	return ""
-}
-
-func (x *Server_GRPC) GetAddr() string {
-	if x != nil {
-		return x.Addr
-	}
-	return ""
-}
-
-func (x *Server_GRPC) GetTimeout() *durationpb.Duration {
 	if x != nil {
 		return x.Timeout
 	}
@@ -358,18 +276,12 @@ const file_adminapi_conf_conf_proto_rawDesc = "" +
 	"\x03log\x18\x05 \x01(\v2\r.pkg.conf.LogR\x03log\x124\n" +
 	"\n" +
 	"clickhouse\x18\x06 \x01(\v2\x14.pkg.conf.ClickHouseR\n" +
-	"clickhouse\"\xac\x03\n" +
+	"clickhouse\"\xa7\x01\n" +
 	"\x06Server\x126\n" +
-	"\x04http\x18\x01 \x01(\v2\x1a.adminapi.conf.Server.HTTPB\x06\xbaH\x03\xc8\x01\x01R\x04http\x126\n" +
-	"\x04grpc\x18\x02 \x01(\v2\x1a.adminapi.conf.Server.GRPCB\x06\xbaH\x03\xc8\x01\x01R\x04grpc\x1a\x97\x01\n" +
-	"\x04HTTP\x120\n" +
-	"\anetwork\x18\x01 \x01(\tB\x16\xbaH\x13r\x11R\x03tcpR\x04tcp4R\x04tcp6R\anetwork\x12\x1b\n" +
-	"\x04addr\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04addr\x12@\n" +
-	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationB\v\xbaH\b\xc8\x01\x01\xaa\x01\x02*\x00R\atimeout\x1a\x97\x01\n" +
-	"\x04GRPC\x120\n" +
-	"\anetwork\x18\x01 \x01(\tB\x16\xbaH\x13r\x11R\x03tcpR\x04tcp4R\x04tcp6R\anetwork\x12\x1b\n" +
-	"\x04addr\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04addr\x12@\n" +
-	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationB\v\xbaH\b\xc8\x01\x01\xaa\x01\x02*\x00R\atimeout\"+\n" +
+	"\x04http\x18\x01 \x01(\v2\x1a.adminapi.conf.Server.HTTPB\x06\xbaH\x03\xc8\x01\x01R\x04http\x1ae\n" +
+	"\x04HTTP\x12\x1b\n" +
+	"\x04addr\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04addr\x12@\n" +
+	"\atimeout\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\v\xbaH\b\xc8\x01\x01\xaa\x01\x02*\x00R\atimeout\"+\n" +
 	"\tAPIServer\x12\x1e\n" +
 	"\n" +
 	"kubeconfig\x18\x01 \x01(\tR\n" +
@@ -387,35 +299,32 @@ func file_adminapi_conf_conf_proto_rawDescGZIP() []byte {
 	return file_adminapi_conf_conf_proto_rawDescData
 }
 
-var file_adminapi_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_adminapi_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_adminapi_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),           // 0: adminapi.conf.Bootstrap
 	(*Server)(nil),              // 1: adminapi.conf.Server
 	(*APIServer)(nil),           // 2: adminapi.conf.APIServer
 	(*Server_HTTP)(nil),         // 3: adminapi.conf.Server.HTTP
-	(*Server_GRPC)(nil),         // 4: adminapi.conf.Server.GRPC
-	(*conf.Postgres)(nil),       // 5: pkg.conf.Postgres
-	(*conf.Redis)(nil),          // 6: pkg.conf.Redis
-	(*conf.Log)(nil),            // 7: pkg.conf.Log
-	(*conf.ClickHouse)(nil),     // 8: pkg.conf.ClickHouse
-	(*durationpb.Duration)(nil), // 9: google.protobuf.Duration
+	(*conf.Postgres)(nil),       // 4: pkg.conf.Postgres
+	(*conf.Redis)(nil),          // 5: pkg.conf.Redis
+	(*conf.Log)(nil),            // 6: pkg.conf.Log
+	(*conf.ClickHouse)(nil),     // 7: pkg.conf.ClickHouse
+	(*durationpb.Duration)(nil), // 8: google.protobuf.Duration
 }
 var file_adminapi_conf_conf_proto_depIdxs = []int32{
-	1,  // 0: adminapi.conf.Bootstrap.server:type_name -> adminapi.conf.Server
-	2,  // 1: adminapi.conf.Bootstrap.api_server:type_name -> adminapi.conf.APIServer
-	5,  // 2: adminapi.conf.Bootstrap.postgres:type_name -> pkg.conf.Postgres
-	6,  // 3: adminapi.conf.Bootstrap.redis:type_name -> pkg.conf.Redis
-	7,  // 4: adminapi.conf.Bootstrap.log:type_name -> pkg.conf.Log
-	8,  // 5: adminapi.conf.Bootstrap.clickhouse:type_name -> pkg.conf.ClickHouse
-	3,  // 6: adminapi.conf.Server.http:type_name -> adminapi.conf.Server.HTTP
-	4,  // 7: adminapi.conf.Server.grpc:type_name -> adminapi.conf.Server.GRPC
-	9,  // 8: adminapi.conf.Server.HTTP.timeout:type_name -> google.protobuf.Duration
-	9,  // 9: adminapi.conf.Server.GRPC.timeout:type_name -> google.protobuf.Duration
-	10, // [10:10] is the sub-list for method output_type
-	10, // [10:10] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	1, // 0: adminapi.conf.Bootstrap.server:type_name -> adminapi.conf.Server
+	2, // 1: adminapi.conf.Bootstrap.api_server:type_name -> adminapi.conf.APIServer
+	4, // 2: adminapi.conf.Bootstrap.postgres:type_name -> pkg.conf.Postgres
+	5, // 3: adminapi.conf.Bootstrap.redis:type_name -> pkg.conf.Redis
+	6, // 4: adminapi.conf.Bootstrap.log:type_name -> pkg.conf.Log
+	7, // 5: adminapi.conf.Bootstrap.clickhouse:type_name -> pkg.conf.ClickHouse
+	3, // 6: adminapi.conf.Server.http:type_name -> adminapi.conf.Server.HTTP
+	8, // 7: adminapi.conf.Server.HTTP.timeout:type_name -> google.protobuf.Duration
+	8, // [8:8] is the sub-list for method output_type
+	8, // [8:8] is the sub-list for method input_type
+	8, // [8:8] is the sub-list for extension type_name
+	8, // [8:8] is the sub-list for extension extendee
+	0, // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_adminapi_conf_conf_proto_init() }
@@ -429,7 +338,7 @@ func file_adminapi_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_adminapi_conf_conf_proto_rawDesc), len(file_adminapi_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

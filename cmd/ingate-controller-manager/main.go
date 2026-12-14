@@ -13,6 +13,6 @@ import (
 
 func main() {
 	ctrl.SetLogger(klog.Background())
-	cmd := controllermanager.NewCommand(ctrl.SetupSignalHandler(), controllermanager.NewOptions())
+	cmd := controllermanager.NewCommand(ctrl.SetupSignalHandler())
 	os.Exit(cli.Run(cmd))
 }

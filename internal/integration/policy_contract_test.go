@@ -1,42 +1,26 @@
 package integration
 
 import (
-	"context"
 	"io"
 	"log/slog"
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	routev3 "github.com/envoyproxy/go-control-plane/envoy/config/route/v3"
 	descriptorv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/common/ratelimit/v3"
 	envoyrls "github.com/envoyproxy/go-control-plane/envoy/service/ratelimit/v3"
 	cachev3 "github.com/envoyproxy/go-control-plane/pkg/cache/v3"
 	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
 	"github.com/google/go-cmp/cmp"
+	"github.com/redis/go-redis/v9"
 
 	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/envoy"
-	"github.com/lgc202/ingate/internal/policy/limiter"
-	"github.com/lgc202/ingate/internal/policy/rls"
+	"github.com/lgc202/ingate/internal/policy/ratelimit"
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
-
-type contractRateLimitEngine struct {
-	calls   int
-	subject limiter.Subject
-	rules   []limiter.Rule
-}
-
-func (e *contractRateLimitEngine) AllowRequests(_ context.Context, subject limiter.Subject, rules []limiter.Rule) (limiter.Decision, error) {
-	e.calls++
-	e.subject, e.rules = subject, rules
-
-	return limiter.Decision{
-		RetryAfter: 12 * time.Second,
-		Results:    []limiter.RuleResult{{Allowed: false}, {Allowed: true}},
-	}, nil
-}
 
 func TestPolicyRLSDescriptorContract(t *testing.T) {
 	config := dataplane.Config{
@@ -53,7 +37,7 @@ func TestPolicyRLSDescriptorContract(t *testing.T) {
 							FailureMode: gateway.RateLimitFailureModeFailClosed,
 							Rules: []gateway.RateLimitRule{
 								{Name: "steady", Metric: gateway.RateLimitMetricRequests, Window: gateway.RateLimitWindowMinute, Limit: 1_000_000_000_000},
-								{Name: "burst", Metric: gateway.RateLimitMetricRequests, Window: gateway.RateLimitWindowSecond, Limit: 5},
+								{Name: "burst", Metric: gateway.RateLimitMetricRequests, Window: gateway.RateLimitWindowSecond, Limit: 2},
 							},
 						},
 					},
@@ -61,7 +45,7 @@ func TestPolicyRLSDescriptorContract(t *testing.T) {
 			}},
 		}},
 	}
-	publisher := envoy.NewPublisher("", "", envoy.WithPolicyRLSSocket("/run/ingate/policy-rls.sock"))
+	publisher := envoy.NewPublisher("", "", envoy.WithPolicySocket("/run/ingate/policy.sock"))
 	if err := publisher.Publish(t.Context(), config); err != nil {
 		t.Fatal(err)
 	}
@@ -103,40 +87,43 @@ func TestPolicyRLSDescriptorContract(t *testing.T) {
 
 	wantDescriptors := [][]string{
 		{"v=1", "scope=http_route", "ns=team-a", "route=orders", "rule=steady", "unit=minute", "limit=1000000000000"},
-		{"v=1", "scope=http_route", "ns=team-a", "route=orders", "rule=burst", "unit=second", "limit=5"},
+		{"v=1", "scope=http_route", "ns=team-a", "route=orders", "rule=burst", "unit=second", "limit=2"},
 	}
 	if diff := cmp.Diff(wantDescriptors, descriptors); diff != "" {
 		t.Errorf("compiled descriptors (-want +got):\n%s", diff)
 	}
 
-	engine := new(contractRateLimitEngine)
-	server := rls.New(engine, slog.New(slog.NewTextHandler(io.Discard, nil)), 1)
-	response, err := server.ShouldRateLimit(t.Context(), request)
+	mini := miniredis.RunT(t)
+	mini.SetTime(time.Unix(1800000000, 0))
+	redisClient := redis.NewClient(&redis.Options{Addr: mini.Addr()})
+	t.Cleanup(func() {
+		if err := redisClient.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	service := ratelimit.NewService(redisClient, slog.New(slog.NewTextHandler(io.Discard, nil)), 1)
+	for i := range 2 {
+		response, err := service.ShouldRateLimit(t.Context(), request)
+		if err != nil || response.GetOverallCode() != envoyrls.RateLimitResponse_OK {
+			t.Fatalf("ShouldRateLimit(attempt %d) = %v, %v, want OK", i+1, response, err)
+		}
+	}
+
+	response, err := service.ShouldRateLimit(t.Context(), request)
 	if err != nil {
-		t.Fatalf("ShouldRateLimit(compiled descriptors) error = %v, want nil", err)
-	}
-
-	wantSubject := limiter.Subject{Scope: limiter.ScopeHTTPRoute, Namespace: "team-a", ID: "orders"}
-	wantRules := []limiter.Rule{
-		{Name: "steady", Window: limiter.WindowMinute, Limit: 1_000_000_000_000, Hits: 1},
-		{Name: "burst", Window: limiter.WindowSecond, Limit: 5, Hits: 1},
-	}
-	if engine.calls != 1 || engine.subject != wantSubject {
-		t.Errorf("ShouldRateLimit engine calls/subject = %d/%v, want 1/%v", engine.calls, engine.subject, wantSubject)
-	}
-
-	if diff := cmp.Diff(wantRules, engine.rules); diff != "" {
-		t.Errorf("RLS engine rules (-want +got):\n%s", diff)
+		t.Fatalf("ShouldRateLimit(over limit) error = %v, want nil", err)
 	}
 
 	if response.GetOverallCode() != envoyrls.RateLimitResponse_OVER_LIMIT || len(response.GetStatuses()) != 2 ||
-		response.GetStatuses()[0].GetCode() != envoyrls.RateLimitResponse_OVER_LIMIT || response.GetStatuses()[1].GetCode() != envoyrls.RateLimitResponse_OK {
-		t.Errorf("ShouldRateLimit(compiled descriptors) response = %v, want first rule over limit and second rule allowed", response)
+		response.GetStatuses()[0].GetCode() != envoyrls.RateLimitResponse_OK ||
+		response.GetStatuses()[1].GetCode() != envoyrls.RateLimitResponse_OVER_LIMIT {
+		t.Errorf("ShouldRateLimit(over limit) response = %v, want steady allowed and burst over limit", response)
 	}
 
 	metadata := response.GetDynamicMetadata().GetFields()
-	if metadata["decision"].GetStringValue() != "over_limit" || metadata["rule"].GetStringValue() != "steady" ||
+	if metadata["decision"].GetStringValue() != "over_limit" || metadata["rule"].GetStringValue() != "burst" ||
 		metadata["route"].GetStringValue() != "team-a/orders" {
-		t.Errorf("ShouldRateLimit(compiled descriptors) metadata = %v, want over_limit for steady on team-a/orders", metadata)
+		t.Errorf("ShouldRateLimit(over limit) metadata = %v, want over_limit for burst on team-a/orders", metadata)
 	}
 }

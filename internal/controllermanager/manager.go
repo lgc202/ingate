@@ -2,7 +2,7 @@
 //
 // 启动与调谐链路：
 //
-//	Command() [command.go] -> Options.Config() [options.go] -> Config.New() [manager.go]
+//	NewCommand() [command.go] -> Run() -> buildConfig() [config.go] -> Config.New() [manager.go]
 //	  ├─ xds.NewPublisher + xds.NewServer   [dataplane/xds, dataplane/envoy] Delta ADS gRPC 服务
 //	  ├─ gatewaycontroller.New              [controller/gateway]             编译 Gateway/HTTP/AI/MCP 拓扑并发布 xDS
 //	  ├─ setupNamespaceController           [controller/namespace]           级联清理终结态 Namespace
@@ -37,7 +37,7 @@ type Config struct {
 	AIIngressSocket            string
 	AIEgressSocket             string
 	AccessLogSocket            string
-	PolicyRLSSocket            string
+	PolicySocket               string
 	EnvoySystemCABundle        string
 	PolicyRLSConnectTimeout    time.Duration
 	PolicyRLSFailOpenTimeout   time.Duration
@@ -48,7 +48,7 @@ type Config struct {
 // New 创建并配置 Manager，但不启动 Controller 或网络监听。
 func (c *Config) New(pool db.Pool) (ctrl.Manager, error) {
 	if err := validateSockets(
-		c.AIIngressSocket, c.AIEgressSocket, c.AccessLogSocket, c.PolicyRLSSocket,
+		c.AIIngressSocket, c.AIEgressSocket, c.AccessLogSocket, c.PolicySocket,
 	); err != nil {
 		return nil, err
 	}
@@ -68,7 +68,7 @@ func (c *Config) New(pool db.Pool) (ctrl.Manager, error) {
 
 	publisher := xds.NewPublisher(c.AIIngressSocket, c.AIEgressSocket, c.XDSSecurity,
 		envoy.WithAccessLogSocket(c.AccessLogSocket),
-		envoy.WithPolicyRLSSocket(c.PolicyRLSSocket),
+		envoy.WithPolicySocket(c.PolicySocket),
 		envoy.WithSystemCABundle(c.EnvoySystemCABundle),
 		envoy.WithPolicyRLSTimeouts(c.PolicyRLSConnectTimeout, c.PolicyRLSFailOpenTimeout, c.PolicyRLSFailClosedTimeout),
 	)

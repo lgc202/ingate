@@ -88,7 +88,7 @@ func (x *Bootstrap) GetLog() *conf.Log {
 // Server 配置私有 Unix socket 和服务资源上限。
 type Server struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
-	RlsSocket        string                 `protobuf:"bytes,1,opt,name=rls_socket,json=rlsSocket,proto3" json:"rls_socket,omitempty"`
+	Socket           string                 `protobuf:"bytes,1,opt,name=socket,proto3" json:"socket,omitempty"`
 	MaxConcurrentRls uint32                 `protobuf:"varint,2,opt,name=max_concurrent_rls,json=maxConcurrentRls,proto3" json:"max_concurrent_rls,omitempty"`
 	ShutdownTimeout  *durationpb.Duration   `protobuf:"bytes,3,opt,name=shutdown_timeout,json=shutdownTimeout,proto3" json:"shutdown_timeout,omitempty"`
 	unknownFields    protoimpl.UnknownFields
@@ -125,9 +125,9 @@ func (*Server) Descriptor() ([]byte, []int) {
 	return file_policy_conf_conf_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *Server) GetRlsSocket() string {
+func (x *Server) GetSocket() string {
 	if x != nil {
-		return x.RlsSocket
+		return x.Socket
 	}
 	return ""
 }
@@ -154,10 +154,9 @@ const file_policy_conf_conf_proto_rawDesc = "" +
 	"\tBootstrap\x123\n" +
 	"\x06server\x18\x01 \x01(\v2\x13.policy.conf.ServerB\x06\xbaH\x03\xc8\x01\x01R\x06server\x12-\n" +
 	"\x05redis\x18\x02 \x01(\v2\x0f.pkg.conf.RedisB\x06\xbaH\x03\xc8\x01\x01R\x05redis\x12\x1f\n" +
-	"\x03log\x18\x03 \x01(\v2\r.pkg.conf.LogR\x03log\"\xba\x01\n" +
-	"\x06Server\x12&\n" +
-	"\n" +
-	"rls_socket\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\trlsSocket\x125\n" +
+	"\x03log\x18\x03 \x01(\v2\r.pkg.conf.LogR\x03log\"\xb3\x01\n" +
+	"\x06Server\x12\x1f\n" +
+	"\x06socket\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06socket\x125\n" +
 	"\x12max_concurrent_rls\x18\x02 \x01(\rB\a\xbaH\x04*\x02 \x00R\x10maxConcurrentRls\x12Q\n" +
 	"\x10shutdown_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationB\v\xbaH\b\xc8\x01\x01\xaa\x01\x02*\x00R\x0fshutdownTimeoutB4Z2github.com/lgc202/ingate/internal/policy/conf;confb\x06proto3"
 

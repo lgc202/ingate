@@ -14,9 +14,9 @@ func loadConfig(path string) (*conf.Bootstrap, error) {
 		return nil, err
 	}
 
-	socket := config.GetServer().GetRlsSocket()
+	socket := config.GetServer().GetSocket()
 	if !filepath.IsAbs(socket) {
-		return nil, errors.New("policy rls_socket must be an absolute path")
+		return nil, errors.New("policy socket must be an absolute path")
 	}
 
 	return config, nil

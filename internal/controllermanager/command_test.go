@@ -9,11 +9,11 @@ import (
 )
 
 func TestNewCommandVersionSkipsConfigurationAndRun(t *testing.T) {
-	cmd := NewCommand(t.Context(), NewOptions())
+	cmd := NewCommand(t.Context())
 	var stdout, stderr bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
-	cmd.SetArgs([]string{"--version", "--config", filepath.Join(t.TempDir(), "missing.yaml")})
+	cmd.SetArgs([]string{"--version", "--conf", filepath.Join(t.TempDir(), "missing.yaml")})
 	if err := cmd.Execute(); err != nil {
 		t.Errorf("Execute(--version, missing config) error = %v, want nil", err)
 	}

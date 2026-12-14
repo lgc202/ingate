@@ -219,6 +219,17 @@ func TestLoadConfigLogDefaults(t *testing.T) {
 	}
 }
 
+func TestLoadConfigDevExample(t *testing.T) {
+	config, err := loadConfig("../../deploy/dev/ai-proxy.yaml")
+	if err != nil {
+		t.Fatalf("loadConfig(deploy/dev/ai-proxy.yaml) error = %v, want nil", err)
+	}
+
+	if config.GetAls().GetSocket() != "/run/ingate/als.sock" {
+		t.Errorf("loadConfig(deploy/dev/ai-proxy.yaml) als.socket = %q, want /run/ingate/als.sock", config.GetAls().GetSocket())
+	}
+}
+
 func writeStartupConfig(t *testing.T, data string) string {
 	t.Helper()
 	configFile := filepath.Join(t.TempDir(), "ai-proxy.yaml")

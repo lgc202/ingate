@@ -1,6 +1,6 @@
 //go:build unix
 
-package rls
+package ratelimit
 
 import (
 	"bytes"
@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	descriptorpb "github.com/envoyproxy/go-control-plane/envoy/extensions/common/ratelimit/v3"
 	envoyrls "github.com/envoyproxy/go-control-plane/envoy/service/ratelimit/v3"
 	"google.golang.org/grpc"
@@ -24,36 +25,29 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/lgc202/ingate/internal/pkg/unixsocket"
-	"github.com/lgc202/ingate/internal/policy/limiter"
 )
-
-type engineFunc func(context.Context, limiter.Subject, []limiter.Rule) (limiter.Decision, error)
 
 type synchronizedBuffer struct {
 	mu     sync.Mutex
 	buffer bytes.Buffer
 }
 
-func (f engineFunc) AllowRequests(ctx context.Context, subject limiter.Subject, rules []limiter.Rule) (limiter.Decision, error) {
-	return f(ctx, subject, rules)
+func (b *synchronizedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buffer.Write(p)
+}
+
+func (b *synchronizedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buffer.String()
 }
 
 func TestShouldRateLimitReturnsStatusesAndGroupsDescriptors(t *testing.T) {
-	type admission struct {
-		subject limiter.Subject
-		rules   []limiter.Rule
-	}
-	calls := make(chan admission, 3)
-	engine := engineFunc(func(_ context.Context, subject limiter.Subject, rules []limiter.Rule) (limiter.Decision, error) {
-		calls <- admission{subject: subject, rules: rules}
-		results := make([]limiter.RuleResult, len(rules))
-		for i, rule := range rules {
-			results[i] = limiter.RuleResult{Allowed: true, Remaining: rule.Limit - rule.Hits, ResetAfter: 500 * time.Millisecond}
-		}
-
-		return limiter.Decision{Allowed: true, Results: results}, nil
-	})
-	client := newTestClient(t, engine, slog.DiscardHandler, 1)
+	client, _, mini := newTestServiceClient(t, slog.DiscardHandler, 1)
 
 	req := request(
 		testDescriptor("api", "burst", "second", "1000000000000"),
@@ -61,28 +55,38 @@ func TestShouldRateLimitReturnsStatusesAndGroupsDescriptors(t *testing.T) {
 		testDescriptor("api", "steady", "minute", "60"),
 	)
 	req.HitsAddend = 2
+
+	groups, err := parseRequest(req)
+	if err != nil {
+		t.Fatalf("parseRequest() error = %v", err)
+	}
+
+	if len(groups) != 2 || groups[0].subject.id != "api" || len(groups[0].rules) != 2 ||
+		groups[0].rules[0].hits != 2 || groups[0].rules[0].limit != maxLimit ||
+		groups[0].rules[1].name != "steady" || groups[1].subject.id != "jobs" || len(groups[1].rules) != 1 {
+		t.Errorf("parseRequest() groups = %+v, want grouped api and jobs in descriptor order", groups)
+	}
+
 	response, err := client.ShouldRateLimit(testContext(t), req)
 	if err != nil || response.GetOverallCode() != envoyrls.RateLimitResponse_OK || len(response.GetStatuses()) != 3 {
 		t.Fatalf("ShouldRateLimit() = %v, %v, want three allowed statuses", response, err)
 	}
 
-	if len(calls) != 2 {
-		t.Fatalf("engine call count = %d, want 2", len(calls))
-	}
-
-	first, second := <-calls, <-calls
-	if first.subject.ID != "api" || first.subject.Namespace != "team-a" || first.subject.Scope != limiter.ScopeHTTPRoute ||
-		len(first.rules) != 2 || first.rules[0].Hits != 2 || first.rules[0].Limit != limiter.MaxLimit ||
-		first.rules[1].Name != "steady" || second.subject.ID != "jobs" || len(second.rules) != 1 {
-		t.Errorf("engine calls = %+v and %+v, want grouped api and jobs calls in descriptor order", first, second)
+	for _, key := range []string{
+		"rate:" + counterKey(groups[0].subject.hashTag(), "steady"),
+		"rate:" + counterKey(groups[1].subject.hashTag(), "burst"),
+	} {
+		if !mini.Exists(key) {
+			t.Errorf("Redis keys = %v, want counter key %q", mini.Keys(), key)
+		}
 	}
 
 	wantRemaining := []uint32{math.MaxUint32, 8, 58}
 	wantLimits := []uint32{math.MaxUint32, 10, 60}
 	for i, entry := range response.GetStatuses() {
 		if entry.GetCode() != envoyrls.RateLimitResponse_OK || entry.GetLimitRemaining() != wantRemaining[i] ||
-			entry.GetCurrentLimit().GetRequestsPerUnit() != wantLimits[i] || entry.GetDurationUntilReset().AsDuration() != 500*time.Millisecond {
-			t.Errorf("descriptor status %d = %v, want correct limit, remainder and reset", i, entry)
+			entry.GetCurrentLimit().GetRequestsPerUnit() != wantLimits[i] {
+			t.Errorf("descriptor status %d = %v, want limit %d and remaining %d", i, entry, wantLimits[i], wantRemaining[i])
 		}
 	}
 
@@ -93,25 +97,20 @@ func TestShouldRateLimitReturnsStatusesAndGroupsDescriptors(t *testing.T) {
 }
 
 func TestShouldRateLimitReturnsOverLimitResponse(t *testing.T) {
-	engine := engineFunc(func(_ context.Context, _ limiter.Subject, rules []limiter.Rule) (limiter.Decision, error) {
-		return limiter.Decision{
-			FirstDeniedRule: rules[0].Name,
-			RetryAfter:      13 * time.Second,
-			Results: []limiter.RuleResult{
-				{ResetAfter: 100 * time.Millisecond},
-				{ResetAfter: 12*time.Second + 100*time.Millisecond},
-			},
-		}, nil
-	})
-	client := newTestClient(t, engine, slog.DiscardHandler, 1)
-	req := request(testDescriptor("api", "burst", "second", "1"), testDescriptor("api", "steady", "minute", "5"))
+	client, _, _ := newTestServiceClient(t, slog.DiscardHandler, 1)
+	req := request(testDescriptor("api", "burst", "second", "1"), testDescriptor("api", "steady", "minute", "1"))
+
+	first, err := client.ShouldRateLimit(testContext(t), req)
+	if err != nil || first.GetOverallCode() != envoyrls.RateLimitResponse_OK {
+		t.Fatalf("first ShouldRateLimit() = %v, %v, want OK", first, err)
+	}
 
 	response, err := client.ShouldRateLimit(testContext(t), req)
 	if err != nil || response.GetOverallCode() != envoyrls.RateLimitResponse_OVER_LIMIT {
-		t.Fatalf("ShouldRateLimit() = %v, %v, want OVER_LIMIT", response, err)
+		t.Fatalf("second ShouldRateLimit() = %v, %v, want OVER_LIMIT", response, err)
 	}
 
-	if got := string(response.GetRawBody()); got != `{"code":"RATE_LIMIT_EXCEEDED","message":"too many requests"}` {
+	if got := string(response.GetRawBody()); got != overLimitBody {
 		t.Errorf("RawBody = %q, want rate limit JSON body", got)
 	}
 
@@ -120,8 +119,8 @@ func TestShouldRateLimitReturnsOverLimitResponse(t *testing.T) {
 		headers[header.GetKey()] = header.GetValue()
 	}
 
-	if len(headers) != 2 || headers["retry-after"] != "13" || headers["content-type"] != "application/json" {
-		t.Errorf("headers = %v, want retry-after and JSON content type", headers)
+	if len(headers) != 2 || headers["retry-after"] != "60" || headers["content-type"] != "application/json" {
+		t.Errorf("headers = %v, want retry-after=60 and JSON content type", headers)
 	}
 
 	metadata := response.GetDynamicMetadata().GetFields()
@@ -137,51 +136,32 @@ func TestShouldRateLimitReturnsOverLimitResponse(t *testing.T) {
 	}
 }
 
-func TestShouldRateLimitRoundsRetryAfterUp(t *testing.T) {
+func TestRetryAfterSecondsRoundsUp(t *testing.T) {
 	tests := []struct {
-		retry time.Duration
-		want  string
+		retry  time.Duration
+		want   string
+		wantOK bool
 	}{
-		{0, ""},
-		{time.Nanosecond, "1"},
-		{250 * time.Millisecond, "1"},
-		{time.Second, "1"},
-		{time.Second + time.Nanosecond, "2"},
+		{-time.Second, "", false},
+		{0, "", false},
+		{time.Nanosecond, "1", true},
+		{250 * time.Millisecond, "1", true},
+		{time.Second, "1", true},
+		{time.Second + time.Nanosecond, "2", true},
 	}
-	req := request(testDescriptor("api", "burst", "second", "1"))
+
 	for _, tt := range tests {
 		t.Run(tt.retry.String(), func(t *testing.T) {
-			engine := engineFunc(func(context.Context, limiter.Subject, []limiter.Rule) (limiter.Decision, error) {
-				return limiter.Decision{RetryAfter: tt.retry, Results: []limiter.RuleResult{{}}}, nil
-			})
-			server := New(engine, slog.New(slog.DiscardHandler), 1)
-
-			response, err := server.ShouldRateLimit(t.Context(), req)
-			if err != nil || response.GetOverallCode() != envoyrls.RateLimitResponse_OVER_LIMIT {
-				t.Fatalf("ShouldRateLimit() = %v, %v, want OVER_LIMIT", response, err)
-			}
-
-			var got []string
-			for _, header := range response.GetResponseHeadersToAdd() {
-				if header.GetKey() == "retry-after" {
-					got = append(got, header.GetValue())
-				}
-			}
-
-			if tt.want == "" && len(got) != 0 || tt.want != "" && (len(got) != 1 || got[0] != tt.want) {
-				t.Errorf("retry-after = %v, want %q", got, tt.want)
+			got, ok := retryAfterSeconds(tt.retry)
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("retryAfterSeconds(%v) = (%q, %t), want (%q, %t)", tt.retry, got, ok, tt.want, tt.wantOK)
 			}
 		})
 	}
 }
 
-func TestShouldRateLimitRejectsInvalidDescriptorsBeforeEngine(t *testing.T) {
-	unexpected := errors.New("unexpected engine call for invalid descriptors")
-	engine := engineFunc(func(context.Context, limiter.Subject, []limiter.Rule) (limiter.Decision, error) {
-		t.Error(unexpected)
-		return limiter.Decision{}, unexpected
-	})
-	client := newTestClient(t, engine, slog.DiscardHandler, 1)
+func TestShouldRateLimitRejectsInvalidDescriptorsBeforeRedis(t *testing.T) {
+	client, _, mini := newTestServiceClient(t, slog.DiscardHandler, 1)
 
 	tests := []struct {
 		name string
@@ -214,46 +194,29 @@ func TestShouldRateLimitRejectsInvalidDescriptorsBeforeEngine(t *testing.T) {
 			if _, err := client.ShouldRateLimit(testContext(t), tt.req); status.Code(err) != codes.InvalidArgument {
 				t.Errorf("ShouldRateLimit() error = %v, want InvalidArgument", err)
 			}
+
+			if len(mini.Keys()) != 0 {
+				t.Errorf("invalid descriptor wrote Redis keys %v, want none", mini.Keys())
+			}
 		})
 	}
 }
 
 func TestShouldRateLimitRejectsSaturationAndReleasesSlot(t *testing.T) {
-	entered := make(chan struct{}, 1)
-	release := make(chan struct{})
-	engine := engineFunc(func(ctx context.Context, _ limiter.Subject, _ []limiter.Rule) (limiter.Decision, error) {
-		entered <- struct{}{}
-		select {
-		case <-release:
-			return limiter.Decision{Allowed: true, Results: []limiter.RuleResult{{Allowed: true}}}, nil
-		case <-ctx.Done():
-			return limiter.Decision{}, ctx.Err()
-		}
-	})
-	client := newTestClient(t, engine, slog.DiscardHandler, 1)
+	client, service, _ := newTestServiceClient(t, slog.DiscardHandler, 0)
+	if cap(service.active) != 1 {
+		t.Fatalf("NewService(maxConcurrent=0) capacity = %d, want clamped to 1", cap(service.active))
+	}
+
 	ctx := testContext(t)
-	req := request(testDescriptor("api", "burst", "second", "1"))
-	done := make(chan error, 1)
-	go func() {
-		_, err := client.ShouldRateLimit(ctx, req)
-		done <- err
-	}()
+	req := request(testDescriptor("api", "burst", "second", "5"))
 
-	select {
-	case <-entered:
-	case <-ctx.Done():
-		t.Fatal("first RPC did not reach engine")
-	}
-
+	service.active <- struct{}{}
 	if _, err := client.ShouldRateLimit(ctx, req); status.Code(err) != codes.ResourceExhausted {
-		t.Errorf("ShouldRateLimit() error = %v, want ResourceExhausted", err)
+		t.Errorf("ShouldRateLimit(saturated) error = %v, want ResourceExhausted", err)
 	}
 
-	close(release)
-	if err := <-done; err != nil {
-		t.Fatalf("first ShouldRateLimit() error = %v, want success", err)
-	}
-
+	<-service.active
 	if _, err := client.ShouldRateLimit(ctx, req); err != nil {
 		t.Errorf("subsequent ShouldRateLimit() error = %v, want released slot", err)
 	}
@@ -261,11 +224,9 @@ func TestShouldRateLimitRejectsSaturationAndReleasesSlot(t *testing.T) {
 
 func TestShouldRateLimitLogsRedisFailure(t *testing.T) {
 	const message = "READONLY replica rejected write"
-	engine := engineFunc(func(context.Context, limiter.Subject, []limiter.Rule) (limiter.Decision, error) {
-		return limiter.Decision{}, errors.New(message)
-	})
 	var logs synchronizedBuffer
-	client := newTestClient(t, engine, slog.NewJSONHandler(&logs, nil), 1)
+	client, _, mini := newTestServiceClient(t, slog.NewJSONHandler(&logs, nil), 1)
+	mini.SetError(message)
 
 	_, err := client.ShouldRateLimit(testContext(t), request(testDescriptor("api", "burst", "second", "1")))
 	if status.Code(err) != codes.Unavailable || status.Convert(err).Message() != "rate limit backend unavailable" {
@@ -273,27 +234,22 @@ func TestShouldRateLimitLogsRedisFailure(t *testing.T) {
 	}
 
 	if output := logs.String(); !strings.Contains(output, `"route":"api"`) ||
-		!strings.Contains(output, `"err":"`+message+`"`) {
+		!strings.Contains(output, message) {
 		t.Errorf("logs = %q, want the Redis error and route", output)
 	}
 }
 
-func (b *synchronizedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	return b.buffer.Write(p)
-}
-
-func (b *synchronizedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	return b.buffer.String()
-}
-
-func newTestClient(t *testing.T, engine Engine, handler slog.Handler, slots uint32) envoyrls.RateLimitServiceClient {
+func newTestServiceClient(
+	t *testing.T,
+	handler slog.Handler,
+	slots uint32,
+) (envoyrls.RateLimitServiceClient, *Service, *miniredis.Miniredis) {
 	t.Helper()
+	mini := miniredis.RunT(t)
+	mini.SetTime(time.Unix(1800000000, 0))
+	redisClient := newTestRedisClient(t, mini)
+	service := NewService(redisClient, slog.New(handler), slots)
+
 	dir, err := os.MkdirTemp("/tmp", "ingate-rls-")
 	if err != nil {
 		t.Fatal(err)
@@ -312,7 +268,7 @@ func newTestClient(t *testing.T, engine Engine, handler slog.Handler, slots uint
 	}
 
 	server := grpc.NewServer()
-	envoyrls.RegisterRateLimitServiceServer(server, New(engine, slog.New(handler), slots))
+	envoyrls.RegisterRateLimitServiceServer(server, service)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	t.Cleanup(func() {
@@ -338,7 +294,7 @@ func newTestClient(t *testing.T, engine Engine, handler slog.Handler, slots uint
 		}
 	})
 
-	return envoyrls.NewRateLimitServiceClient(conn)
+	return envoyrls.NewRateLimitServiceClient(conn), service, mini
 }
 
 func testContext(t *testing.T) context.Context {

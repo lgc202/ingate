@@ -18,8 +18,8 @@ message Bootstrap {
   Envoy envoy = 3 [(buf.validate.field).required = true];
   // log 配置普通运行日志；省略时使用 info、JSON 和 stdout。
   pkg.conf.Log log = 4;
-  // access_log_socket 配置本地 ALS。省略时不向采集服务上报。
-  string access_log_socket = 5;
+  // als 配置本地访问日志采集服务。省略时不向采集服务上报。
+  ALS als = 5;
 }
 
 // Server 只配置已实现的 Unix HTTP 入口，不开放 TCP 或 gRPC 监听。
@@ -62,4 +62,9 @@ message DiscoveryTLS {
 message Envoy {
   // egress_socket 是 Envoy 监听的绝对路径，须与 Controller 的 ai-egress-socket 一致。
   string egress_socket = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+// ALS 配置本地访问日志采集服务的 Unix socket。
+message ALS {
+  string socket = 1 [(buf.validate.field).string.min_len = 1];
 }

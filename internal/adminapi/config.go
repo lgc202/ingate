@@ -15,7 +15,7 @@ func loadConfig(path string) (*conf.Bootstrap, error) {
 		return nil, err
 	}
 
-	if err := validateListenAddresses(config.GetServer()); err != nil {
+	if err := validateListenAddress(config.GetServer()); err != nil {
 		return nil, fmt.Errorf("validate config file %q: %w", path, err)
 	}
 
@@ -27,16 +27,8 @@ func loadConfig(path string) (*conf.Bootstrap, error) {
 }
 
 // TLS 和登录限流接入前，管理接口只允许监听本机回环地址。
-func validateListenAddresses(server *conf.Server) error {
-	if err := validateLoopbackAddress("HTTP", server.GetHttp().GetAddr()); err != nil {
-		return err
-	}
-
-	if err := validateLoopbackAddress("gRPC", server.GetGrpc().GetAddr()); err != nil {
-		return err
-	}
-
-	return nil
+func validateListenAddress(server *conf.Server) error {
+	return validateLoopbackAddress("HTTP", server.GetHttp().GetAddr())
 }
 
 func validateLoopbackAddress(name, address string) error {

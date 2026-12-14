@@ -111,7 +111,7 @@ func (p *Publisher) setHTTP(desired map[resourceKey]resourceIR, config dataplane
 		desired[resourceKey{kind: alsCluster}] = resourceIR{}
 	}
 
-	if p.policyRLSSocket != "" {
+	if p.policySocket != "" {
 		desired[resourceKey{kind: rlsCluster}] = resourceIR{}
 	}
 

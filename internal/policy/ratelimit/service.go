@@ -1,5 +1,4 @@
-// Package rls 将 Envoy HTTP 限流描述符转换成同主体的 Redis 判定。
-package rls
+package ratelimit
 
 import (
 	"context"
@@ -10,37 +9,39 @@ import (
 
 	corepb "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	envoyrls "github.com/envoyproxy/go-control-plane/envoy/service/ratelimit/v3"
+	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
-
-	"github.com/lgc202/ingate/internal/policy/limiter"
 )
 
 const overLimitBody = `{"code":"RATE_LIMIT_EXCEEDED","message":"too many requests"}`
 
-// Engine 判定同一预算主体的一组规则，结果顺序与规则顺序一致。
-type Engine interface {
-	AllowRequests(context.Context, limiter.Subject, []limiter.Rule) (limiter.Decision, error)
-}
-
-// Server 实现 Envoy v3 RateLimitService。
-type Server struct {
+// Service 实现 Envoy v3 RateLimitService，将 HTTP 限流描述符转换为 Redis GCRA 判定。
+type Service struct {
 	envoyrls.UnimplementedRateLimitServiceServer
 
-	engine Engine
-	logger *slog.Logger
-	active chan struct{}
+	limiter *rateLimiter
+	logger  *slog.Logger
+	active  chan struct{}
 }
 
-// New 创建有独立非阻塞并发预算的 RLS 服务。
-func New(engine Engine, logger *slog.Logger, maxConcurrent uint32) *Server {
-	return &Server{engine: engine, logger: logger, active: make(chan struct{}, maxConcurrent)}
+// NewService 创建具有独立非阻塞并发预算的限流 gRPC 服务。
+func NewService(client redis.UniversalClient, logger *slog.Logger, maxConcurrent uint32) *Service {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+
+	return &Service{
+		limiter: newRateLimiter(client),
+		logger:  logger,
+		active:  make(chan struct{}, max(1, maxConcurrent)),
+	}
 }
 
 // ShouldRateLimit 按主体判定全部描述符，并按原请求顺序返回状态。
-func (s *Server) ShouldRateLimit(ctx context.Context, req *envoyrls.RateLimitRequest) (*envoyrls.RateLimitResponse, error) {
+func (s *Service) ShouldRateLimit(ctx context.Context, req *envoyrls.RateLimitRequest) (*envoyrls.RateLimitResponse, error) {
 	select {
 	case s.active <- struct{}{}:
 		defer func() { <-s.active }()
@@ -65,23 +66,23 @@ func (s *Server) ShouldRateLimit(ctx context.Context, req *envoyrls.RateLimitReq
 
 	// 不同主体跨槽，分别扣计请求尝试。无效描述符已在写入前统一拒绝。
 	for _, group := range groups {
-		decision, err := s.engine.AllowRequests(ctx, group.subject, group.rules)
+		outcome, err := s.limiter.allowRequests(ctx, group.subject, group.rules)
 		if err != nil {
 			s.logger.ErrorContext(ctx, "policy RLS Redis operation failed", "err", err,
-				"namespace", group.subject.Namespace, "route", group.subject.ID)
+				"namespace", group.subject.namespace, "route", group.subject.id)
 
 			return nil, status.Error(codes.Unavailable, "rate limit backend unavailable")
 		}
 
-		retryAfter = max(retryAfter, decision.RetryAfter)
-		for i, result := range decision.Results {
+		retryAfter = max(retryAfter, outcome.retryAfter)
+		for i, result := range outcome.results {
 			index := group.indexes[i]
-			rule := group.rules[i]
-			response.Statuses[index] = descriptorStatus(rule, result)
-			if !result.Allowed && index < firstDenied {
+			item := group.rules[i]
+			response.Statuses[index] = descriptorStatus(item, result)
+			if !result.allowed && index < firstDenied {
 				firstDenied = index
-				deniedRoute = group.subject.Namespace + "/" + group.subject.ID
-				deniedRule = rule.Name
+				deniedRoute = group.subject.namespace + "/" + group.subject.id
+				deniedRule = item.name
 			}
 		}
 	}
@@ -89,10 +90,9 @@ func (s *Server) ShouldRateLimit(ctx context.Context, req *envoyrls.RateLimitReq
 	if firstDenied < len(response.Statuses) {
 		response.OverallCode = envoyrls.RateLimitResponse_OVER_LIMIT
 		response.ResponseHeadersToAdd = []*corepb.HeaderValue{{Key: "content-type", Value: "application/json"}}
-		if retryAfter > 0 {
-			seconds := int64((retryAfter-1)/time.Second) + 1
+		if seconds, ok := retryAfterSeconds(retryAfter); ok {
 			response.ResponseHeadersToAdd = append(response.ResponseHeadersToAdd,
-				&corepb.HeaderValue{Key: "retry-after", Value: strconv.FormatInt(seconds, 10)})
+				&corepb.HeaderValue{Key: "retry-after", Value: seconds})
 		}
 
 		response.RawBody = []byte(overLimitBody)
@@ -106,14 +106,24 @@ func (s *Server) ShouldRateLimit(ctx context.Context, req *envoyrls.RateLimitReq
 	return response, nil
 }
 
-func descriptorStatus(rule limiter.Rule, result limiter.RuleResult) *envoyrls.RateLimitResponse_DescriptorStatus {
+func retryAfterSeconds(retryAfter time.Duration) (string, bool) {
+	if retryAfter <= 0 {
+		return "", false
+	}
+
+	seconds := int64((retryAfter + time.Second - 1) / time.Second)
+
+	return strconv.FormatInt(seconds, 10), true
+}
+
+func descriptorStatus(item rule, result ruleResult) *envoyrls.RateLimitResponse_DescriptorStatus {
 	code := envoyrls.RateLimitResponse_OK
-	if !result.Allowed {
+	if !result.allowed {
 		code = envoyrls.RateLimitResponse_OVER_LIMIT
 	}
 
 	unit := envoyrls.RateLimitResponse_RateLimit_SECOND
-	if rule.Window == limiter.WindowMinute {
+	if item.window == windowMinute {
 		unit = envoyrls.RateLimitResponse_RateLimit_MINUTE
 	}
 
@@ -121,9 +131,9 @@ func descriptorStatus(rule limiter.Rule, result limiter.RuleResult) *envoyrls.Ra
 	return &envoyrls.RateLimitResponse_DescriptorStatus{
 		Code: code,
 		CurrentLimit: &envoyrls.RateLimitResponse_RateLimit{
-			Name: rule.Name, RequestsPerUnit: uint32(min(rule.Limit, math.MaxUint32)), Unit: unit,
+			Name: item.name, RequestsPerUnit: uint32(min(item.limit, math.MaxUint32)), Unit: unit,
 		},
-		LimitRemaining:     uint32(min(result.Remaining, math.MaxUint32)),
-		DurationUntilReset: durationpb.New(result.ResetAfter),
+		LimitRemaining:     uint32(min(result.remaining, math.MaxUint32)),
+		DurationUntilReset: durationpb.New(result.resetAfter),
 	}
 }

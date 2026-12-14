@@ -215,32 +215,29 @@ func TestLoadConfigRejectsPublicListenAddress(t *testing.T) {
 	}
 }
 
-func TestListenAddressesRequireLoopback(t *testing.T) {
+func TestListenAddressRequiresLoopback(t *testing.T) {
 	tests := []struct {
 		name     string
 		httpAddr string
-		grpcAddr string
 		wantErr  bool
 	}{
-		{name: "IPv4 loopback", httpAddr: "127.0.0.1:8000", grpcAddr: "127.0.0.1:9000"},
-		{name: "IPv6 loopback", httpAddr: "[::1]:8000", grpcAddr: "[::1]:9000"},
-		{name: "public HTTP", httpAddr: "0.0.0.0:8000", grpcAddr: "127.0.0.1:9000", wantErr: true},
-		{name: "public gRPC", httpAddr: "127.0.0.1:8000", grpcAddr: "192.0.2.1:9000", wantErr: true},
-		{name: "hostname", httpAddr: "localhost:8000", grpcAddr: "127.0.0.1:9000", wantErr: true},
-		{name: "missing host", httpAddr: ":8000", grpcAddr: "127.0.0.1:9000", wantErr: true},
-		{name: "missing port", httpAddr: "127.0.0.1", grpcAddr: "127.0.0.1:9000", wantErr: true},
+		{name: "IPv4 loopback", httpAddr: "127.0.0.1:8000"},
+		{name: "IPv6 loopback", httpAddr: "[::1]:8000"},
+		{name: "public HTTP", httpAddr: "0.0.0.0:8000", wantErr: true},
+		{name: "hostname", httpAddr: "localhost:8000", wantErr: true},
+		{name: "missing host", httpAddr: ":8000", wantErr: true},
+		{name: "missing port", httpAddr: "127.0.0.1", wantErr: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			server := &conf.Server{
 				Http: &conf.Server_HTTP{Addr: tt.httpAddr},
-				Grpc: &conf.Server_GRPC{Addr: tt.grpcAddr},
 			}
 
-			err := validateListenAddresses(server)
+			err := validateListenAddress(server)
 			if (err != nil) != tt.wantErr {
-				t.Errorf("validateListenAddresses(%q, %q) error = %v, want error %t", tt.httpAddr, tt.grpcAddr, err, tt.wantErr)
+				t.Errorf("validateListenAddress(%q) error = %v, want error %t", tt.httpAddr, err, tt.wantErr)
 			}
 		})
 	}

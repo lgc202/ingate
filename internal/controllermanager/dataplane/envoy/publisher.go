@@ -22,7 +22,7 @@ type Publisher struct {
 	aiEgressSocket    string
 	aiIngressSocket   string
 	accessLogSocket   string
-	policyRLSSocket   string
+	policySocket      string
 	systemCABundle    string
 	rlsConnect        time.Duration
 	rlsOpen           time.Duration
@@ -58,9 +58,9 @@ func WithAccessLogSocket(socket string) PublisherOption {
 	return func(p *Publisher) { p.accessLogSocket = socket }
 }
 
-// WithPolicyRLSSocket 为公网 HTTPRoute 配置本地限流服务。
-func WithPolicyRLSSocket(socket string) PublisherOption {
-	return func(p *Publisher) { p.policyRLSSocket = socket }
+// WithPolicySocket 为公网数据面策略扩展（限流等）配置本地策略服务 UDS。
+func WithPolicySocket(socket string) PublisherOption {
+	return func(p *Publisher) { p.policySocket = socket }
 }
 
 // WithSystemCABundle 指定 Envoy 所在环境中的系统 CA 文件。

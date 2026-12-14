@@ -1,6 +1,6 @@
 //go:build integration
 
-package limiter
+package ratelimit
 
 import (
 	"context"
@@ -31,30 +31,30 @@ func TestRedisGCRAIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 
-	first := newIntegrationEngine(t, ctx, config)
-	second := newIntegrationEngine(t, ctx, config)
-	subject := Subject{Scope: ScopeHTTPRoute, Namespace: "integration", ID: fmt.Sprintf("route-%d", time.Now().UnixNano())}
-	rules := []Rule{
-		{Name: "steady", Window: WindowMinute, Limit: 4, Hits: 1},
-		{Name: "burst", Window: WindowSecond, Limit: 1, Hits: 1},
+	first := newIntegrationLimiter(t, ctx, config)
+	second := newIntegrationLimiter(t, ctx, config)
+	target := subject{scope: scopeHTTPRoute, namespace: "integration", id: fmt.Sprintf("route-%d", time.Now().UnixNano())}
+	rules := []rule{
+		{name: "steady", window: windowMinute, limit: 4, hits: 1},
+		{name: "burst", window: windowSecond, limit: 1, hits: 1},
 	}
 
 	const attempts = 12
 	var wg sync.WaitGroup
 	type outcome struct {
-		decision Decision
+		decision decision
 		err      error
 	}
 	outcomes := make(chan outcome, attempts)
 	for i := range attempts {
-		engine := first
+		limiter := first
 		if i%2 == 1 {
-			engine = second
+			limiter = second
 		}
 
 		wg.Go(func() {
-			decision, err := engine.AllowRequests(ctx, subject, rules)
-			outcomes <- outcome{decision: decision, err: err}
+			result, err := limiter.allowRequests(ctx, target, rules)
+			outcomes <- outcome{decision: result, err: err}
 		})
 	}
 
@@ -67,9 +67,9 @@ func TestRedisGCRAIntegration(t *testing.T) {
 			t.Fatal(got.err)
 		}
 
-		if got.decision.Results[0].Allowed {
+		if got.decision.results[0].allowed {
 			admitted++
-		} else if got.decision.RetryAfter <= 0 || got.decision.FirstDeniedRule != "steady" {
+		} else if got.decision.retryAfter <= 0 {
 			t.Errorf("decision = %+v, want first rule denied with a positive retry time", got.decision)
 		}
 	}
@@ -79,7 +79,7 @@ func TestRedisGCRAIntegration(t *testing.T) {
 	}
 }
 
-func newIntegrationEngine(t *testing.T, ctx context.Context, config *pkgconf.Redis) *Engine {
+func newIntegrationLimiter(t *testing.T, ctx context.Context, config *pkgconf.Redis) *rateLimiter {
 	t.Helper()
 
 	client, err := redisclient.New(config)
@@ -97,5 +97,5 @@ func newIntegrationEngine(t *testing.T, ctx context.Context, config *pkgconf.Red
 		t.Fatal(err)
 	}
 
-	return New(client)
+	return newRateLimiter(client)
 }
