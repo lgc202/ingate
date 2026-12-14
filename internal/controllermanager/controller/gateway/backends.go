@@ -3,6 +3,7 @@ package gateway
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -152,11 +153,6 @@ func (b *modelBackend) ResourceName() string {
 	return path.Join(b.key.Namespace, b.key.Name)
 }
 
-// ResourceName 让绑定沿用协议声明的身份，网络目标变化不改变该身份。
-func (b *modelBackendBinding) ResourceName() string {
-	return b.backend.ResourceName()
-}
-
 func compileMCPBackend(backend *gatewayv1alpha1.MCPBackend) *mcpBackend {
 	key := client.ObjectKeyFromObject(backend)
 
@@ -176,27 +172,23 @@ func (b *mcpBackend) ResourceName() string {
 	return path.Join(b.key.Namespace, b.key.Name)
 }
 
-// ResourceName 沿用 MCP 服务的身份，网络目标变化不改变该身份。
-func (b *mcpBackendBinding) ResourceName() string {
-	return b.backend.ResourceName()
-}
-
 func (r *Reconciler) reconcileBackendStatuses(ctx context.Context, snapshot publication) error {
+	var errs []error
 	for _, status := range snapshot.modelStatuses {
 		var backend gatewayv1alpha1.AIBackend
 		if err := r.updateBackendStatus(ctx, status, &backend, &backend.Status.Conditions); err != nil {
-			return fmt.Errorf("reconcile AIBackend status: %w", err)
+			errs = append(errs, fmt.Errorf("reconcile AIBackend status: %w", err))
 		}
 	}
 
 	for _, status := range snapshot.mcpStatuses {
 		var backend gatewayv1alpha1.MCPBackend
 		if err := r.updateBackendStatus(ctx, status, &backend, &backend.Status.Conditions); err != nil {
-			return fmt.Errorf("reconcile MCPBackend status: %w", err)
+			errs = append(errs, fmt.Errorf("reconcile MCPBackend status: %w", err))
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 func (r *Reconciler) updateBackendStatus(
@@ -223,7 +215,7 @@ func (r *Reconciler) updateBackendStatus(
 		return nil
 	}
 
-	if err := r.client.Status().Update(ctx, backend); err != nil {
+	if err := r.client.Status().Update(ctx, backend); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("update backend %q status: %w", status.key, err)
 	}
 

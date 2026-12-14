@@ -101,7 +101,16 @@ func compileModelRoute(route *gatewayv1alpha1.ModelRoute) *modelRoute {
 	}
 	if authentication := route.Spec.Authentication; authentication != nil && authentication.Mode == gatewayv1alpha1.ClientAuthModeRequired {
 		compiled.requireConsumerAuth = true
-		compiled.grants = authentication.DeepCopy().Grants
+		grants := authentication.DeepCopy().Grants
+		for i := range grants {
+			slices.Sort(grants[i].Models)
+		}
+
+		slices.SortFunc(grants, func(a, b gatewayv1alpha1.ModelRouteGrant) int {
+			return cmp.Compare(a.ConsumerName, b.ConsumerName)
+		})
+
+		compiled.grants = grants
 	}
 
 	for i, rule := range route.Spec.Rules {
@@ -162,11 +171,6 @@ func compileMCPRoute(route *gatewayv1alpha1.MCPRoute) *mcpRoute {
 	}
 
 	return compiled
-}
-
-// ResourceName 标识单个 HTTPRoute 的编译结果。
-func (r *httpRoute) ResourceName() string {
-	return path.Join(r.Namespace, r.Name)
 }
 
 // ResourceName 标识单个 ModelRoute 的编译结果。

@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
@@ -614,19 +615,57 @@ func TestCompileAIMCPModelPathConflicts(t *testing.T) {
 			snapshot := aiResourceSnapshot()
 			snapshot.mcpRoutes.Items[0].Spec.Path = new(entryPath)
 
-			_, err := compileAI(snapshot.compiled())
-
-			if err == nil || !strings.Contains(err.Error(), "conflicts with model operations") {
-				t.Fatalf("compileAI(overlapping entries)=%v, want diagnostic", err)
+			other := aiResourceSnapshot()
+			other.gateways.Items[0].Namespace = "team-b"
+			other.gateways.Items[0].Spec.Listeners[0].Hostname = "other.example.com"
+			for i := range other.backends.Items {
+				other.backends.Items[i].Namespace = "team-b"
 			}
 
-			snapshot.modelRoutes.Items = nil
-			config, err := compileAI(snapshot.compiled())
+			other.aiBackends.Items[0].Namespace = "team-b"
+			other.modelRoutes.Items[0].Namespace = "team-b"
+			other.mcpBackends.Items[0].Namespace = "team-b"
+			other.mcpRoutes.Items[0].Namespace = "team-b"
+			snapshot.gateways.Items = append(snapshot.gateways.Items, other.gateways.Items...)
+			snapshot.backends.Items = append(snapshot.backends.Items, other.backends.Items...)
+			snapshot.aiBackends.Items = append(snapshot.aiBackends.Items, other.aiBackends.Items...)
+			snapshot.modelRoutes.Items = append(snapshot.modelRoutes.Items, other.modelRoutes.Items...)
+			snapshot.mcpBackends.Items = append(snapshot.mcpBackends.Items, other.mcpBackends.Items...)
+			snapshot.mcpRoutes.Items = append(snapshot.mcpRoutes.Items, other.mcpRoutes.Items...)
+
+			compiled := snapshot.compiled()
+			var accepted resolution
+			accepted.selectGateways(compiled.gateways.Items)
+			result, err := resolveAIForGateways(compiled, accepted.gateways)
+			if err != nil {
+				t.Fatalf("resolveAIForGateways(overlapping entries) error = %v, want isolated conflict", err)
+			}
+
+			teamAKey := client.ObjectKey{Namespace: "team-a", Name: "tools"}
+			teamARef := listenerRef{gatewayKey: client.ObjectKey{Namespace: "team-a", Name: "public"}, listenerName: "api"}
+			if msg := result.mcpConflicts[teamAKey][teamARef]; !strings.Contains(msg, "conflicts with model operations") {
+				t.Errorf("mcpConflicts[team-a/tools] = %q, want path conflict diagnostic", msg)
+			}
+
+			config := result.buildConfig()
+			hosts := config.Listeners[0].Hosts
+			if len(hosts) != 2 || len(hosts[0].ModelRoutes) != 1 || len(hosts[0].MCPRoutes) != 0 {
+				t.Errorf("team-a host = %+v, want model route preserved and conflicting MCP route excluded", hosts)
+			}
+
+			if len(hosts[1].MCPRoutes) != 1 || hosts[1].MCPRoutes[0].Name != "team-b/tools" {
+				t.Errorf("team-b host = %+v, want sibling namespace MCP route preserved", hosts[1])
+			}
+
+			single := aiResourceSnapshot()
+			single.mcpRoutes.Items[0].Spec.Path = new(entryPath)
+			single.modelRoutes.Items = nil
+			mcpOnly, err := compileAI(single.compiled())
 			if err != nil {
 				t.Fatalf("compileAI(MCP-only fixed path)=%v", err)
 			}
 
-			if config.Listeners[0].Hosts[0].MCPRoutes[0].Path != entryPath {
+			if mcpOnly.Listeners[0].Hosts[0].MCPRoutes[0].Path != entryPath {
 				t.Fatal("MCP-only entry changed path")
 			}
 		})

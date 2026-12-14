@@ -398,6 +398,51 @@ func TestServerReloadsCertificateAndClientCA(t *testing.T) {
 	}
 }
 
+func TestSecurityCachesAndFallsBackDuringPartialRotation(t *testing.T) {
+	const serverName = "controller.ingate.internal"
+	serverTemplate := x509.Certificate{
+		DNSNames: []string{serverName}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	first, second := testcert.NewAuthority(t), testcert.NewAuthority(t)
+	serverPair := first.Issue(t, serverTemplate)
+	rotatedPair := second.Issue(t, serverTemplate)
+	config := SecurityConfig{
+		CertificateFile: serverPair.CertificateFile, PrivateKeyFile: serverPair.PrivateKeyFile,
+		ClientCAFile: first.File, Clients: map[string]string{"envoy.ingate.internal": "envoy"},
+	}
+	stamps, err := statSecurityFiles(config)
+	if err != nil {
+		t.Fatalf("statSecurityFiles() error = %v", err)
+	}
+
+	initial, err := loadTLSConfig(config)
+	if err != nil {
+		t.Fatalf("loadTLSConfig() error = %v", err)
+	}
+
+	cache := &tlsConfigCache{config: config, stamps: stamps, cached: initial}
+	firstConfig := cache.get()
+	if cachedConfig := cache.get(); cachedConfig != firstConfig {
+		t.Errorf("unchanged files returned %p, want cached %p", cachedConfig, firstConfig)
+	}
+
+	// 模拟轮换写入中途证书和私钥不匹配或文件损坏：应继续复用最近一次有效配置。
+	if err := os.WriteFile(serverPair.CertificateFile, []byte("partial-pem"), 0o600); err != nil {
+		t.Fatalf("corrupt certificate file: %v", err)
+	}
+
+	if fallbackConfig := cache.get(); fallbackConfig != firstConfig {
+		t.Errorf("corrupted cert returned %p, want cached fallback %p", fallbackConfig, firstConfig)
+	}
+
+	replaceTestPEM(t, serverPair.CertificateFile, rotatedPair.CertificateFile)
+	replaceTestPEM(t, serverPair.PrivateKeyFile, rotatedPair.PrivateKeyFile)
+	replaceTestPEM(t, first.File, second.File)
+	if rotatedConfig := cache.get(); rotatedConfig == firstConfig {
+		t.Error("rotated files reused stale TLS config pointer, want refreshed config")
+	}
+}
+
 func replaceTestPEM(t *testing.T, destination, source string) {
 	t.Helper()
 

@@ -450,9 +450,9 @@ func TestReconcileReturnsBothPublicationErrors(t *testing.T) {
 	}
 }
 
-func TestReconcileRejectsConflictingAICompilationBeforePublish(t *testing.T) {
+func TestReconcileRejectsInvalidAICompilationBeforePublish(t *testing.T) {
 	fixtures := aiResourceSnapshot()
-	fixtures.mcpRoutes.Items[0].Spec.Path = new(aidataplane.ModelResponsesPath)
+	fixtures.aiBackends.Items[0].Spec.Schema.Prefix = "/%zz"
 	apiClient := aiResourceClient(t, fixtures)
 	var calls int
 	publisher := aiPublisherStub{
@@ -464,7 +464,71 @@ func TestReconcileRejectsConflictingAICompilationBeforePublish(t *testing.T) {
 	_, err := reconciler.Reconcile(t.Context(), sharedRequest())
 
 	if err == nil || calls != 0 {
-		t.Errorf("Reconcile(conflicting AI paths) error/calls = %v/%d, want failure without publishing", err, calls)
+		t.Errorf("Reconcile(invalid AI compilation) error/calls = %v/%d, want failure without publishing", err, calls)
+	}
+}
+
+func TestReconcileIsolatesConflictingMCPRoute(t *testing.T) {
+	fixtures := aiResourceSnapshot()
+	fixtures.mcpRoutes.Items[0].Generation = 4
+	fixtures.mcpRoutes.Items[0].Spec.Path = new(aidataplane.ModelResponsesPath)
+	apiClient := aiResourceClient(t, fixtures)
+	var published aidataplane.Config
+	var calls int
+	publisher := aiPublisherStub{
+		publisherFunc: func(context.Context, dataplane.Config) error { return nil },
+		publishAI: func(_ context.Context, config aidataplane.Config) error {
+			calls++
+			published = config
+
+			return nil
+		},
+	}
+	reconciler := newTestReconciler(t, apiClient, publisher)
+
+	if _, err := reconciler.Reconcile(t.Context(), sharedRequest()); err != nil {
+		t.Fatalf("Reconcile(conflicting MCPRoute) error = %v, want isolated rejection", err)
+	}
+
+	if calls != 1 || len(published.Listeners) != 1 || len(published.Listeners[0].Hosts[0].ModelRoutes) != 1 ||
+		len(published.Listeners[0].Hosts[0].MCPRoutes) != 0 {
+		t.Fatalf("published AI config = %+v (calls=%d), want ModelRoute published and conflicting MCPRoute excluded", published, calls)
+	}
+
+	var stored gatewayv1alpha1.MCPRoute
+	if err := apiClient.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: "tools"}, &stored); err != nil {
+		t.Fatalf("Get(MCPRoute) error = %v", err)
+	}
+
+	if len(stored.Status.Parents) != 1 {
+		t.Fatalf("MCPRoute parent statuses = %+v, want 1", stored.Status.Parents)
+	}
+
+	assertAcceptedCondition(t, stored.Status.Parents[0].Conditions, metav1.ConditionFalse, "PathConflict", 4)
+
+	fixtures.mcpRoutes.Items[0].Generation = 5
+	fixtures.mcpRoutes.Items[0].Spec.Path = new("/mcp")
+	stored.Generation = 5
+	stored.Spec.Path = new("/mcp")
+	if err := apiClient.Update(t.Context(), &stored); err != nil {
+		t.Fatalf("Update(MCPRoute) error = %v", err)
+	}
+
+	setTestResources(t, reconciler, fixtures)
+	if _, err := reconciler.Reconcile(t.Context(), sharedRequest()); err != nil {
+		t.Fatalf("Reconcile(resolved MCPRoute) error = %v", err)
+	}
+
+	if len(published.Listeners[0].Hosts[0].MCPRoutes) != 1 {
+		t.Fatalf("resolved AI config MCPRoutes = %+v, want 1", published.Listeners[0].Hosts[0].MCPRoutes)
+	}
+
+	if err := apiClient.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: "tools"}, &stored); err != nil {
+		t.Fatalf("Get(resolved MCPRoute) error = %v", err)
+	}
+
+	if condition := meta.FindStatusCondition(stored.Status.Parents[0].Conditions, gatewayv1alpha1.ConditionAccepted); condition != nil {
+		t.Errorf("resolved MCPRoute Accepted condition = %+v, want cleared after conflict resolves", condition)
 	}
 }
 

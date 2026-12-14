@@ -158,6 +158,25 @@ func newReconciler[T client.Object, L client.ObjectList, M any](
 	}
 }
 
+func listProjectionKeys[R any](
+	list func(context.Context) ([]R, error),
+	key func(R) client.ObjectKey,
+) func(context.Context) ([]client.ObjectKey, error) {
+	return func(ctx context.Context) ([]client.ObjectKey, error) {
+		rows, err := list(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		keys := make([]client.ObjectKey, len(rows))
+		for i, row := range rows {
+			keys[i] = key(row)
+		}
+
+		return keys, nil
+	}
+}
+
 func newGateway(apiClient client.Client, q *dbgen.Queries) *Reconciler[*gatewayv1alpha1.Gateway, *gatewayv1alpha1.GatewayList, dbgen.UpsertGatewayParams] {
 	return newReconciler(
 		apiClient, "gateway-projection", &gatewayv1alpha1.Gateway{}, &gatewayv1alpha1.GatewayList{},
@@ -166,19 +185,9 @@ func newGateway(apiClient client.Client, q *dbgen.Queries) *Reconciler[*gatewayv
 		func(ctx context.Context, namespace, name string) error {
 			return q.DeleteGateway(ctx, dbgen.DeleteGatewayParams{Namespace: namespace, Name: name})
 		},
-		func(ctx context.Context) ([]client.ObjectKey, error) {
-			rows, err := q.ListGatewayKeys(ctx)
-			if err != nil {
-				return nil, err
-			}
-
-			keys := make([]client.ObjectKey, len(rows))
-			for i, row := range rows {
-				keys[i] = client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
-			}
-
-			return keys, nil
-		},
+		listProjectionKeys(q.ListGatewayKeys, func(row dbgen.ListGatewayKeysRow) client.ObjectKey {
+			return client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
+		}),
 	)
 }
 
@@ -190,19 +199,9 @@ func newHTTPRoute(apiClient client.Client, q *dbgen.Queries) *Reconciler[*gatewa
 		func(ctx context.Context, namespace, name string) error {
 			return q.DeleteHTTPRoute(ctx, dbgen.DeleteHTTPRouteParams{Namespace: namespace, Name: name})
 		},
-		func(ctx context.Context) ([]client.ObjectKey, error) {
-			rows, err := q.ListHTTPRouteKeys(ctx)
-			if err != nil {
-				return nil, err
-			}
-
-			keys := make([]client.ObjectKey, len(rows))
-			for i, row := range rows {
-				keys[i] = client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
-			}
-
-			return keys, nil
-		},
+		listProjectionKeys(q.ListHTTPRouteKeys, func(row dbgen.ListHTTPRouteKeysRow) client.ObjectKey {
+			return client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
+		}),
 	)
 }
 
@@ -214,19 +213,9 @@ func newBackend(apiClient client.Client, q *dbgen.Queries) *Reconciler[*gatewayv
 		func(ctx context.Context, namespace, name string) error {
 			return q.DeleteBackend(ctx, dbgen.DeleteBackendParams{Namespace: namespace, Name: name})
 		},
-		func(ctx context.Context) ([]client.ObjectKey, error) {
-			rows, err := q.ListBackendKeys(ctx)
-			if err != nil {
-				return nil, err
-			}
-
-			keys := make([]client.ObjectKey, len(rows))
-			for i, row := range rows {
-				keys[i] = client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
-			}
-
-			return keys, nil
-		},
+		listProjectionKeys(q.ListBackendKeys, func(row dbgen.ListBackendKeysRow) client.ObjectKey {
+			return client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
+		}),
 	)
 }
 
@@ -238,19 +227,9 @@ func newAIBackend(apiClient client.Client, q *dbgen.Queries) *Reconciler[*gatewa
 		func(ctx context.Context, namespace, name string) error {
 			return q.DeleteAIBackend(ctx, dbgen.DeleteAIBackendParams{Namespace: namespace, Name: name})
 		},
-		func(ctx context.Context) ([]client.ObjectKey, error) {
-			rows, err := q.ListAIBackendKeys(ctx)
-			if err != nil {
-				return nil, err
-			}
-
-			keys := make([]client.ObjectKey, len(rows))
-			for i, row := range rows {
-				keys[i] = client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
-			}
-
-			return keys, nil
-		},
+		listProjectionKeys(q.ListAIBackendKeys, func(row dbgen.ListAIBackendKeysRow) client.ObjectKey {
+			return client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
+		}),
 	)
 }
 
@@ -262,19 +241,9 @@ func newModelRoute(apiClient client.Client, q *dbgen.Queries) *Reconciler[*gatew
 		func(ctx context.Context, namespace, name string) error {
 			return q.DeleteModelRoute(ctx, dbgen.DeleteModelRouteParams{Namespace: namespace, Name: name})
 		},
-		func(ctx context.Context) ([]client.ObjectKey, error) {
-			rows, err := q.ListModelRouteKeys(ctx)
-			if err != nil {
-				return nil, err
-			}
-
-			keys := make([]client.ObjectKey, len(rows))
-			for i, row := range rows {
-				keys[i] = client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
-			}
-
-			return keys, nil
-		},
+		listProjectionKeys(q.ListModelRouteKeys, func(row dbgen.ListModelRouteKeysRow) client.ObjectKey {
+			return client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
+		}),
 	)
 }
 
@@ -286,19 +255,9 @@ func newMCPBackend(apiClient client.Client, q *dbgen.Queries) *Reconciler[*gatew
 		func(ctx context.Context, namespace, name string) error {
 			return q.DeleteMCPBackend(ctx, dbgen.DeleteMCPBackendParams{Namespace: namespace, Name: name})
 		},
-		func(ctx context.Context) ([]client.ObjectKey, error) {
-			rows, err := q.ListMCPBackendKeys(ctx)
-			if err != nil {
-				return nil, err
-			}
-
-			keys := make([]client.ObjectKey, len(rows))
-			for i, row := range rows {
-				keys[i] = client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
-			}
-
-			return keys, nil
-		},
+		listProjectionKeys(q.ListMCPBackendKeys, func(row dbgen.ListMCPBackendKeysRow) client.ObjectKey {
+			return client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
+		}),
 	)
 }
 
@@ -310,19 +269,9 @@ func newMCPRoute(apiClient client.Client, q *dbgen.Queries) *Reconciler[*gateway
 		func(ctx context.Context, namespace, name string) error {
 			return q.DeleteMCPRoute(ctx, dbgen.DeleteMCPRouteParams{Namespace: namespace, Name: name})
 		},
-		func(ctx context.Context) ([]client.ObjectKey, error) {
-			rows, err := q.ListMCPRouteKeys(ctx)
-			if err != nil {
-				return nil, err
-			}
-
-			keys := make([]client.ObjectKey, len(rows))
-			for i, row := range rows {
-				keys[i] = client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
-			}
-
-			return keys, nil
-		},
+		listProjectionKeys(q.ListMCPRouteKeys, func(row dbgen.ListMCPRouteKeysRow) client.ObjectKey {
+			return client.ObjectKey{Namespace: row.Namespace, Name: row.Name}
+		}),
 	)
 }
 

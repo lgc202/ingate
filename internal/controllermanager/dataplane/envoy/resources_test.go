@@ -117,9 +117,9 @@ func TestInvalidBackendKeepsMatchBeforeFallback(t *testing.T) {
 		{Name: "z-first-rule", PathType: dataplane.PathMatchPrefix, Path: "/api"},
 		{Name: "a-second-rule", PathType: dataplane.PathMatchPrefix, Path: "/api", BackendName: "valid"},
 	}}}}
-	config, err := newRouteConfiguration(listener)
+	config, err := newNamedRouteConfiguration(routeName(listener.Port), listener.Hosts)
 	if err != nil {
-		t.Fatalf("newRouteConfiguration: %v", err)
+		t.Fatalf("newNamedRouteConfiguration: %v", err)
 	}
 
 	routes := config.VirtualHosts[0].Routes
@@ -140,7 +140,7 @@ func TestInvalidBackendKeepsMatchBeforeFallback(t *testing.T) {
 	}
 
 	listener.Hosts[0].Routes[1].BackendName = "restored"
-	restored, err := newRouteConfiguration(listener)
+	restored, err := newNamedRouteConfiguration(routeName(listener.Port), listener.Hosts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,7 @@ func TestCompareRoutesOrdersUnknownTypesConsistently(t *testing.T) {
 func buildResources(config dataplane.Config) (resourceSet, error) {
 	var resources resourceSet
 	for _, listener := range config.Listeners {
-		routeConfig, err := newRouteConfiguration(listener)
+		routeConfig, err := newNamedRouteConfiguration(routeName(listener.Port), listener.Hosts)
 		if err != nil {
 			return resourceSet{}, err
 		}

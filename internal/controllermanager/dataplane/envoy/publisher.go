@@ -91,7 +91,7 @@ func WithPolicyRLSTimeouts(connect, failOpen, failClosed time.Duration) Publishe
 
 // PublishTopology 同批安装 HTTP 和 AI 的 Envoy IR。构建失败时尝试各自恢复可用输出。
 func (p *Publisher) PublishTopology(ctx context.Context, http dataplane.Config, ai aidataplane.Config) (error, error) {
-	applied, err := p.apply(ctx, func(desired map[resourceKey]resourceIR) error {
+	applied, err := p.apply(ctx, true, func(desired map[resourceKey]resourceIR) error {
 		p.setHTTP(desired, http)
 
 		return p.setAI(desired, ai)
@@ -101,7 +101,7 @@ func (p *Publisher) PublishTopology(ctx context.Context, http dataplane.Config, 
 	}
 
 	if applied {
-		return err, nil
+		return err, err
 	}
 
 	return p.Publish(ctx, http), p.PublishAI(ctx, ai)
@@ -109,7 +109,7 @@ func (p *Publisher) PublishTopology(ctx context.Context, http dataplane.Config, 
 
 // Publish 替换 HTTP IR，保留 AI 配置的入口和出口。
 func (p *Publisher) Publish(ctx context.Context, config dataplane.Config) error {
-	_, err := p.apply(ctx, func(desired map[resourceKey]resourceIR) error {
+	_, err := p.apply(ctx, true, func(desired map[resourceKey]resourceIR) error {
 		p.setHTTP(desired, config)
 
 		return nil
@@ -120,16 +120,16 @@ func (p *Publisher) Publish(ctx context.Context, config dataplane.Config) error 
 
 // PublishAI 替换 AI 入口和出口 IR，保留普通 HTTP 配置。
 func (p *Publisher) PublishAI(ctx context.Context, config aidataplane.Config) error {
-	_, err := p.apply(ctx, func(desired map[resourceKey]resourceIR) error {
+	_, err := p.apply(ctx, true, func(desired map[resourceKey]resourceIR) error {
 		return p.setAI(desired, config)
 	})
 
 	return err
 }
 
-// PublishBackend 仅替换已引用 Backend 的 Cluster IR。原生版本表区分 CDS 与 EDS 变化。
+// PublishBackend 仅替换已引用 Backend 的 Cluster IR。首次拓扑尚未发布前不安装空快照。
 func (p *Publisher) PublishBackend(ctx context.Context, backend dataplane.Backend) error {
-	_, err := p.apply(ctx, func(desired map[resourceKey]resourceIR) error {
+	_, err := p.apply(ctx, false, func(desired map[resourceKey]resourceIR) error {
 		key := resourceKey{kind: backendCluster, name: backend.Name}
 		current := desired[key].backend
 		if current != nil {
@@ -158,10 +158,18 @@ func (p *Publisher) CheckReady() error {
 	return nil
 }
 
-func (p *Publisher) apply(ctx context.Context, edit func(map[resourceKey]resourceIR) error) (bool, error) {
+func (p *Publisher) apply(
+	ctx context.Context,
+	initialize bool,
+	edit func(map[resourceKey]resourceIR) error,
+) (bool, error) {
 	var applied bool
 	err := p.resources.Apply(edit, func(changes []dataplane.IRUpdate[resourceKey, resourceIR]) (bool, error) {
 		current, _ := p.cache.GetSnapshot(sharedDataPlaneCluster)
+		if current == nil && !initialize {
+			return false, nil
+		}
+
 		if len(changes) == 0 && current != nil && !p.retryNotification {
 			return true, nil
 		}

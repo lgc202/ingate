@@ -467,6 +467,71 @@ func TestPublishRetriesWatchAfterCacheInstallation(t *testing.T) {
 	}
 }
 
+func TestPublishBackendBeforeInitialTopologyDoesNotInstallEmptySnapshot(t *testing.T) {
+	publisher := NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock")
+	backend := dataplane.Backend{
+		Name:      "team-a/orders",
+		Endpoints: []dataplane.Endpoint{{Address: "192.0.2.10", Port: 8080, Weight: 1}},
+	}
+	if err := publisher.PublishBackend(t.Context(), backend); err != nil {
+		t.Fatalf("PublishBackend(before initial topology) error = %v, want nil", err)
+	}
+
+	if err := publisher.CheckReady(); err == nil {
+		t.Error("CheckReady() after PublishBackend without initial topology = nil, want not ready")
+	}
+
+	if _, err := publisher.cache.GetSnapshot(sharedDataPlaneCluster); err == nil {
+		t.Error("cache.GetSnapshot() after PublishBackend without initial topology = nil, want empty cache")
+	}
+
+	if httpErr, aiErr := publisher.PublishTopology(t.Context(), dataplane.Config{Backends: []dataplane.Backend{backend}}, aiFixture(t)); httpErr != nil || aiErr != nil {
+		t.Fatalf("PublishTopology() = (%v, %v), want nil", httpErr, aiErr)
+	}
+
+	if err := publisher.CheckReady(); err != nil {
+		t.Errorf("CheckReady() after PublishTopology = %v, want nil", err)
+	}
+}
+
+func TestPublishTopologyReturnsBothErrorsOnNotificationFailure(t *testing.T) {
+	publisher := NewPublisher("/run/ingate/ingress.sock", "/run/ingate/egress.sock")
+	if err := publisher.Publish(t.Context(), dataplane.Config{}); err != nil {
+		t.Fatalf("Publish(initial empty) error = %v", err)
+	}
+
+	initial, err := publisher.cache.GetSnapshot(sharedDataPlaneCluster)
+	if err != nil {
+		t.Fatalf("GetSnapshot(initial empty) error = %v", err)
+	}
+
+	responses := make(chan cachev3.Response)
+	cancelWatch, err := publisher.cache.CreateWatch(&cachev3.Request{
+		Node:        &corev3.Node{Cluster: sharedDataPlaneCluster},
+		TypeUrl:     resourcev3.ClusterType,
+		VersionInfo: initial.GetVersion(resourcev3.ClusterType),
+	}, streamv3.NewSotwSubscription(nil, true), responses)
+	if err != nil || cancelWatch == nil {
+		t.Fatalf("CreateWatch() error/cancel = %v/%t, want pending watch", err, cancelWatch != nil)
+	}
+
+	t.Cleanup(cancelWatch)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	httpConfig := dataplane.Config{
+		Backends: []dataplane.Backend{{
+			Name:      "team-a/orders",
+			Endpoints: []dataplane.Endpoint{{Address: "192.0.2.1", Port: 80, Weight: 1}},
+		}},
+	}
+	httpErr, aiErr := publisher.PublishTopology(ctx, httpConfig, aiFixture(t))
+
+	if !errors.Is(httpErr, context.Canceled) || !errors.Is(aiErr, context.Canceled) {
+		t.Errorf("PublishTopology(canceled notification) = (%v, %v), want both context.Canceled", httpErr, aiErr)
+	}
+}
+
 func aiFixture(t *testing.T) aidataplane.Config {
 	t.Helper()
 	data, err := os.ReadFile("../../../pkg/aidataplane/testdata/v1.json")

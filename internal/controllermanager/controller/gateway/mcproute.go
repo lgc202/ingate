@@ -2,9 +2,11 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -37,10 +39,25 @@ func (c *aiCompilation) compileMCPRoutes(routes []*mcpRoute) error {
 		}
 
 		entryPath := route.match.Path
+		routeKey := client.ObjectKey{Namespace: route.Namespace, Name: route.Name}
+		var accepted []listenerRef
 		for _, listener := range listeners {
-			if len(c.modelRoutes[listener]) != 0 && (entryPath == aidataplane.ModelChatCompletionsPath || entryPath == aidataplane.ModelResponsesPath) {
-				return fmt.Errorf("MCPRoute %q path %q conflicts with model operations on listener %q", path.Join(route.Namespace, route.Name), entryPath, listener.listenerName)
+			if len(c.modelRoutes[listener]) != 0 && isModelPostPath(entryPath) {
+				if c.mcpConflicts[routeKey] == nil {
+					c.mcpConflicts[routeKey] = make(map[listenerRef]string)
+				}
+
+				c.mcpConflicts[routeKey][listener] = fmt.Sprintf(
+					"path %q conflicts with model operations on listener %q", entryPath, listener.listenerName,
+				)
+				continue
 			}
+
+			accepted = append(accepted, listener)
+		}
+
+		if len(accepted) == 0 {
+			continue
 		}
 
 		compiled := route.match
@@ -58,7 +75,7 @@ func (c *aiCompilation) compileMCPRoutes(routes []*mcpRoute) error {
 			}
 		}
 
-		for _, listener := range listeners {
+		for _, listener := range accepted {
 			c.mcpRoutes[listener] = append(c.mcpRoutes[listener], compiled)
 		}
 	}
@@ -66,12 +83,22 @@ func (c *aiCompilation) compileMCPRoutes(routes []*mcpRoute) error {
 	return nil
 }
 
-func (r *Reconciler) updateMCPRouteStatuses(ctx context.Context, routes []*mcpRoute, statuses []backendStatus) error {
+func isModelPostPath(entryPath string) bool {
+	return entryPath == aidataplane.ModelChatCompletionsPath || entryPath == aidataplane.ModelResponsesPath
+}
+
+func (r *Reconciler) updateMCPRouteStatuses(
+	ctx context.Context,
+	routes []*mcpRoute,
+	statuses []backendStatus,
+	conflicts map[client.ObjectKey]map[listenerRef]string,
+) error {
 	backends := make(map[client.ObjectKey]metav1.Condition, len(statuses))
 	for _, status := range statuses {
 		backends[status.key] = status.condition
 	}
 
+	var errs []error
 	for _, compiled := range routes {
 		if !compiled.DeletionTimestamp.IsZero() {
 			continue
@@ -84,25 +111,26 @@ func (r *Reconciler) updateMCPRouteStatuses(ctx context.Context, routes []*mcpRo
 				continue
 			}
 
-			return fmt.Errorf("get MCPRoute %q for status: %w", key, err)
+			errs = append(errs, fmt.Errorf("get MCPRoute %q for status: %w", key, err))
+			continue
 		}
 
 		if route.UID != compiled.UID || route.Generation != compiled.Generation || !route.DeletionTimestamp.IsZero() {
 			continue
 		}
 
-		desired := mcpRouteParentStatuses(&route, resolvedMCPRouteRefs(compiled, backends))
+		desired := mcpRouteParentStatuses(&route, resolvedMCPRouteRefs(compiled, backends), conflicts[key])
 		if apiequality.Semantic.DeepEqual(route.Status.Parents, desired) {
 			continue
 		}
 
 		route.Status.Parents = desired
-		if err := r.client.Status().Update(ctx, &route); err != nil {
-			return fmt.Errorf("update MCPRoute %q status: %w", key, err)
+		if err := r.client.Status().Update(ctx, &route); err != nil && !apierrors.IsNotFound(err) {
+			errs = append(errs, fmt.Errorf("update MCPRoute %q status: %w", key, err))
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 func resolvedMCPRouteRefs(route *mcpRoute, backends map[client.ObjectKey]metav1.Condition) metav1.Condition {
@@ -132,7 +160,11 @@ func resolvedMCPRouteRefs(route *mcpRoute, backends map[client.ObjectKey]metav1.
 	return resolved
 }
 
-func mcpRouteParentStatuses(route *gatewayv1alpha1.MCPRoute, resolved metav1.Condition) []gatewayv1alpha1.RouteParentStatus {
+func mcpRouteParentStatuses(
+	route *gatewayv1alpha1.MCPRoute,
+	resolved metav1.Condition,
+	conflicts map[listenerRef]string,
+) []gatewayv1alpha1.RouteParentStatus {
 	var desired []gatewayv1alpha1.RouteParentStatus
 	for _, ref := range route.Spec.ParentRefs {
 		parent := gatewayv1alpha1.RouteParentStatus{ParentRef: ref, ControllerName: controllerName}
@@ -141,6 +173,18 @@ func mcpRouteParentStatuses(route *gatewayv1alpha1.MCPRoute, resolved metav1.Con
 				parent.Conditions = slices.Clone(previous.Conditions)
 				break
 			}
+		}
+
+		if message := mcpParentConflictMessage(route.Namespace, ref, conflicts); message != "" {
+			meta.SetStatusCondition(&parent.Conditions, metav1.Condition{
+				Type:               gatewayv1alpha1.ConditionAccepted,
+				Status:             metav1.ConditionFalse,
+				ObservedGeneration: route.Generation,
+				Reason:             "PathConflict",
+				Message:            message,
+			})
+		} else {
+			meta.RemoveStatusCondition(&parent.Conditions, gatewayv1alpha1.ConditionAccepted)
 		}
 
 		meta.SetStatusCondition(&parent.Conditions, resolved)
@@ -154,4 +198,24 @@ func mcpRouteParentStatuses(route *gatewayv1alpha1.MCPRoute, resolved metav1.Con
 	}
 
 	return desired
+}
+
+func mcpParentConflictMessage(
+	namespace string,
+	ref gatewayv1alpha1.ParentReference,
+	conflicts map[listenerRef]string,
+) string {
+	var messages []string
+	gatewayKey := client.ObjectKey{Namespace: namespace, Name: ref.Name}
+	for listener, message := range conflicts {
+		if listener.gatewayKey != gatewayKey || (ref.SectionName != "" && ref.SectionName != listener.listenerName) {
+			continue
+		}
+
+		messages = append(messages, message)
+	}
+
+	slices.Sort(messages)
+
+	return strings.Join(messages, "; ")
 }

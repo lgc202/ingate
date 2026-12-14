@@ -75,3 +75,33 @@ func assertGatewayCondition(
 
 	assertAcceptedCondition(t, gateway.Status.Conditions, status, reason, generation)
 }
+
+func TestDeletingGatewaySkipsStatusUpdate(t *testing.T) {
+	secure := listener("https", 443, "deleting.example.com")
+	secure.Protocol = gatewayv1alpha1.ProtocolHTTPS
+	deleting := gatewayResource("deleting", 1, secure)
+	deleting.UID = "deleting-uid"
+	deleting.Generation = 2
+	deleting.Finalizers = []string{"example.com/retain"}
+	deleting.DeletionTimestamp = new(metav1.Unix(5, 0))
+	live := gatewayResource("live", 2, listener("http", 8080, ""))
+	live.UID = "live-uid"
+	live.Generation = 3
+
+	apiClient := newFakeClient(t, &deleting, &live)
+	reconciler := New(apiClient, nil)
+	if err := reconciler.updateGatewayStatuses(t.Context(), []gatewayv1alpha1.Gateway{deleting, live}, nil, nil, true); err != nil {
+		t.Fatalf("updateGatewayStatuses() error = %v", err)
+	}
+
+	var storedDeleting gatewayv1alpha1.Gateway
+	if err := apiClient.Get(t.Context(), types.NamespacedName{Name: "deleting"}, &storedDeleting); err != nil {
+		t.Fatalf("Get(deleting Gateway) error = %v", err)
+	}
+
+	if len(storedDeleting.Status.Conditions) != 0 {
+		t.Errorf("deleting Gateway conditions = %+v, want untouched", storedDeleting.Status.Conditions)
+	}
+
+	assertGatewayCondition(t, apiClient, "live", metav1.ConditionTrue, "Accepted", 3)
+}

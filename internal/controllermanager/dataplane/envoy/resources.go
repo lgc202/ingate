@@ -36,10 +36,6 @@ type publicHTTPOptions struct {
 	rateLimitFilters []*hcmv3.HttpFilter
 }
 
-func newRouteConfiguration(listener dataplane.Listener) (*routev3.RouteConfiguration, error) {
-	return newNamedRouteConfiguration(routeName(listener.Port), listener.Hosts)
-}
-
 func newNamedRouteConfiguration(name string, hosts []dataplane.Host) (*routev3.RouteConfiguration, error) {
 	config := &routev3.RouteConfiguration{
 		Name:                     name,
@@ -76,13 +72,14 @@ func newVirtualHost(host dataplane.Host) (*routev3.VirtualHost, error) {
 		xdsRoute := &routev3.Route{
 			Name:  route.Name,
 			Match: match,
-			Action: &routev3.Route_Route{Route: &routev3.RouteAction{
-				ClusterSpecifier: &routev3.RouteAction_Cluster{Cluster: clusterName(route.BackendName)},
-				RateLimits:       newRouteRateLimits(route.RateLimit),
-			}},
 		}
 		if route.BackendName == "" {
 			xdsRoute.Action = &routev3.Route_DirectResponse{DirectResponse: &routev3.DirectResponseAction{Status: 500}}
+		} else {
+			xdsRoute.Action = &routev3.Route_Route{Route: &routev3.RouteAction{
+				ClusterSpecifier: &routev3.RouteAction_Cluster{Cluster: clusterName(route.BackendName)},
+				RateLimits:       newRouteRateLimits(route.RateLimit),
+			}}
 		}
 
 		virtualHost.Routes = append(virtualHost.Routes, xdsRoute)

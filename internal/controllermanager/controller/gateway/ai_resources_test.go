@@ -440,7 +440,7 @@ func loadTestObjects[T any, P interface {
 }
 
 func (s *compilationSource) readPublication() publication {
-	return compilePublication(s.snapshot(), time.Now())
+	return compilePublication(s.snapshot(), time.Now(), true)
 }
 
 func (p publication) aiConfig() (aidataplane.Config, error) {

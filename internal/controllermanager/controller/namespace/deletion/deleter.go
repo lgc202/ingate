@@ -246,10 +246,15 @@ func (d *Deleter) deleteAllContent(ctx context.Context, namespace *v1.Namespace)
 
 	conditionUpdater.processContentTotals(numRemainingTotals)
 
-	if conditionUpdater.update(namespace) {
-		if _, err := d.namespaceClient.UpdateStatus(ctx, namespace, metav1.UpdateOptions{}); err != nil {
-			errs = append(errs, fmt.Errorf("update namespace %q deletion conditions: %w", namespace.Name, err))
+	if _, err := d.updateNamespaceWithRetry(ctx, namespace, func(ctx context.Context, current *v1.Namespace) (*v1.Namespace, error) {
+		updated := current.DeepCopy()
+		if !conditionUpdater.update(updated) {
+			return current, nil
 		}
+
+		return d.namespaceClient.UpdateStatus(ctx, updated, metav1.UpdateOptions{})
+	}); err != nil && !errors.IsNotFound(err) {
+		errs = append(errs, fmt.Errorf("update namespace %q deletion conditions: %w", namespace.Name, err))
 	}
 
 	return estimate, utilerrors.NewAggregate(errs)

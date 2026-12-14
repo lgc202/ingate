@@ -611,23 +611,28 @@ func TestEntryGraphChecksAICollisionsWithinEachEntry(t *testing.T) {
 
 		p := s.readPublication()
 
-		if _, err := p.aiConfig(); err == nil {
-			t.Error("same-entry AI collision accepted, want compilation error")
+		ai, err := p.aiConfig()
+		if err != nil {
+			t.Fatalf("same-entry AI collision failed cluster-wide: %v", err)
 		}
 
 		if got := len(p.httpConfig().Listeners); got != 2 {
 			t.Errorf("HTTP listeners during AI collision = %d, want 2", got)
 		}
 
-		var attached int
+		var attached []string
 		for _, table := range p.tables {
 			if table.mcps["team-a/tools"] != nil {
-				attached++
+				attached = append(attached, table.entry.listener.Name)
 			}
 		}
 
-		if attached != 0 {
-			t.Errorf("invalid AI config attached MCP routes to %d entries, want none", attached)
+		if !slices.Equal(attached, []string{"ops"}) {
+			t.Errorf("AI collision attached MCP route to %v, want only non-conflicting listener [ops]", attached)
+		}
+
+		if len(ai.Listeners) != 2 || len(ai.Listeners[0].Hosts[0].MCPRoutes) != 0 || len(ai.Listeners[1].Hosts[0].MCPRoutes) != 1 {
+			t.Errorf("AI config during collision = %+v, want api without MCP and ops with MCP", ai.Listeners)
 		}
 
 		mcp.Spec.Path = new("/mcp")
@@ -727,5 +732,50 @@ func assertEntryConfigs(t *testing.T, s *compilationSource, fixtures resourceFix
 
 	if diff := cmp.Diff(wantAI, gotAI); diff != "" {
 		t.Fatalf("entry AI mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestDisabledHTTPSListenerExcludedFromAICompilation(t *testing.T) {
+	fixtures := aiResourceSnapshot()
+	httpsListener := listener("secure", 443, "secure.example.com")
+	httpsListener.Protocol = gatewayv1alpha1.ProtocolHTTPS
+	httpsListener.TLS = &gatewayv1alpha1.ListenerTLSConfig{
+		CertificateRefs: []gatewayv1alpha1.SecretObjectReference{{Name: "missing-tls"}},
+	}
+	fixtures.gateways.Items[0].Spec.Listeners = []gatewayv1alpha1.Listener{httpsListener}
+	fixtures.modelRoutes.Items[0].Spec.ParentRefs = []gatewayv1alpha1.ParentReference{{Name: "public", SectionName: "secure"}}
+	fixtures.mcpRoutes.Items[0].Spec.ParentRefs = []gatewayv1alpha1.ParentReference{{Name: "public", SectionName: "secure"}}
+
+	s := newCompilationSource(nil)
+	loadTestObjects(s.gateways, fixtures.gateways.Items, projectGateway)
+	loadTestObjects(s.backends, fixtures.backends.Items, compileNetworkBackend)
+	loadTestObjects(s.aiBackends, fixtures.aiBackends.Items, compileModelBackend)
+	loadTestObjects(s.modelRoutes, fixtures.modelRoutes.Items, compileModelRoute)
+	loadTestObjects(s.mcpRoutes, fixtures.mcpRoutes.Items, compileMCPRoute)
+	loadTestObjects(s.mcpBackends, fixtures.mcpBackends.Items, compileMCPBackend)
+
+	missingCert := compilePublication(s.snapshot(), time.Now(), true)
+	if missingCert.aiErr != nil {
+		t.Fatalf("compilePublication(missing HTTPS cert) aiErr = %v", missingCert.aiErr)
+	}
+
+	if len(missingCert.ai.Listeners) != 0 || len(missingCert.ai.Backends) != 0 || len(missingCert.ai.NetworkBackends) != 0 {
+		t.Errorf("compilePublication(missing HTTPS cert) AI = %+v, want empty", missingCert.ai)
+	}
+
+	resources, err := missingCert.aiResources()
+	if err != nil || len(resources) != 0 {
+		t.Errorf("aiResources(missing HTTPS cert) = (%v, %v), want empty", resources, err)
+	}
+
+	// 即使存在有效证书，当发布器不支持 HTTPS（非安全 ADS）时也不得向 AI 数据面输出 HTTPS 入口。
+	entry := listenerEntry{origin: fixtures.gateways.Items[0].ObjectMeta, listener: httpsListener}
+	active := activeAIGateways(
+		[]*gatewayv1alpha1.Gateway{&fixtures.gateways.Items[0]},
+		map[string]*dataplane.ListenerTLSSettings{entry.ResourceName(): {Name: "tls/team-a/edge"}},
+		false,
+	)
+	if len(active) != 0 {
+		t.Errorf("activeAIGateways(httpsSupported=false) = %+v, want none", active)
 	}
 }

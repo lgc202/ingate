@@ -403,7 +403,7 @@ func TestSnapshotValidationRejectsMissingListenerServiceClusters(t *testing.T) {
 			)
 			before := publishTestSnapshot(t, publisher, twoPortConfig())
 
-			_, err := publisher.apply(t.Context(), func(desired map[resourceKey]resourceIR) error {
+			_, err := publisher.apply(t.Context(), true, func(desired map[resourceKey]resourceIR) error {
 				delete(desired, resourceKey{kind: tt.kind})
 
 				return nil

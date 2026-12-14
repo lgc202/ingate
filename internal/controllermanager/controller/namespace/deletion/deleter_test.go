@@ -332,6 +332,35 @@ func TestDeleteStatusErrorBlocksFinalize(t *testing.T) {
 	assertNoFinalize(t, kubeClient)
 }
 
+func TestDeleteDeletionConditionStatusConflictRecovers(t *testing.T) {
+	deleter, kubeClient, _ := deletionFixture(t)
+	statusUpdates := 0
+	kubeClient.PrependReactor("update", "namespaces", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		if action.GetSubresource() != "status" {
+			return false, nil, nil
+		}
+
+		statusUpdates++
+		if statusUpdates == 1 {
+			return true, nil, apierrors.NewConflict(corev1.Resource("namespaces"), "team-a", errors.New("concurrent status update"))
+		}
+
+		return false, nil, nil
+	})
+
+	if err := deleter.Delete(t.Context(), "team-a"); err != nil {
+		t.Fatalf("Delete(status conflict) error = %v, want retry recovery", err)
+	}
+
+	if statusUpdates != 2 {
+		t.Errorf("Delete(status conflict) status updates = %d, want 2", statusUpdates)
+	}
+
+	if !hasFinalize(kubeClient) {
+		t.Error("Delete(status conflict) did not finalize after recovering from status conflict")
+	}
+}
+
 func TestDeleteFinalizeConflictUIDChange(t *testing.T) {
 	deleter, kubeClient, _ := deletionFixture(t)
 	finalizeCalls := 0

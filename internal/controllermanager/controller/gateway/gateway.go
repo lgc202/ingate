@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -66,8 +67,13 @@ func (r *Reconciler) updateGatewayStatuses(
 		byKey[client.ObjectKeyFromObject(conflict.gateway)] = conflict
 	}
 
+	var errs []error
 	for i := range gateways {
 		compiled := &gateways[i]
+		if !compiled.DeletionTimestamp.IsZero() {
+			continue
+		}
+
 		key := client.ObjectKeyFromObject(compiled)
 		var gateway gatewayv1alpha1.Gateway
 		if err := r.client.Get(ctx, key, &gateway); err != nil {
@@ -75,11 +81,12 @@ func (r *Reconciler) updateGatewayStatuses(
 				continue
 			}
 
-			return fmt.Errorf("get Gateway %q for status: %w", key.String(), err)
+			errs = append(errs, fmt.Errorf("get Gateway %q for status: %w", key.String(), err))
+			continue
 		}
 
-		// 发布的是派生版本，不能替尚未编译的新声明确认 ObservedGeneration。
-		if gateway.UID != compiled.UID || gateway.Generation != compiled.Generation {
+		// 发布的是派生版本，不能替尚未编译的新声明或正在删除的对象确认 ObservedGeneration。
+		if gateway.UID != compiled.UID || gateway.Generation != compiled.Generation || !gateway.DeletionTimestamp.IsZero() {
 			continue
 		}
 
@@ -105,12 +112,12 @@ func (r *Reconciler) updateGatewayStatuses(
 			continue
 		}
 
-		if err := r.client.Status().Update(ctx, &gateway); err != nil {
-			return fmt.Errorf("update Gateway %q status: %w", key.String(), err)
+		if err := r.client.Status().Update(ctx, &gateway); err != nil && !apierrors.IsNotFound(err) {
+			errs = append(errs, fmt.Errorf("update Gateway %q status: %w", key.String(), err))
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 func updateHTTPSConditions(

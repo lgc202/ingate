@@ -28,6 +28,7 @@ type publication struct {
 	modelStatuses        []backendStatus
 	mcpStatuses          []backendStatus
 	mcpRoutes            []*mcpRoute
+	mcpConflicts         map[client.ObjectKey]map[listenerRef]string
 	certificates         map[string]*dataplane.ListenerTLSSettings
 	nextCertificateCheck time.Time
 	ai                   aidataplane.Config
@@ -57,6 +58,7 @@ type resolution struct {
 	bindings         []httpRouteBinding
 	gatewayConflicts []gatewayConflict
 	parents          []httpRouteParentResolution
+	statuses         []*httpRouteStatus
 }
 
 type listenerRef struct {
@@ -78,7 +80,7 @@ type entryTable struct {
 	mcps   map[string]*mcpRoute
 }
 
-func compilePublication(snapshot topologySnapshot, now time.Time) publication {
+func compilePublication(snapshot topologySnapshot, now time.Time, httpsSupported bool) publication {
 	p := publication{
 		networks:           snapshot.backends,
 		mcpRoutes:          snapshot.mcpRoutes,
@@ -91,12 +93,7 @@ func compilePublication(snapshot topologySnapshot, now time.Time) publication {
 
 	networks := slices.Collect(maps.Values(snapshot.backends))
 	p.http = resolve(p.gateways, snapshot.httpRoutes, networks)
-	offset := 0
-	for _, route := range snapshot.httpRoutes {
-		count := len(route.parents)
-		p.statuses = append(p.statuses, &httpRouteStatus{route: route, parents: p.http.parents[offset : offset+count]})
-		offset += count
-	}
+	p.statuses = p.http.statuses
 
 	entries := make(map[listenerRef]*entryTable)
 	for _, gateway := range p.http.gateways {
@@ -111,19 +108,51 @@ func compilePublication(snapshot topologySnapshot, now time.Time) publication {
 
 	p.certificates, p.nextCertificateCheck = listenerCertificates(p.tables, snapshot.secrets, now)
 	bindings := p.bindBackends(snapshot, networks)
-	p.ai, p.aiErr = compileAIConfiguration(bindings, p.http.gateways, entries)
+	aiGateways := activeAIGateways(p.http.gateways, p.certificates, httpsSupported)
+	p.ai, p.mcpConflicts, p.aiErr = compileAIConfiguration(bindings, aiGateways, entries)
 
 	return p
+}
+
+func activeAIGateways(
+	gateways []*gatewayv1alpha1.Gateway,
+	certificates map[string]*dataplane.ListenerTLSSettings,
+	httpsSupported bool,
+) []*gatewayv1alpha1.Gateway {
+	var active []*gatewayv1alpha1.Gateway
+	for _, gateway := range gateways {
+		var listeners []gatewayv1alpha1.Listener
+		for _, listener := range gateway.Spec.Listeners {
+			if listener.Protocol == gatewayv1alpha1.ProtocolHTTPS {
+				entry := listenerEntry{origin: gateway.ObjectMeta, listener: listener}
+				if !httpsSupported || certificates[entry.ResourceName()] == nil {
+					continue
+				}
+			}
+
+			listeners = append(listeners, listener)
+		}
+
+		if len(listeners) == 0 {
+			continue
+		}
+
+		filtered := *gateway
+		filtered.Spec.Listeners = listeners
+		active = append(active, &filtered)
+	}
+
+	return active
 }
 
 func compileAIConfiguration(
 	bindings resources,
 	gateways []*gatewayv1alpha1.Gateway,
 	entries map[listenerRef]*entryTable,
-) (aidataplane.Config, error) {
+) (aidataplane.Config, map[client.ObjectKey]map[listenerRef]string, error) {
 	compiled, err := resolveAIForGateways(bindings, gateways)
 	if err != nil {
-		return aidataplane.Config{}, err
+		return aidataplane.Config{}, nil, err
 	}
 
 	config := compiled.buildConfig()
@@ -137,7 +166,7 @@ func compileAIConfiguration(
 		return cmp.Compare(a.Name, b.Name)
 	})
 	if err := aidataplane.Validate(config); err != nil {
-		return aidataplane.Config{}, fmt.Errorf("validate compiled AI configuration: %w", err)
+		return aidataplane.Config{}, nil, fmt.Errorf("validate compiled AI configuration: %w", err)
 	}
 
 	byName := make(map[string]*entryTable, len(entries))
@@ -161,7 +190,13 @@ func compileAIConfiguration(
 
 	for _, route := range bindings.mcpRoutes {
 		if route.DeletionTimestamp.IsZero() {
+			key := client.ObjectKey{Namespace: route.Namespace, Name: route.Name}
+			conflicts := compiled.mcpConflicts[key]
 			for _, ref := range compiled.matchingListeners(route.Namespace, route.parents) {
+				if conflicts[ref] != "" {
+					continue
+				}
+
 				entry := entries[ref]
 				if entry.mcps == nil {
 					entry.mcps = make(map[string]*mcpRoute)
@@ -172,7 +207,7 @@ func compileAIConfiguration(
 		}
 	}
 
-	return config, nil
+	return config, compiled.mcpConflicts, nil
 }
 
 func (p *publication) bindBackends(snapshot topologySnapshot, networks []*networkBackend) resources {

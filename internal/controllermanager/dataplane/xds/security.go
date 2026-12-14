@@ -9,6 +9,8 @@ import (
 	"maps"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	discoveryv3 "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
 	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
@@ -35,21 +37,88 @@ type Security struct {
 	clients     map[string]string
 }
 
-// LoadSecurity 在启动时校验证书文件，并在每次新握手时读取最新身份与客户端信任根。
+type fileStamp struct {
+	size    int64
+	modTime time.Time
+}
+
+type tlsConfigCache struct {
+	config SecurityConfig
+
+	mu     sync.Mutex
+	stamps [3]fileStamp
+	cached *tls.Config
+}
+
+// LoadSecurity 在启动时校验证书文件，并在握手时按文件元数据变化按需重载证书与客户端信任根；
+// 轮换期间遇到瞬时读取或解析错误时回退到最近一次有效配置，避免阻断握手。
 func LoadSecurity(config SecurityConfig) (*Security, error) {
-	tlsConfig, err := loadTLSConfig(config)
+	stamps, err := statSecurityFiles(config)
 	if err != nil {
 		return nil, err
 	}
 
-	tlsConfig.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
-		return loadTLSConfig(config)
+	initial, err := loadTLSConfig(config)
+	if err != nil {
+		return nil, err
+	}
+
+	cache := &tlsConfigCache{
+		config: config,
+		stamps: stamps,
+		cached: initial,
+	}
+	base := initial.Clone()
+	base.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		return cache.get(), nil
 	}
 
 	return &Security{
-		credentials: credentials.NewTLS(tlsConfig),
+		credentials: credentials.NewTLS(base),
 		clients:     maps.Clone(config.Clients),
 	}, nil
+}
+
+func (c *tlsConfigCache) get() *tls.Config {
+	stamps, err := statSecurityFiles(c.config)
+	if err != nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+
+		return c.cached
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if stamps == c.stamps {
+		return c.cached
+	}
+
+	reloaded, err := loadTLSConfig(c.config)
+	if err != nil {
+		return c.cached
+	}
+
+	c.stamps = stamps
+	c.cached = reloaded
+
+	return reloaded
+}
+
+func statSecurityFiles(config SecurityConfig) ([3]fileStamp, error) {
+	paths := [3]string{config.CertificateFile, config.PrivateKeyFile, config.ClientCAFile}
+	var stamps [3]fileStamp
+	for i, path := range paths {
+		info, err := os.Stat(path)
+		if err != nil {
+			return [3]fileStamp{}, fmt.Errorf("stat ADS TLS file %q: %w", path, err)
+		}
+
+		stamps[i] = fileStamp{size: info.Size(), modTime: info.ModTime()}
+	}
+
+	return stamps, nil
 }
 
 func loadTLSConfig(config SecurityConfig) (*tls.Config, error) {

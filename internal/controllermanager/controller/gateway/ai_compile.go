@@ -20,6 +20,7 @@ type aiCompilation struct {
 	backends         map[client.ObjectKey]*networkBackend
 	modelRoutes      map[listenerRef][]aidataplane.ModelRoute
 	mcpRoutes        map[listenerRef][]aidataplane.MCPRoute
+	mcpConflicts     map[client.ObjectKey]map[listenerRef]string
 	protocolBackends map[string]aidataplane.Backend
 	networkBackends  map[string]bool
 }
@@ -32,6 +33,7 @@ func resolveAIForGateways(snapshot resources, gateways []*gatewayv1alpha1.Gatewa
 		backends:         make(map[client.ObjectKey]*networkBackend),
 		modelRoutes:      make(map[listenerRef][]aidataplane.ModelRoute),
 		mcpRoutes:        make(map[listenerRef][]aidataplane.MCPRoute),
+		mcpConflicts:     make(map[client.ObjectKey]map[listenerRef]string),
 		protocolBackends: make(map[string]aidataplane.Backend),
 		networkBackends:  make(map[string]bool),
 	}

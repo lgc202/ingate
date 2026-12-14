@@ -153,7 +153,9 @@ func (p *Publisher) setAI(desired map[resourceKey]resourceIR, config aidataplane
 			}
 
 			for _, route := range host.ModelRoutes {
-				usedBindings[*route.BackendName] = true
+				if route.BackendName != nil && *route.BackendName != "" {
+					usedBindings[*route.BackendName] = true
+				}
 			}
 
 			for _, route := range host.MCPRoutes {

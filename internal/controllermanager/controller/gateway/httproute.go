@@ -3,6 +3,7 @@ package gateway
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -50,6 +51,11 @@ func (r *resolution) selectHTTPRoutes(
 
 	used := make(map[client.ObjectKey]bool)
 	for _, route := range routes {
+		if !route.DeletionTimestamp.IsZero() {
+			continue
+		}
+
+		parents := make([]httpRouteParentResolution, 0, len(route.parents))
 		for _, parent := range route.parents {
 			key := client.ObjectKey{Namespace: route.Namespace, Name: parent.Name}
 			state := r.attachHTTPRouteParent(route, parent, gatewaysByKey[key], backendsByKey, used)
@@ -62,8 +68,11 @@ func (r *resolution) selectHTTPRoutes(
 				}
 			}
 
-			r.parents = append(r.parents, state)
+			parents = append(parents, state)
 		}
+
+		r.parents = append(r.parents, parents...)
+		r.statuses = append(r.statuses, &httpRouteStatus{route: route, parents: parents})
 	}
 
 	keys := slices.SortedFunc(maps.Keys(used), func(a, b client.ObjectKey) int {
@@ -141,8 +150,13 @@ func (r *Reconciler) updateHTTPRouteStatuses(
 	ctx context.Context,
 	statuses []*httpRouteStatus,
 ) error {
+	var errs []error
 	for _, status := range statuses {
 		compiled := status.route
+		if !compiled.DeletionTimestamp.IsZero() {
+			continue
+		}
+
 		key := client.ObjectKey{Namespace: compiled.Namespace, Name: compiled.Name}
 		var route gatewayv1alpha1.HTTPRoute
 		if err := r.client.Get(ctx, key, &route); err != nil {
@@ -150,11 +164,12 @@ func (r *Reconciler) updateHTTPRouteStatuses(
 				continue
 			}
 
-			return fmt.Errorf("get HTTPRoute %q for status: %w", key.String(), err)
+			errs = append(errs, fmt.Errorf("get HTTPRoute %q for status: %w", key.String(), err))
+			continue
 		}
 
-		// 缓存可以先看到新声明；旧编译结果不能确认新对象或新一代已生效。
-		if route.UID != compiled.UID || route.Generation != compiled.Generation {
+		// 缓存可以先看到新声明；旧编译结果不能确认新对象、新一代或正在删除的对象。
+		if route.UID != compiled.UID || route.Generation != compiled.Generation || !route.DeletionTimestamp.IsZero() {
 			continue
 		}
 
@@ -209,12 +224,12 @@ func (r *Reconciler) updateHTTPRouteStatuses(
 		}
 
 		route.Status.Parents = desired
-		if err := r.client.Status().Update(ctx, &route); err != nil {
-			return fmt.Errorf("update HTTPRoute %q status: %w", key.String(), err)
+		if err := r.client.Status().Update(ctx, &route); err != nil && !apierrors.IsNotFound(err) {
+			errs = append(errs, fmt.Errorf("update HTTPRoute %q status: %w", key.String(), err))
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 func compileHTTPListeners(result resolution) []dataplane.Listener {

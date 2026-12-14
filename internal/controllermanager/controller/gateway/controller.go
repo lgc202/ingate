@@ -101,7 +101,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.
 		return ctrl.Result{}, r.publisher.PublishConsumerKeys(ctx, resources)
 	}
 
-	snapshot := compilePublication(r.sources.snapshot(), time.Now())
+	snapshot := compilePublication(r.sources.snapshot(), time.Now(), r.publisher.SupportsHTTPS())
 	resources, compileErr := snapshot.aiResources()
 	var ai *aidataplane.Config
 	if compileErr == nil {
@@ -119,7 +119,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.
 
 	statusErr := r.reconcileBackendStatuses(ctx, snapshot)
 	if aiErr == nil {
-		statusErr = errors.Join(statusErr, r.updateMCPRouteStatuses(ctx, snapshot.mcpRoutes, snapshot.mcpStatuses))
+		statusErr = errors.Join(statusErr, r.updateMCPRouteStatuses(ctx, snapshot.mcpRoutes, snapshot.mcpStatuses, snapshot.mcpConflicts))
 	}
 
 	if err := errors.Join(httpErr, aiErr, statusErr); err != nil {
@@ -135,17 +135,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.
 }
 
 func (r *Reconciler) updateHTTPStatuses(ctx context.Context, snapshot publication) error {
-	if err := r.updateGatewayStatuses(
+	gatewayErr := r.updateGatewayStatuses(
 		ctx, snapshot.gateways, snapshot.http.gatewayConflicts, snapshot.certificates, r.publisher.SupportsHTTPS(),
-	); err != nil {
-		return err
-	}
+	)
+	routeErr := r.updateHTTPRouteStatuses(ctx, snapshot.statuses)
 
-	if err := r.updateHTTPRouteStatuses(ctx, snapshot.statuses); err != nil {
-		return err
-	}
-
-	return nil
+	return errors.Join(gatewayErr, routeErr)
 }
 
 // enqueueInitialReconcile 保证空资源集合或 Controller 重启后也会发布一次。

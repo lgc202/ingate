@@ -173,15 +173,19 @@ func (c *aiResourceCompilation) addMCPRoute(route *mcpRoute, match aidataplane.M
 			authentication := c.mcpAuthentications[path.Join(route.Namespace, ref.Name)]
 			if network.BackendName != "" && authentication != nil && !authentication.policy.policyInvalid {
 				policy := authentication.policy
-				target.Resolution = &aidataplanev1.MCPTarget_Endpoint{Endpoint: &aidataplanev1.MCPTargetEndpoint{
-					NetworkBackendName:   network.BackendName,
-					BackendPath:          network.BackendPath,
-					TargetName:           c.mcpTargets[network.BackendName],
-					AuthenticationRef:    policy.authRef,
-					AuthenticationHeader: policy.authHeader,
-					AuthenticationPrefix: policy.authPrefix,
-				}}
-				c.addAuthentication(authentication)
+				endpoint := &aidataplanev1.MCPTargetEndpoint{
+					NetworkBackendName: network.BackendName,
+					BackendPath:        network.BackendPath,
+					TargetName:         c.mcpTargets[network.BackendName],
+				}
+				if policy.hasSecurityPolicy {
+					endpoint.AuthenticationRef = policy.authRef
+					endpoint.AuthenticationHeader = policy.authHeader
+					endpoint.AuthenticationPrefix = policy.authPrefix
+					c.addAuthentication(authentication)
+				}
+
+				target.Resolution = &aidataplanev1.MCPTarget_Endpoint{Endpoint: endpoint}
 			}
 
 			source.mcpTargets = append(source.mcpTargets, target)

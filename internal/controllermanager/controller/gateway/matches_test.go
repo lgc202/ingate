@@ -221,3 +221,23 @@ func TestPublishedConfigurationDoesNotMutateCachedMatches(t *testing.T) {
 		t.Errorf("AI publication modified cached matches (-want +got):\n%s", diff)
 	}
 }
+
+func TestCompileModelRouteCanonicalizesGrants(t *testing.T) {
+	first := aiResourceSnapshot().modelRoutes.Items[0]
+	first.Spec.Authentication = &gatewayv1alpha1.ModelRouteAuthentication{
+		Mode: gatewayv1alpha1.ClientAuthModeRequired,
+		Grants: []gatewayv1alpha1.ModelRouteGrant{
+			{ConsumerName: "client-b", Models: []string{"gpt-4o", "claude-3"}},
+			{ConsumerName: "client-a", Models: []string{"o3", "gpt-4"}},
+		},
+	}
+	second := *first.DeepCopy()
+	second.Spec.Authentication.Grants = []gatewayv1alpha1.ModelRouteGrant{
+		{ConsumerName: "client-a", Models: []string{"gpt-4", "o3"}},
+		{ConsumerName: "client-b", Models: []string{"claude-3", "gpt-4o"}},
+	}
+
+	if diff := cmp.Diff(compileModelRoute(&first), compileModelRoute(&second), cmp.AllowUnexported(modelRoute{}, modelRule{})); diff != "" {
+		t.Errorf("compileModelRoute(reordered grants) mismatch (-first +second):\n%s", diff)
+	}
+}
