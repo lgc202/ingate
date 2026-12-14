@@ -8,8 +8,8 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/db"
-	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -17,12 +17,12 @@ import (
 // MCPBackend 负责 MCPBackend 资源的读写、权威状态观察与实时探测读取。
 type MCPBackend struct {
 	client  gatewayclient.MCPBackendsGetter
-	pool    db.Pool
+	pool    postgres.Pool
 	queries *dbgen.Queries
 }
 
 // NewMCPBackends 创建 MCPBackend 存储门面。
-func NewMCPBackends(client gatewayclient.MCPBackendsGetter, pool db.Pool) *MCPBackend {
+func NewMCPBackends(client gatewayclient.MCPBackendsGetter, pool postgres.Pool) *MCPBackend {
 	var queries *dbgen.Queries
 	if pool != nil {
 		queries = dbgen.New(pool)
@@ -58,12 +58,12 @@ func (b *MCPBackend) Get(ctx context.Context, namespace, name string) (types.Res
 
 // List 从 PostgreSQL 查询模型分页列出 MCPBackend。
 func (b *MCPBackend) List(ctx context.Context, params types.ListParams) (types.Page[types.Resource[gatewayv1alpha1.MCPBackendSpec]], error) {
-	displayName := db.LikePattern(params.DisplayName)
-	limit, offset := db.PageBounds(params.PageSize, params.PageNum)
+	displayName := postgres.LikePattern(params.DisplayName)
+	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
 
 	var total int64
 	var rows []dbgen.MCPBackend
-	err := db.ReadOnlyTx(ctx, b.pool, func(q *dbgen.Queries) error {
+	err := postgres.ReadOnlyTx(ctx, b.pool, func(q *dbgen.Queries) error {
 		var err error
 		total, err = q.CountMCPBackends(ctx, dbgen.CountMCPBackendsParams{
 			Namespace:   params.Namespace,

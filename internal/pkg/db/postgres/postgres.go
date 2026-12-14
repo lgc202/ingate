@@ -1,4 +1,4 @@
-// Package postgres 初始化 PostgreSQL 原生连接池，不承担业务存储操作。
+// Package postgres 提供控制面 PostgreSQL 的连接池初始化、Schema 迁移、事务与查询辅助。
 package postgres
 
 import (

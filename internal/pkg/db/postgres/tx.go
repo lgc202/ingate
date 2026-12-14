@@ -1,4 +1,4 @@
-package db
+package postgres
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
 )
 
 const rollbackTimeout = 5 * time.Second

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,13 +35,14 @@ func TestCommandValidatesArgumentsAndLoadsSelectedConfig(t *testing.T) {
 		want string
 	}{
 		{args: []string{"unexpected"}, want: "unknown command"},
+		{args: []string{"migrate", "unexpected"}, want: "unknown command"},
 		{args: []string{"--unknown"}, want: "unknown flag"},
 		{args: []string{"--conf", missing}, want: missing},
 	}
 	for _, tt := range tests {
-		t.Run(tt.args[0], func(t *testing.T) {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
 			cmd := newCommand()
-			if flag := cmd.Flags().Lookup("conf"); flag == nil || flag.DefValue != "configs/sink-worker.yaml" {
+			if flag := cmd.PersistentFlags().Lookup("conf"); flag == nil || flag.DefValue != "configs/sink-worker.yaml" {
 				t.Fatalf("--conf default = %v, want configs/sink-worker.yaml", flag)
 			}
 
@@ -55,5 +57,41 @@ func TestCommandValidatesArgumentsAndLoadsSelectedConfig(t *testing.T) {
 				t.Errorf("ExecuteContext(%v) error = %v, output = %q, want %q and silent output", tt.args, err, output.String(), tt.want)
 			}
 		})
+	}
+}
+
+func TestCommandMigrateUsesConfiguration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "migration.yaml")
+	if err := os.WriteFile(path, []byte("clickhouse:\n  database: ingate\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, args := range [][]string{
+		{"migrate", "--conf", path},
+		{"--conf", path, "migrate"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			cmd := newCommand()
+			var output bytes.Buffer
+			cmd.SetOut(&output)
+			cmd.SetErr(&output)
+			cmd.SetArgs(args)
+
+			err := cmd.ExecuteContext(t.Context())
+			if output.Len() != 0 || err == nil || !strings.Contains(err.Error(), "migrate ClickHouse database") {
+				t.Errorf("ExecuteContext(%v) error = %v, output = %q, want ClickHouse migration failure", args, err, output.String())
+			}
+		})
+	}
+}
+
+func TestCommandHelpListsMigrate(t *testing.T) {
+	cmd := newCommand()
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	cmd.SetArgs([]string{"--help"})
+
+	if err := cmd.ExecuteContext(t.Context()); err != nil || !strings.Contains(output.String(), "migrate") {
+		t.Errorf("ExecuteContext(--help) output = %q, error = %v, want help listing migrate", output.String(), err)
 	}
 }

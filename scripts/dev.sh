@@ -149,6 +149,13 @@ redis:
   ping_timeout: 3s
 dedup_ttl: 900s
 EOF
+    cat > "$config_dir/sink-worker-migrate.yaml" <<EOF
+clickhouse:
+  addresses: ['127.0.0.1:19090']
+  database: ingate
+  username: ingate_setup
+  password: '$clickhouse_setup_password'
+EOF
     cat > "$config_dir/controller-manager.yaml" <<EOF
 server:
   xds_bind_address: 127.0.0.1:18000
@@ -240,7 +247,8 @@ case "${1:-help}" in
         ;;
     migrate)
         require_config
-        exec ./bin/ingate-admin-api migrate --conf .dev/admin-api.yaml
+        ./bin/ingate-admin-api migrate --conf .dev/admin-api.yaml
+        exec ./bin/ingate-sink-worker migrate --conf .dev/sink-worker-migrate.yaml
         ;;
     apiserver)
         require_config

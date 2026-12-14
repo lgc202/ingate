@@ -16,9 +16,9 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi"
 	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
-	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
-	"github.com/lgc202/ingate/internal/pkg/db/jsonb"
-	"github.com/lgc202/ingate/internal/pkg/postgres"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres/jsonb"
 )
 
 type projectionRow struct {

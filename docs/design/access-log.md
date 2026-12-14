@@ -133,46 +133,41 @@ Worker 只接受保留期内及最多快于当前时钟 5 分钟的事件。去�
 
 ### 6.1 事件明细
 
-明细一行保存一个事件，字段对应 [Admin API 访问日志协议](../../api/admin/v1/accesslog.proto)。HTTP 方法、路径、状态、耗时、集群和响应原因来自公网 Envoy。模型路由、调用方、模型服务、模型名、用量、流结果，以及 MCP 路由、调用方、后端、方法和目标名来自 AI Proxy。`route_name` 按类型保存各自观察到的路由。类型无关字段使用默认值，未知 Token 保持 `NULL`，HTTP 状态码 `0` 表示未记录到响应状态。
+明细一行保存一个事件，字段对应 [Admin API 访问日志协议](../../api/admin/v1/accesslog.proto)。Schema 迁移文件维护在 [internal/pkg/db/clickhouse/migrations/00001_create_access_logs.sql](../../internal/pkg/db/clickhouse/migrations/00001_create_access_logs.sql)，由 `ingate-sink-worker migrate --conf <config>` 通过 `goose` 统一执行（与控制面 PostgreSQL 的 `ingate-admin-api migrate` 对称）。HTTP 方法、路径、状态、耗时、集群和响应原因来自公网 Envoy。模型路由、调用方、模型服务、模型名、用量、流结果、降级与尝试次数，以及 MCP 路由、调用方、后端、方法和目标名来自 AI Proxy。`route_name` 按类型保存各自观察到的路由。类型无关字段使用默认值，未知 Token 保持 `NULL`，HTTP 状态码 `0` 表示未记录到响应状态。
 
 ```sql
 CREATE TABLE access_log_events
 (
-    namespace LowCardinality(String),
-    request_id UUID,
-    start_time DateTime64(3, 'UTC'),
-    event_type Enum8('access_log' = 1, 'model_log' = 2, 'mcp_log' = 3),
-    method LowCardinality(String),
-    path String,
-    status_code UInt16,
-    duration_ms UInt64,
-    route_name String,
-    upstream_cluster String,
-    response_detail String,
-    consumer_name String,
-    backend_name String,
-    requested_model String,
-    upstream_model String,
-    input_tokens Nullable(UInt64),
-    output_tokens Nullable(UInt64),
-    interrupted Bool,
-    reason String,
-    mcp_method LowCardinality(String),
-    mcp_name String
+    namespace LowCardinality(String) COMMENT '资源所属命名空间',
+    request_id UUID COMMENT '公网请求唯一标识（X-Request-ID）',
+    start_time DateTime64(3, 'UTC') COMMENT '请求开始时间（UTC 毫秒精度）',
+    event_type Enum8('access_log' = 1, 'model_log' = 2, 'mcp_log' = 3) COMMENT '事件类型：公网访问/模型推理/MCP 调用',
+    method LowCardinality(String) COMMENT 'HTTP 请求方法',
+    path String COMMENT 'HTTP 请求路径',
+    status_code UInt16 COMMENT 'HTTP 响应状态码',
+    duration_ms UInt64 COMMENT '请求总耗时（毫秒）',
+    route_name String COMMENT '命中的路由资源名称',
+    upstream_cluster String COMMENT '上游集群标识',
+    response_detail String COMMENT 'Envoy 响应标志或错误详情',
+    rate_limit_rule String COMMENT '触发限流的规则名称',
+    consumer_name String COMMENT '调用方名称',
+    backend_name String COMMENT '实际服务的上游后端名称',
+    requested_model String COMMENT '客户端请求的模型名',
+    upstream_model String COMMENT '发往上游的实际模型名',
+    input_tokens Nullable(UInt64) COMMENT '输入 Token 数量',
+    output_tokens Nullable(UInt64) COMMENT '输出 Token 数量',
+    interrupted Bool COMMENT '响应是否在中途被中断',
+    reason String COMMENT '错误或中断原因码',
+    fallback Bool COMMENT '是否发生模型上游降级（含切换尝试或冷却直落备层）',
+    attempt_count UInt16 COMMENT '本次请求上游尝试次数',
+    mcp_method LowCardinality(String) COMMENT 'MCP JSON-RPC 方法名',
+    mcp_name String COMMENT 'MCP 工具、资源或提示词名称'
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toDate(start_time)
 ORDER BY (namespace, start_time, request_id, event_type)
-TTL toDateTime(toDate(start_time), 'UTC') + INTERVAL 8 DAY;
-```
-
-已有库升级接入 MCP 日志时，在恢复写入前执行列变更（不改动现有物化视图）：
-
-```sql
-ALTER TABLE access_log_events
-    MODIFY COLUMN event_type Enum8('access_log' = 1, 'model_log' = 2, 'mcp_log' = 3),
-    ADD COLUMN IF NOT EXISTS mcp_method LowCardinality(String),
-    ADD COLUMN IF NOT EXISTS mcp_name String;
+TTL toDateTime(toDate(start_time), 'UTC') + INTERVAL 8 DAY
+COMMENT '公网访问、模型推理与 MCP 调用事件明细表';
 ```
 
 DDL 使用单分片本地表语法。明细示例保留当天与之前七个完整 UTC 日，生产按查询和补算需求定值。消费端对已超出明细保留期的事件登记死信原因，避免旧记录写入后立即过期。自建多副本部署分别使用复制版表引擎。`ReplacingMergeTree` 以完整排序键合并重复行，共享的公网开始时间保证同一事件重放仍命中相同分区与排序键。需要立即读去重后的明细时，用查询归并或按范围使用 `FINAL`。 [ReplacingMergeTree](https://clickhouse.com/docs/engines/table-engines/mergetree-family/replacingmergetree)
@@ -219,7 +214,7 @@ GROUP BY namespace, minute_start
 HAVING request_count > 0 OR input_tokens_count > 0 OR output_tokens_count > 0;
 ```
 
-物化视图对每个新写入块计算局部和，`SummingMergeTree` 在后台合并相同分钟的行。查询用 `sum` 合并尚未后台合并的部分结果。使用有权读取明细和写入统计表的固定账号安装视图，Worker 账号只需向明细表插入。分钟统计保留 31 个 UTC 自然日，覆盖浏览器时区下近 30 个自然日可能跨越的 UTC 分区。已有库通过 `ALTER TABLE access_log_minute_stats MODIFY TTL toDateTime(toDate(minute_start), 'UTC') + INTERVAL 31 DAY` 更新保留期。已过期的统计无法通过调整 TTL 恢复。 [ClickHouse 增量物化视图](https://clickhouse.com/docs/concepts/features/materialized-views/incremental-materialized-view) · [修改 TTL](https://clickhouse.com/docs/reference/statements/alter/ttl)
+物化视图对每个新写入块计算局部和，`SummingMergeTree` 在后台合并相同分钟的行。查询用 `sum` 合并尚未后台合并的部分结果。使用有权读取明细和写入统计表的固定账号通过 `ingate-sink-worker migrate` 安装视图，Worker 运行账号只需向明细表插入。分钟统计保留 31 个 UTC 自然日，覆盖浏览器时区下近 30 个自然日可能跨越的 UTC 分区。 [ClickHouse 增量物化视图](https://clickhouse.com/docs/concepts/features/materialized-views/incremental-materialized-view)
 
 ### 6.3 控制台查询
 

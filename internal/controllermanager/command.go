@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lgc202/ingate/internal/pkg/postgres"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres"
 	"github.com/lgc202/ingate/internal/pkg/version"
 )
 

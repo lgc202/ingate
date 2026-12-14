@@ -37,8 +37,8 @@ jobs:
       - name: PostgreSQL sqlc generated code
         run: |
           make generate-sqlc
-          git diff --exit-code -- internal/pkg/db/gen
-          test -z "$(git ls-files --others --exclude-standard internal/pkg/db/gen)"
+          git diff --exit-code -- internal/pkg/db/postgres/gen
+          test -z "$(git ls-files --others --exclude-standard internal/pkg/db/postgres/gen)"
 
   web-verify:
     runs-on: ubuntu-latest

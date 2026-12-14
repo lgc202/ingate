@@ -16,7 +16,7 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/db/jsonb"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres/jsonb"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
 )

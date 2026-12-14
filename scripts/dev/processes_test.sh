@@ -186,7 +186,7 @@ stop_component apiserver
         exit 1
     fi
     grep -Fxq -- '--profile dataplane stop kafka' "$events"
-    grep -Fxq -- '--profile dataplane stop clickhouse' "$events"
+    grep -Fxq -- '--profile dataplane stop sink-worker' "$events"
 )
 
 echo 'PASS: frontend version minimums, exact selection, quoted paths, idempotent start/stop, graceful interrupt, failure status/logs, occupied-port refusal, excluded components'

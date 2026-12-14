@@ -24,11 +24,9 @@ import (
 	"github.com/lgc202/ingate/internal/adminapi/server"
 	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/store"
-	accesslogstore "github.com/lgc202/ingate/internal/pkg/accesslog/store"
-	"github.com/lgc202/ingate/internal/pkg/clickhouse"
-	"github.com/lgc202/ingate/internal/pkg/db"
+	"github.com/lgc202/ingate/internal/pkg/db/clickhouse"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
-	"github.com/lgc202/ingate/internal/pkg/postgres"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
 	"github.com/lgc202/ingate/internal/pkg/version"
 )
@@ -107,14 +105,14 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 				runErr = errors.Join(runErr, fmt.Errorf("close access log reader: %w", err))
 			}
 		}()
-		accessLogReader = accesslogstore.NewReader(logDB)
+		accessLogReader = clickhouse.NewReader(logDB)
 	}
 
 	stores := store.NewSet(store.SetDeps{
 		Gateway:    apiServer.Gateway(),
 		Core:       apiServer.Core(),
 		Metadata:   apiServer.Metadata(),
-		DB:         db.Pool(pool),
+		DB:         postgres.Pool(pool),
 		Redis:      redisClient,
 		AccessLogs: accessLogReader,
 	})

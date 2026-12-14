@@ -63,6 +63,7 @@ prepare_component() {
         apiserver) make build BINS=ingate-apiserver ;;
         controller) make build BINS=ingate-controller-manager ;;
         admin-api) make build BINS=ingate-admin-api ;;
+        sink-worker) make build BINS=ingate-sink-worker ;;
         web)
             local lock_hash
             require_web_tools
@@ -203,10 +204,11 @@ dev_up() {
         init_config
     fi
     require_config
-    compose up -d --wait --wait-timeout 180 postgres redis etcd
+    compose up -d --wait --wait-timeout 180 postgres redis etcd clickhouse
 
     # 迁移入口即使被排除调试也仍需构建；不重复启动、不自动重启已托管的组件。
     prepare_component admin-api
+    prepare_component sink-worker
     bash scripts/dev.sh migrate
     for component in apiserver controller admin-api web; do
         case ",$exclusions," in

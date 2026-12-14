@@ -7,8 +7,8 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/db"
-	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -16,12 +16,12 @@ import (
 // ModelRoute 负责 ModelRoute 资源的写入（API Server）与投影读取（PostgreSQL）。
 type ModelRoute struct {
 	client  gatewayclient.ModelRoutesGetter
-	pool    db.Pool
+	pool    postgres.Pool
 	queries *dbgen.Queries
 }
 
 // NewModelRoutes 创建 ModelRoute 存储门面。
-func NewModelRoutes(client gatewayclient.ModelRoutesGetter, pool db.Pool) *ModelRoute {
+func NewModelRoutes(client gatewayclient.ModelRoutesGetter, pool postgres.Pool) *ModelRoute {
 	var queries *dbgen.Queries
 	if pool != nil {
 		queries = dbgen.New(pool)
@@ -57,22 +57,22 @@ func (r *ModelRoute) Get(ctx context.Context, namespace, name string) (types.Res
 
 // List 从 PostgreSQL 查询模型分页列出 ModelRoute。
 func (r *ModelRoute) List(ctx context.Context, params types.RouteListParams) (types.Page[types.Resource[gatewayv1alpha1.ModelRouteSpec]], error) {
-	gatewayFilter, err := db.GatewayFilter(params.GatewayName)
+	gatewayFilter, err := postgres.GatewayFilter(params.GatewayName)
 	if err != nil {
 		return types.Page[types.Resource[gatewayv1alpha1.ModelRouteSpec]]{}, err
 	}
 
-	backendFilter, err := db.RuleBackendFilter(params.BackendName)
+	backendFilter, err := postgres.RuleBackendFilter(params.BackendName)
 	if err != nil {
 		return types.Page[types.Resource[gatewayv1alpha1.ModelRouteSpec]]{}, err
 	}
 
-	displayName := db.LikePattern(params.DisplayName)
-	limit, offset := db.PageBounds(params.PageSize, params.PageNum)
+	displayName := postgres.LikePattern(params.DisplayName)
+	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
 
 	var total int64
 	var rows []dbgen.ModelRoute
-	err = db.ReadOnlyTx(ctx, r.pool, func(q *dbgen.Queries) error {
+	err = postgres.ReadOnlyTx(ctx, r.pool, func(q *dbgen.Queries) error {
 		var err error
 		total, err = q.CountModelRoutes(ctx, dbgen.CountModelRoutesParams{
 			Namespace:     params.Namespace,

@@ -8,8 +8,8 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/db"
-	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -17,12 +17,12 @@ import (
 // Backend 负责 Backend 资源的读写、实时探测读取与批量名称查询。
 type Backend struct {
 	client  gatewayclient.BackendsGetter
-	pool    db.Pool
+	pool    postgres.Pool
 	queries *dbgen.Queries
 }
 
 // NewBackends 创建 Backend 存储门面。
-func NewBackends(client gatewayclient.BackendsGetter, pool db.Pool) *Backend {
+func NewBackends(client gatewayclient.BackendsGetter, pool postgres.Pool) *Backend {
 	var queries *dbgen.Queries
 	if pool != nil {
 		queries = dbgen.New(pool)
@@ -58,12 +58,12 @@ func (b *Backend) Get(ctx context.Context, namespace, name string) (types.Resour
 
 // List 从 PostgreSQL 查询模型分页列出 Backend。
 func (b *Backend) List(ctx context.Context, params types.ListParams) (types.Page[types.Resource[gatewayv1alpha1.BackendSpec]], error) {
-	displayName := db.LikePattern(params.DisplayName)
-	limit, offset := db.PageBounds(params.PageSize, params.PageNum)
+	displayName := postgres.LikePattern(params.DisplayName)
+	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
 
 	var total int64
 	var rows []dbgen.Backend
-	err := db.ReadOnlyTx(ctx, b.pool, func(q *dbgen.Queries) error {
+	err := postgres.ReadOnlyTx(ctx, b.pool, func(q *dbgen.Queries) error {
 		var err error
 		total, err = q.CountBackends(ctx, dbgen.CountBackendsParams{
 			Namespace:   params.Namespace,

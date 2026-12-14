@@ -37,8 +37,16 @@ func newCommand() *cobra.Command {
 			return sinkworker.Run(command.Context(), config)
 		},
 	}
-	command.Flags().StringVar(&config, "conf", "configs/sink-worker.yaml", "sink worker configuration file")
+	command.PersistentFlags().StringVar(&config, "conf", "configs/sink-worker.yaml", "sink worker configuration file")
 	command.SetVersionTemplate("{{.Version}}\n")
+	command.AddCommand(&cobra.Command{
+		Use:   "migrate",
+		Short: "Apply pending ClickHouse migrations and exit",
+		Args:  cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error {
+			return sinkworker.Migrate(command.Context(), config)
+		},
+	})
 
 	return command
 }

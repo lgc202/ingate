@@ -13,10 +13,9 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
-	"github.com/lgc202/ingate/internal/pkg/db"
-	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
-	"github.com/lgc202/ingate/internal/pkg/db/jsonb"
-	"github.com/lgc202/ingate/internal/pkg/postgres"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres/jsonb"
 )
 
 func TestMCPRouteBackendFilterPostgres(t *testing.T) {
@@ -28,8 +27,8 @@ func TestMCPRouteBackendFilterPostgres(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
-	if err := db.Migrate(ctx, dsn); err != nil {
-		t.Fatalf("db.Migrate() error = %v, want nil", err)
+	if err := postgres.Migrate(ctx, dsn); err != nil {
+		t.Fatalf("postgres.Migrate() error = %v, want nil", err)
 	}
 
 	pool, err := postgres.Open(ctx, &pkgconf.Postgres{
@@ -82,7 +81,7 @@ func TestMCPRouteBackendFilterPostgres(t *testing.T) {
 		t.Errorf("GetMCPRoute(aggregate) backend refs mismatch (-want +got):\n%s", diff)
 	}
 
-	gatewayFilter, err := db.GatewayFilter("edge")
+	gatewayFilter, err := postgres.GatewayFilter("edge")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +96,7 @@ func TestMCPRouteBackendFilterPostgres(t *testing.T) {
 		{backend: "unrelated"},
 	} {
 		t.Run(tt.backend, func(t *testing.T) {
-			backendFilter, err := db.BackendRefFilter(tt.backend)
+			backendFilter, err := postgres.BackendRefFilter(tt.backend)
 			if err != nil {
 				t.Fatal(err)
 			}

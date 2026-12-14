@@ -99,7 +99,6 @@ services:
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic ingate.access-logs.dlq.v1 --partitions 1 --replication-factor 1
 
   clickhouse:
-    profiles: [dataplane]
     image: clickhouse:26.7.3.19
     pull_policy: missing
     environment:
@@ -114,15 +113,12 @@ services:
       - "127.0.0.1:19090:9000"
     volumes:
       - clickhouse-data:/var/lib/clickhouse
-      - ../clickhouse/access-logs.sql:/etc/ingate/access-logs.sql:ro
       - ./clickhouse-init.sh:/docker-entrypoint-initdb.d/01-access-logs.sh:ro
       - ./clickhouse-users.sql:/docker-entrypoint-initdb.d/02-access-logs-users.sql:ro
     healthcheck:
       test:
         - CMD-SHELL
-        - >-
-          CLICKHOUSE_PASSWORD="$$CLICKHOUSE_READER_PASSWORD" clickhouse-client --user ingate_reader --multiquery
-          --query 'SELECT 1 FROM ingate.access_log_events LIMIT 1; SELECT 1 FROM ingate.access_log_minute_stats LIMIT 1; SELECT 1 FROM ingate.model_usage_minute_stats LIMIT 1; SELECT 1 FROM ingate.mcp_usage_minute_stats LIMIT 1'
+        - CLICKHOUSE_PASSWORD="$$CLICKHOUSE_READER_PASSWORD" clickhouse-client --user ingate_reader --query 'SELECT 1'
       interval: 4s
       timeout: 5s
       retries: 24

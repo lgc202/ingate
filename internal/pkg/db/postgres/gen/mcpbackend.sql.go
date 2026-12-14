@@ -9,7 +9,7 @@ import (
 	"context"
 	"time"
 
-	jsonb "github.com/lgc202/ingate/internal/pkg/db/jsonb"
+	jsonb "github.com/lgc202/ingate/internal/pkg/db/postgres/jsonb"
 )
 
 const countMCPBackends = `-- name: CountMCPBackends :one

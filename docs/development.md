@@ -29,8 +29,8 @@ API Server 服务端/客户端证书、独立 ADS CA 及三个角色的证书、
 本地有相同标签时直接复用，缺少时才拉取。当前采用本机已有的 `mysql:8.4.11`、
 `redis:7.4.9-bookworm` 和 `registry.k8s.io/etcd:3.6.4-0`，不使用浮动 `latest`。
 
-`dev-deps-up` 等待三个依赖健康；MySQL 健康检查实际执行 SQL，迁移仍通过现有
-`ingate-admin-api migrate` 显式执行。脚本不会清空数据库、自动改写旧表或重建已有卷。
+`dev-deps-up` 等待基础依赖健康（PostgreSQL、Redis、etcd、ClickHouse）；业务表迁移通过
+`ingate-admin-api migrate`（PostgreSQL）与 `ingate-sink-worker migrate`（ClickHouse）显式执行。脚本不会清空数据库、自动改写旧表或重建已有卷。
 一键启动中途失败立即返回失败，已启动的组件、依赖和日志保留用于排查；不会回滚数据库
 或自动停止原来就运行的组件。排查后重试 `dev-up` 或执行 `dev-down`。
 
@@ -203,7 +203,7 @@ make dev-up EXCLUDE=data-plane
 
 开发证书使用测试 CA 时，可以通过 `curl --cacert ./test-ca.crt --resolve api.example.test:18444:127.0.0.1 https://api.example.test:18444/` 验证域名和证书。替换同一凭据的证书与私钥后，使用新的连接检查证书序列号。
 
-访问日志由 ALS 投递 Kafka，Sink Worker 去重后写入 ClickHouse。开发 Compose 预建 Kafka Topic。ClickHouse 启动时补齐日志表、物化视图和读取权限。已有卷的保留期调整和历史分组补算按设计文档执行。控制台在「可观测性」下分别展示网关流量、模型用量和请求日志。趋势支持今天、近 7 天、近 15 天和近 30 天，明细保留 8 个 UTC 自然日。
+访问日志由 ALS 投递 Kafka，Sink Worker 去重后写入 ClickHouse。开发 Compose 预建 Kafka Topic 与 ClickHouse 读写账号；日志表和物化视图由 `make dev-migrate` 调用 `ingate-sink-worker migrate` 统一创建。控制台在「可观测性」下分别展示网关流量、模型用量和请求日志。趋势支持今天、近 7 天、近 15 天和近 30 天，明细保留 8 个 UTC 自然日。
 
 新的 `make dev-init` 为 ClickHouse 初始化、读取和写入分别生成口令，Admin API 使用只读凭据，Sink Worker 使用只写凭据。ClickHouse 的 `19090` 发布到宿主回环，Kafka 只监听 Compose 内网。已有开发目录可以保留证书和数据，启用日志查询前在 `.dev/compose.env` 配置 `CLICKHOUSE_SETUP_PASSWORD`、`CLICKHOUSE_READER_PASSWORD` 和 `CLICKHOUSE_WRITER_PASSWORD`，各自取一次 `openssl rand -hex 24` 的结果。然后在 `.dev/admin-api.yaml` 配置只读账号，并将 `server.http.timeout` 设为 `15s`。
 

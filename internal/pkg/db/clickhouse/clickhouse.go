@@ -1,8 +1,9 @@
-// Package clickhouse 初始化 ClickHouse 原生连接，不承担业务表读写。
+// Package clickhouse 提供 ClickHouse 原生连接初始化、Schema 迁移以及访问日志的写入与只读查询。
 package clickhouse
 
 import (
 	"crypto/tls"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -16,6 +17,25 @@ import (
 
 // Open 配置原生 ClickHouse 连接，调用方负责启动探测与关闭。
 func Open(config *pkgconf.ClickHouse) (driver.Conn, error) {
+	options, err := buildOptions(config)
+	if err != nil {
+		return nil, err
+	}
+
+	return ch.Open(options)
+}
+
+// OpenDB 配置标准 database/sql ClickHouse 连接，供迁移工具使用。
+func OpenDB(config *pkgconf.ClickHouse) (*sql.DB, error) {
+	options, err := buildOptions(config)
+	if err != nil {
+		return nil, err
+	}
+
+	return ch.OpenDB(options), nil
+}
+
+func buildOptions(config *pkgconf.ClickHouse) (*ch.Options, error) {
 	addresses := config.GetAddresses()
 	if len(addresses) == 0 {
 		return nil, errors.New("ClickHouse addresses are required")
@@ -32,7 +52,7 @@ func Open(config *pkgconf.ClickHouse) (driver.Conn, error) {
 	}
 
 	options := &ch.Options{
-		Addr: config.GetAddresses(),
+		Addr: addresses,
 		Auth: ch.Auth{
 			Database: config.GetDatabase(),
 			Username: config.GetUsername(),
@@ -45,5 +65,5 @@ func Open(config *pkgconf.ClickHouse) (driver.Conn, error) {
 		options.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
 	}
 
-	return ch.Open(options)
+	return options, nil
 }

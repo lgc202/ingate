@@ -32,7 +32,7 @@ start_dataplane() {
 
 stop_dataplane() {
     local service failed=0
-    for service in envoy ai-proxy policy-server als sink-worker kafka-init kafka clickhouse; do
+    for service in envoy ai-proxy policy-server als sink-worker kafka-init kafka; do
         compose --profile dataplane stop "$service" || failed=1
     done
     return "$failed"

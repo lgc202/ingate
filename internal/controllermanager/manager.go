@@ -26,7 +26,7 @@ import (
 	projectioncontroller "github.com/lgc202/ingate/internal/controllermanager/controller/projection"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/envoy"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/xds"
-	"github.com/lgc202/ingate/internal/pkg/db"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres"
 )
 
 // Config 保存 Controller Manager 的 API 连接和运行选项。
@@ -46,7 +46,7 @@ type Config struct {
 }
 
 // New 创建并配置 Manager，但不启动 Controller 或网络监听。
-func (c *Config) New(pool db.Pool) (ctrl.Manager, error) {
+func (c *Config) New(pool postgres.Pool) (ctrl.Manager, error) {
 	if err := validateSockets(
 		c.AIIngressSocket, c.AIEgressSocket, c.AccessLogSocket, c.PolicySocket,
 	); err != nil {

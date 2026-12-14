@@ -7,8 +7,8 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/db"
-	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -16,12 +16,12 @@ import (
 // Gateway 负责 Gateway 资源的写入（API Server）与投影读取（PostgreSQL）。
 type Gateway struct {
 	client  gatewayclient.GatewaysGetter
-	pool    db.Pool
+	pool    postgres.Pool
 	queries *dbgen.Queries
 }
 
 // NewGateways 创建 Gateway 存储门面。
-func NewGateways(client gatewayclient.GatewaysGetter, pool db.Pool) *Gateway {
+func NewGateways(client gatewayclient.GatewaysGetter, pool postgres.Pool) *Gateway {
 	var queries *dbgen.Queries
 	if pool != nil {
 		queries = dbgen.New(pool)
@@ -57,12 +57,12 @@ func (g *Gateway) Get(ctx context.Context, namespace, name string) (types.Resour
 
 // List 从 PostgreSQL 查询模型分页列出 Gateway。
 func (g *Gateway) List(ctx context.Context, params types.ListParams) (types.Page[types.Resource[gatewayv1alpha1.GatewaySpec]], error) {
-	displayName := db.LikePattern(params.DisplayName)
-	limit, offset := db.PageBounds(params.PageSize, params.PageNum)
+	displayName := postgres.LikePattern(params.DisplayName)
+	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
 
 	var total int64
 	var rows []dbgen.Gateway
-	err := db.ReadOnlyTx(ctx, g.pool, func(q *dbgen.Queries) error {
+	err := postgres.ReadOnlyTx(ctx, g.pool, func(q *dbgen.Queries) error {
 		var err error
 		total, err = q.CountGateways(ctx, dbgen.CountGatewaysParams{
 			Namespace:   params.Namespace,

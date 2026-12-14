@@ -23,7 +23,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
-	"github.com/lgc202/ingate/internal/pkg/clickhouse"
+	"github.com/lgc202/ingate/internal/pkg/db/clickhouse"
 	"github.com/lgc202/ingate/internal/pkg/kafka"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"

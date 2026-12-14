@@ -11,8 +11,7 @@ for access_log_password in "${CLICKHOUSE_PASSWORD:-}" "${CLICKHOUSE_READER_PASSW
     esac
 done
 
-clickhouse-client --multiquery --user "$CLICKHOUSE_USER" \
-    --database "$CLICKHOUSE_DB" < /etc/ingate/access-logs.sql
+# 仅维护开发账号与口令，业务表结构由 ingate-sink-worker migrate 管理。
 clickhouse-client --multiquery --user "$CLICKHOUSE_USER" <<EOF
 CREATE USER IF NOT EXISTS ingate_reader IDENTIFIED WITH sha256_password BY '$CLICKHOUSE_READER_PASSWORD';
 ALTER USER ingate_reader IDENTIFIED WITH sha256_password BY '$CLICKHOUSE_READER_PASSWORD';

@@ -7,8 +7,8 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/db"
-	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
@@ -23,12 +23,12 @@ type UpstreamObservation struct {
 // AIBackend 负责 AIBackend 资源的读写、权威状态观察与实时探测读取。
 type AIBackend struct {
 	client  gatewayclient.AIBackendsGetter
-	pool    db.Pool
+	pool    postgres.Pool
 	queries *dbgen.Queries
 }
 
 // NewAIBackends 创建 AIBackend 存储门面。
-func NewAIBackends(client gatewayclient.AIBackendsGetter, pool db.Pool) *AIBackend {
+func NewAIBackends(client gatewayclient.AIBackendsGetter, pool postgres.Pool) *AIBackend {
 	var queries *dbgen.Queries
 	if pool != nil {
 		queries = dbgen.New(pool)
@@ -64,12 +64,12 @@ func (b *AIBackend) Get(ctx context.Context, namespace, name string) (types.Reso
 
 // List 从 PostgreSQL 查询模型分页列出 AIBackend。
 func (b *AIBackend) List(ctx context.Context, params types.ListParams) (types.Page[types.Resource[gatewayv1alpha1.AIBackendSpec]], error) {
-	displayName := db.LikePattern(params.DisplayName)
-	limit, offset := db.PageBounds(params.PageSize, params.PageNum)
+	displayName := postgres.LikePattern(params.DisplayName)
+	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
 
 	var total int64
 	var rows []dbgen.AIBackend
-	err := db.ReadOnlyTx(ctx, b.pool, func(q *dbgen.Queries) error {
+	err := postgres.ReadOnlyTx(ctx, b.pool, func(q *dbgen.Queries) error {
 		var err error
 		total, err = q.CountAIBackends(ctx, dbgen.CountAIBackendsParams{
 			Namespace:   params.Namespace,

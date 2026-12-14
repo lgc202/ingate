@@ -11,7 +11,7 @@ generate-proto: generate-console-proto ## 重新生成 protobuf Go 和控制台�
 	$(BUF) generate
 
 generate-sqlc: ## 重新生成 PostgreSQL sqlc 访问代码
-	rm -rf internal/pkg/db/gen
+	rm -rf internal/pkg/db/postgres/gen
 	$(SQLC) generate
 
 generate-console-proto: ## 重新生成控制台 ProtoJSON 类型

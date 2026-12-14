@@ -18,8 +18,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
-	"github.com/lgc202/ingate/internal/pkg/db/jsonb"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres/jsonb"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 

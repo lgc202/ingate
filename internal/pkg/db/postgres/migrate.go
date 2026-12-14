@@ -1,5 +1,4 @@
-// Package db 提供控制面 PostgreSQL 的 Schema 迁移、sqlc 生成查询及事务封装。
-package db
+package postgres
 
 import (
 	"context"
@@ -10,8 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
-
-	"github.com/lgc202/ingate/internal/pkg/postgres"
 )
 
 //go:embed migrations/*.sql
@@ -19,7 +16,7 @@ var embeddedMigrations embed.FS
 
 // Migrate 将控制面 PostgreSQL Schema 迁移到最新版本。
 func Migrate(ctx context.Context, dsn string) (err error) {
-	connConfig, err := postgres.ParseConfig(dsn)
+	connConfig, err := ParseConfig(dsn)
 	if err != nil {
 		return err
 	}

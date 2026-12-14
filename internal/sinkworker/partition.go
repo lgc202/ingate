@@ -11,7 +11,7 @@ import (
 
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
-	accesslogstore "github.com/lgc202/ingate/internal/pkg/accesslog/store"
+	"github.com/lgc202/ingate/internal/pkg/db/clickhouse"
 )
 
 const (
@@ -326,7 +326,7 @@ func (p *partitionWorker) processBatch(ctx context.Context, batch *partitionBatc
 		}
 
 		if len(fresh) > 0 {
-			if err := accesslogstore.WriteEvents(ctx, p.worker.clickhouse, extractEvents(fresh)); err != nil {
+			if err := clickhouse.WriteEvents(ctx, p.worker.clickhouse, extractEvents(fresh)); err != nil {
 				return err
 			}
 		}

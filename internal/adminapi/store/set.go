@@ -5,7 +5,7 @@ import (
 	coreclient "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/metadata"
 
-	"github.com/lgc202/ingate/internal/pkg/db"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
 
@@ -32,7 +32,7 @@ type SetDeps struct {
 	Gateway    gatewayclient.GatewayV1alpha1Interface
 	Core       coreclient.CoreV1Interface
 	Metadata   metadata.Interface
-	DB         db.Pool
+	DB         postgres.Pool
 	Redis      goredis.UniversalClient
 	AccessLogs AccessLogReader
 }

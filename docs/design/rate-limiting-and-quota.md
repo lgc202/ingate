@@ -225,11 +225,11 @@ Redis 操作失败时停止后续判定，已完成的扣减会保留。写入�
   - `request_rate_limited` → 明确为**网关限流 429**（与上游业务返回的 `429` 天然区分）；
   - `rate_limiter_error` → 明确为**严格模式限流服务故障 503**。
 - Envoy 将 `ingate.ratelimit` 动态元数据透传给 ALS。仅当 `response_detail` 为 `request_rate_limited` 时，ALS 从元数据提取规则名并填入 `rate_limit_rule`，该字段随 Kafka 事件写入 ClickHouse，并由 Admin API 返回。
-- 已有环境先执行 `deploy/clickhouse/access-logs.sql` 的加列语句，再升级写入和查询组件。历史行的新字段默认为空字符串。
+- ClickHouse 表结构维护在 [internal/pkg/db/clickhouse/migrations/00001_create_access_logs.sql](../../internal/pkg/db/clickhouse/migrations/00001_create_access_logs.sql)，由 `ingate-sink-worker migrate` 统一建表。
 
 ### 4. PostgreSQL 投影、Admin API 与控制台
 
-- **PostgreSQL 迁移（`internal/adminapi/migration/00001_initial_schema.sql`）**：
+- **PostgreSQL 迁移（`internal/pkg/db/postgres/migrations/00002_create_gateway_resources.sql`）**：
   - `httproutes`、`modelroutes`、`mcproutes` 与 `consumers` 表均通过 `rate_limit JSONB NULL` 存储限流与配额投影。
 - **Admin API（`api/admin/v1/ratelimit.proto`）**：
   - 共享 `RateLimitFailureMode`、`RateLimitMetric`、`RateLimitWindow`、`RateLimitRule`、`RateLimitConfig` proto 定义与 `protovalidate` 校验；

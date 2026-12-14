@@ -16,8 +16,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
-	"github.com/lgc202/ingate/internal/pkg/db"
-	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
@@ -36,7 +36,7 @@ type Reconciler[T client.Object, L client.ObjectList, M any] struct {
 }
 
 // SetupAll 向 Manager 注册全部 7 类网关资源的 PostgreSQL 查询投影控制器。
-func SetupAll(manager ctrl.Manager, pool db.Pool) error {
+func SetupAll(manager ctrl.Manager, pool postgres.Pool) error {
 	c := manager.GetClient()
 	q := dbgen.New(pool)
 	setups := []struct {

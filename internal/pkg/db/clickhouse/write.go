@@ -1,5 +1,4 @@
-// Package store 管理访问日志在 ClickHouse 中的写入和只读查询。
-package store
+package clickhouse
 
 import (
 	"context"

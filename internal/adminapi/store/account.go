@@ -9,21 +9,21 @@ import (
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/db"
-	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
 )
 
 const pgUniqueViolation = "23505"
 
 // Account 提供管理员账户的 PostgreSQL 持久化与会话版本缓存一致性操作。
 type Account struct {
-	pool     db.Pool
+	pool     postgres.Pool
 	queries  *dbgen.Queries
 	sessions *Session
 }
 
 // NewAccounts 创建 Account 存储门面。
-func NewAccounts(pool db.Pool, sessions *Session) *Account {
+func NewAccounts(pool postgres.Pool, sessions *Session) *Account {
 	return &Account{pool: pool, queries: dbgen.New(pool), sessions: sessions}
 }
 
@@ -83,7 +83,7 @@ func (a *Account) SessionVersion(ctx context.Context, id uint64) (uint64, error)
 		return version, err
 	}
 
-	err = db.InTx(ctx, a.pool, func(q *dbgen.Queries) error {
+	err = postgres.InTx(ctx, a.pool, func(q *dbgen.Queries) error {
 		locked, err := q.LockAccountSessionVersion(ctx, int64(id))
 		if err != nil {
 			return translateDBError(err)
@@ -102,7 +102,7 @@ func (a *Account) SessionVersion(ctx context.Context, id uint64) (uint64, error)
 
 // UpdatePassword 原子更新密码哈希和会话版本并撤销缓存；并发修改时返回 errno.ErrConflict。
 func (a *Account) UpdatePassword(ctx context.Context, id uint64, oldHash, newHash string) error {
-	return db.InTx(ctx, a.pool, func(q *dbgen.Queries) error {
+	return postgres.InTx(ctx, a.pool, func(q *dbgen.Queries) error {
 		affected, err := q.UpdateAccountPassword(ctx, dbgen.UpdateAccountPasswordParams{
 			NewHash: newHash,
 			ID:      int64(id),

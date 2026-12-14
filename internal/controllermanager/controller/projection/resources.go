@@ -3,8 +3,8 @@ package projection
 import (
 	"k8s.io/utils/ptr"
 
-	dbgen "github.com/lgc202/ingate/internal/pkg/db/gen"
-	"github.com/lgc202/ingate/internal/pkg/db/jsonb"
+	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
+	"github.com/lgc202/ingate/internal/pkg/db/postgres/jsonb"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 

@@ -63,17 +63,9 @@ linters:
               desc: 传输层不得直接访问存储驱动
             - pkg: "github.com/ClickHouse/clickhouse-go/"
               desc: 传输层不得直接访问存储驱动
-            - pkg: "github.com/lgc202/ingate/internal/pkg/db$"
-              desc: 传输层不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/internal/pkg/db/"
               desc: 传输层不得直接访问存储实现
-            - pkg: "github.com/lgc202/ingate/internal/pkg/accesslog/store$"
-              desc: 传输层不得直接访问存储实现
-            - pkg: "github.com/lgc202/ingate/internal/pkg/postgres$"
-              desc: 传输层不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/internal/pkg/redis$"
-              desc: 传输层不得直接访问存储实现
-            - pkg: "github.com/lgc202/ingate/internal/pkg/clickhouse$"
               desc: 传输层不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/internal/pkg/kafka$"
               desc: 传输层不得直接访问存储实现
@@ -99,17 +91,9 @@ linters:
               desc: handler 不得直接访问存储驱动
             - pkg: "github.com/ClickHouse/clickhouse-go/"
               desc: handler 不得直接访问存储驱动
-            - pkg: "github.com/lgc202/ingate/internal/pkg/db$"
-              desc: handler 不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/internal/pkg/db/"
               desc: handler 不得直接访问存储实现
-            - pkg: "github.com/lgc202/ingate/internal/pkg/accesslog/store$"
-              desc: handler 不得直接访问存储实现
-            - pkg: "github.com/lgc202/ingate/internal/pkg/postgres$"
-              desc: handler 不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/internal/pkg/redis$"
-              desc: handler 不得直接访问存储实现
-            - pkg: "github.com/lgc202/ingate/internal/pkg/clickhouse$"
               desc: handler 不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/internal/pkg/kafka$"
               desc: handler 不得直接访问存储实现
@@ -137,17 +121,9 @@ linters:
               desc: 业务层通过 store 门面访问存储
             - pkg: "github.com/ClickHouse/clickhouse-go/"
               desc: 业务层通过 store 门面访问存储
-            - pkg: "github.com/lgc202/ingate/internal/pkg/db$"
-              desc: 业务层通过 store 门面访问存储
             - pkg: "github.com/lgc202/ingate/internal/pkg/db/"
               desc: 业务层通过 store 门面访问存储
-            - pkg: "github.com/lgc202/ingate/internal/pkg/accesslog/store$"
-              desc: 业务层通过 store 门面访问存储
-            - pkg: "github.com/lgc202/ingate/internal/pkg/postgres$"
-              desc: 业务层通过 store 门面访问存储
             - pkg: "github.com/lgc202/ingate/internal/pkg/redis$"
-              desc: 业务层通过 store 门面访问存储
-            - pkg: "github.com/lgc202/ingate/internal/pkg/clickhouse$"
               desc: 业务层通过 store 门面访问存储
             - pkg: "github.com/lgc202/ingate/internal/pkg/kafka$"
               desc: 业务层通过 store 门面访问存储
@@ -164,8 +140,6 @@ linters:
             - pkg: "database/sql$"
               desc: discovery 不得访问数据库
             - pkg: "github.com/jackc/pgx/"
-              desc: discovery 不得访问数据库
-            - pkg: "github.com/lgc202/ingate/internal/pkg/db$"
               desc: discovery 不得访问数据库
             - pkg: "github.com/lgc202/ingate/internal/pkg/db/"
               desc: discovery 不得访问数据库
@@ -246,13 +220,13 @@ linters:
           deny:
             - pkg: "github.com/lgc202/ingate/internal/"
               desc: 组件通过公开协议或 internal/pkg 共享实现
-        isolate-policy:
+        isolate-policyserver:
           list-mode: lax
           files:
-            - "${base-path}/internal/policy/**"
+            - "${base-path}/internal/policyserver/**"
           allow:
-            - "github.com/lgc202/ingate/internal/policy$"
-            - "github.com/lgc202/ingate/internal/policy/"
+            - "github.com/lgc202/ingate/internal/policyserver$"
+            - "github.com/lgc202/ingate/internal/policyserver/"
             - "github.com/lgc202/ingate/internal/pkg/"
           deny:
             - pkg: "github.com/lgc202/ingate/internal/"
