@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ModalDialog } from './ModalDialog';
 import { ModelCombobox } from './ModelCombobox';
@@ -118,6 +119,60 @@ it('preserves typed input on Enter without arrow navigation and sets closedby=no
     cleanup();
     Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
     Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover');
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+  }
+});
+
+it('stays open in StrictMode when dialog.close() dispatches close asynchronously', async () => {
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true;
+      },
+    },
+    close: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        if (!this.open) return;
+        this.open = false;
+        queueMicrotask(() => {
+          this.dispatchEvent(new Event('close'));
+        });
+      },
+    },
+  });
+  try {
+    const onClose = vi.fn();
+    const { container } = render(
+      <StrictMode>
+        <ModalDialog
+          className="drawer"
+          labelledBy="strict-title"
+          dismissOnBackdrop
+          onClose={onClose}
+        >
+          <h2 id="strict-title">Strict Drawer</h2>
+        </ModalDialog>
+      </StrictMode>,
+    );
+    const dialog = container.querySelector('dialog')!;
+    expect(dialog.open).toBe(true);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Genuine user-initiated browser close still syncs React state.
+    act(() => {
+      dialog.open = false;
+      dialog.dispatchEvent(new Event('close'));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  } finally {
+    cleanup();
     Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
     Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
   }

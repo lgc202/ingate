@@ -23,11 +23,16 @@ export function ModalDialog({
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!active || !element) return;
-    closingProgrammatically.current = false;
-    element.showModal();
+    if (!element.open) {
+      element.showModal();
+    }
     return () => {
       closingProgrammatically.current = true;
-      element.close();
+      try {
+        element.close();
+      } finally {
+        closingProgrammatically.current = false;
+      }
     };
   }, [active]);
 
@@ -41,9 +46,18 @@ export function ModalDialog({
         event.preventDefault();
         if (dismissible) onClose();
       }}
-      onClose={() => {
-        // 浏览器强制关闭（如连按 Escape）时同步关闭 React 状态，避免不可见遮罩残留。
-        if (!closingProgrammatically.current && active) onClose();
+      onClose={(event) => {
+        // 浏览器 close 事件异步派发：StrictMode 重挂载或快速切换 active 时会先重新 showModal()，
+        // 卸载后节点也会脱离文档；仅当当前仍处于活跃态且对话框确实关闭时才同步关闭 React 状态。
+        if (
+          closingProgrammatically.current ||
+          !active ||
+          event.currentTarget.open ||
+          !event.currentTarget.isConnected
+        ) {
+          return;
+        }
+        onClose();
       }}
       onClick={(event) => {
         const element = event.currentTarget;

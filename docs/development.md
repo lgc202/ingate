@@ -30,7 +30,7 @@ API Server 服务端/客户端证书、独立 ADS CA 及三个角色的证书、
 `redis:7.4.9-bookworm` 和 `registry.k8s.io/etcd:3.6.4-0`，不使用浮动 `latest`。
 
 `dev-deps-up` 等待三个依赖健康；MySQL 健康检查实际执行 SQL，迁移仍通过现有
-`ingate-admin-api --migrate` 显式执行。脚本不会清空数据库、自动改写旧表或重建已有卷。
+`ingate-admin-api migrate` 显式执行。脚本不会清空数据库、自动改写旧表或重建已有卷。
 一键启动中途失败立即返回失败，已启动的组件、依赖和日志保留用于排查；不会回滚数据库
 或自动停止原来就运行的组件。排查后重试 `dev-up` 或执行 `dev-down`。
 

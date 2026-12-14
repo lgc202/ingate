@@ -240,7 +240,7 @@ case "${1:-help}" in
         ;;
     migrate)
         require_config
-        exec ./bin/ingate-admin-api --migrate --conf .dev/admin-api.yaml
+        exec ./bin/ingate-admin-api migrate --conf .dev/admin-api.yaml
         ;;
     apiserver)
         require_config
