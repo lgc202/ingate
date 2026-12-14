@@ -19,10 +19,11 @@ import (
 )
 
 const (
-	defaultSchemaPrefix    = "/v1"
-	openAIDiscoveryTimeout = 8 * time.Second
-	maxOpenAIBodyBytes     = 2 << 20
-	maxDiscoveredModels    = 2000
+	defaultSchemaPrefix     = "/v1"
+	defaultAnthropicVersion = "2023-06-01"
+	modelDiscoveryTimeout   = 8 * time.Second
+	maxModelDiscoveryBytes  = 2 << 20
+	maxDiscoveredModels     = 2000
 )
 
 var (
@@ -32,27 +33,27 @@ var (
 	ErrFailed = errors.New("upstream discovery failed")
 )
 
-// Model 表示上游 OpenAI /models 接口返回的一条模型摘要。
+// Model 表示上游 /models 接口返回的一条模型摘要。
 type Model struct {
 	ID      string
 	OwnedBy string
 }
 
-type openAIModelListResponse struct {
+type modelListResponse struct {
 	Data []struct {
 		ID      string `json:"id"`
 		OwnedBy string `json:"owned_by"`
 	} `json:"data"`
 }
 
-// DiscoverModels 通过 Backend 的首个端点读取 OpenAI 模型目录。调用方须先确认存在端点。
+// DiscoverModels 通过 Backend 的首个端点读取上游模型目录（兼容 OpenAI 与 Anthropic）。调用方须先确认存在端点。
 func DiscoverModels(
 	ctx context.Context,
 	schema gatewayv1alpha1.APISchema,
 	backend gatewayv1alpha1.BackendSpec,
 	authHeader, authValue string,
 ) ([]Model, error) {
-	probeCtx, cancel := context.WithTimeout(ctx, openAIDiscoveryTimeout)
+	probeCtx, cancel := context.WithTimeout(ctx, modelDiscoveryTimeout)
 	defer cancel()
 
 	request, err := buildModelDiscoveryRequest(probeCtx, schema, backend, authHeader, authValue)
@@ -60,7 +61,7 @@ func DiscoverModels(
 		return nil, err
 	}
 
-	client := newHTTPClient(backend.TLS, maxOpenAIBodyBytes)
+	client := newHTTPClient(backend.TLS, maxModelDiscoveryBytes)
 	resp, err := client.Do(request)
 	if err != nil {
 		if probeCtx.Err() != nil {
@@ -126,6 +127,10 @@ func buildModelDiscoveryRequest(
 	}
 
 	request.Header.Set("Accept", "application/json")
+	if schema.Name == gatewayv1alpha1.APISchemaAnthropic {
+		request.Header.Set("anthropic-version", defaultAnthropicVersion)
+	}
+
 	if authHeader != "" {
 		request.Header.Set(authHeader, authValue)
 	}
@@ -143,7 +148,7 @@ func parseDiscoveredModels(body io.Reader) ([]Model, error) {
 		return nil, fmt.Errorf("%w: read upstream response: %s", ErrFailed, errorDetail(err))
 	}
 
-	var parsed openAIModelListResponse
+	var parsed modelListResponse
 	if err := json.Unmarshal(payload, &parsed); err != nil {
 		return nil, fmt.Errorf("%w: invalid upstream JSON response: %s", ErrFailed, errorDetail(err))
 	}

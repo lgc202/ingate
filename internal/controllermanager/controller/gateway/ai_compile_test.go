@@ -549,7 +549,7 @@ func TestCompileAIInvalidInputs(t *testing.T) {
 		{
 			name: "unsupported schema",
 			change: func(snapshot *resourceFixtures) {
-				snapshot.aiBackends.Items[0].Spec.Schema.Name = "Anthropic"
+				snapshot.aiBackends.Items[0].Spec.Schema.Name = "Unknown"
 			},
 		},
 		{
@@ -610,7 +610,11 @@ func TestCompileAIPathError(t *testing.T) {
 // aiResourceSnapshot 对应共享契约 golden 的领域输入，不引入独立示例业务。
 
 func TestCompileAIMCPModelPathConflicts(t *testing.T) {
-	for _, entryPath := range []string{aidataplane.ModelChatCompletionsPath, aidataplane.ModelResponsesPath} {
+	for _, entryPath := range []string{
+		aidataplane.ModelChatCompletionsPath,
+		aidataplane.ModelResponsesPath,
+		aidataplane.ModelMessagesPath,
+	} {
 		t.Run(entryPath, func(t *testing.T) {
 			snapshot := aiResourceSnapshot()
 			snapshot.mcpRoutes.Items[0].Spec.Path = new(entryPath)

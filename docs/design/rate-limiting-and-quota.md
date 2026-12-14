@@ -1,6 +1,8 @@
 # 全链路分布式限流与 Token 配额设计
 
-> 关联决策：[ADR 0021：数据面策略边车 `ingate-policy` 与全链路限流配额](../decisions/0021-dataplane-policy-and-rate-limiting.md)
+> 关联决策：[ADR 0021：数据面策略边车 `ingate-policy-server` 与全链路限流配额](../decisions/0021-dataplane-policy-and-rate-limiting.md)
+
+> 状态：第一期（HTTP RPS/RPM）、第二期（ModelRoute / MCPRoute / Consumer RPS/RPM）与第三期（Model / Consumer Token TPM/TPD 软限额与日配额）均已完成代码与单元测试落地；管理查询存储已统一为 PostgreSQL。
 
 ## 〇、Ingate 网关策略全景、生效范围与插件边界
 
@@ -11,8 +13,8 @@
 | 顺序 | 策略分类 | 典型能力 | 执行组件 |
 | --- | --- | --- | --- |
 | **1** | 入口安全与传输 | HTTPS/TLS、Origin 校验、XFF 信任链、未来 IP 黑白名单 / CORS | Envoy（公网入口） |
-| **2** | 认证与授权（AuthN / AuthZ） | `ConsumerKey` 鉴权、模型名授权、MCP 工具授权 | AI/MCP 在 `ingate-ai-proxy`（纯内存）；未来 HTTP `ext_authz` 在 `ingate-policy` |
-| **3** | 流量治理与配额 | RPS/RPM 限流、模型 TPM/TPD 配额 | **`ingate-policy` + Redis**（全数据面唯一 Redis 入口） |
+| **2** | 认证与授权（AuthN / AuthZ） | `ConsumerKey` 鉴权、模型名授权、MCP 工具授权 | AI/MCP 在 `ingate-ai-proxy`（纯内存）；未来 HTTP `ext_authz` 在 `ingate-policy-server` |
+| **3** | 流量治理与配额 | RPS/RPM 限流、模型 TPM/TPD 配额 | **`ingate-policy-server` + Redis**（全数据面唯一 Redis 入口） |
 | **4** | 路由与协议治理 | 路径/模型匹配、MCP 前缀与工具白名单、模型名覆盖、未来权重/重试/超时 | Envoy（HTTP） / `ingate-ai-proxy`（Model & MCP） |
 | **5** | 上游出站安全 | 上游 TLS/SNI、上游认证注入（`UpstreamSecurityPolicy`） | Envoy 出口 + `ingate-ai-proxy` |
 
@@ -42,27 +44,23 @@
 ### 1. 数据面拓扑（同 Pod 边车 + 私有 UDS）
 
 ```text
-HTTP 请求:   Client ─▶ Envoy (public) ──(UDS: policy-rls.sock, 标准 RLS gRPC)──▶ ingate-policy ─▶ Redis
+HTTP 请求:   Client ─▶ Envoy (public) ──(UDS: policy.sock, 标准 RLS gRPC)──▶ ingate-policy-server ─▶ Redis
                            │
                            └─▶ HTTP Backend
 
 Model/MCP:   Client ─▶ Envoy (public) ─(UDS: ingress.sock)─▶ ingate-ai-proxy ─(UDS: egress.sock)─▶ Envoy ─▶ 上游
                                                                   │
-                                                                  └──(UDS: policy-ai.sock, 内部 gRPC)──▶ ingate-policy ─▶ Redis
+                                                                  └──(UDS: policy.sock, 内部 Policy gRPC)──▶ ingate-policy-server ─▶ Redis
 ```
 
-- **`ingate-policy`**（`cmd/ingate-policy`，复用 `deploy/dev/aiproxy.Dockerfile` 镜像）：
-  - 全数据面**唯一持有 Redis 连接**的进程。
-  - 一至三期**不订阅 Controller ADS**，作为无状态策略执行器运行，降低控制面耦合与双端配置漂移。
-  - 内部按链路划分独立并发上限、短超时与独立 Redis 连接池：
-    1. HTTP RLS（`/run/ingate/policy-rls.sock`，标准 `envoy.service.ratelimit.v3.RateLimitService`）
-    2. AI/MCP 准入（`/run/ingate/policy-ai.sock`，二期引入）
-    3. Token 结算回写（共用 `policy-ai.sock` 但独立并发预算与连接池，三期引入）
+- **`ingate-policy-server`**（`cmd/ingate-policy-server`，复用 `deploy/dev/aiproxy.Dockerfile` 镜像）：
+  - 全数据面**唯一持有 Redis 连接**的进程，在单一 UDS（`/run/ingate/policy.sock`）上同时注册标准 Envoy RLS gRPC 与内部 `policy.v1.RateLimitService` gRPC，内部通过各自独立的非阻塞并发预算隔离链路。
+  - 不订阅 Controller ADS，作为无状态策略执行器运行，降低控制面耦合与双端配置漂移。
   - UDS 监听复用 [unixsocket.Listen](../../internal/pkg/unixsocket/listener.go)（内含进程独占锁），保证容器强杀重启后自动恢复残留 socket。
 - **`ingate-ai-proxy`**：
   - 保持零 Redis 依赖与现有协议代理职责；继续在本地内存执行 `ConsumerKey` 鉴权、模型授权和 MCP 工具授权/白名单。
 - **停机排空顺序**：
-  - 摘除公网入站流量（Envoy 停收新连接，但保留 `egress.sock`） → 等待在途 AI/MCP 流完成并以独立短超时上下文提交末尾 `RecordTokens` → 停止 `ingate-ai-proxy` → 最后停止 `ingate-policy`（关闭 UDS 与 Redis）及 Envoy。
+  - 摘除公网入站流量（Envoy 停收新连接，但保留 `egress.sock`） → 等待在途 AI/MCP 流完成并以独立短超时上下文提交末尾 `RecordTokens` → 停止 `ingate-ai-proxy` → 最后停止 `ingate-policy-server`（关闭 UDS 与 Redis）及 Envoy。
 
 ---
 
@@ -148,7 +146,7 @@ type RateLimitRule struct {
 
 ---
 
-## 三、Redis 共享限流引擎设计（`internal/pkg/ratelimit`）
+## 三、Redis 共享限流与 Token 计数引擎（`internal/policyserver/ratelimit`）
 
 ### 1. GCRA 与 Redis Cluster 键
 
@@ -229,24 +227,22 @@ Redis 操作失败时停止后续判定，已完成的扣减会保留。写入�
 - Envoy 将 `ingate.ratelimit` 动态元数据透传给 ALS。仅当 `response_detail` 为 `request_rate_limited` 时，ALS 从元数据提取规则名并填入 `rate_limit_rule`，该字段随 Kafka 事件写入 ClickHouse，并由 Admin API 返回。
 - 已有环境先执行 `deploy/clickhouse/access-logs.sql` 的加列语句，再升级写入和查询组件。历史行的新字段默认为空字符串。
 
-### 4. MySQL 投影、Admin API 与控制台
+### 4. PostgreSQL 投影、Admin API 与控制台
 
-- **MySQL 迁移（`internal/adminapi/migration/00002_create_gateway_resources.sql`）**：
-  - `httproutes` 表新增 `rate_limit JSON NULL COMMENT 'HTTP 路由限流配置'`。
-- **Admin API（`api/admin/v1/ratelimit.proto` & `api/admin/v1/httproute.proto`）**：
-  - 新增共享 `RateLimitFailureMode`、`RateLimitMetric`、`RateLimitWindow`、`RateLimitRule`、`RouteRateLimitConfig` proto 定义与 `protovalidate` 校验；
-  - `CreateHTTPRouteRequest`、`UpdateHTTPRouteRequest`、`HTTPRoute` 增加可选字段 `rate_limit`。
+- **PostgreSQL 迁移（`internal/adminapi/migration/00001_initial_schema.sql`）**：
+  - `httproutes`、`modelroutes`、`mcproutes` 与 `consumers` 表均通过 `rate_limit JSONB NULL` 存储限流与配额投影。
+- **Admin API（`api/admin/v1/ratelimit.proto`）**：
+  - 共享 `RateLimitFailureMode`、`RateLimitMetric`、`RateLimitWindow`、`RateLimitRule`、`RateLimitConfig` proto 定义与 `protovalidate` 校验；
+  - `HTTPRoute`、`ModelRoute`、`MCPRoute` 与 `Consumer` 均支持可选字段 `rate_limit`。
 - **控制台 UI（`web/console`）**：
-  - `HTTPRoute` 编辑表单增加「流量限制（可选）」折叠/开关区块：
-    - 选择故障策略（默认 `故障放行（FailOpen）` / `故障拒绝（FailClosed）`）；
-    - 添加/删除限流规则（规则名、窗口 `每秒 / 每分钟`、阈值），实时校验重复名、重复窗口与合法范围；
-  - `HTTPRoute` 列表单元格与详情抽屉清晰展示当前生效的限流规则（如 `60 次/分`、`10 次/秒`）及故障策略。
+  - `HTTPRoute`、`ModelRoute`、`MCPRoute` 与 `Consumer` 编辑页统一采用简化 `RateLimitFields` 表单（按维度直接填写 RPS / RPM / TPM / TPD，无需手填规则名与排序，自动生成稳定规则名）；
+  - 列表单元格与详情抽屉清晰展示当前生效的限流规则及故障策略。
 
 ### 5. 本地开发环境接线（`deploy/dev/` & `scripts/dev/`）
 
-- `deploy/dev/aiproxy.Dockerfile` 同步编译 `ingate-policy` 二进制；
-- `deploy/dev/compose.yaml` 新增同数据面网络的 `policy` 容器（挂载 `/run/ingate`、连 `redis`、依赖健康检查 `test -S /run/ingate/policy-rls.sock`）；
-- `scripts/dev/` 启动 `controller-manager` 时传入 `--policy-rls-socket /run/ingate/policy-rls.sock`，停机按 Envoy 停收 → AI Proxy → Policy 顺序停止。
+- `deploy/dev/aiproxy.Dockerfile` 同步编译 `ingate-policy-server` 二进制；
+- `deploy/dev/compose.yaml` 新增同数据面网络的 `policy-server` 容器（挂载 `/run/ingate`、连 `redis`、依赖健康检查 `test -S /run/ingate/policy.sock`）；
+- `scripts/dev/` 启动 `controller-manager` 时传入 `--policy-socket /run/ingate/policy.sock`，AI Proxy 同步连接同一 UDS。
 
 ---
 

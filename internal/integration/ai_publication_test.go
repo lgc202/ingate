@@ -80,7 +80,7 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 		t.Fatalf("Capture(first native ADS configuration) error = %v", err)
 	}
 
-	model, err := previous.ResolveModel(entry, "coding", nil, time.Now())
+	model, err := previous.ResolveModel(entry, "coding", aiproxyxds.ConsumerCredentials{}, time.Now())
 	if err != nil || model.ModelNameOverride != "code-v2" || model.Schema.Prefix != "/v1" || model.TargetName == "" {
 		t.Fatalf("ResolveModel(compiled native ADS) = (%+v, %v), want configured protocol and target", model, err)
 	}
@@ -131,7 +131,7 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
 		view, _ := loader.Snapshot()
 		now := time.Now()
-		current, modelErr := view.ResolveModel(entry, "coding", nil, now)
+		current, modelErr := view.ResolveModel(entry, "coding", aiproxyxds.ConsumerCredentials{}, now)
 		_, noKeyErr := view.ResolveMCP(entry, "/mcp", nil, now)
 		withKey, keyErr := view.ResolveMCP(entry, "/mcp", authorization, now)
 
@@ -144,7 +144,7 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 		t.Fatalf("wait for native ADS update of model and MCP grant: %v", err)
 	}
 
-	if retained, err := previous.ResolveModel(entry, "coding", nil, time.Now()); err != nil || retained != model {
+	if retained, err := previous.ResolveModel(entry, "coding", aiproxyxds.ConsumerCredentials{}, time.Now()); err != nil || retained != model {
 		t.Errorf("ResolveModel(captured before update) = (%+v, %v), want unchanged %+v", retained, err, model)
 	}
 
@@ -216,7 +216,7 @@ func TestReconcileToAIProxyRuntimeOverNativeADS(t *testing.T) {
 
 	if err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
 		view, loaded := loader.Snapshot()
-		_, modelErr := view.ResolveModel(entry, "coding", nil, time.Now())
+		_, modelErr := view.ResolveModel(entry, "coding", aiproxyxds.ConsumerCredentials{}, time.Now())
 		_, mcpErr := view.ResolveMCP(entry, "/mcp", nil, time.Now())
 
 		return loaded && errors.Is(modelErr, aiproxyxds.ErrModelRouteNotFound) && errors.Is(mcpErr, aiproxyxds.ErrMCPRouteNotFound), nil

@@ -25,7 +25,13 @@ export async function testModelRoute(options: {
 }): Promise<ModelTestResult> {
   const path = modelCallPath(options.endpoint);
   const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'application/json' });
-  if (options.key) headers.set('Authorization', `Bearer ${options.key}`);
+  if (options.endpoint === 'messages') headers.set('anthropic-version', '2023-06-01');
+  if (options.key) {
+    headers.set(
+      options.endpoint === 'messages' ? 'x-api-key' : 'Authorization',
+      options.endpoint === 'messages' ? options.key : `Bearer ${options.key}`,
+    );
+  }
 
   const local = options.localDevelopment && options.origin === developmentGateway.origin;
   if (local && options.hostHeader) headers.set(developmentGateway.hostHeader, options.hostHeader);
@@ -90,10 +96,20 @@ function parseResponse(raw: string, ok: boolean) {
     .map((part: unknown) => object(part)?.text)
     .filter((text): text is string => typeof text === 'string')
     .join('\n');
+  const contentBlocks = Array.isArray(data?.content) ? data.content : [];
+  const anthropicText = contentBlocks
+    .map((block: unknown) => object(block))
+    .filter((block) => block?.type === 'text' && typeof block.text === 'string')
+    .map((block) => block!.text as string)
+    .join('\n');
   const usage = object(data?.usage);
 
   return {
-    message: (typeof chat === 'string' && chat) || responses || JSON.stringify(body, null, 2),
+    message:
+      (typeof chat === 'string' && chat) ||
+      responses ||
+      anthropicText ||
+      JSON.stringify(body, null, 2),
     inputTokens: tokenCount(usage?.input_tokens ?? usage?.prompt_tokens),
     outputTokens: tokenCount(usage?.output_tokens ?? usage?.completion_tokens),
   };

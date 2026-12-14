@@ -5,6 +5,7 @@ import { resourceKey } from '../../api/resourceQueries';
 import { saveResource } from '../../api/resources';
 import { saveCredential } from '../../api/security';
 import { credentialServiceRefsKey, securityKey } from '../../api/securityQueries';
+import type { AISchemaName } from '../../domain/aiProviders';
 import {
   labels,
   type AIBackend,
@@ -27,6 +28,7 @@ import {
 
 export interface SaveUpstreamInput {
   displayName: string;
+  schemaName?: AISchemaName;
   connection: 'new' | 'existing';
   showAdvanced: boolean;
   baseURL: string;
@@ -133,7 +135,7 @@ export function useSaveUpstreamService(namespace: string, target: SaveUpstreamTa
         const saved = await saveResource(
           namespace,
           target.kind,
-          { ...spec, schema: { name: 'OpenAI', prefix: nextPath } },
+          { ...spec, schema: { name: input.schemaName ?? 'OpenAI', prefix: nextPath } },
           target.observed,
         );
         void queryClient.invalidateQueries({ queryKey: credentialServiceRefsKey(namespace) });

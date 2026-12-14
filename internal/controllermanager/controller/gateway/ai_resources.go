@@ -80,10 +80,15 @@ func newAIResourceCompilation(snapshot publication) (*aiResourceCompilation, err
 			return nil, err
 		}
 
+		schemaName, err := protoAPISchemaName(backend.Schema.Name)
+		if err != nil {
+			return nil, err
+		}
+
 		c.modelTargets[backend.Name] = &aidataplanev1.ModelTarget{
 			BindingName: backend.Name,
 			Schema: &aidataplanev1.APISchema{
-				Name:   aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI,
+				Name:   schemaName,
 				Prefix: backend.Schema.Prefix,
 			},
 			ModelNameOverride:  *backend.ModelNameOverride,
@@ -93,6 +98,17 @@ func newAIResourceCompilation(snapshot publication) (*aiResourceCompilation, err
 	}
 
 	return c, nil
+}
+
+func protoAPISchemaName(name aidataplane.APISchemaName) (aidataplanev1.APISchemaName, error) {
+	switch name {
+	case aidataplane.APISchemaOpenAI:
+		return aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI, nil
+	case aidataplane.APISchemaAnthropic:
+		return aidataplanev1.APISchemaName_API_SCHEMA_NAME_ANTHROPIC, nil
+	default:
+		return aidataplanev1.APISchemaName_API_SCHEMA_NAME_UNSPECIFIED, fmt.Errorf("unsupported AI schema %q", name)
+	}
 }
 
 func (c *aiResourceCompilation) addEntry(table *entryTable) error {

@@ -25,7 +25,9 @@ func TestAIBackendDefaulting(t *testing.T) {
 		{name: APISchemaOpenAI, want: "/v1"},
 		{name: APISchemaOpenAI, prefix: "/", want: "/"},
 		{name: APISchemaOpenAI, prefix: "v1beta/openai", want: "/v1beta/openai"},
-		{name: "Anthropic"},
+		{name: APISchemaAnthropic, want: "/v1"},
+		{name: APISchemaAnthropic, prefix: "anthropic/v1", want: "/anthropic/v1"},
+		{name: "Unknown"},
 		{},
 	} {
 		backend := AIBackend{Spec: AIBackendSpec{Schema: APISchema{Name: tt.name, Prefix: tt.prefix}}}
@@ -37,6 +39,30 @@ func TestAIBackendDefaulting(t *testing.T) {
 		if got := backend.Spec.Schema.Name; got != tt.name {
 			t.Errorf("Scheme.Default(AIBackend schema %q).Name = %q, want unchanged", tt.name, got)
 		}
+	}
+
+	anthropicAuth := AIBackend{Spec: AIBackendSpec{
+		Schema: APISchema{Name: APISchemaAnthropic},
+		SecurityPolicy: &UpstreamSecurityPolicy{
+			Type:   UpstreamSecurityPolicyTypeAPIKey,
+			APIKey: &UpstreamAPIKeyAuth{SecretRef: LocalSecretReference{Name: "claude-key"}},
+		},
+	}}
+	scheme.Default(&anthropicAuth)
+	if got := anthropicAuth.Spec.SecurityPolicy.APIKey; got.Header != "x-api-key" || got.Prefix == nil || *got.Prefix != "" {
+		t.Errorf("Scheme.Default(Anthropic AIBackend).SecurityPolicy.APIKey = %+v, want header x-api-key with empty prefix", got)
+	}
+
+	openAIAuth := AIBackend{Spec: AIBackendSpec{
+		Schema: APISchema{Name: APISchemaOpenAI},
+		SecurityPolicy: &UpstreamSecurityPolicy{
+			Type:   UpstreamSecurityPolicyTypeAPIKey,
+			APIKey: &UpstreamAPIKeyAuth{SecretRef: LocalSecretReference{Name: "openai-key"}},
+		},
+	}}
+	scheme.Default(&openAIAuth)
+	if got := openAIAuth.Spec.SecurityPolicy.APIKey; got.Header != "Authorization" || got.Prefix == nil || *got.Prefix != "Bearer " {
+		t.Errorf("Scheme.Default(OpenAI AIBackend).SecurityPolicy.APIKey = %+v, want Authorization Bearer", got)
 	}
 
 	list := AIBackendList{Items: []AIBackend{{Spec: AIBackendSpec{Schema: APISchema{Name: APISchemaOpenAI}}}}}

@@ -30,6 +30,7 @@ type APISchemaName int32
 const (
 	APISchemaName_API_SCHEMA_NAME_UNSPECIFIED APISchemaName = 0
 	APISchemaName_API_SCHEMA_NAME_OPENAI      APISchemaName = 1
+	APISchemaName_API_SCHEMA_NAME_ANTHROPIC   APISchemaName = 2
 )
 
 // Enum value maps for APISchemaName.
@@ -37,10 +38,12 @@ var (
 	APISchemaName_name = map[int32]string{
 		0: "API_SCHEMA_NAME_UNSPECIFIED",
 		1: "API_SCHEMA_NAME_OPENAI",
+		2: "API_SCHEMA_NAME_ANTHROPIC",
 	}
 	APISchemaName_value = map[string]int32{
 		"API_SCHEMA_NAME_UNSPECIFIED": 0,
 		"API_SCHEMA_NAME_OPENAI":      1,
+		"API_SCHEMA_NAME_ANTHROPIC":   2,
 	}
 )
 
@@ -1861,10 +1864,11 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"\x15authentication_header\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\x14authenticationHeader\x12<\n" +
 	"\x15authentication_prefix\x18\x06 \x01(\tB\a\xbaH\x04r\x02\x18@R\x14authenticationPrefix:\xe3\x02\xbaH\xdf\x02\x1a\xba\x01\n" +
 	"'mcptargetendpoint.authentication_header\x12Hauthentication_header must be set exactly when authentication_ref is set\x1aE(this.authentication_ref != '') == (this.authentication_header != '')\x1a\x9f\x01\n" +
-	"'mcptargetendpoint.authentication_prefix\x121authentication_prefix requires authentication_ref\x1aAthis.authentication_ref != '' || this.authentication_prefix == ''*L\n" +
+	"'mcptargetendpoint.authentication_prefix\x121authentication_prefix requires authentication_ref\x1aAthis.authentication_ref != '' || this.authentication_prefix == ''*k\n" +
 	"\rAPISchemaName\x12\x1f\n" +
 	"\x1bAPI_SCHEMA_NAME_UNSPECIFIED\x10\x00\x12\x1a\n" +
-	"\x16API_SCHEMA_NAME_OPENAI\x10\x01*\x8f\x01\n" +
+	"\x16API_SCHEMA_NAME_OPENAI\x10\x01\x12\x1d\n" +
+	"\x19API_SCHEMA_NAME_ANTHROPIC\x10\x02*\x8f\x01\n" +
 	"\x14RateLimitFailureMode\x12'\n" +
 	"#RATE_LIMIT_FAILURE_MODE_UNSPECIFIED\x10\x00\x12%\n" +
 	"!RATE_LIMIT_FAILURE_MODE_FAIL_OPEN\x10\x01\x12'\n" +

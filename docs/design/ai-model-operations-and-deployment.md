@@ -1,8 +1,8 @@
 # AI Proxy 操作、请求链与部署
 
-- 状态：模型、MCP、Delta ADS 与上游 TLS 子集已实现；真实组件和部署验收待执行。
-- 更新日期：2026-10-20。
-- 范围：统一 Go HTTP Proxy 的当前运行契约，不包含新增提供商、凭据或治理能力。
+- 状态：模型（OpenAI + Anthropic 原生及跨协议转换）、MCP、限流配额、Delta ADS 与上游 TLS 已实现。
+- 更新日期：2026-12-14。
+- 范围：统一 Go HTTP Proxy 的当前运行契约。
 
 ## 架构与职责
 
@@ -12,7 +12,7 @@ Controller 不在请求路径上，配置通过两路 Delta ADS 分别交给 Env
 
 ![配置流转](../diagrams/ai-current-config-flow.svg)
 
-API Server/etcd 保存六类领域资源，MySQL 提供异步管理查询。
+API Server/etcd 保存领域资源，PostgreSQL 提供异步管理查询。
 Controller 使用 controller-runtime Informer 快照解析引用、附着与冲突，
 Envoy 消费网络资源，Go 只消费 Entry、ModelRule、MCPRoute。
 详见[增量设计](control-plane-incremental-design.md)与[编译资源契约](ai-compiled-config-contract.md)。
@@ -26,15 +26,15 @@ Ingate 已确认将两者统一为 Go HTTP Proxy。上游版本、源码与采�
 
 | 项目 | 当前契约 |
 | --- | --- |
-| 创建入口 | POST /v1/chat/completions、POST /v1/responses |
-| 列表入口 | GET /v1/models |
-| 协议 | OpenAI 同协议转发，不做 Chat/Responses 或跨提供商转换 |
-| 选路字段 | 请求 JSON 顶层非空字符串 model，按原值匹配，不修剪或改变大小写 |
-| 模型覆盖 | modelNameOverride 非空时覆盖顶层 model；空值保留原模型 |
-| 上游路径 | 已默认化的 schema.prefix 与 chat/completions 或 responses 拼接 |
-| 请求边界 | 显式正文大小上限、UTF-8 JSON 对象、精确字段名和重复顶层键检查 |
-| 响应 | 上游状态、允许转发的端到端 Header、普通正文与原始 SSE |
-| 未注册操作 | 不自动代理 /v1/*、Responses GET/DELETE、查询、取消、后台任务或 WebSocket |
+| 创建入口 | `POST /v1/chat/completions`、`POST /v1/responses`、`POST /v1/messages` |
+| 列表入口 | `GET /v1/models`（支持 `Authorization: Bearer` 与 `x-api-key`） |
+| 协议 | OpenAI 原生转发（`/v1/chat/completions`、`/v1/responses`）、Anthropic 原生转发（`/v1/messages`，兼容 Claude Code / Anthropic SDK），以及双向跨协议转换（`POST /v1/chat/completions` → Anthropic `POST <prefix>/messages` 与 `POST /v1/messages` → OpenAI `POST <prefix>/chat/completions`，均支持非流式与 SSE 流式、工具调用与思维链） |
+| 选路字段 | 请求 JSON 顶层非空字符串 `model`，按原值匹配，不修剪或改变大小写 |
+| 模型覆盖 | `modelNameOverride` 非空时覆盖顶层 `model`；空值保留原模型 |
+| 上游路径 | 已默认化的 `schema.prefix`（OpenAI / Anthropic 默认 `/v1`）与 `chat/completions`、`responses` 或 `messages` 拼接 |
+| 请求边界 | 显式正文大小上限、UTF-8 JSON 对象、精确字段名和重复顶层键检查；`/v1/messages` 支持 `x-api-key` 或 `Authorization: Bearer` 调用方认证，并透传 `anthropic-version`（缺省 `2023-06-01`）与 `anthropic-beta` |
+| 响应 | 上游状态、允许转发的端到端 Header、普通正文与原始/转换后 SSE；`/v1/messages` 本地错误遵循 Anthropic 错误信封，OpenAI 入口遵循 OpenAI 错误信封 |
+| 未注册操作 | 不自动代理 `/v1/*`、Responses GET/DELETE、查询、取消、后台任务或 WebSocket；不支持的操作/协议组合（如 `/v1/responses` → Anthropic）返回 400 `MODEL_OPERATION_UNSUPPORTED` |
 
 schema.name 表示格式，不证明后端实现了所有操作；接入方须将规则配置到实际支持该操作的后端。
 网关不校验完整 messages、input、工具或提供商扩展对象，也不执行响应中的工具调用。
@@ -69,11 +69,13 @@ AI Proxy 从该入口当前生效的 ADS 配置读取列表，一次请求只使
 ### 代理包结构
 
 [model.Proxy](../../internal/aiproxy/model/proxy.go) 统一承担可信入口解析、有界读取、不可变快照捕获、
-模型选路与改写、固定出口转发、流式响应写回与访问日志记录；不依赖 Kratos 路由中间层，也不借 Context 传递可变状态。
+模型选路、限流准入、固定出口转发、流式响应写回与访问日志记录；不依赖 Kratos 路由中间层，也不借 Context 传递可变状态。
 
-[model/openai.go](../../internal/aiproxy/model/openai.go) 解析选路及当前操作限制，
-定义实际需要的响应字段，并用 RawMessage 保留请求扩展字段和数字精度：
-无覆盖或相同覆盖返回原字节副本，实际覆盖只替换 model，但可能改变排版和转义形式。
+协议线缆结构体与转换器采用单向分层解耦：
+
+- [model/sse](../../internal/aiproxy/model/sse/splitter.go)：纯字节 SSE 帧切分与事件 data 提取原语；
+- [model/schema/openai](../../internal/aiproxy/model/schema/openai/openai.go) 与 [model/schema/anthropic](../../internal/aiproxy/model/schema/anthropic/anthropic.go)：强类型线缆结构体、内容块联合体与错误信封；
+- [model/translator](../../internal/aiproxy/model/translator/translator.go)：按 `(Operation, APISchemaName)` 分派的透传适配器（`openai_passthrough`、`anthropic_passthrough`）与双向跨协议翻译器（`chat_to_anthropic`、`messages_to_openai`），同协议透传基于 `RawMessage` 保留未知字段与数字精度。
 
 ## 首版 MCP：Streamable HTTP（2026-07-28）
 
@@ -87,7 +89,7 @@ MCP 入口使用 2026-07-28 Streamable HTTP。每条路由可关联 1 到 16 个
 
 Envoy 先匹配已注册的模型方法和路径，再匹配 MCP 精确路径。Go 只转发 MCP POST，
 其他 HTTP 方法返回 405 和 Allow: POST。同路径只使用按来源排序后的首条路由。
-同一个 Listener/Host 已启用模型路由时，MCP 路径与两个模型创建路径完全重叠会阻止该批 AI 编译。
+同一个 Listener/Host 已启用模型路由时，MCP 路径与三个模型创建路径（`/v1/chat/completions`、`/v1/responses`、`/v1/messages`）完全重叠会阻止该批 AI 编译。
 若共用 `/v1/models`，GET 返回模型列表，POST 交给 MCP。仅启用 MCP 的入口可使用上述三个路径。
 
 ### 信封与 Origin
@@ -228,6 +230,5 @@ Origin/信封反例、配置更新与在途视图、原生 ADS 订阅/删除/重
 原生 Secret 与 BackendSecurityPolicy 存储已按 [0018](../decisions/0018-upstream-api-key.md) 接入。
 提供商 Bearer 密钥已接通原生 Secret、Policy、独立认证资源、注入、轮转及凭据管理 API；
 策略绑定管理接口、凭据管理与策略绑定界面已接入。
-尚未实现跨提供商转换、模型重试/计费/配额、完整 Responses API、
+尚未实现模型重试/故障转移、完整 Responses API、
 完整 MCP 会话、配置分块、ADS 自动证书管理及控制面高可用。
-真实数据库、API Server/etcd、Envoy 与跨进程部署的统一验收按用户要求暂缓。

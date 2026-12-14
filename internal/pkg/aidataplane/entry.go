@@ -22,8 +22,10 @@ const (
 	// ModelChatCompletionsPath 是 Go 入口固定注册的 Chat Completions 创建路径。
 	ModelChatCompletionsPath = "/v1/chat/completions"
 	// ModelResponsesPath 是 Go 入口固定注册的 Responses 创建路径。
-	// Envoy 必须为两者生成同一精确路径；同一 Host 启用模型路由时，MCPRoute 不得与它们冲突。
+	// Envoy 必须为所有模型创建路径生成同一精确路径；同一 Host 启用模型路由时，MCPRoute 不得与它们冲突。
 	ModelResponsesPath = "/v1/responses"
+	// ModelMessagesPath 是 Go 入口固定注册的 Anthropic Messages 创建路径。
+	ModelMessagesPath = "/v1/messages"
 	// ModelListPath 是模型入口列出对外模型的固定路径。
 	ModelListPath = "/v1/models"
 )

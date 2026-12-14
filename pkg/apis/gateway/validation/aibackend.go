@@ -48,11 +48,11 @@ func validateAIBackendSpec(spec *gateway.AIBackendSpec, path *field.Path) field.
 	schemaPath := path.Child("schema")
 	if spec.Schema.Name == "" {
 		errs = append(errs, field.Required(schemaPath.Child("name"), "an API schema is required"))
-	} else if spec.Schema.Name != gateway.APISchemaOpenAI {
+	} else if spec.Schema.Name != gateway.APISchemaOpenAI && spec.Schema.Name != gateway.APISchemaAnthropic {
 		errs = append(errs, field.NotSupported(
 			schemaPath.Child("name"),
 			spec.Schema.Name,
-			[]gateway.APISchemaName{gateway.APISchemaOpenAI},
+			[]gateway.APISchemaName{gateway.APISchemaOpenAI, gateway.APISchemaAnthropic},
 		))
 	}
 

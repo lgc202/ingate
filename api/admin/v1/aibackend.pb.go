@@ -737,7 +737,7 @@ func (x *DiscoverAIBackendModelsReply) GetModels() []*DiscoveredModel {
 	return nil
 }
 
-// DiscoveredModel 表示上游 OpenAI /models 接口返回的一条模型摘要。
+// DiscoveredModel 表示上游 /models 接口返回的一条模型摘要。
 type DiscoveredModel struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -920,7 +920,7 @@ func (x *AIBackend) GetSecurityPolicy() *UpstreamSecurityPolicy {
 // APISchema 表示上游模型 API 格式，不是具体操作名称。
 type APISchema struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// name 首版只接受 OpenAI，不承诺支持其全部操作。
+	// name 支持 OpenAI 与 Anthropic，不承诺支持各格式的全部操作。
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// prefix 是以 / 开头的路径前缀；省略或空值由 API Server 默认 /v1。
 	Prefix        string `protobuf:"bytes,2,opt,name=prefix,proto3" json:"prefix,omitempty"`
@@ -1040,11 +1040,9 @@ const file_admin_v1_aibackend_proto_rawDesc = "" +
 	"\abackend\x18\b \x01(\v2\x11.admin.v1.BackendR\abackend\x12R\n" +
 	"\x12credential_summary\x18\t \x01(\v2#.admin.v1.UpstreamCredentialSummaryR\x11credentialSummary\x12I\n" +
 	"\x0fsecurity_policy\x18\n" +
-	" \x01(\v2 .admin.v1.UpstreamSecurityPolicyR\x0esecurityPolicy\"V\n" +
-	"\tAPISchema\x12!\n" +
-	"\x04name\x18\x01 \x01(\tB\r\xbaH\n" +
-	"r\b\n" +
-	"\x06OpenAIR\x04name\x12&\n" +
+	" \x01(\v2 .admin.v1.UpstreamSecurityPolicyR\x0esecurityPolicy\"a\n" +
+	"\tAPISchema\x12,\n" +
+	"\x04name\x18\x01 \x01(\tB\x18\xbaH\x15r\x13R\x06OpenAIR\tAnthropicR\x04name\x12&\n" +
 	"\x06prefix\x18\x02 \x01(\tB\x0e\xbaH\v\xd8\x01\x01r\x06\x18\x80\b:\x01/R\x06prefix2\xb2\a\n" +
 	"\x10AIBackendService\x12\x90\x01\n" +
 	"\x0fCreateAIBackend\x12 .admin.v1.CreateAIBackendRequest\x1a\x1e.admin.v1.CreateAIBackendReply\";\x82\xd3\xe4\x93\x025:\x01*\"0/api/admin/v1/namespaces/{namespace}/ai-backends\x12\x8b\x01\n" +

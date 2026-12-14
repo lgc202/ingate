@@ -74,21 +74,21 @@ func TestAccessLogEnabledOnlyOnPublicListener(t *testing.T) {
 				header.GetAppendAction() == corev3.HeaderValueOption_OVERWRITE_IF_EXISTS_OR_ADD
 		})
 	}
-	for _, route := range routes[:2] {
+	for _, route := range routes[:3] {
 		if !hasStartTime(route.GetRequestHeadersToAdd()) {
 			t.Errorf("model route %q does not replace the client-supplied log time", route.GetName())
 		}
 	}
 
-	if hasStartTime(routes[2].GetRequestHeadersToAdd()) {
-		t.Errorf("model list route %q should not inject access log start time", routes[2].GetName())
+	if hasStartTime(routes[3].GetRequestHeadersToAdd()) {
+		t.Errorf("model list route %q should not inject access log start time", routes[3].GetName())
 	}
 
-	if len(routes) <= 3 {
+	if len(routes) <= 4 {
 		t.Fatal("expected at least one MCP route in AI fixture")
 	}
 
-	for _, route := range routes[3:] {
+	for _, route := range routes[4:] {
 		if !hasStartTime(route.GetRequestHeadersToAdd()) {
 			t.Errorf("MCP route %q does not replace the client-supplied log time", route.GetName())
 		}

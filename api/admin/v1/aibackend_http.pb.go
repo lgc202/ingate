@@ -29,7 +29,7 @@ type AIBackendServiceHTTPServer interface {
 	CreateAIBackend(context.Context, *CreateAIBackendRequest) (*CreateAIBackendReply, error)
 	// DeleteAIBackend DeleteAIBackend 删除指定模型服务。
 	DeleteAIBackend(context.Context, *DeleteAIBackendRequest) (*DeleteAIBackendReply, error)
-	// DiscoverAIBackendModels DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 OpenAI /models 列表。
+	// DiscoverAIBackendModels DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 /models 列表。
 	DiscoverAIBackendModels(context.Context, *DiscoverAIBackendModelsRequest) (*DiscoverAIBackendModelsReply, error)
 	// GetAIBackend GetAIBackend 读取指定模型服务。
 	GetAIBackend(context.Context, *GetAIBackendRequest) (*GetAIBackendReply, error)
@@ -186,7 +186,7 @@ type AIBackendServiceHTTPClient interface {
 	CreateAIBackend(ctx context.Context, req *CreateAIBackendRequest, opts ...http.CallOption) (rsp *CreateAIBackendReply, err error)
 	// DeleteAIBackend DeleteAIBackend 删除指定模型服务。
 	DeleteAIBackend(ctx context.Context, req *DeleteAIBackendRequest, opts ...http.CallOption) (rsp *DeleteAIBackendReply, err error)
-	// DiscoverAIBackendModels DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 OpenAI /models 列表。
+	// DiscoverAIBackendModels DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 /models 列表。
 	DiscoverAIBackendModels(ctx context.Context, req *DiscoverAIBackendModelsRequest, opts ...http.CallOption) (rsp *DiscoverAIBackendModelsReply, err error)
 	// GetAIBackend GetAIBackend 读取指定模型服务。
 	GetAIBackend(ctx context.Context, req *GetAIBackendRequest, opts ...http.CallOption) (rsp *GetAIBackendReply, err error)
@@ -239,7 +239,7 @@ func (c *AIBackendServiceHTTPClientImpl) DeleteAIBackend(ctx context.Context, in
 	return &out, nil
 }
 
-// DiscoverAIBackendModels DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 OpenAI /models 列表。
+// DiscoverAIBackendModels DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 /models 列表。
 func (c *AIBackendServiceHTTPClientImpl) DiscoverAIBackendModels(ctx context.Context, in *DiscoverAIBackendModelsRequest, opts ...http.CallOption) (*DiscoverAIBackendModelsReply, error) {
 	var out DiscoverAIBackendModelsReply
 	pattern := "/api/admin/v1/namespaces/{namespace}/ai-backends/{name}:discoverModels"

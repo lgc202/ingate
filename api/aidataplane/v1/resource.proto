@@ -85,6 +85,7 @@ message ModelMatch {
 enum APISchemaName {
   API_SCHEMA_NAME_UNSPECIFIED = 0;
   API_SCHEMA_NAME_OPENAI = 1;
+  API_SCHEMA_NAME_ANTHROPIC = 2;
 }
 
 // APISchema 携带已默认化的上游协议及路径前缀，不含凭据。

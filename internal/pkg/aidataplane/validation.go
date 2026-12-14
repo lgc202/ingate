@@ -77,8 +77,8 @@ func Validate(c Config) error {
 			return fmt.Errorf("backends[%d].name must be nonempty and unique", i)
 		}
 
-		if backend.Schema.Name != APISchemaOpenAI {
-			return fmt.Errorf("backends[%d].schema.name must be OpenAI", i)
+		if backend.Schema.Name != APISchemaOpenAI && backend.Schema.Name != APISchemaAnthropic {
+			return fmt.Errorf("backends[%d].schema.name must be OpenAI or Anthropic", i)
 		}
 
 		if err := validatePath(backend.Schema.Prefix); err != nil {

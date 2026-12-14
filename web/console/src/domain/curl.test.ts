@@ -94,4 +94,16 @@ test('buildModelCurlCommand 生成 Chat Completions 和 Responses 示例并转�
   assert.match(responses, /o'\\''model/);
   assert.match(responses, /"input": "测试内容"/);
   assert.doesNotMatch(chat, /Authorization:/);
+
+  const messages = buildModelCurlCommand({
+    endpoint: 'messages',
+    baseURL: 'http://127.0.0.1:8080',
+    model: 'claude-sonnet-4-6',
+    prompt: 'Hello Claude',
+    requireAuth: true,
+  });
+  assert.match(messages, /\/v1\/messages/);
+  assert.match(messages, /-H 'x-api-key: <YOUR_VIRTUAL_KEY>'/);
+  assert.match(messages, /-H 'anthropic-version: 2023-06-01'/);
+  assert.match(messages, /"max_tokens": 1024/);
 });

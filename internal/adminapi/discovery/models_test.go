@@ -36,6 +36,36 @@ func TestDiscoverModels(t *testing.T) {
 	}
 }
 
+func TestDiscoverModelsAnthropic(t *testing.T) {
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {
+			t.Errorf("Anthropic model discovery request = %s %s, want GET /v1/models", r.Method, r.URL.Path)
+		}
+
+		if got := r.Header.Get("x-api-key"); got != "sk-ant-test" {
+			t.Errorf("x-api-key = %q, want sk-ant-test", got)
+		}
+
+		if got := r.Header.Get("anthropic-version"); got != defaultAnthropicVersion {
+			t.Errorf("anthropic-version = %q, want %q", got, defaultAnthropicVersion)
+		}
+
+		_, _ = fmt.Fprint(w, `{"data":[{"id":"claude-sonnet-4-6","display_name":"Claude Sonnet 4.6","type":"model"}]}`)
+	}))
+	t.Cleanup(peer.Close)
+
+	schema := gatewayv1alpha1.APISchema{Name: gatewayv1alpha1.APISchemaAnthropic, Prefix: "/v1"}
+	got, err := DiscoverModels(t.Context(), schema, testBackend(peer), "x-api-key", "sk-ant-test")
+	if err != nil {
+		t.Fatalf("DiscoverModels(Anthropic) error = %v, want nil", err)
+	}
+
+	want := []Model{{ID: "claude-sonnet-4-6"}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("DiscoverModels(Anthropic) mismatch (-want +got):\n%s", diff)
+	}
+}
+
 func TestDiscoverModelsSanitizesFailures(t *testing.T) {
 	const private = "private upstream content"
 	for _, tt := range []struct {
@@ -47,7 +77,7 @@ func TestDiscoverModelsSanitizesFailures(t *testing.T) {
 		{name: "unauthorized", code: http.StatusUnauthorized, body: private, want: ErrUnauthorized},
 		{name: "redirect", code: http.StatusFound, want: ErrFailed},
 		{name: "invalid JSON", code: http.StatusOK, body: private, want: ErrFailed},
-		{name: "oversize", code: http.StatusOK, body: strings.Repeat(" ", maxOpenAIBodyBytes) + private, want: ErrFailed},
+		{name: "oversize", code: http.StatusOK, body: strings.Repeat(" ", maxModelDiscoveryBytes) + private, want: ErrFailed},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

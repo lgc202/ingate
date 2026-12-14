@@ -35,7 +35,7 @@ func TestResourceBatchUpdatesOnlyAffectedEntry(t *testing.T) {
 	previous, _ := client.Snapshot()
 	hostEntry := aidataplane.Entry{Port: 8080, HostName: "host"}
 	otherHostEntry := aidataplane.Entry{Port: 8080, HostName: "other-host"}
-	before, err := previous.ResolveModel(hostEntry, "coding", nil, time.Now())
+	before, err := previous.ResolveModel(hostEntry, "coding", ConsumerCredentials{}, time.Now())
 	if err != nil {
 		t.Fatalf("ResolveModel(initial) error = %v", err)
 	}
@@ -50,23 +50,23 @@ func TestResourceBatchUpdatesOnlyAffectedEntry(t *testing.T) {
 	}
 
 	current, _ := client.Snapshot()
-	after, err := current.ResolveModel(hostEntry, "coding", nil, time.Now())
+	after, err := current.ResolveModel(hostEntry, "coding", ConsumerCredentials{}, time.Now())
 	if err != nil || after.ModelNameOverride != "code-v3" {
 		t.Fatalf("ResolveModel(updated) = (%+v, %v), want code-v3", after, err)
 	}
 
-	if otherAfter, err := current.ResolveModel(otherHostEntry, "coding", nil, time.Now()); err != nil || otherAfter.ModelNameOverride != "code-v2" {
+	if otherAfter, err := current.ResolveModel(otherHostEntry, "coding", ConsumerCredentials{}, time.Now()); err != nil || otherAfter.ModelNameOverride != "code-v2" {
 		t.Errorf("unrelated entry changed after rule update: (%+v, %v)", otherAfter, err)
 	}
 
-	stillBefore, err := previous.ResolveModel(hostEntry, "coding", nil, time.Now())
+	stillBefore, err := previous.ResolveModel(hostEntry, "coding", ConsumerCredentials{}, time.Now())
 	if err != nil || stillBefore != before {
 		t.Errorf("ResolveModel(captured view) = (%+v, %v), want unchanged %+v", stillBefore, err, before)
 	}
 
 	// 调用方修改 protobuf 不得影响已经解码、应用的快照。
 	rule.GetModelRule().GetTarget().ModelNameOverride = "caller mutation"
-	got, err := current.ResolveModel(hostEntry, "coding", nil, time.Now())
+	got, err := current.ResolveModel(hostEntry, "coding", ConsumerCredentials{}, time.Now())
 	if err != nil || got != after {
 		t.Errorf("ResolveModel(after source mutation) = (%+v, %v), want %+v", got, err, after)
 	}
@@ -131,11 +131,11 @@ func TestResourceBatchRebindsAndDeletesTogether(t *testing.T) {
 	}
 
 	view, _ := client.Snapshot()
-	if _, err := view.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", nil, time.Now()); !errors.Is(err, ErrModelRouteNotFound) {
+	if _, err := view.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", ConsumerCredentials{}, time.Now()); !errors.Is(err, ErrModelRouteNotFound) {
 		t.Errorf("ResolveModel(old entry) error = %v, want no route", err)
 	}
 
-	if _, err := view.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "new-host"}, "coding", nil, time.Now()); err != nil {
+	if _, err := view.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "new-host"}, "coding", ConsumerCredentials{}, time.Now()); err != nil {
 		t.Errorf("ResolveModel(new entry) error = %v", err)
 	}
 
@@ -164,18 +164,18 @@ func TestResourceModelOrderingAndScope(t *testing.T) {
 	view, _ := client.Snapshot()
 
 	hostEntry := aidataplane.Entry{Port: 8080, HostName: "host"}
-	got, err := view.ResolveModel(hostEntry, "coding", nil, time.Now())
+	got, err := view.ResolveModel(hostEntry, "coding", ConsumerCredentials{}, time.Now())
 	if err != nil || got.ModelNameOverride != "code-v2" {
 		t.Errorf("ResolveModel(exact before older catch-all) = (%+v, %v), want code-v2", got, err)
 	}
 
-	got, err = view.ResolveModel(hostEntry, "other", nil, time.Now())
+	got, err = view.ResolveModel(hostEntry, "other", ConsumerCredentials{}, time.Now())
 	if err != nil || got.ModelNameOverride != "fallback" {
 		t.Errorf("ResolveModel(catch-all) = (%+v, %v), want fallback", got, err)
 	}
 
 	for _, key := range []aidataplane.Entry{{Port: 9090, HostName: "host"}, {Port: 8080, HostName: "other"}} {
-		if _, err := view.ResolveModel(key, "coding", nil, time.Now()); !errors.Is(err, ErrModelRouteNotFound) {
+		if _, err := view.ResolveModel(key, "coding", ConsumerCredentials{}, time.Now()); !errors.Is(err, ErrModelRouteNotFound) {
 			t.Errorf("ResolveModel(%+v) error = %v, want no cross-entry fallback", key, err)
 		}
 	}
@@ -183,7 +183,7 @@ func TestResourceModelOrderingAndScope(t *testing.T) {
 	exact.GetModelRule().Outcome = &aidataplanev1.ModelRule_Unavailable{Unavailable: &emptypb.Empty{}}
 	applyTestBatch(t, client, exact)
 	view, _ = client.Snapshot()
-	if _, err := view.ResolveModel(hostEntry, "coding", nil, time.Now()); !errors.Is(err, ErrModelBackendUnavailable) {
+	if _, err := view.ResolveModel(hostEntry, "coding", ConsumerCredentials{}, time.Now()); !errors.Is(err, ErrModelBackendUnavailable) {
 		t.Errorf("ResolveModel(unavailable exact) error = %v, want refusal without catch-all fallback", err)
 	}
 }
@@ -243,7 +243,7 @@ func TestSnapshotConcurrentWithResourceUpdates(t *testing.T) {
 					return
 				}
 
-				if _, err := view.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", nil, time.Now()); err != nil {
+				if _, err := view.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", ConsumerCredentials{}, time.Now()); err != nil {
 					t.Errorf("ResolveModel(concurrent update) error = %v", err)
 				}
 			}
@@ -352,7 +352,7 @@ func TestListModelsUsesEffectiveRoutesAndGrants(t *testing.T) {
 		{name: "unknown host", host: "missing", wantErr: ErrModelRouteNotFound},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			models, err := config.ListModels(aidataplane.Entry{Port: 8080, HostName: tt.host}, tt.authorization, now)
+			models, err := config.ListModels(aidataplane.Entry{Port: 8080, HostName: tt.host}, ConsumerCredentials{Authorization: tt.authorization}, now)
 
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("ListModels() error = %v, want %v", err, tt.wantErr)
@@ -411,31 +411,34 @@ func TestConsumerKeyAuthorizationAndDecisionOrder(t *testing.T) {
 
 	// 公开路由不校验密钥。
 	entryKey := aidataplane.Entry{Port: 8080, HostName: "host"}
-	if _, err := cfg.ResolveModel(entryKey, "open", nil, now); err != nil {
+	if _, err := cfg.ResolveModel(entryKey, "open", ConsumerCredentials{}, now); err != nil {
 		t.Fatalf("public route without auth error = %v, want nil", err)
 	}
 
 	// 未命中路由返回 404，不触发鉴权。
-	if _, err := cfg.ResolveModel(entryKey, "unknown", nil, now); !errors.Is(err, ErrModelRouteNotFound) {
+	if _, err := cfg.ResolveModel(entryKey, "unknown", ConsumerCredentials{}, now); !errors.Is(err, ErrModelRouteNotFound) {
 		t.Errorf("unmatched model error = %v, want ErrModelRouteNotFound", err)
 	}
 
-	// 各类缺失或非法 Authorization Header 均返回 401。
-	for _, headers := range [][]string{
-		nil,
-		{""},
-		{"Basic dXNlcjpwYXNz"},
-		{"Bearer"},
-		{"Bearer   "},
-		{"Bearer a b"},
-		{"Bearer " + validPlaintext, "Bearer " + validPlaintext},
-		{"Bearer sk-ig-unknown"},
-		{"Bearer " + otherNSPlaintext},
-		{"Bearer " + expiredPlaintext},
+	// 各类缺失或非法 Authorization / x-api-key Header 均返回 401。
+	for _, creds := range []ConsumerCredentials{
+		{},
+		{Authorization: []string{""}},
+		{Authorization: []string{"Basic dXNlcjpwYXNz"}},
+		{Authorization: []string{"Bearer"}},
+		{Authorization: []string{"Bearer   "}},
+		{Authorization: []string{"Bearer a b"}},
+		{Authorization: []string{"Bearer " + validPlaintext, "Bearer " + validPlaintext}},
+		{Authorization: []string{"Bearer sk-ig-unknown"}},
+		{Authorization: []string{"Bearer " + otherNSPlaintext}},
+		{Authorization: []string{"Bearer " + expiredPlaintext}},
+		{APIKey: []string{""}},
+		{APIKey: []string{"a b"}},
+		{APIKey: []string{validPlaintext, validPlaintext}},
 	} {
-		_, err := cfg.ResolveModel(entryKey, "coding", headers, now)
+		_, err := cfg.ResolveModel(entryKey, "coding", creds, now)
 		if !errors.Is(err, ErrConsumerUnauthorized) {
-			t.Errorf("ResolveModel(%v) error = %v, want ErrConsumerUnauthorized", headers, err)
+			t.Errorf("ResolveModel(%+v) error = %v, want ErrConsumerUnauthorized", creds, err)
 		}
 
 		if err != nil && (strings.Contains(err.Error(), validPlaintext) || strings.Contains(err.Error(), otherNSPlaintext)) {
@@ -443,8 +446,8 @@ func TestConsumerKeyAuthorizationAndDecisionOrder(t *testing.T) {
 		}
 	}
 
-	// 大小写不敏感的 Bearer 前缀与白名单匹配放行。
-	backend, err := cfg.ResolveModel(entryKey, "coding", []string{"bearer " + validPlaintext}, now)
+	// 大小写不敏感的 Bearer 前缀与白名单匹配放行；x-api-key 同样支持直接校验。
+	backend, err := cfg.ResolveModel(entryKey, "coding", ConsumerCredentials{Authorization: []string{"bearer " + validPlaintext}}, now)
 	if err != nil {
 		t.Fatalf("valid consumer key error = %v, want nil", err)
 	}
@@ -453,16 +456,20 @@ func TestConsumerKeyAuthorizationAndDecisionOrder(t *testing.T) {
 		t.Errorf("backend.ModelNameOverride = %q, want code-v2", backend.ModelNameOverride)
 	}
 
+	if _, err := cfg.ResolveModel(entryKey, "coding", ConsumerCredentials{APIKey: []string{validPlaintext}}, now); err != nil {
+		t.Fatalf("valid x-api-key consumer key error = %v, want nil", err)
+	}
+
 	// 后端不可用时，决策顺序仍为 401 -> 403 -> 503。
-	if _, err := cfg.ResolveModel(entryKey, "broken", nil, now); !errors.Is(err, ErrConsumerUnauthorized) {
+	if _, err := cfg.ResolveModel(entryKey, "broken", ConsumerCredentials{}, now); !errors.Is(err, ErrConsumerUnauthorized) {
 		t.Errorf("unavailable route without auth error = %v, want ErrConsumerUnauthorized", err)
 	}
 
-	if _, err := cfg.ResolveModel(entryKey, "broken", []string{"Bearer " + validPlaintext}, now); !errors.Is(err, ErrConsumerForbidden) {
+	if _, err := cfg.ResolveModel(entryKey, "broken", ConsumerCredentials{Authorization: []string{"Bearer " + validPlaintext}}, now); !errors.Is(err, ErrConsumerForbidden) {
 		t.Errorf("unavailable route disallowed model error = %v, want ErrConsumerForbidden", err)
 	}
 
-	if _, err := cfg.ResolveModel(entryKey, "broken", []string{"Bearer " + unrestrictedPlaintext}, now); !errors.Is(err, ErrModelBackendUnavailable) {
+	if _, err := cfg.ResolveModel(entryKey, "broken", ConsumerCredentials{Authorization: []string{"Bearer " + unrestrictedPlaintext}}, now); !errors.Is(err, ErrModelBackendUnavailable) {
 		t.Errorf("unavailable route authorized key error = %v, want ErrModelBackendUnavailable", err)
 	}
 }
@@ -497,12 +504,12 @@ func TestConsumerKeyDeltaUpdatesAndValidation(t *testing.T) {
 	}
 
 	entryKey := aidataplane.Entry{Port: 8080, HostName: "host"}
-	if _, err := updated.ResolveModel(entryKey, "coding", []string{"Bearer " + plaintext}, time.Now()); !errors.Is(err, ErrConsumerForbidden) {
+	if _, err := updated.ResolveModel(entryKey, "coding", ConsumerCredentials{Authorization: []string{"Bearer " + plaintext}}, time.Now()); !errors.Is(err, ErrConsumerForbidden) {
 		t.Errorf("updated allowlist error = %v, want ErrConsumerForbidden", err)
 	}
 
 	// 旧快照保持不可变。
-	if _, err := first.ResolveModel(entryKey, "coding", []string{"Bearer " + plaintext}, time.Now()); err != nil {
+	if _, err := first.ResolveModel(entryKey, "coding", ConsumerCredentials{Authorization: []string{"Bearer " + plaintext}}, time.Now()); err != nil {
 		t.Errorf("previous immutable snapshot error = %v, want nil", err)
 	}
 
@@ -533,7 +540,7 @@ func TestConsumerKeyDeltaUpdatesAndValidation(t *testing.T) {
 	}
 
 	afterRemoval, _ := client.Snapshot()
-	if _, err := afterRemoval.ResolveModel(entryKey, "coding", []string{"Bearer " + plaintext}, time.Now()); !errors.Is(err, ErrConsumerUnauthorized) {
+	if _, err := afterRemoval.ResolveModel(entryKey, "coding", ConsumerCredentials{Authorization: []string{"Bearer " + plaintext}}, time.Now()); !errors.Is(err, ErrConsumerUnauthorized) {
 		t.Errorf("removed consumer key error = %v, want ErrConsumerUnauthorized", err)
 	}
 }
@@ -561,11 +568,11 @@ func TestConsumerKeyRotationAndSameModelRouteIsolation(t *testing.T) {
 	entry8081 := aidataplane.Entry{Port: 8081, HostName: "host"}
 	config, _ := client.Snapshot()
 	for _, token := range []string{"Bearer old-key", "Bearer new-key"} {
-		if _, err := config.ResolveModel(entry8080, "coding", []string{token}, time.Now()); err != nil {
+		if _, err := config.ResolveModel(entry8080, "coding", ConsumerCredentials{Authorization: []string{token}}, time.Now()); err != nil {
 			t.Fatalf("authorized route with either key: %v", err)
 		}
 
-		if _, err := config.ResolveModel(entry8081, "coding", []string{token}, time.Now()); !errors.Is(err, ErrConsumerForbidden) {
+		if _, err := config.ResolveModel(entry8081, "coding", ConsumerCredentials{Authorization: []string{token}}, time.Now()); !errors.Is(err, ErrConsumerForbidden) {
 			t.Fatalf("same model on ungranted route error = %v, want ErrConsumerForbidden", err)
 		}
 	}
@@ -577,7 +584,7 @@ func TestConsumerKeyRotationAndSameModelRouteIsolation(t *testing.T) {
 	}
 
 	config, _ = client.Snapshot()
-	if _, err := config.ResolveModel(entry8080, "coding", []string{"Bearer new-key"}, time.Now()); err != nil {
+	if _, err := config.ResolveModel(entry8080, "coding", ConsumerCredentials{Authorization: []string{"Bearer new-key"}}, time.Now()); err != nil {
 		t.Fatalf("new key lost permission after old key removal: %v", err)
 	}
 }
@@ -611,7 +618,7 @@ func TestAuthenticationUpdatesOnlyDependentViews(t *testing.T) {
 	applyTestBatch(t, client, entry, rule, fallback, otherEntry, otherRule, mcpEntry, mcp, mcpFallback)
 	missing, _ := client.Snapshot()
 
-	if _, err := missing.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", nil, time.Now()); !errors.Is(err, ErrModelBackendUnavailable) {
+	if _, err := missing.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", ConsumerCredentials{}, time.Now()); !errors.Is(err, ErrModelBackendUnavailable) {
 		t.Errorf("missing authentication error = %v, want unavailable without fallback", err)
 	}
 
@@ -628,7 +635,7 @@ func TestAuthenticationUpdatesOnlyDependentViews(t *testing.T) {
 	assertMCPAuthentication(t, rotated, "Token sk-rotated")
 	assertMCPAuthentication(t, first, "Token sk-first")
 	assertModelAuthorization(t, first, "Bearer sk-first")
-	if _, err := rotated.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "other-host"}, "coding", nil, time.Now()); err != nil {
+	if _, err := rotated.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "other-host"}, "coding", ConsumerCredentials{}, time.Now()); err != nil {
 		t.Errorf("unrelated entry failed after credential rotation: %v", err)
 	}
 
@@ -649,7 +656,7 @@ func TestAuthenticationUpdatesOnlyDependentViews(t *testing.T) {
 	}
 
 	removed, _ := client.Snapshot()
-	if _, err := removed.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", nil, time.Now()); !errors.Is(err, ErrModelBackendUnavailable) {
+	if _, err := removed.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", ConsumerCredentials{}, time.Now()); !errors.Is(err, ErrModelBackendUnavailable) {
 		t.Errorf("removed authentication error = %v, want unavailable without fallback", err)
 	}
 
@@ -918,7 +925,7 @@ func assertMCPAuthentication(t *testing.T, config *Snapshot, want string) {
 
 func assertModelAuthorization(t *testing.T, config *Snapshot, want string) {
 	t.Helper()
-	backend, err := config.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", nil, time.Now())
+	backend, err := config.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", ConsumerCredentials{}, time.Now())
 	if err != nil {
 		t.Fatalf("resolve authenticated model: %v", err)
 	}
@@ -1003,7 +1010,7 @@ func TestSnapshotResolvesRouteAndConsumerRateLimitsByUID(t *testing.T) {
 	snapshot, _ := client.Snapshot()
 	hostEntry := aidataplane.Entry{Port: 8080, HostName: "host"}
 
-	backendV1, err := snapshot.ResolveModel(hostEntry, "coding", []string{"Bearer secret-v1"}, time.Now())
+	backendV1, err := snapshot.ResolveModel(hostEntry, "coding", ConsumerCredentials{Authorization: []string{"Bearer secret-v1"}}, time.Now())
 	if err != nil {
 		t.Fatalf("ResolveModel(v1) error = %v", err)
 	}
@@ -1030,7 +1037,7 @@ func TestSnapshotResolvesRouteAndConsumerRateLimitsByUID(t *testing.T) {
 	}
 
 	// 同名但不同 UID 的 Consumer 不应命中旧 UID 的限流规则。
-	backendV2, err := snapshot.ResolveModel(hostEntry, "coding", []string{"Bearer secret-v2"}, time.Now())
+	backendV2, err := snapshot.ResolveModel(hostEntry, "coding", ConsumerCredentials{Authorization: []string{"Bearer secret-v2"}}, time.Now())
 	if err != nil {
 		t.Fatalf("ResolveModel(v2) error = %v", err)
 	}

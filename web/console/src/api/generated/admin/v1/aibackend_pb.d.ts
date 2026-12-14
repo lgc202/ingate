@@ -713,7 +713,7 @@ export declare const DiscoverAIBackendModelsReplySchema: GenMessage<
 >;
 
 /**
- * DiscoveredModel 表示上游 OpenAI /models 接口返回的一条模型摘要。
+ * DiscoveredModel 表示上游 /models 接口返回的一条模型摘要。
  *
  * @generated from message admin.v1.DiscoveredModel
  */
@@ -730,7 +730,7 @@ export declare type DiscoveredModel = Message<'admin.v1.DiscoveredModel'> & {
 };
 
 /**
- * DiscoveredModel 表示上游 OpenAI /models 接口返回的一条模型摘要。
+ * DiscoveredModel 表示上游 /models 接口返回的一条模型摘要。
  *
  * @generated from message admin.v1.DiscoveredModel
  */
@@ -922,7 +922,7 @@ export declare const AIBackendSchema: GenMessage<AIBackend, { jsonType: AIBacken
  */
 export declare type APISchema = Message<'admin.v1.APISchema'> & {
   /**
-   * name 首版只接受 OpenAI，不承诺支持其全部操作。
+   * name 支持 OpenAI 与 Anthropic，不承诺支持各格式的全部操作。
    *
    * @generated from field: string name = 1;
    */
@@ -943,7 +943,7 @@ export declare type APISchema = Message<'admin.v1.APISchema'> & {
  */
 export declare type APISchemaJson = {
   /**
-   * name 首版只接受 OpenAI，不承诺支持其全部操作。
+   * name 支持 OpenAI 与 Anthropic，不承诺支持各格式的全部操作。
    *
    * @generated from field: string name = 1;
    */
@@ -1020,7 +1020,7 @@ export declare const AIBackendService: GenService<{
     output: typeof DeleteAIBackendReplySchema;
   };
   /**
-   * DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 OpenAI /models 列表。
+   * DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 /models 列表。
    *
    * @generated from rpc admin.v1.AIBackendService.DiscoverAIBackendModels
    */

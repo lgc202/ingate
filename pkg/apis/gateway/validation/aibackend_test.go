@@ -74,8 +74,12 @@ func TestValidateAIBackend(t *testing.T) {
 			wantType:  field.ErrorTypeRequired,
 		},
 		{
+			name:   "valid anthropic schema",
+			mutate: func(b *gateway.AIBackend) { b.Spec.Schema.Name = gateway.APISchemaAnthropic },
+		},
+		{
 			name:      "unsupported schema",
-			mutate:    func(b *gateway.AIBackend) { b.Spec.Schema.Name = "Anthropic" },
+			mutate:    func(b *gateway.AIBackend) { b.Spec.Schema.Name = "Unknown" },
 			wantField: "spec.schema.name",
 			wantType:  field.ErrorTypeNotSupported,
 		},

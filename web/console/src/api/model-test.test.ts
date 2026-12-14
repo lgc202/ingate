@@ -92,3 +92,37 @@ test('鉴权失败展示网关状态和错误内容', async () => {
   assert.equal(result.message, 'API key is not authorized for this model');
   assert.equal(result.inputTokens, undefined);
 });
+
+test('Anthropic Messages 测试使用 x-api-key 与 anthropic-version 并解析文本块', async () => {
+  mockFetch(async (path: string, options: RequestInit) => {
+    assert.equal(path, 'https://api.example.test/v1/messages');
+    const headers = new Headers(options.headers);
+    assert.equal(headers.get('x-api-key'), 'sk-ig-ant');
+    assert.equal(headers.get('Authorization'), null);
+    assert.equal(headers.get('anthropic-version'), '2023-06-01');
+    assert.deepEqual(JSON.parse(String(options.body)), {
+      model: 'claude-sonnet-4-6',
+      max_tokens: 1024,
+      messages: [{ role: 'user', content: 'Hi Claude' }],
+    });
+    return Response.json({
+      content: [{ type: 'text', text: 'Hello from Claude' }],
+      usage: { input_tokens: 12, output_tokens: 5 },
+    });
+  });
+
+  const result = await testModelRoute({
+    origin: 'https://api.example.test',
+    endpoint: 'messages',
+    model: 'claude-sonnet-4-6',
+    prompt: 'Hi Claude',
+    key: 'sk-ig-ant',
+    localDevelopment: false,
+    signal: new AbortController().signal,
+  });
+
+  assert.equal(result.status, 200);
+  assert.equal(result.message, 'Hello from Claude');
+  assert.equal(result.inputTokens, 12);
+  assert.equal(result.outputTokens, 5);
+});

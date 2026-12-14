@@ -43,7 +43,7 @@ service AIBackendService {
     option (google.api.http) = {delete: "/api/admin/v1/namespaces/{namespace}/ai-backends/{name}"};
   }
 
-  // DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 OpenAI /models 列表。
+  // DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 /models 列表。
   rpc DiscoverAIBackendModels(DiscoverAIBackendModelsRequest) returns (DiscoverAIBackendModelsReply) {
     option (google.api.http) = {
       post: "/api/admin/v1/namespaces/{namespace}/ai-backends/{name}:discoverModels"
@@ -182,7 +182,7 @@ message DiscoverAIBackendModelsReply {
   repeated DiscoveredModel models = 1;
 }
 
-// DiscoveredModel 表示上游 OpenAI /models 接口返回的一条模型摘要。
+// DiscoveredModel 表示上游 /models 接口返回的一条模型摘要。
 message DiscoveredModel {
   string id = 1;
   string owned_by = 2;
@@ -214,8 +214,13 @@ message AIBackend {
 
 // APISchema 表示上游模型 API 格式，不是具体操作名称。
 message APISchema {
-  // name 首版只接受 OpenAI，不承诺支持其全部操作。
-  string name = 1 [(buf.validate.field).string.const = "OpenAI"];
+  // name 支持 OpenAI 与 Anthropic，不承诺支持各格式的全部操作。
+  string name = 1 [(buf.validate.field).string = {
+    in: [
+      "OpenAI",
+      "Anthropic"
+    ]
+  }];
   // prefix 是以 / 开头的路径前缀；省略或空值由 API Server 默认 /v1。
   string prefix = 2 [
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,

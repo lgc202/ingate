@@ -43,7 +43,7 @@ type AIBackendServiceClient interface {
 	UpdateAIBackend(ctx context.Context, in *UpdateAIBackendRequest, opts ...grpc.CallOption) (*UpdateAIBackendReply, error)
 	// DeleteAIBackend 删除指定模型服务。
 	DeleteAIBackend(ctx context.Context, in *DeleteAIBackendRequest, opts ...grpc.CallOption) (*DeleteAIBackendReply, error)
-	// DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 OpenAI /models 列表。
+	// DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 /models 列表。
 	DiscoverAIBackendModels(ctx context.Context, in *DiscoverAIBackendModelsRequest, opts ...grpc.CallOption) (*DiscoverAIBackendModelsReply, error)
 }
 
@@ -131,7 +131,7 @@ type AIBackendServiceServer interface {
 	UpdateAIBackend(context.Context, *UpdateAIBackendRequest) (*UpdateAIBackendReply, error)
 	// DeleteAIBackend 删除指定模型服务。
 	DeleteAIBackend(context.Context, *DeleteAIBackendRequest) (*DeleteAIBackendReply, error)
-	// DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 OpenAI /models 列表。
+	// DiscoverAIBackendModels 通过模型服务已绑定的上游地址与凭据实时探测上游 /models 列表。
 	DiscoverAIBackendModels(context.Context, *DiscoverAIBackendModelsRequest) (*DiscoverAIBackendModelsReply, error)
 	mustEmbedUnimplementedAIBackendServiceServer()
 }

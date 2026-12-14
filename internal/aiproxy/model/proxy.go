@@ -20,6 +20,8 @@ import (
 
 	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/httpproxy"
+	"github.com/lgc202/ingate/internal/aiproxy/model/schema/openai"
+	"github.com/lgc202/ingate/internal/aiproxy/model/translator"
 	"github.com/lgc202/ingate/internal/aiproxy/ratelimit"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
@@ -32,6 +34,7 @@ var (
 	errRequestTooLarge      = &httpError{status: http.StatusRequestEntityTooLarge, reason: "MODEL_REQUEST_TOO_LARGE", message: "model request body is too large"}
 	errRequestReadFailed    = &httpError{status: http.StatusBadRequest, reason: "MODEL_REQUEST_READ_FAILED", message: "cannot read model request body"}
 	errInvalidArgument      = &httpError{status: http.StatusBadRequest, reason: "MODEL_INVALID_ARGUMENT", message: "invalid model request"}
+	errUnsupportedOperation = &httpError{status: http.StatusBadRequest, reason: "MODEL_OPERATION_UNSUPPORTED", message: "model backend schema does not support this operation"}
 	errUnauthorized         = &httpError{status: http.StatusUnauthorized, reason: "MODEL_UNAUTHORIZED", message: "invalid or expired API key"}
 	errForbidden            = &httpError{status: http.StatusForbidden, reason: "MODEL_FORBIDDEN", message: "API key is not authorized for this model"}
 	errModelNotFound        = &httpError{status: http.StatusNotFound, reason: "MODEL_NOT_FOUND", message: "model is not available at this entry"}
@@ -59,8 +62,8 @@ type Options struct {
 	RateLimiter  *ratelimit.Client
 }
 
-// Proxy 处理受保护 Unix 入口上的 OpenAI 模型请求（chat/completions、responses、models）。
-// 一次请求只捕获一份不可变快照，完成校验、鉴权选路、限流判定、模型改写、流式转发与访问日志记录。
+// Proxy 处理受保护 Unix 入口上的模型请求（chat/completions、responses、messages、models）。
+// 一次请求只捕获一份不可变快照，经统一流水线完成校验、鉴权选路、限流判定、协议适配与日志记录。
 type Proxy struct {
 	xds          *xds.Client
 	client       *http.Client
@@ -88,7 +91,7 @@ type requestLog struct {
 	upstreamModel  string
 	statusCode     int
 	reason         string
-	usage          *tokenUsage
+	usage          *translator.TokenUsage
 }
 
 // New 构造模型代理；xDS 客户端生命周期与出口连接池清理由组合根管理。
@@ -103,26 +106,18 @@ func New(opts Options) *Proxy {
 	}
 }
 
-// ServeHTTP 按模型入口路径与 HTTP 方法分派请求（chat/completions、responses、models）。
+// ServeHTTP 按模型入口路径与 HTTP 方法分派请求（chat/completions、responses、messages、models）。
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case aidataplane.ModelChatCompletionsPath:
-		if r.Method != http.MethodPost {
-			writeMethodNotAllowed(w, http.MethodPost)
-			return
-		}
-
-		p.serveOperation(w, r, chatCompletionUsageOp)
+		p.dispatchPost(w, r, translator.OpChatCompletions)
 	case aidataplane.ModelResponsesPath:
-		if r.Method != http.MethodPost {
-			writeMethodNotAllowed(w, http.MethodPost)
-			return
-		}
-
-		p.serveOperation(w, r, responsesUsageOp)
+		p.dispatchPost(w, r, translator.OpResponses)
+	case aidataplane.ModelMessagesPath:
+		p.dispatchPost(w, r, translator.OpMessages)
 	case aidataplane.ModelListPath:
 		if r.Method != http.MethodGet {
-			writeMethodNotAllowed(w, http.MethodGet)
+			writeMethodNotAllowed(w, translator.OpChatCompletions, http.MethodGet)
 			return
 		}
 
@@ -132,19 +127,28 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (p *Proxy) dispatchPost(w http.ResponseWriter, r *http.Request, op translator.Operation) {
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, op, http.MethodPost)
+		return
+	}
+
+	p.serveOperation(w, r, op)
+}
+
 // serveOperation 管理单次模型推理请求的观测与错误收口，确保即使流式中断也上报最终日志。
-func (p *Proxy) serveOperation(w http.ResponseWriter, r *http.Request, op usageOperation) {
+func (p *Proxy) serveOperation(w http.ResponseWriter, r *http.Request, op translator.Operation) {
 	ctx := r.Context()
 	started := time.Now()
 	identity, hasIdentity := accesslog.ParseRequestIdentity(r.Header)
 	var record requestLog
 	completed := false
 	defer func() {
-		p.finishOperation(ctx, op.publicPath(), started, hasIdentity, identity, record, completed)
+		p.finishOperation(ctx, op.PublicPath(), started, hasIdentity, identity, record, completed)
 	}()
 
 	if err := p.handleOperation(ctx, w, r, op, p.reporter != nil && hasIdentity, identity.ID, &record); err != nil {
-		writeHTTPError(w, &record, err)
+		writeHTTPError(w, op, &record, err)
 	}
 
 	completed = true
@@ -180,8 +184,8 @@ func (p *Proxy) finishOperation(
 				Reason:         record.reason,
 			}
 			if record.usage != nil {
-				event.InputTokens = record.usage.inputTokens
-				event.OutputTokens = record.usage.outputTokens
+				event.InputTokens = record.usage.InputTokens
+				event.OutputTokens = record.usage.OutputTokens
 			}
 
 			p.reporter.EnqueueModel(event)
@@ -191,13 +195,13 @@ func (p *Proxy) finishOperation(
 	logModelRequest(ctx, p.logger, operationPath, started, record, !completed)
 }
 
-// handleOperation 执行单次模型推理主流程：
-// 校验入口与正文 -> 查快照鉴权选路 -> 改写模型名并转发上游 -> 挂接用量提取并流式写回。
+// handleOperation 执行协议无关的模型推理主流水线：
+// 校验入口与正文 -> 查快照鉴权选路 -> 限流准入 -> 委托 Translator 适配请求与响应 -> 流式写回并回写用量。
 func (p *Proxy) handleOperation(
 	ctx context.Context,
 	w http.ResponseWriter,
 	r *http.Request,
-	op usageOperation,
+	op translator.Operation,
 	reportUsage bool,
 	requestID string,
 	record *requestLog,
@@ -219,29 +223,24 @@ func (p *Proxy) handleOperation(
 		return err
 	}
 
-	// 2. 捕获不可变快照，解析请求模型并完成 ConsumerKey 鉴权与路由匹配。
+	// 2. 捕获不可变快照，解析请求模型并完成调用方鉴权与路由匹配。
 	snapshot, loaded := p.xds.Snapshot()
 	if !loaded {
 		return errUnavailable
 	}
 
-	var req *request
-	if op == responsesUsageOp {
-		req, err = parseResponses(body)
-	} else {
-		req, err = parseRequest(body)
-	}
-
+	env, err := translator.ParseRequest(op, body)
 	if err != nil {
 		return errInvalidArgument
 	}
 
-	backend, err := snapshot.ResolveModel(entry, req.model, r.Header.Values("Authorization"), time.Now().UTC())
+	creds := credentialsForOperation(r.Header, op == translator.OpMessages)
+	backend, err := snapshot.ResolveModel(entry, env.Model, creds, time.Now().UTC())
 	if err != nil {
 		if errors.Is(err, xds.ErrModelBackendUnavailable) {
 			record.routeName = backend.RouteName
 			record.consumerName = backend.ConsumerName
-			record.requestedModel = req.model
+			record.requestedModel = env.Model
 		}
 
 		return resolveError(err)
@@ -250,8 +249,13 @@ func (p *Proxy) handleOperation(
 	record.routeName = backend.RouteName
 	record.consumerName = backend.ConsumerName
 	record.backendName = backend.Name
-	record.requestedModel = req.model
-	record.upstreamModel = cmp.Or(backend.ModelNameOverride, req.model)
+	record.requestedModel = env.Model
+	record.upstreamModel = cmp.Or(backend.ModelNameOverride, env.Model)
+
+	tr, ok := translator.Lookup(op, backend.Schema.Name)
+	if !ok {
+		return errUnsupportedOperation
+	}
 
 	// 3. 按路由与调用方限流/配额规则执行准入判定。
 	admittedAt, err := p.checkRateLimit(ctx, backend)
@@ -261,13 +265,23 @@ func (p *Proxy) handleOperation(
 
 	hasTokenLimit := backend.RateLimit.HasTokenRules()
 
-	// 4. 按后端映射改写模型名，并为开启 Token 配额的流式 Chat 请求自动补全 include_usage。
-	payload, injectedStreamUsage, err := prepareOutboundBody(body, req, backend.ModelNameOverride, op, hasTokenLimit)
+	// 4. 经 Translator 适配出站请求并通过受限 Envoy UDS 出口转发。
+	spec, err := tr.PrepareRequest(translator.RequestParams{
+		Envelope:          env,
+		ClientHeaders:     r.Header,
+		UpstreamModel:     record.upstreamModel,
+		ModelOverride:     backend.ModelNameOverride,
+		EnsureStreamUsage: hasTokenLimit,
+	})
 	if err != nil {
+		if errors.Is(err, translator.ErrInvalidRequest) {
+			return errInvalidArgument
+		}
+
 		return errInternal
 	}
 
-	outbound, err := newOutboundRequest(ctx, backend, payload, r.Header.Values("Accept"), op.upstreamPath())
+	outbound, err := newOutboundRequest(ctx, backend, spec)
 	if err != nil {
 		return errUnavailable
 	}
@@ -284,20 +298,26 @@ func (p *Proxy) handleOperation(
 		}
 	}
 
-	// 5. 挂接响应流用量提取并按流式/非流式写回下游；启用 Token 配额时无论 ALS 开关均采集并回写用量。
+	// 5. 经 Translator 包装响应流/提取用量并写回下游；启用 Token 配额时无论 ALS 开关均回写用量。
 	record.statusCode = upstream.StatusCode
-	var tracker *usageTracker
-	if reportUsage || hasTokenLimit || p.logger.Enabled(ctx, slog.LevelDebug) {
-		tracker = newUsageTracker(upstream, op, injectedStreamUsage)
-		if tracker != nil {
-			upstream.Body = tracker
+	trackUsage := reportUsage || hasTokenLimit || p.logger.Enabled(ctx, slog.LevelDebug)
+	usageFn, err := tr.WrapResponse(upstream, translator.ResponseParams{
+		RequestedModel: record.requestedModel,
+		State:          spec.State,
+		TrackUsage:     trackUsage,
+	})
+	if err != nil {
+		if errors.Is(err, translator.ErrUpstreamResponse) {
+			return errForwardFailed
 		}
+
+		return errInternal
 	}
 
-	if tracker != nil || hasTokenLimit {
+	if usageFn != nil || hasTokenLimit {
 		defer func() {
-			if tracker != nil {
-				record.usage = tracker.result()
+			if usageFn != nil {
+				record.usage = usageFn()
 			}
 
 			if hasTokenLimit && upstream.StatusCode >= http.StatusOK && upstream.StatusCode < http.StatusMultipleChoices {
@@ -360,7 +380,7 @@ func (p *Proxy) recordTokenUsage(
 	requestID string,
 	admittedAt time.Time,
 	backend xds.ModelBackend,
-	usage *tokenUsage,
+	usage *translator.TokenUsage,
 ) {
 	if usage == nil {
 		p.logger.WarnContext(ctx, "model token usage unknown",
@@ -372,7 +392,7 @@ func (p *Proxy) recordTokenUsage(
 		return
 	}
 
-	total := usage.total()
+	total := usage.Total()
 	if total <= 0 {
 		return
 	}
@@ -387,13 +407,6 @@ func (p *Proxy) recordTokenUsage(
 	}
 
 	p.rateLimiter.RecordTokens(ctx, eventID, admittedAt, total, backend.RateLimit)
-}
-
-func randomEventID() string {
-	var raw [16]byte
-	_, _ = rand.Read(raw[:])
-
-	return hex.EncodeToString(raw[:])
 }
 
 func (p *Proxy) serveModels(w http.ResponseWriter, r *http.Request) {
@@ -412,7 +425,7 @@ func (p *Proxy) serveModels(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	if err := p.handleModels(w, r, &record); err != nil {
-		writeHTTPError(w, &record, err)
+		writeHTTPError(w, translator.OpChatCompletions, &record, err)
 	}
 
 	completed = true
@@ -431,14 +444,14 @@ func (p *Proxy) handleModels(w http.ResponseWriter, r *http.Request, record *req
 		return errUnavailable
 	}
 
-	models, err := snapshot.ListModels(entry, r.Header.Values("Authorization"), time.Now().UTC())
+	models, err := snapshot.ListModels(entry, credentialsForOperation(r.Header, true), time.Now().UTC())
 	if err != nil {
 		return resolveError(err)
 	}
 
-	result := modelList{Object: "list", Data: make([]modelItem, 0, len(models))}
+	result := openai.ModelList{Object: "list", Data: make([]openai.ModelItem, 0, len(models))}
 	for _, m := range models {
-		result.Data = append(result.Data, modelItem{
+		result.Data = append(result.Data, openai.ModelItem{
 			ID:      m.ID,
 			Object:  "model",
 			Created: m.CreatedAt,
@@ -460,9 +473,11 @@ func (e *httpError) Error() string {
 	return e.reason + ": " + e.message
 }
 
-func writeMethodNotAllowed(w http.ResponseWriter, allow string) {
-	w.Header().Set("Allow", allow)
-	WriteError(w, http.StatusMethodNotAllowed, "MODEL_METHOD_NOT_ALLOWED", "HTTP method is not allowed for this model operation")
+func randomEventID() string {
+	var raw [16]byte
+	_, _ = rand.Read(raw[:])
+
+	return hex.EncodeToString(raw[:])
 }
 
 func readRequestBody(ctx context.Context, w http.ResponseWriter, body io.ReadCloser, limit int64) ([]byte, error) {
@@ -483,7 +498,7 @@ func readRequestBody(ctx context.Context, w http.ResponseWriter, body io.ReadClo
 	}
 }
 
-func writeHTTPError(w http.ResponseWriter, record *requestLog, err error) {
+func writeHTTPError(w http.ResponseWriter, op translator.Operation, record *requestLog, err error) {
 	he, ok := errors.AsType[*httpError](err)
 	if !ok {
 		he = errInternal
@@ -495,7 +510,7 @@ func writeHTTPError(w http.ResponseWriter, record *requestLog, err error) {
 		w.Header().Set("Retry-After", he.retryAfter)
 	}
 
-	WriteError(w, he.status, cmp.Or(he.code, he.reason), he.message)
+	writeOperationError(w, op, he.status, cmp.Or(he.code, he.reason), he.message)
 }
 
 func resolveError(err error) error {
@@ -516,16 +531,14 @@ func resolveError(err error) error {
 func newOutboundRequest(
 	ctx context.Context,
 	backend xds.ModelBackend,
-	body []byte,
-	accept []string,
-	operationPath string,
+	spec translator.OutboundSpec,
 ) (*http.Request, error) {
-	path, err := url.JoinPath("/", backend.Schema.Prefix, operationPath)
+	path, err := url.JoinPath("/", backend.Schema.Prefix, spec.Path)
 	if err != nil {
 		return nil, fmt.Errorf("build model operation path: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://ingate-ai-egress"+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://ingate-ai-egress"+path, bytes.NewReader(spec.Body))
 	if err != nil {
 		return nil, fmt.Errorf("build model request: %w", err)
 	}
@@ -533,8 +546,12 @@ func newOutboundRequest(
 	// 从零构造出站请求，不继承客户端 URL、认证、分帧、Trailer 或 Envoy 控制 Header。
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(aidataplane.TargetHeader, backend.TargetName)
-	req.Header["Accept"] = slices.Clone(accept)
+	req.Header["Accept"] = slices.Clone(spec.Accept)
 	req.Header["User-Agent"] = []string{""}
+	for name, values := range spec.Headers {
+		req.Header[name] = slices.Clone(values)
+	}
+
 	backend.ApplyAuthentication(req.Header)
 
 	return req, nil
@@ -559,12 +576,12 @@ func logModelRequest(
 
 	inputTokens, outputTokens := slog.AnyValue(nil), slog.AnyValue(nil)
 	if record.usage != nil {
-		if record.usage.inputTokens != nil {
-			inputTokens = slog.Uint64Value(*record.usage.inputTokens)
+		if record.usage.InputTokens != nil {
+			inputTokens = slog.Uint64Value(*record.usage.InputTokens)
 		}
 
-		if record.usage.outputTokens != nil {
-			outputTokens = slog.Uint64Value(*record.usage.outputTokens)
+		if record.usage.OutputTokens != nil {
+			outputTokens = slog.Uint64Value(*record.usage.OutputTokens)
 		}
 	}
 

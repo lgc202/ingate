@@ -124,3 +124,64 @@ it('locks replay when an ambiguous 5xx error occurs during creation', async () =
   });
   expect(saveResource).toHaveBeenCalledTimes(1);
 });
+
+it('saves Anthropic schema and x-api-key header when configured', async () => {
+  const createdBackend: Backend = {
+    namespace: 'team-a',
+    name: 'be-ant',
+    displayName: 'Anthropic 连接',
+    version: '1',
+    endpoints: [{ address: 'api.anthropic.com', port: 443, weight: 1 }],
+    tls: { sni: 'api.anthropic.com', wellKnownCaCertificates: 'System' },
+  };
+  const savedService: AIBackend = {
+    namespace: 'team-a',
+    name: 'ai-ant',
+    displayName: 'Anthropic',
+    version: '1',
+    backendRef: { name: 'be-ant' },
+    schema: { name: 'Anthropic', prefix: '/v1' },
+  };
+
+  vi.mocked(saveResource).mockResolvedValueOnce(createdBackend).mockResolvedValueOnce(savedService);
+
+  const onSaved = vi.fn();
+  const { result } = renderHook(
+    () => useSaveUpstreamService('team-a', { kind: 'ai-backends', onSaved }),
+    { wrapper: createWrapper() },
+  );
+
+  await act(async () => {
+    await result.current.save({
+      ...sampleInput(),
+      displayName: 'Anthropic',
+      schemaName: 'Anthropic',
+      baseURL: 'https://api.anthropic.com/v1',
+      path: '/v1',
+      auth: {
+        mode: 'existing',
+        credentialName: 'claude-cred',
+        newCredentialName: '',
+        apiKey: '',
+        injection: 'custom',
+        header: 'x-api-key',
+        prefix: '',
+      },
+    });
+  });
+
+  expect(onSaved).toHaveBeenCalledWith(savedService);
+  expect(saveResource).toHaveBeenNthCalledWith(
+    2,
+    'team-a',
+    'ai-backends',
+    expect.objectContaining({
+      schema: { name: 'Anthropic', prefix: '/v1' },
+      securityPolicy: {
+        type: 'APIKey',
+        apiKey: { secretRef: { name: 'claude-cred' }, header: 'x-api-key', prefix: '' },
+      },
+    }),
+    undefined,
+  );
+});

@@ -3,6 +3,13 @@ import { FormDrawer } from '../../components/FormDrawer';
 import { ResourcePicker } from '../../components/ResourcePicker';
 import { Field } from '../../components/ui';
 import {
+  aiProviderPresets,
+  aiSchemaLabels,
+  findAIProviderPreset,
+  normalizeAISchemaName,
+  type AISchemaName,
+} from '../../domain/aiProviders';
+import {
   labels,
   newSpec,
   title,
@@ -36,11 +43,6 @@ type ServiceEditorProps =
   | ({ kind: 'ai-backends' } & UpstreamEditorProps<AIBackend>)
   | ({ kind: 'mcp-backends' } & UpstreamEditorProps<MCPBackend>);
 
-const presetURLs: Record<string, string> = {
-  deepseek: 'https://api.deepseek.com/',
-  openai: 'https://api.openai.com/v1',
-};
-
 export function UpstreamServiceEditor(props: ServiceEditorProps) {
   const { kind, namespace, observed, active, returnLabel, onClose } = props;
   const isModel = kind === 'ai-backends';
@@ -49,6 +51,9 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
   const pathLabel = isModel ? 'API 路径前缀' : '上游 MCP 路径';
   const parseURL = isModel ? parseBaseURL : parseMCPServiceURL;
   const [displayName, setDisplayName] = useState(observed?.displayName ?? '');
+  const [schemaName, setSchemaName] = useState<AISchemaName>(() =>
+    normalizeAISchemaName(props.kind === 'ai-backends' ? props.observed?.schema?.name : undefined),
+  );
   const [preset, setPreset] = useState('custom');
   const [baseURL, setBaseURL] = useState('');
   const [path, setPath] = useState(
@@ -84,21 +89,49 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
     }
   }
 
+  function changeSchema(next: AISchemaName) {
+    setSchemaName(next);
+    setAuth((current) => {
+      if (next === 'Anthropic' && current.injection === 'bearer') {
+        return { ...current, injection: 'custom', header: 'x-api-key', prefix: '' };
+      }
+
+      if (
+        next === 'OpenAI' &&
+        current.injection === 'custom' &&
+        current.header.toLowerCase() === 'x-api-key' &&
+        current.prefix === ''
+      ) {
+        return { ...current, injection: 'bearer', header: '', prefix: '' };
+      }
+
+      return current;
+    });
+  }
+
   function applyPreset(value: string) {
     setPreset(value);
-    const url = presetURLs[value];
-    if (!url) return;
+    const item = findAIProviderPreset(value);
+    if (!item) return;
 
+    setSchemaName(item.schema);
     setShowAdvanced(false);
     setConnection('new');
-    changeURL(url);
-    setAuth((current) => (current.mode === 'none' ? { ...current, mode: 'new' } : current));
+    changeURL(item.baseURL);
+    setAuth((current) => ({
+      ...current,
+      mode: current.mode === 'none' ? 'new' : current.mode,
+      injection: item.authHeader ? 'custom' : 'bearer',
+      header: item.authHeader ?? '',
+      prefix: item.authPrefix ?? '',
+    }));
   }
 
   function submit(event: FormEvent) {
     event.preventDefault();
     void save({
       displayName,
+      schemaName,
       connection,
       showAdvanced,
       baseURL,
@@ -165,15 +198,33 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
           />
         </Field>
         {isModel && !observed && !savedBackend && !savedCredential && (
-          <Field label="接入预设">
+          <Field label="厂商预设">
             <select
               value={preset}
-              aria-label="接入预设"
+              aria-label="厂商预设"
               onChange={(event) => applyPreset(event.target.value)}
             >
-              <option value="custom">自定义 OpenAI 兼容服务</option>
-              <option value="deepseek">DeepSeek</option>
-              <option value="openai">OpenAI 官方</option>
+              <option value="custom">自定义服务</option>
+              {aiProviderPresets.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {isModel && (
+          <Field label="接口协议">
+            <select
+              value={schemaName}
+              aria-label="接口协议"
+              onChange={(event) => changeSchema(event.target.value as AISchemaName)}
+            >
+              {(['OpenAI', 'Anthropic'] as const).map((name) => (
+                <option key={name} value={name}>
+                  {aiSchemaLabels[name]}
+                </option>
+              ))}
             </select>
           </Field>
         )}
@@ -241,7 +292,13 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
                 className="mono"
                 required
                 value={baseURL}
-                placeholder={isModel ? 'https://api.openai.com/v1' : 'https://mcp.example.com/mcp'}
+                placeholder={
+                  isModel
+                    ? schemaName === 'Anthropic'
+                      ? 'https://api.anthropic.com/v1'
+                      : 'https://api.openai.com/v1'
+                    : 'https://mcp.example.com/mcp'
+                }
                 onChange={(event) => changeURL(event.target.value)}
               />
               {baseURL.trim() && (

@@ -78,13 +78,14 @@ func TestAIIngressSharesHTTPListener(t *testing.T) {
 			}
 
 			host := routes.VirtualHosts[0]
-			if len(host.Routes) != 7 || len(routes.VirtualHosts[1].Routes) != 0 {
-				t.Fatalf("Publish(%s) host route counts = %d/%d, want 7/0 without cross-host entry", order, len(host.Routes), len(routes.VirtualHosts[1].Routes))
+			if len(host.Routes) != 8 || len(routes.VirtualHosts[1].Routes) != 0 {
+				t.Fatalf("Publish(%s) host route counts = %d/%d, want 8/0 without cross-host entry", order, len(host.Routes), len(routes.VirtualHosts[1].Routes))
 			}
 
 			for i, operation := range []struct{ path, method string }{
 				{aidataplane.ModelChatCompletionsPath, http.MethodPost},
 				{aidataplane.ModelResponsesPath, http.MethodPost},
+				{aidataplane.ModelMessagesPath, http.MethodPost},
 				{aidataplane.ModelListPath, http.MethodGet},
 			} {
 				entry := host.Routes[i]
@@ -117,8 +118,8 @@ func TestAIIngressSharesHTTPListener(t *testing.T) {
 				}
 			}
 
-			mcpEntry := host.Routes[3]
-			if mcpEntry.Match.GetPath() != aidataplane.ModelListPath || len(mcpEntry.Match.Headers) != 0 || mcpEntry.Name == host.Routes[2].Name {
+			mcpEntry := host.Routes[4]
+			if mcpEntry.Match.GetPath() != aidataplane.ModelListPath || len(mcpEntry.Match.Headers) != 0 || mcpEntry.Name == host.Routes[3].Name {
 				t.Errorf("MCP entry = %v, want separate exact %s after the model GET", mcpEntry, aidataplane.ModelListPath)
 			}
 
@@ -130,7 +131,7 @@ func TestAIIngressSharesHTTPListener(t *testing.T) {
 				t.Errorf("MCP entry removed headers = %v, want client target and log time removed", mcpEntry.RequestHeadersToRemove)
 			}
 
-			if host.Routes[4].Name != "ordinary exact" || host.Routes[5].Name != "ordinary Responses" || host.Routes[6].Name != "ordinary prefix" {
+			if host.Routes[5].Name != "ordinary exact" || host.Routes[6].Name != "ordinary Responses" || host.Routes[7].Name != "ordinary prefix" {
 				t.Errorf("model entry changed ordinary route order: %v", host.Routes)
 			}
 

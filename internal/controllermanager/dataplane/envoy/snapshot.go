@@ -165,7 +165,12 @@ func (p *Publisher) compilePublicRoute(name string, input *publicRouteIR) (*rout
 
 		var routes []*routev3.Route
 		if entry.model {
-			for _, path := range []string{aidataplane.ModelChatCompletionsPath, aidataplane.ModelResponsesPath, aidataplane.ModelListPath} {
+			for _, path := range []string{
+				aidataplane.ModelChatCompletionsPath,
+				aidataplane.ModelResponsesPath,
+				aidataplane.ModelMessagesPath,
+				aidataplane.ModelListPath,
+			} {
 				routes = append(routes, newAIIngressRoute(ingressRoute{
 					port:      input.port,
 					host:      host.Name,

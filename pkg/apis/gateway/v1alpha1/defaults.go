@@ -8,15 +8,20 @@ import (
 	"k8s.io/utils/ptr"
 )
 
-// SetDefaultsAIBackend 应用 OpenAI 上游路径前缀，不推断 API 格式或网络目标。
+// SetDefaultsAIBackend 应用上游路径前缀与按协议区分的默认认证头，不推断 API 格式或网络目标。
 func SetDefaultsAIBackend(backend *AIBackend) {
 	backend.Spec.Schema = NormalizeAISchema(backend.Spec.Schema)
-	setDefaultsUpstreamSecurityPolicy(backend.Spec.SecurityPolicy)
+	defaultHeader := "Authorization"
+	if backend.Spec.Schema.Name == APISchemaAnthropic {
+		defaultHeader = "x-api-key"
+	}
+
+	setDefaultsUpstreamSecurityPolicy(backend.Spec.SecurityPolicy, defaultHeader)
 }
 
 // NormalizeAISchema 补全默认路径并规范化旧版本 API 已接受的相对前缀。
 func NormalizeAISchema(schema APISchema) APISchema {
-	if schema.Name == APISchemaOpenAI && schema.Prefix == "" {
+	if (schema.Name == APISchemaOpenAI || schema.Name == APISchemaAnthropic) && schema.Prefix == "" {
 		schema.Prefix = "/v1"
 	}
 
@@ -83,7 +88,7 @@ func SetDefaultsMCPBackend(backend *MCPBackend) {
 		backend.Spec.Path = ptr.To("/mcp")
 	}
 
-	setDefaultsUpstreamSecurityPolicy(backend.Spec.SecurityPolicy)
+	setDefaultsUpstreamSecurityPolicy(backend.Spec.SecurityPolicy, "Authorization")
 }
 
 // SetDefaultsMCPRoute 为省略的入口路径设置 /mcp，并补齐鉴权与限流缺省策略。
@@ -109,14 +114,14 @@ func setDefaultsRateLimit(config *RateLimitConfig) {
 	}
 }
 
-func setDefaultsUpstreamSecurityPolicy(policy *UpstreamSecurityPolicy) {
+func setDefaultsUpstreamSecurityPolicy(policy *UpstreamSecurityPolicy, defaultHeader string) {
 	if policy == nil || policy.Type != UpstreamSecurityPolicyTypeAPIKey || policy.APIKey == nil {
 		return
 	}
 
 	auth := policy.APIKey
 	if auth.Header == "" {
-		auth.Header = "Authorization"
+		auth.Header = defaultHeader
 	}
 
 	if auth.Prefix == nil {

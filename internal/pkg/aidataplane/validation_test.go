@@ -116,7 +116,7 @@ func TestValidateInvalidConfig(t *testing.T) {
 		{
 			name: "schema",
 			change: func(c *Config) {
-				c.Backends[0].Schema.Name = "Anthropic"
+				c.Backends[0].Schema.Name = "Unknown"
 			},
 		},
 		{

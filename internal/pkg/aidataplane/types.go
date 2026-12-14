@@ -62,7 +62,7 @@ type Backend struct {
 	NetworkBackendName string  `json:"networkBackendName"`
 }
 
-// APISchema 是已默认化的上游协议格式，首版只支持 OpenAI。
+// APISchema 是已默认化的上游协议格式，支持 OpenAI 与 Anthropic。
 type APISchema struct {
 	Name   APISchemaName `json:"name"`
 	Prefix string        `json:"prefix"`
@@ -71,8 +71,12 @@ type APISchema struct {
 // APISchemaName 是协议绑定的上游 API 格式。
 type APISchemaName string
 
-// APISchemaOpenAI 表示 OpenAI 格式，不承诺支持其全部操作。
-const APISchemaOpenAI APISchemaName = "OpenAI"
+const (
+	// APISchemaOpenAI 表示 OpenAI 格式，不承诺支持其全部操作。
+	APISchemaOpenAI APISchemaName = "OpenAI"
+	// APISchemaAnthropic 表示 Anthropic Messages 格式，不承诺支持其全部操作。
+	APISchemaAnthropic APISchemaName = "Anthropic"
+)
 
 // MCPRoute 关联一个精确入口路径与有序的上游目标。
 type MCPRoute struct {

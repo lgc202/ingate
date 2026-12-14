@@ -180,6 +180,14 @@ export function ModelRouteTest({
               >
                 Responses
               </button>
+              <button
+                type="button"
+                aria-pressed={endpoint === 'messages'}
+                className={endpoint === 'messages' ? 'active' : ''}
+                onClick={() => setEndpoint('messages')}
+              >
+                Messages
+              </button>
             </div>
             {copyButton}
             <button
@@ -280,6 +288,7 @@ export function ModelRouteTest({
               >
                 <option value="chat-completions">Chat Completions</option>
                 <option value="responses">Responses</option>
+                <option value="messages">Anthropic Messages</option>
               </select>
             </Field>
             <Field label="对外模型">

@@ -35,7 +35,7 @@ type AIBackendSpec struct {
 	SecurityPolicy *UpstreamSecurityPolicy `json:"securityPolicy,omitempty"`
 }
 
-// APISchema 定义上游 API 格式及路径前缀，首版仅支持 OpenAI。
+// APISchema 定义上游 API 格式及路径前缀，支持 OpenAI 与 Anthropic。
 type APISchema struct {
 	// Name 是必填的 API 格式名称，不是 Chat Completions 等操作名称。
 	Name APISchemaName `json:"name"`
@@ -49,6 +49,8 @@ type APISchemaName string
 const (
 	// APISchemaOpenAI 表示 OpenAI API 格式，不承诺支持该格式的全部操作。
 	APISchemaOpenAI APISchemaName = "OpenAI"
+	// APISchemaAnthropic 表示 Anthropic Messages API 格式，不承诺支持该格式的全部操作。
+	APISchemaAnthropic APISchemaName = "Anthropic"
 )
 
 // AIBackendStatus 保存协调器的观测结果，不由资源写入操作填充。

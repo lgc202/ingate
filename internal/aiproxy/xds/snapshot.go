@@ -170,12 +170,23 @@ type routeKey struct {
 	index     uint32
 }
 
-// ResolveModel 根据入口、请求的模型名与调用方 Authorization 头解析目标模型后端。
+// ConsumerCredentials 保存下游调用方提交的鉴权请求头（Bearer 与可选 x-api-key）。
+type ConsumerCredentials struct {
+	Authorization []string
+	APIKey        []string
+}
+
+// Provided 返回调用方是否提交了任意鉴权请求头。
+func (c ConsumerCredentials) Provided() bool {
+	return len(c.Authorization) > 0 || len(c.APIKey) > 0
+}
+
+// ResolveModel 根据入口、请求的模型名与调用方凭据解析目标模型后端。
 // 匹配顺序：先查精确模型名，再查通配兜底；受保护路由按 401 -> 403 -> 503 决策，避免未认证请求探测后端状态。
 func (s *Snapshot) ResolveModel(
 	entry aidataplane.Entry,
 	modelName string,
-	authorization []string,
+	creds ConsumerCredentials,
 	now time.Time,
 ) (ModelBackend, error) {
 	view := s.entries[entry]
@@ -194,7 +205,7 @@ func (s *Snapshot) ResolveModel(
 
 	backend := candidate.backend
 	if candidate.requireConsumerAuth {
-		key, ok := s.authenticateConsumer(candidate.origin.Namespace, authorization, now)
+		key, ok := s.authenticateConsumerCredentials(candidate.origin.Namespace, creds, now)
 		if !ok {
 			return ModelBackend{}, fmt.Errorf("route %q: %w", backend.RouteName, ErrConsumerUnauthorized)
 		}
@@ -219,15 +230,15 @@ func (s *Snapshot) ResolveModel(
 }
 
 // ListModels 返回指定入口下调用方可见的显式模型列表（不含通配规则和不可用后端），按 ID 字典序排列。
-func (s *Snapshot) ListModels(entry aidataplane.Entry, authorization []string, now time.Time) ([]Model, error) {
+func (s *Snapshot) ListModels(entry aidataplane.Entry, creds ConsumerCredentials, now time.Time) ([]Model, error) {
 	view := s.entries[entry]
 	if view == nil || len(view.modelNamespaces) == 0 {
 		return nil, fmt.Errorf("port %d host %q: %w", entry.Port, entry.HostName, ErrModelRouteNotFound)
 	}
 
 	var keys map[string]consumerKey
-	if len(authorization) != 0 {
-		token, ok := parseBearerToken(authorization)
+	if creds.Provided() {
+		token, ok := parseConsumerToken(creds)
 		if !ok {
 			return nil, ErrConsumerUnauthorized
 		}
@@ -400,7 +411,15 @@ func (a authCredential) apply(header http.Header) {
 }
 
 func (s *Snapshot) authenticateConsumer(namespace string, authorization []string, now time.Time) (consumerKey, bool) {
-	token, ok := parseBearerToken(authorization)
+	return s.authenticateConsumerCredentials(namespace, ConsumerCredentials{Authorization: authorization}, now)
+}
+
+func (s *Snapshot) authenticateConsumerCredentials(
+	namespace string,
+	creds ConsumerCredentials,
+	now time.Time,
+) (consumerKey, bool) {
+	token, ok := parseConsumerToken(creds)
 	if !ok {
 		return consumerKey{}, false
 	}
@@ -738,9 +757,12 @@ func appendModelCandidates(
 		}
 		if target := rule.GetTarget(); target != nil {
 			candidate.backend.Name = target.BindingName
-			if target.GetSchema().GetName() == aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI {
+			switch target.GetSchema().GetName() {
+			case aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI:
 				candidate.backend.Schema = aidataplane.APISchema{Name: aidataplane.APISchemaOpenAI, Prefix: target.Schema.Prefix}
-			} else {
+			case aidataplanev1.APISchemaName_API_SCHEMA_NAME_ANTHROPIC:
+				candidate.backend.Schema = aidataplane.APISchema{Name: aidataplane.APISchemaAnthropic, Prefix: target.Schema.Prefix}
+			default:
 				candidate.unavailable = true
 			}
 
@@ -833,6 +855,23 @@ func compareOrigins(a, b *aidataplanev1.Origin) int {
 	}
 
 	return cmp.Compare(a.GetName(), b.GetName())
+}
+
+func parseConsumerToken(creds ConsumerCredentials) (string, bool) {
+	if len(creds.Authorization) > 0 {
+		return parseBearerToken(creds.Authorization)
+	}
+
+	if len(creds.APIKey) != 1 {
+		return "", false
+	}
+
+	token := strings.TrimSpace(creds.APIKey[0])
+	if token == "" || strings.ContainsAny(token, " \t\r\n") {
+		return "", false
+	}
+
+	return token, true
 }
 
 func parseBearerToken(headers []string) (string, bool) {

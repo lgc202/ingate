@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { errorMessage } from '../../api/client';
 import { aiBackendModelsQuery, mcpBackendToolsQuery } from '../../api/resourceQueries';
+import { aiSchemaLabels, normalizeAISchemaName } from '../../domain/aiProviders';
 import { formatUpstreamAuthHeader, type AIBackend, type MCPBackend } from '../../domain/resources';
 import { credentialSummaryState } from '../../domain/security';
 import { formatBaseURL } from '../../domain/url';
@@ -36,11 +37,7 @@ export function AIBackendDrawerBody({
         <div className="kv-list">
           <div className="kv-row">
             <span>接口协议</span>
-            <strong>
-              {!model.schema?.name || model.schema.name === 'OpenAI'
-                ? 'OpenAI 兼容'
-                : model.schema.name}
-            </strong>
+            <strong>{aiSchemaLabels[normalizeAISchemaName(model.schema?.name)]}</strong>
           </div>
           <UpstreamConnectionDetails service={model} path={model.schema?.prefix || '/v1'} />
           <UpstreamCredentialDetails service={model} />

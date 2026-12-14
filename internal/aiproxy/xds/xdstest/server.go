@@ -182,9 +182,14 @@ func Resources(t *testing.T, config aidataplane.Config) []*aidataplanev1.Resourc
 						t.Fatalf("ModelTargetName(test binding) error = %v", err)
 					}
 
+					schemaName := aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI
+					if backend.Schema.Name == aidataplane.APISchemaAnthropic {
+						schemaName = aidataplanev1.APISchemaName_API_SCHEMA_NAME_ANTHROPIC
+					}
+
 					rule.Outcome = &aidataplanev1.ModelRule_Target{Target: &aidataplanev1.ModelTarget{
 						BindingName:       backend.Name,
-						Schema:            &aidataplanev1.APISchema{Name: aidataplanev1.APISchemaName_API_SCHEMA_NAME_OPENAI, Prefix: backend.Schema.Prefix},
+						Schema:            &aidataplanev1.APISchema{Name: schemaName, Prefix: backend.Schema.Prefix},
 						ModelNameOverride: *backend.ModelNameOverride, NetworkBackendName: backend.NetworkBackendName, TargetName: target,
 					}}
 				}

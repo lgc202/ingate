@@ -84,7 +84,9 @@ func (c *aiCompilation) compileMCPRoutes(routes []*mcpRoute) error {
 }
 
 func isModelPostPath(entryPath string) bool {
-	return entryPath == aidataplane.ModelChatCompletionsPath || entryPath == aidataplane.ModelResponsesPath
+	return entryPath == aidataplane.ModelChatCompletionsPath ||
+		entryPath == aidataplane.ModelResponsesPath ||
+		entryPath == aidataplane.ModelMessagesPath
 }
 
 func (r *Reconciler) updateMCPRouteStatuses(

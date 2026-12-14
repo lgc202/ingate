@@ -297,7 +297,7 @@ func TestDeltaStreamAppliesBeforeACKAndNACKKeepsAcceptedVersions(t *testing.T) {
 				t.Errorf("ACK = %v, want matching nonce without error or initial versions", ack)
 			}
 
-			if _, err := view.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", nil, time.Now()); err != nil {
+			if _, err := view.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", ConsumerCredentials{}, time.Now()); err != nil {
 				t.Errorf("ResolveModel(before ACK) error = %v", err)
 			}
 
@@ -435,7 +435,7 @@ func TestClientKeepsConfigurationAcrossDisconnectAndClearsOnStop(t *testing.T) {
 			t.Error("Run(stop) retained the current pointer or owned resources")
 		}
 
-		if _, err := previous.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", nil, time.Now()); err != nil {
+		if _, err := previous.ResolveModel(aidataplane.Entry{Port: 8080, HostName: "host"}, "coding", ConsumerCredentials{}, time.Now()); err != nil {
 			t.Errorf("ResolveModel(captured before stop) error = %v, want immutable retained view", err)
 		}
 	})

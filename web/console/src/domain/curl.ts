@@ -1,6 +1,6 @@
 import { listenerProtocol, type Gateway, type Listener, type ParentRef } from './resources';
 
-export type ModelEndpointKind = 'chat-completions' | 'responses';
+export type ModelEndpointKind = 'chat-completions' | 'responses' | 'messages';
 
 export interface GatewayEndpoint {
   baseURL: string;
@@ -61,13 +61,25 @@ export function resolveGatewayAddress(
 }
 
 export function modelCallPath(endpoint: ModelEndpointKind): string {
-  return endpoint === 'responses' ? '/v1/responses' : '/v1/chat/completions';
+  switch (endpoint) {
+    case 'responses':
+      return '/v1/responses';
+    case 'messages':
+      return '/v1/messages';
+    default:
+      return '/v1/chat/completions';
+  }
 }
 
 export function modelCallBody(endpoint: ModelEndpointKind, model: string, prompt: string) {
-  return endpoint === 'responses'
-    ? { model, input: prompt }
-    : { model, messages: [{ role: 'user', content: prompt }] };
+  switch (endpoint) {
+    case 'responses':
+      return { model, input: prompt };
+    case 'messages':
+      return { model, max_tokens: 1024, messages: [{ role: 'user', content: prompt }] };
+    default:
+      return { model, messages: [{ role: 'user', content: prompt }] };
+  }
 }
 
 export function gatewayOrigin(value: string): string | undefined {
@@ -111,7 +123,15 @@ export function buildModelCurlCommand(options: {
   }
 
   if (options.requireAuth) {
-    lines.push("  -H 'Authorization: Bearer <YOUR_VIRTUAL_KEY>' \\");
+    lines.push(
+      options.endpoint === 'messages'
+        ? "  -H 'x-api-key: <YOUR_VIRTUAL_KEY>' \\"
+        : "  -H 'Authorization: Bearer <YOUR_VIRTUAL_KEY>' \\",
+    );
+  }
+
+  if (options.endpoint === 'messages') {
+    lines.push("  -H 'anthropic-version: 2023-06-01' \\");
   }
 
   lines.push("  -H 'Content-Type: application/json' \\");

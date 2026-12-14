@@ -520,9 +520,29 @@ func TestAIBackendDefaultingAndValidation(t *testing.T) {
 		t.Errorf("Create(AIBackend).securityPolicy mismatch (-want +got):\n%s", diff)
 	}
 
+	anthropic := backend.DeepCopy()
+	anthropic.SetName("anthropic-service")
+	anthropic.Object["spec"].(map[string]any)["schema"] = map[string]any{"name": "Anthropic"}
+	anthropic.Object["spec"].(map[string]any)["securityPolicy"] = map[string]any{
+		"type":   "APIKey",
+		"apiKey": map[string]any{"secretRef": map[string]any{"name": "claude-key"}},
+	}
+	createdAnthropic, err := resources.Create(t.Context(), anthropic, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatalf("Create(Anthropic AIBackend) error = %v, want nil", err)
+	}
+
+	if gotPrefix, found, err := unstructured.NestedString(createdAnthropic.Object, "spec", "schema", "prefix"); err != nil || !found || gotPrefix != "/v1" {
+		t.Errorf("Create(Anthropic AIBackend).schema.prefix = %q, found %t, error %v, want /v1", gotPrefix, found, err)
+	}
+
+	if gotHeader, found, err := unstructured.NestedString(createdAnthropic.Object, "spec", "securityPolicy", "apiKey", "header"); err != nil || !found || gotHeader != "x-api-key" {
+		t.Errorf("Create(Anthropic AIBackend).securityPolicy.apiKey.header = %q, found %t, error %v, want x-api-key", gotHeader, found, err)
+	}
+
 	invalid := backend.DeepCopy()
 	invalid.SetName("unsupported")
-	invalid.Object["spec"].(map[string]any)["schema"] = map[string]any{"name": "Anthropic"}
+	invalid.Object["spec"].(map[string]any)["schema"] = map[string]any{"name": "Unknown"}
 	if _, err := resources.Create(t.Context(), invalid, metav1.CreateOptions{}); !apierrors.IsInvalid(err) {
 		t.Errorf("Create(AIBackend unsupported schema) error = %v, want Invalid", err)
 	}

@@ -590,7 +590,7 @@ func schema_pkg_apis_gateway_v1alpha1_APISchema(ref common.ReferenceCallback) co
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "APISchema 定义上游 API 格式及路径前缀，首版仅支持 OpenAI。",
+				Description: "APISchema 定义上游 API 格式及路径前缀，支持 OpenAI 与 Anthropic。",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"name": {
