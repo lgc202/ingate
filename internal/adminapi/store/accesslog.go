@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 )
 
@@ -16,7 +15,7 @@ type AccessLogReader interface {
 	MCPUsage(context.Context, accesslog.MCPUsageQuery) ([]accesslog.MCPUsageGroup, error)
 }
 
-// AccessLog 为管理端查询提供统一的访问日志存储入口；reader 为 nil 时返回 errno.ErrUnavailable。
+// AccessLog 为管理端查询提供统一的访问日志存储入口；reader 为 nil 时返回 ErrUnavailable。
 type AccessLog struct {
 	reader AccessLogReader
 }
@@ -29,7 +28,7 @@ func NewAccessLogs(reader AccessLogReader) *AccessLog {
 // List 按入口响应、模型和 MCP 属性读取请求明细。
 func (a *AccessLog) List(ctx context.Context, query accesslog.Query) ([]accesslog.Record, error) {
 	if a.reader == nil {
-		return nil, errno.ErrUnavailable
+		return nil, ErrUnavailable
 	}
 
 	return a.reader.List(ctx, query)
@@ -38,7 +37,7 @@ func (a *AccessLog) List(ctx context.Context, query accesslog.Query) ([]accesslo
 // Stats 读取访问日志的时间桶。
 func (a *AccessLog) Stats(ctx context.Context, query accesslog.StatsQuery) ([]accesslog.StatsBucket, error) {
 	if a.reader == nil {
-		return nil, errno.ErrUnavailable
+		return nil, ErrUnavailable
 	}
 
 	return a.reader.Stats(ctx, query)
@@ -47,7 +46,7 @@ func (a *AccessLog) Stats(ctx context.Context, query accesslog.StatsQuery) ([]ac
 // ModelUsage 读取按指定维度聚合的模型用量。
 func (a *AccessLog) ModelUsage(ctx context.Context, query accesslog.ModelUsageQuery) ([]accesslog.ModelUsageGroup, error) {
 	if a.reader == nil {
-		return nil, errno.ErrUnavailable
+		return nil, ErrUnavailable
 	}
 
 	return a.reader.ModelUsage(ctx, query)
@@ -56,7 +55,7 @@ func (a *AccessLog) ModelUsage(ctx context.Context, query accesslog.ModelUsageQu
 // MCPUsageStats 读取 MCP 调用统计的时间桶。
 func (a *AccessLog) MCPUsageStats(ctx context.Context, query accesslog.StatsQuery) ([]accesslog.MCPUsageBucket, error) {
 	if a.reader == nil {
-		return nil, errno.ErrUnavailable
+		return nil, ErrUnavailable
 	}
 
 	return a.reader.MCPUsageStats(ctx, query)
@@ -65,7 +64,7 @@ func (a *AccessLog) MCPUsageStats(ctx context.Context, query accesslog.StatsQuer
 // MCPUsage 读取按指定维度聚合的 MCP 调用分布。
 func (a *AccessLog) MCPUsage(ctx context.Context, query accesslog.MCPUsageQuery) ([]accesslog.MCPUsageGroup, error) {
 	if a.reader == nil {
-		return nil, errno.ErrUnavailable
+		return nil, ErrUnavailable
 	}
 
 	return a.reader.MCPUsage(ctx, query)

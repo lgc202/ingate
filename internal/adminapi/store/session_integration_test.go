@@ -16,7 +16,6 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
@@ -35,8 +34,8 @@ func TestSessionIntegration(t *testing.T) {
 	cleanupIntegrationSessions(t, sessions, ids)
 	want := types.Session{AccountID: 17, AccountVersion: 3}
 
-	if _, err := sessions.Get(ctx, ids[0]); !errors.Is(err, errno.ErrNotFound) {
-		t.Errorf("Get(missing) error = %v, want errno.ErrNotFound", err)
+	if _, err := sessions.Get(ctx, ids[0]); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Get(missing) error = %v, want ErrNotFound", err)
 	}
 
 	if err := sessions.Create(ctx, ids[0], want, time.Now().Add(time.Minute)); err != nil {
@@ -57,8 +56,8 @@ func TestSessionIntegration(t *testing.T) {
 		t.Errorf("Delete() error = %v, want nil", err)
 	}
 
-	if _, err := sessions.Get(ctx, ids[0]); !errors.Is(err, errno.ErrNotFound) {
-		t.Errorf("Get(deleted) error = %v, want errno.ErrNotFound", err)
+	if _, err := sessions.Get(ctx, ids[0]); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Get(deleted) error = %v, want ErrNotFound", err)
 	}
 
 	if err := sessions.Delete(ctx, ids[0]); err != nil {
@@ -69,8 +68,8 @@ func TestSessionIntegration(t *testing.T) {
 		t.Fatalf("Create(past deadline) error = %v, want nil", err)
 	}
 
-	if _, err := sessions.Get(ctx, ids[2]); !errors.Is(err, errno.ErrNotFound) {
-		t.Errorf("Get(past deadline) error = %v, want errno.ErrNotFound", err)
+	if _, err := sessions.Get(ctx, ids[2]); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Get(past deadline) error = %v, want ErrNotFound", err)
 	}
 
 	if err := sessions.Create(ctx, ids[1], want, time.Now().Add(3*time.Second)); err != nil {
@@ -86,12 +85,12 @@ func TestSessionIntegration(t *testing.T) {
 
 	for {
 		_, err := sessions.Get(ctx, ids[1])
-		if errors.Is(err, errno.ErrNotFound) {
+		if errors.Is(err, ErrNotFound) {
 			return
 		}
 
 		if err != nil {
-			t.Fatalf("Get(expiring) error = %v, want nil or errno.ErrNotFound", err)
+			t.Fatalf("Get(expiring) error = %v, want nil or ErrNotFound", err)
 		}
 
 		select {
@@ -148,8 +147,8 @@ func TestClusterRoutesSessionsAcrossMasters(t *testing.T) {
 			t.Errorf("Delete(%d) error = %v, want nil", i, err)
 		}
 
-		if _, err := sessions.Get(ctx, id); !errors.Is(err, errno.ErrNotFound) {
-			t.Errorf("Get(deleted %d) error = %v, want errno.ErrNotFound", i, err)
+		if _, err := sessions.Get(ctx, id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Get(deleted %d) error = %v, want ErrNotFound", i, err)
 		}
 	}
 

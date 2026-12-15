@@ -3,6 +3,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -47,7 +48,7 @@ func HandleEmptyJSONRequest[R any](c *gin.Context, handler func(ctx context.Cont
 	if c.Request.Body != nil && c.Request.Body != http.NoBody && c.Request.ContentLength != 0 {
 		var empty struct{}
 		if err := c.ShouldBindJSON(&empty); err != nil {
-			WriteResponse(c, nil, errorsx.InvalidArgument.WithCause(err))
+			WriteResponse(c, nil, bindError(err))
 			return
 		}
 	}
@@ -60,13 +61,13 @@ func HandleEmptyJSONRequest[R any](c *gin.Context, handler func(ctx context.Cont
 func HandleRequest[T any, R any](c *gin.Context, bind BindFunc, handler HandlerFunc[T, R]) {
 	var req T
 	if err := bind(c, &req); err != nil {
-		WriteResponse(c, nil, errorsx.InvalidArgument.WithCause(err))
+		WriteResponse(c, nil, bindError(err))
 		return
 	}
 
 	if v, ok := any(&req).(Validator); ok {
 		if err := v.Validate(); err != nil {
-			WriteResponse(c, nil, errorsx.InvalidArgument.WithCause(err))
+			WriteResponse(c, nil, errorsx.ErrInvalidArgument.WithCause(err))
 			return
 		}
 	}
@@ -80,7 +81,7 @@ func WriteResponse(c *gin.Context, data any, err error) {
 	if err != nil {
 		public := errorsx.FromError(err)
 		_ = c.Error(public)
-		c.AbortWithStatusJSON(public.GetStatus(), public)
+		c.AbortWithStatusJSON(public.HTTPStatus(), public)
 
 		return
 	}
@@ -91,4 +92,12 @@ func WriteResponse(c *gin.Context, data any, err error) {
 	}
 
 	c.JSON(http.StatusOK, data)
+}
+
+func bindError(err error) error {
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		return errorsx.ErrPayloadTooLarge.WithCause(err)
+	}
+
+	return errorsx.ErrInvalidArgument.WithCause(err)
 }

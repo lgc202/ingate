@@ -477,15 +477,36 @@ test('ModelRoute 与 MCPRoute PUT 保留限流配置并在禁用时省略字段'
   assert.equal('rateLimit' in payloads[3], false);
 });
 
-test('errorMessage 仅将版本冲突 409 提示为并发修改，保留重复存在类错误原文', () => {
+test('errorMessage 按 reason 与 metadata.resource 映射本地化文案', () => {
   assert.match(
-    errorMessage(new APIError(409, 'RESOURCE_VERSION_CONFLICT', 'stale')),
-    /资源版本已变化/,
+    errorMessage(
+      new APIError(409, 'CONFLICT', 'gateway version conflict', { resource: 'gateway' }),
+    ),
+    /网关版本已变化/,
   );
-  assert.match(errorMessage(new APIError(409, 'CONFLICT', 'stale')), /资源版本已变化/);
   assert.equal(
-    errorMessage(new APIError(409, 'NAMESPACE_ALREADY_EXISTS', '命名空间已存在')),
-    '命名空间已存在',
+    errorMessage(new APIError(404, 'NOT_FOUND', 'gateway not found', { resource: 'gateway' })),
+    '网关不存在。',
+  );
+  assert.equal(
+    errorMessage(
+      new APIError(409, 'ALREADY_EXISTS', 'namespace already exists', { resource: 'namespace' }),
+    ),
+    '命名空间已存在。',
+  );
+  assert.equal(
+    errorMessage(new APIError(401, 'AUTH_INVALID_CREDENTIALS', 'invalid username or password')),
+    '用户名或密码错误。',
+  );
+  assert.equal(
+    errorMessage(
+      new APIError(
+        400,
+        'MCP_BACKEND_DISCOVERY_CREDENTIAL_UNAVAILABLE',
+        'MCP backend upstream credential is unavailable',
+      ),
+    ),
+    'MCP 服务绑定的上游凭据不可用，无法加载工具目录。',
   );
 });
 

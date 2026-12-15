@@ -15,10 +15,10 @@ import (
 	"k8s.io/utils/ptr"
 
 	"github.com/lgc202/ingate/internal/adminapi/api"
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
+	"github.com/lgc202/ingate/internal/pkg/errorsx"
 	"github.com/lgc202/ingate/internal/pkg/ginx/core"
 	ginxmw "github.com/lgc202/ingate/internal/pkg/ginx/middleware"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
@@ -49,20 +49,20 @@ func TestGatewaySpecJSONBinding(t *testing.T) {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), errno.InvalidArgument.Reason) {
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), errorsx.ErrInvalidArgument.Reason) {
 			t.Errorf("malformed JSON = %d %s, want 400 INVALID_ARGUMENT", rec.Code, rec.Body.String())
 		}
 	})
 
-	t.Run("oversized body returns 413 INVALID_ARGUMENT", func(t *testing.T) {
+	t.Run("oversized body returns 413 PAYLOAD_TOO_LARGE", func(t *testing.T) {
 		body := `{"displayName":"` + strings.Repeat("x", int(ginxmw.DefaultMaxBodyBytes)) + `"}`
 		req := httptest.NewRequest(http.MethodPost, "/gateways", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 
-		if rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), errno.InvalidArgument.Reason) {
-			t.Errorf("oversized body = %d %s, want 413 INVALID_ARGUMENT", rec.Code, rec.Body.String())
+		if rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), errorsx.ErrPayloadTooLarge.Reason) {
+			t.Errorf("oversized body = %d %s, want 413 PAYLOAD_TOO_LARGE", rec.Code, rec.Body.String())
 		}
 	})
 
@@ -76,7 +76,7 @@ func TestGatewaySpecJSONBinding(t *testing.T) {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), errno.InvalidArgument.Reason) {
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), errorsx.ErrInvalidArgument.Reason) {
 			t.Errorf("missing version = %d %s, want 400 INVALID_ARGUMENT", rec.Code, rec.Body.String())
 		}
 	})

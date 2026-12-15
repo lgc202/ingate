@@ -22,6 +22,7 @@ import (
 	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/store"
 	"github.com/lgc202/ingate/internal/adminapi/types"
+	"github.com/lgc202/ingate/internal/pkg/errorsx"
 )
 
 func init() {
@@ -40,7 +41,7 @@ func TestRequireNamespaceRejectsInvalidNamespace(t *testing.T) {
 
 	badRec := httptest.NewRecorder()
 	router.ServeHTTP(badRec, httptest.NewRequest(http.MethodGet, "/namespaces/INVALID_NS/gateways", nil))
-	if badRec.Code != http.StatusBadRequest || !strings.Contains(badRec.Body.String(), errno.InvalidArgument.Reason) {
+	if badRec.Code != http.StatusBadRequest || !strings.Contains(badRec.Body.String(), errorsx.ErrInvalidArgument.Reason) {
 		t.Errorf("invalid namespace = %d %s, want 400 INVALID_ARGUMENT", badRec.Code, badRec.Body.String())
 	}
 
@@ -210,8 +211,8 @@ func checkSessionVersionRevocation(t *testing.T, mock pgxmock.PgxPoolIface, acco
 	}
 
 	expectSessionVersionLoad(mock, 8)
-	if _, err := accounts.Authenticate(t.Context(), token); !errors.Is(err, service.ErrSessionRequired) {
-		t.Errorf("Authenticate(old token after password change) error = %v, want ErrSessionRequired", err)
+	if _, err := accounts.Authenticate(t.Context(), token); !errors.Is(err, errno.ErrAuthSessionRequired) {
+		t.Errorf("Authenticate(old token after password change) error = %v, want ErrAuthSessionRequired", err)
 	}
 }
 

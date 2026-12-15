@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/lgc202/ingate/internal/adminapi/errno"
+	"github.com/lgc202/ingate/internal/adminapi/store"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 )
 
@@ -50,8 +51,8 @@ func TestAccountSessionLifecycle(t *testing.T) {
 		t.Errorf("Authenticate(initial token) = %+v, want account %d and hashed token ID", identity, initialAdminID)
 	}
 
-	if err := svc.ChangePassword(ctx, initialAdminID, "wrong", "new-password"); !errors.Is(err, ErrInvalidCredentials) {
-		t.Errorf("ChangePassword(wrong current password) error = %v, want ErrInvalidCredentials", err)
+	if err := svc.ChangePassword(ctx, initialAdminID, "wrong", "new-password"); !errors.Is(err, errno.ErrCurrentPasswordInvalid) {
+		t.Errorf("ChangePassword(wrong current password) error = %v, want ErrCurrentPasswordInvalid", err)
 	}
 
 	if _, err := svc.Authenticate(ctx, login.Token); err != nil {
@@ -62,16 +63,16 @@ func TestAccountSessionLifecycle(t *testing.T) {
 		t.Fatalf("ChangePassword(admin, new-password) error = %v, want nil", err)
 	}
 
-	if _, err := svc.Authenticate(ctx, login.Token); !errors.Is(err, ErrSessionRequired) {
-		t.Errorf("Authenticate(initial token after password change) error = %v, want ErrSessionRequired", err)
+	if _, err := svc.Authenticate(ctx, login.Token); !errors.Is(err, errno.ErrAuthSessionRequired) {
+		t.Errorf("Authenticate(initial token after password change) error = %v, want ErrAuthSessionRequired", err)
 	}
 
 	if err := svc.Bootstrap(ctx); err != nil {
 		t.Fatalf("Bootstrap(existing admin) error = %v, want nil", err)
 	}
 
-	if _, err := svc.Login(ctx, "admin", "admin"); !errors.Is(err, ErrInvalidCredentials) {
-		t.Errorf("Login(admin, old password) error = %v, want ErrInvalidCredentials", err)
+	if _, err := svc.Login(ctx, "admin", "admin"); !errors.Is(err, errno.ErrAuthInvalidCredentials) {
+		t.Errorf("Login(admin, old password) error = %v, want ErrAuthInvalidCredentials", err)
 	}
 
 	login, err = svc.Login(ctx, "admin", "new-password")
@@ -87,8 +88,8 @@ func TestAccountSessionLifecycle(t *testing.T) {
 		t.Fatalf("Logout(new token) error = %v, want nil", err)
 	}
 
-	if _, err := svc.Authenticate(ctx, login.Token); !errors.Is(err, ErrSessionRequired) {
-		t.Errorf("Authenticate(new token after logout) error = %v, want ErrSessionRequired", err)
+	if _, err := svc.Authenticate(ctx, login.Token); !errors.Is(err, errno.ErrAuthSessionRequired) {
+		t.Errorf("Authenticate(new token after logout) error = %v, want ErrAuthSessionRequired", err)
 	}
 }
 
@@ -105,8 +106,8 @@ func TestBootstrapUsesConfiguredInitialPassword(t *testing.T) {
 		t.Errorf("configured password failed verification: %v", err)
 	}
 
-	if err := verifyPassword(accounts.account.PasswordHash, initialAdminPassword); !errors.Is(err, ErrInvalidCredentials) {
-		t.Errorf("verify default password = %v, want ErrInvalidCredentials", err)
+	if err := verifyPassword(accounts.account.PasswordHash, initialAdminPassword); !errors.Is(err, errno.ErrAuthInvalidCredentials) {
+		t.Errorf("verify default password = %v, want ErrAuthInvalidCredentials", err)
 	}
 
 	t.Setenv(initialPasswordEnv, "")
@@ -156,8 +157,8 @@ func TestPasswordVerificationRejectsIncorrectPassword(t *testing.T) {
 					svc := NewAccount(accounts, sessions)
 
 					err := operation.run(t.Context(), svc, password)
-					if !errors.Is(err, ErrInvalidCredentials) || !errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) || errors.Is(err, ErrAuthUnavailable) {
-						t.Errorf("%s(password=%q) error = %v, want ErrInvalidCredentials with bcrypt mismatch cause", operation.name, password, err)
+					if !errors.Is(err, errno.ErrAuthInvalidCredentials) || !errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) || errors.Is(err, errno.ErrAuthUnavailable) {
+						t.Errorf("%s(password=%q) error = %v, want ErrAuthInvalidCredentials with bcrypt mismatch cause", operation.name, password, err)
 					}
 
 					if sessions.createCalls != 0 || len(sessions.items) != 0 || accounts.updatePasswordCalls != 0 || accounts.account != account {
@@ -219,7 +220,7 @@ func TestPasswordVerificationRejectsMalformedHash(t *testing.T) {
 					svc := NewAccount(accounts, sessions)
 
 					err := operation.run(t.Context(), svc)
-					if !errors.Is(err, ErrAuthUnavailable) || errors.Is(err, ErrInvalidCredentials) || !errors.Is(err, tt.wantCause) || !strings.Contains(err.Error(), operation.wantContext) {
+					if !errors.Is(err, errno.ErrAuthUnavailable) || errors.Is(err, errno.ErrAuthInvalidCredentials) || !errors.Is(err, tt.wantCause) || !strings.Contains(err.Error(), operation.wantContext) {
 						t.Errorf("%s(hash=%q) error = %v, want ErrAuthUnavailable with %v and %q", operation.name, tt.hash, err, tt.wantCause, operation.wantContext)
 					}
 				})
@@ -243,8 +244,8 @@ func TestMissingAuthenticationRecordsPreserveCause(t *testing.T) {
 
 				return err
 			},
-			wantErr:   ErrInvalidCredentials,
-			wantCause: errno.ErrNotFound,
+			wantErr:   errno.ErrAuthInvalidCredentials,
+			wantCause: store.ErrNotFound,
 		},
 		{
 			name: "authenticated account missing",
@@ -253,8 +254,8 @@ func TestMissingAuthenticationRecordsPreserveCause(t *testing.T) {
 
 				return err
 			},
-			wantErr:   ErrSessionRequired,
-			wantCause: errno.ErrNotFound,
+			wantErr:   errno.ErrAuthSessionRequired,
+			wantCause: store.ErrNotFound,
 		},
 		{
 			name: "session missing",
@@ -264,8 +265,8 @@ func TestMissingAuthenticationRecordsPreserveCause(t *testing.T) {
 
 				return err
 			},
-			wantErr:   ErrSessionRequired,
-			wantCause: errno.ErrNotFound,
+			wantErr:   errno.ErrAuthSessionRequired,
+			wantCause: store.ErrNotFound,
 		},
 		{
 			name: "current account missing",
@@ -274,8 +275,8 @@ func TestMissingAuthenticationRecordsPreserveCause(t *testing.T) {
 
 				return err
 			},
-			wantErr:   ErrSessionRequired,
-			wantCause: errno.ErrNotFound,
+			wantErr:   errno.ErrAuthSessionRequired,
+			wantCause: store.ErrNotFound,
 		},
 	}
 	for _, tt := range tests {
@@ -295,7 +296,7 @@ func TestMissingAuthenticationRecordsPreserveCause(t *testing.T) {
 }
 
 func TestChangePasswordPreservesConflictCause(t *testing.T) {
-	cause := fmt.Errorf("concurrent password update: %w", errno.ErrConflict)
+	cause := fmt.Errorf("concurrent password update: %w", store.ErrConflict)
 	accounts := &fakeAccountStore{
 		account: types.Account{
 			ID:           initialAdminID,
@@ -307,14 +308,14 @@ func TestChangePasswordPreservesConflictCause(t *testing.T) {
 	svc := NewAccount(accounts, &fakeSessionStore{items: make(map[string]types.Session)})
 
 	err := svc.ChangePassword(t.Context(), initialAdminID, "current-password", "new-password")
-	if !errors.Is(err, ErrInvalidCredentials) || !errors.Is(err, cause) {
-		t.Errorf("ChangePassword(concurrent update) error = %v, want ErrInvalidCredentials and original cause", err)
+	if !errors.Is(err, errno.ErrCurrentPasswordInvalid) || !errors.Is(err, cause) {
+		t.Errorf("ChangePassword(concurrent update) error = %v, want ErrCurrentPasswordInvalid and original cause", err)
 	}
 }
 
 func (r *fakeAccountStore) Create(_ context.Context, account types.Account) error {
 	if r.account.ID != 0 {
-		return errno.ErrAlreadyExists
+		return store.ErrAlreadyExists
 	}
 
 	r.account = account
@@ -324,7 +325,7 @@ func (r *fakeAccountStore) Create(_ context.Context, account types.Account) erro
 
 func (r *fakeAccountStore) Get(_ context.Context, id uint64) (types.Account, error) {
 	if r.account.ID != id {
-		return types.Account{}, errno.ErrNotFound
+		return types.Account{}, store.ErrNotFound
 	}
 
 	return r.account, nil
@@ -332,7 +333,7 @@ func (r *fakeAccountStore) Get(_ context.Context, id uint64) (types.Account, err
 
 func (r *fakeAccountStore) GetByUsername(_ context.Context, username string) (types.Account, error) {
 	if r.account.Username != username {
-		return types.Account{}, errno.ErrNotFound
+		return types.Account{}, store.ErrNotFound
 	}
 
 	return r.account, nil
@@ -351,7 +352,7 @@ func (r *fakeAccountStore) UpdatePassword(_ context.Context, id uint64, oldHash,
 	}
 
 	if r.account.ID != id || r.account.PasswordHash != oldHash {
-		return errno.ErrConflict
+		return store.ErrConflict
 	}
 
 	r.account.PasswordHash = newHash
@@ -370,7 +371,7 @@ func (r *fakeSessionStore) Create(_ context.Context, id string, session types.Se
 func (r *fakeSessionStore) Get(_ context.Context, id string) (types.Session, error) {
 	session, ok := r.items[id]
 	if !ok {
-		return types.Session{}, errno.ErrNotFound
+		return types.Session{}, store.ErrNotFound
 	}
 
 	return session, nil

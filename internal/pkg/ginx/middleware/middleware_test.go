@@ -32,10 +32,10 @@ func TestLogger(t *testing.T) {
 		wantCause bool
 	}{
 		{name: "success at info", level: slog.LevelInfo},
-		{name: "client failure at info", level: slog.LevelInfo, err: errorsx.InvalidArgument.WithCause(errors.New("private-input"))},
+		{name: "client failure at info", level: slog.LevelInfo, err: errorsx.ErrInvalidArgument.WithCause(errors.New("private-input"))},
 		{name: "success at debug", level: slog.LevelDebug, wantLog: true},
-		{name: "client failure at debug", level: slog.LevelDebug, err: errorsx.InvalidArgument.WithCause(errors.New("private-input")), wantLog: true},
-		{name: "server failure at info", level: slog.LevelInfo, err: errorsx.Internal.WithCause(privateCause), wantLog: true, wantCause: true},
+		{name: "client failure at debug", level: slog.LevelDebug, err: errorsx.ErrInvalidArgument.WithCause(errors.New("private-input")), wantLog: true},
+		{name: "server failure at info", level: slog.LevelInfo, err: errorsx.ErrInternal.WithCause(privateCause), wantLog: true, wantCause: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var output bytes.Buffer
@@ -117,7 +117,7 @@ func TestRecoveryTimeoutMaxBodyAndRequireJSON(t *testing.T) {
 	panicRec := httptest.NewRecorder()
 	router.ServeHTTP(panicRec, panicReq)
 
-	if panicRec.Code != http.StatusInternalServerError || !strings.Contains(panicRec.Body.String(), errorsx.Internal.Reason) {
+	if panicRec.Code != http.StatusInternalServerError || !strings.Contains(panicRec.Body.String(), errorsx.ErrInternal.Reason) {
 		t.Errorf("panic response = %d %s, want 500 INTERNAL_SERVER_ERROR", panicRec.Code, panicRec.Body.String())
 	}
 

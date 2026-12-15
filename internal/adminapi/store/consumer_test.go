@@ -9,7 +9,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	k8stesting "k8s.io/client-go/testing"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
@@ -46,8 +45,8 @@ func TestConsumerKeyCRUDAndVersionConflict(t *testing.T) {
 		Version:     "stale",
 		DisplayName: "新名称",
 	})
-	if !errors.Is(err, errno.ErrConflict) {
-		t.Fatalf("Update(stale version) error = %v, want errno.ErrConflict", err)
+	if !errors.Is(err, ErrConflict) {
+		t.Fatalf("Update(stale version) error = %v, want ErrConflict", err)
 	}
 
 	updated, err := keys.Update(t.Context(), ConsumerKeyUpdate{
@@ -79,8 +78,8 @@ func TestConsumerKeyCRUDAndVersionConflict(t *testing.T) {
 		t.Fatalf("Delete() error = %v, want nil", err)
 	}
 
-	if _, err := keys.Get(t.Context(), "team-a", "consumerkey-alpha"); !errors.Is(err, errno.ErrNotFound) {
-		t.Errorf("Get(deleted) error = %v, want errno.ErrNotFound", err)
+	if _, err := keys.Get(t.Context(), "team-a", "consumerkey-alpha"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Get(deleted) error = %v, want ErrNotFound", err)
 	}
 }
 

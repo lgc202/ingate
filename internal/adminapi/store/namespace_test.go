@@ -18,7 +18,6 @@ import (
 	"k8s.io/client-go/rest"
 	clienttesting "k8s.io/client-go/testing"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 )
 
@@ -85,11 +84,11 @@ func TestNamespaceCreateTranslatesErrors(t *testing.T) {
 		t.Fatalf("Create(staging) = (%+v, %v), want Active namespace version 9", created, err)
 	}
 
-	if _, err := namespaces.Create(t.Context(), "existing"); !errors.Is(err, errno.ErrAlreadyExists) {
-		t.Errorf("Create(existing) error = %v, want errno.ErrAlreadyExists", err)
+	if _, err := namespaces.Create(t.Context(), "existing"); !errors.Is(err, ErrAlreadyExists) {
+		t.Errorf("Create(existing) error = %v, want ErrAlreadyExists", err)
 	}
 
-	if _, err := namespaces.Create(t.Context(), "bad"); !errors.Is(err, errno.ErrInvalid) {
-		t.Errorf("Create(bad) error = %v, want errno.ErrInvalid", err)
+	if _, err := namespaces.Create(t.Context(), "bad"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("Create(bad) error = %v, want ErrInvalid", err)
 	}
 }

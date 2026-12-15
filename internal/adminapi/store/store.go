@@ -1,3 +1,4 @@
+// Package store 封装 Admin API 对 API Server、PostgreSQL、Redis 和 ClickHouse 的持久化访问。
 package store
 
 import (

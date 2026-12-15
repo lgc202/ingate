@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/store"
 	"github.com/lgc202/ingate/internal/adminapi/types"
+	"github.com/lgc202/ingate/internal/pkg/errorsx"
 )
 
 const (
@@ -22,9 +22,6 @@ const (
 	keyRandomBytes  = 32
 	keyPrefixLength = 12
 )
-
-// ErrConsumerNotFound 表示签发目标调用方不存在。
-var ErrConsumerNotFound = errors.New("consumer not found")
 
 // ConsumerKeyCreateParams 保存创建调用密钥的可配置字段；实际密钥由服务端随机生成。
 type ConsumerKeyCreateParams struct {
@@ -72,25 +69,25 @@ func NewConsumerKey(keys *store.ConsumerKey, consumers *store.Consumer) *Consume
 func (s *ConsumerKey) Create(ctx context.Context, params ConsumerKeyCreateParams) (ConsumerKeyCreateResult, error) {
 	consumer, err := s.consumers.Get(ctx, params.Namespace, params.ConsumerName)
 	if err != nil {
-		if errors.Is(err, errno.ErrNotFound) {
-			return ConsumerKeyCreateResult{}, errno.Consumer.NotFound.WithCause(fmt.Errorf("%w: %w", ErrConsumerNotFound, err))
+		if errors.Is(err, store.ErrNotFound) {
+			return ConsumerKeyCreateResult{}, mapStoreError(err, ResourceConsumer)
 		}
 
-		return ConsumerKeyCreateResult{}, errno.ConsumerKey.From(err)
+		return ConsumerKeyCreateResult{}, mapStoreError(err, ResourceConsumerKey)
 	}
 
 	if consumer.Terminating {
-		return ConsumerKeyCreateResult{}, errno.Consumer.NotFound.WithCause(ErrConsumerNotFound)
+		return ConsumerKeyCreateResult{}, errorsx.ErrNotFound.WithMessage("%s not found", ResourceConsumer).WithMetadata(metadataKeyResource, string(ResourceConsumer))
 	}
 
 	generated, err := generateVirtualKey()
 	if err != nil {
-		return ConsumerKeyCreateResult{}, errno.ConsumerKey.From(err)
+		return ConsumerKeyCreateResult{}, errorsx.FromError(err)
 	}
 
 	created, err := s.keys.Create(ctx, store.ConsumerKeyCreate{
 		Namespace:    params.Namespace,
-		Name:         "consumerkey-" + strings.ToLower(rand.Text()),
+		Name:         string(ResourceConsumerKey) + "-" + strings.ToLower(rand.Text()),
 		DisplayName:  params.DisplayName,
 		KeyPrefix:    generated.prefix,
 		KeyHash:      generated.hash,
@@ -100,7 +97,7 @@ func (s *ConsumerKey) Create(ctx context.Context, params ConsumerKeyCreateParams
 		ExpiresAt:    params.ExpiresAt,
 	})
 	if err != nil {
-		return ConsumerKeyCreateResult{}, errno.ConsumerKey.From(err)
+		return ConsumerKeyCreateResult{}, mapStoreError(err, ResourceConsumerKey)
 	}
 
 	return ConsumerKeyCreateResult{ConsumerKey: created, PlaintextKey: generated.plaintext}, nil
@@ -110,7 +107,7 @@ func (s *ConsumerKey) Create(ctx context.Context, params ConsumerKeyCreateParams
 func (s *ConsumerKey) Get(ctx context.Context, namespace, name string) (types.ConsumerKey, error) {
 	item, err := s.keys.Get(ctx, namespace, name)
 
-	return item, errno.ConsumerKey.From(err)
+	return item, mapStoreError(err, ResourceConsumerKey)
 }
 
 // List 返回当前游标页及下一页游标。
@@ -120,11 +117,11 @@ func (s *ConsumerKey) List(ctx context.Context, params types.ConsumerKeyListPara
 	if params.ConsumerName != "" {
 		consumer, err := s.consumers.Get(ctx, params.Namespace, params.ConsumerName)
 		if err != nil {
-			if errors.Is(err, errno.ErrNotFound) {
-				return types.Page[types.ConsumerKey]{}, errno.Consumer.NotFound.WithCause(fmt.Errorf("%w: %w", ErrConsumerNotFound, err))
+			if errors.Is(err, store.ErrNotFound) {
+				return types.Page[types.ConsumerKey]{}, mapStoreError(err, ResourceConsumer)
 			}
 
-			return types.Page[types.ConsumerKey]{}, errno.ConsumerKey.From(err)
+			return types.Page[types.ConsumerKey]{}, mapStoreError(err, ResourceConsumerKey)
 		}
 
 		query.ConsumerUID = consumer.UID
@@ -132,7 +129,7 @@ func (s *ConsumerKey) List(ctx context.Context, params types.ConsumerKeyListPara
 
 	page, err := s.keys.List(ctx, query)
 
-	return page, errno.ConsumerKey.From(err)
+	return page, mapStoreError(err, ResourceConsumerKey)
 }
 
 // Update 替换展示名、启停状态与过期时间，保留密钥归属和哈希。
@@ -146,12 +143,12 @@ func (s *ConsumerKey) Update(ctx context.Context, params ConsumerKeyUpdateParams
 		ExpiresAt:   params.ExpiresAt,
 	})
 
-	return item, errno.ConsumerKey.From(err)
+	return item, mapStoreError(err, ResourceConsumerKey)
 }
 
 // Delete 删除指定调用密钥。
 func (s *ConsumerKey) Delete(ctx context.Context, namespace, name string) error {
-	return errno.ConsumerKey.From(s.keys.Delete(ctx, namespace, name))
+	return mapStoreError(s.keys.Delete(ctx, namespace, name), ResourceConsumerKey)
 }
 
 func generateVirtualKey() (virtualKey, error) {

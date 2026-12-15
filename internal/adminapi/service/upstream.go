@@ -9,7 +9,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/store"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
@@ -27,12 +26,8 @@ const (
 )
 
 var (
-	// ErrDiscoveryUnavailable 表示上游服务缺少可用的网络后端或节点，无法发起探测。
-	ErrDiscoveryUnavailable = errors.New("upstream discovery unavailable")
-	// ErrDiscoveryAuthFailed 表示上游拒绝凭据或凭据不可用导致探测失败。
-	ErrDiscoveryAuthFailed = errors.New("upstream discovery authentication failed")
-	// ErrDiscoveryFailed 表示上游探测请求失败或返回了无法解析的响应。
-	ErrDiscoveryFailed = errors.New("upstream discovery failed")
+	// errBackendUnavailable 表示上游服务缺少可用的网络后端或节点，无法发起探测。
+	errBackendUnavailable = errors.New("upstream network backend unavailable")
 	// errCredentialUnavailable 表示已配置的认证策略或凭据无法用于出站探测。
 	errCredentialUnavailable = errors.New("upstream credential unavailable")
 )
@@ -112,7 +107,7 @@ func (r upstreamSummaryReader[S]) get(
 	}
 
 	observation, err := r.observer.GetObservation(ctx, namespace, item.Name)
-	if err != nil && !errors.Is(err, errno.ErrNotFound) {
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return UpstreamInfo[S]{}, err
 	}
 
@@ -208,15 +203,15 @@ func loadDiscoverableBackend(
 ) (*gatewayv1alpha1.Backend, error) {
 	backend, err := backends.GetFromAPI(ctx, namespace, name)
 	if err != nil {
-		if errors.Is(err, errno.ErrNotFound) {
-			return nil, fmt.Errorf("%w: network backend not found", ErrDiscoveryUnavailable)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, fmt.Errorf("%w: network backend not found", errBackendUnavailable)
 		}
 
 		return nil, err
 	}
 
 	if !backend.DeletionTimestamp.IsZero() || len(backend.Spec.Endpoints) == 0 {
-		return nil, fmt.Errorf("%w: network backend is being deleted or has no endpoints", ErrDiscoveryUnavailable)
+		return nil, fmt.Errorf("%w: network backend is being deleted or has no endpoints", errBackendUnavailable)
 	}
 
 	return backend, nil
@@ -240,7 +235,7 @@ func resolveUpstreamAuth(
 
 	apiKey, err := credentials.ReadAPIKey(ctx, namespace, policy.APIKey.SecretRef.Name)
 	if err != nil {
-		if errors.Is(err, errno.ErrNotFound) || errors.Is(err, errno.ErrInvalid) {
+		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrInvalid) {
 			return upstreamAuth{}, fmt.Errorf("%w: %w", errCredentialUnavailable, err)
 		}
 
@@ -275,7 +270,7 @@ func loadSingleCredential(
 	}
 
 	credential, err := credentials.Get(ctx, namespace, name)
-	if err != nil && !errors.Is(err, errno.ErrNotFound) {
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return types.Credential{}, err
 	}
 

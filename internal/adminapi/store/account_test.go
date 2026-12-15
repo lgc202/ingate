@@ -8,7 +8,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pashagolub/pgxmock/v5"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
@@ -33,8 +32,8 @@ func TestAccountCreateTranslatesDuplicateKey(t *testing.T) {
 		WillReturnError(&pgconn.PgError{Code: pgUniqueViolation})
 
 	err = accounts.Create(t.Context(), types.Account{ID: 1, Username: "admin", PasswordHash: "hash", SessionVersion: 1})
-	if !errors.Is(err, errno.ErrAlreadyExists) {
-		t.Errorf("Create(duplicate) error = %v, want errno.ErrAlreadyExists", err)
+	if !errors.Is(err, ErrAlreadyExists) {
+		t.Errorf("Create(duplicate) error = %v, want ErrAlreadyExists", err)
 	}
 }
 
@@ -72,7 +71,7 @@ func TestAccountUpdatePasswordChangesHashAndSessionVersionTogether(t *testing.T)
 	mock.ExpectBegin()
 	mock.ExpectExec(query).WithArgs("new-hash", int64(1), "old-hash").WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 	mock.ExpectRollback()
-	if err := accounts.UpdatePassword(t.Context(), 1, "old-hash", "new-hash"); !errors.Is(err, errno.ErrConflict) {
-		t.Errorf("UpdatePassword(conflict) error = %v, want errno.ErrConflict", err)
+	if err := accounts.UpdatePassword(t.Context(), 1, "old-hash", "new-hash"); !errors.Is(err, ErrConflict) {
+		t.Errorf("UpdatePassword(conflict) error = %v, want ErrConflict", err)
 	}
 }

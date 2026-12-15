@@ -9,7 +9,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	"github.com/lgc202/ingate/internal/pkg/db/postgres"
 	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
@@ -61,7 +60,7 @@ func updateResource[Obj copyableObject[Obj], S any](
 	}
 
 	if current.GetResourceVersion() != version {
-		return types.Resource[S]{}, errno.ErrConflict
+		return types.Resource[S]{}, ErrConflict
 	}
 
 	next := current.DeepCopy()
@@ -122,13 +121,13 @@ func resourceFromObject[S any](obj metav1.Object, spec S) types.Resource[S] {
 func translateK8sError(err error) error {
 	switch {
 	case apierrors.IsBadRequest(err), apierrors.IsInvalid(err), apierrors.IsResourceExpired(err):
-		return fmt.Errorf("%w: %w", errno.ErrInvalid, err)
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	case apierrors.IsAlreadyExists(err):
-		return fmt.Errorf("%w: %w", errno.ErrAlreadyExists, err)
+		return fmt.Errorf("%w: %w", ErrAlreadyExists, err)
 	case apierrors.IsNotFound(err):
-		return fmt.Errorf("%w: %w", errno.ErrNotFound, err)
+		return fmt.Errorf("%w: %w", ErrNotFound, err)
 	case apierrors.IsConflict(err):
-		return fmt.Errorf("%w: %w", errno.ErrConflict, err)
+		return fmt.Errorf("%w: %w", ErrConflict, err)
 	default:
 		return err
 	}
@@ -136,7 +135,7 @@ func translateK8sError(err error) error {
 
 func translateDBError(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("%w: %w", errno.ErrNotFound, err)
+		return fmt.Errorf("%w: %w", ErrNotFound, err)
 	}
 
 	return err

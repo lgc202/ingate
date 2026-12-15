@@ -67,7 +67,7 @@ func TestHandleJSONRequest(t *testing.T) {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), errorsx.InvalidArgument.Reason) {
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), errorsx.ErrInvalidArgument.Reason) {
 			t.Errorf("response = %d %s, want 400 INVALID_ARGUMENT", rec.Code, rec.Body.String())
 		}
 	})
@@ -161,7 +161,7 @@ func TestHandleRequestRunsValidator(t *testing.T) {
 	badReq.Header.Set("Content-Type", "application/json")
 	badRec := httptest.NewRecorder()
 	router.ServeHTTP(badRec, badReq)
-	if badRec.Code != http.StatusBadRequest || !strings.Contains(badRec.Body.String(), errorsx.InvalidArgument.Reason) {
+	if badRec.Code != http.StatusBadRequest || !strings.Contains(badRec.Body.String(), errorsx.ErrInvalidArgument.Reason) {
 		t.Errorf("invalid cross-field req = %d %s, want 400 INVALID_ARGUMENT", badRec.Code, badRec.Body.String())
 	}
 

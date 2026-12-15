@@ -55,7 +55,7 @@ func Recovery(logger *slog.Logger) gin.HandlerFunc {
 			slog.Any("panic", recovered),
 			slog.String("stack", string(debug.Stack())),
 		)
-		core.WriteResponse(c, nil, errorsx.Internal)
+		core.WriteResponse(c, nil, errorsx.ErrInternal)
 	})
 }
 
@@ -95,7 +95,7 @@ func RequireJSON() gin.HandlerFunc {
 
 		if contentType == "" {
 			if hasBody {
-				core.WriteResponse(c, nil, errorsx.InvalidArgument.WithCause(errors.New("missing Content-Type")))
+				core.WriteResponse(c, nil, errorsx.ErrInvalidArgument.WithCause(errors.New("missing Content-Type")))
 				return
 			}
 
@@ -106,13 +106,13 @@ func RequireJSON() gin.HandlerFunc {
 
 		mediaType, _, err := mime.ParseMediaType(contentType)
 		if err != nil {
-			core.WriteResponse(c, nil, errorsx.InvalidArgument.WithCause(err))
+			core.WriteResponse(c, nil, errorsx.ErrInvalidArgument.WithCause(err))
 			return
 		}
 
 		_, subtype, _ := strings.Cut(mediaType, "/")
 		if subtype != "json" {
-			core.WriteResponse(c, nil, errorsx.InvalidArgument.WithCause(fmt.Errorf("unsupported media type %q", mediaType)))
+			core.WriteResponse(c, nil, errorsx.ErrInvalidArgument.WithCause(fmt.Errorf("unsupported media type %q", mediaType)))
 			return
 		}
 

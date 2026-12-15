@@ -8,7 +8,6 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	goredis "github.com/redis/go-redis/v9"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
@@ -43,8 +42,8 @@ func TestSessionExpiresAndCanBeDeleted(t *testing.T) {
 		t.Errorf("Delete(first) error = %v, want nil", err)
 	}
 
-	if _, err := sessions.Get(t.Context(), "first"); !errors.Is(err, errno.ErrNotFound) || !errors.Is(err, goredis.Nil) {
-		t.Errorf("Get(first) after Delete error = %v, want errno.ErrNotFound and Redis nil cause", err)
+	if _, err := sessions.Get(t.Context(), "first"); !errors.Is(err, ErrNotFound) || !errors.Is(err, goredis.Nil) {
+		t.Errorf("Get(first) after Delete error = %v, want ErrNotFound and Redis nil cause", err)
 	}
 
 	if err := sessions.Create(t.Context(), "second", want, time.Now().Add(time.Hour)); err != nil {
@@ -52,7 +51,7 @@ func TestSessionExpiresAndCanBeDeleted(t *testing.T) {
 	}
 
 	server.FastForward(2 * time.Hour)
-	if _, err := sessions.Get(t.Context(), "second"); !errors.Is(err, errno.ErrNotFound) || !errors.Is(err, goredis.Nil) {
-		t.Errorf("Get(second) after expiry error = %v, want errno.ErrNotFound and Redis nil cause", err)
+	if _, err := sessions.Get(t.Context(), "second"); !errors.Is(err, ErrNotFound) || !errors.Is(err, goredis.Nil) {
+		t.Errorf("Get(second) after expiry error = %v, want ErrNotFound and Redis nil cause", err)
 	}
 }

@@ -11,7 +11,6 @@ import (
 	clienttesting "k8s.io/client-go/testing"
 	"k8s.io/utils/ptr"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
 	"github.com/lgc202/ingate/internal/pkg/db/postgres/jsonb"
@@ -41,8 +40,8 @@ func TestModelRouteUpdatePreservesAPIConflictCause(t *testing.T) {
 	next.Spec.DisplayName = "新名称"
 
 	got, err := routes.Update(t.Context(), next.Namespace, next.Name, next.ResourceVersion, next.Spec)
-	if !errors.Is(err, errno.ErrConflict) || !errors.Is(err, storageErr) {
-		t.Errorf("ModelRoute.Update(API race) error = %v, want errno.ErrConflict and API cause", err)
+	if !errors.Is(err, ErrConflict) || !errors.Is(err, storageErr) {
+		t.Errorf("ModelRoute.Update(API race) error = %v, want ErrConflict and API cause", err)
 	}
 
 	if diff := cmp.Diff(types.Resource[gatewayv1alpha1.ModelRouteSpec]{}, got); diff != "" {
@@ -80,8 +79,8 @@ func TestMCPRouteUpdatePreservesAPIConflictAndDoesNotAliasProjectionTools(t *tes
 	next.Spec.DisplayName = "新名称"
 
 	got, err := routes.Update(t.Context(), next.Namespace, next.Name, next.ResourceVersion, next.Spec)
-	if !errors.Is(err, errno.ErrConflict) || !errors.Is(err, storageErr) {
-		t.Errorf("MCPRoute.Update(API race) error = %v, want errno.ErrConflict and API cause", err)
+	if !errors.Is(err, ErrConflict) || !errors.Is(err, storageErr) {
+		t.Errorf("MCPRoute.Update(API race) error = %v, want ErrConflict and API cause", err)
 	}
 
 	if diff := cmp.Diff(types.Resource[gatewayv1alpha1.MCPRouteSpec]{}, got); diff != "" {

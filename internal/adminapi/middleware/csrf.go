@@ -46,7 +46,7 @@ func CSRF() gin.HandlerFunc {
 		if len(cookies) > 1 || r.Header.Get(authorizationHeader) != "" ||
 			protection.Check(r) != nil ||
 			(isWrite && (r.Header.Get(browserHeader) != "1" || !sameBrowserOrigin(r))) {
-			core.WriteResponse(c, nil, errno.BrowserRequestForbidden)
+			core.WriteResponse(c, nil, errno.ErrBrowserOriginForbidden)
 			return
 		}
 

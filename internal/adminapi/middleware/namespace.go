@@ -6,8 +6,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/service"
+	"github.com/lgc202/ingate/internal/pkg/errorsx"
 	"github.com/lgc202/ingate/internal/pkg/ginx/core"
 )
 
@@ -18,7 +18,7 @@ func RequireNamespace() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ns := c.Param("namespace")
 		if len(ns) == 0 || len(ns) > 63 || !dnsLabelRegex.MatchString(ns) {
-			core.WriteResponse(c, nil, errno.InvalidArgument.WithCause(fmt.Errorf("invalid namespace %q", ns)))
+			core.WriteResponse(c, nil, errorsx.ErrInvalidArgument.WithCause(fmt.Errorf("invalid namespace %q", ns)))
 			return
 		}
 

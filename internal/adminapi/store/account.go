@@ -7,7 +7,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	"github.com/lgc202/ingate/internal/pkg/db/postgres"
 	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
@@ -47,7 +46,7 @@ func (a *Account) Create(ctx context.Context, account types.Account) error {
 
 	if err != nil {
 		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == pgUniqueViolation {
-			return fmt.Errorf("%w: %w", errno.ErrAlreadyExists, err)
+			return fmt.Errorf("%w: %w", ErrAlreadyExists, err)
 		}
 
 		return err
@@ -79,7 +78,7 @@ func (a *Account) GetByUsername(ctx context.Context, username string) (types.Acc
 // SessionVersion 从 Redis 读取当前版本，缓存缺失时锁定账户行再填充。
 func (a *Account) SessionVersion(ctx context.Context, id uint64) (uint64, error) {
 	version, err := a.sessions.getAccountVersion(ctx, id)
-	if !errors.Is(err, errno.ErrNotFound) {
+	if !errors.Is(err, ErrNotFound) {
 		return version, err
 	}
 
@@ -100,7 +99,7 @@ func (a *Account) SessionVersion(ctx context.Context, id uint64) (uint64, error)
 	return version, nil
 }
 
-// UpdatePassword 原子更新密码哈希和会话版本并撤销缓存；并发修改时返回 errno.ErrConflict。
+// UpdatePassword 原子更新密码哈希和会话版本并撤销缓存；并发修改时返回 ErrConflict。
 func (a *Account) UpdatePassword(ctx context.Context, id uint64, oldHash, newHash string) error {
 	return postgres.InTx(ctx, a.pool, func(q *dbgen.Queries) error {
 		affected, err := q.UpdateAccountPassword(ctx, dbgen.UpdateAccountPasswordParams{
@@ -113,7 +112,7 @@ func (a *Account) UpdatePassword(ctx context.Context, id uint64, oldHash, newHas
 		}
 
 		if affected != 1 {
-			return errno.ErrConflict
+			return ErrConflict
 		}
 
 		// 提交前撤销缓存。并发填充需先获取同一个 PostgreSQL 行锁，

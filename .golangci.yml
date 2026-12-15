@@ -219,6 +219,8 @@ linters:
               desc: 存储层不得反向依赖接口层
             - pkg: "github.com/lgc202/ingate/internal/adminapi/service$"
               desc: 存储层不得反向依赖业务层
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/errno$"
+              desc: 存储层只返回自身哨兵错误，不得依赖 HTTP 业务错误码包 errno
             - pkg: "github.com/lgc202/ingate/internal/adminapi/discovery$"
               desc: 存储层不得依赖上游发现包
             - pkg: "github.com/gin-gonic/"

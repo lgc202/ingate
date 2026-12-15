@@ -69,7 +69,7 @@ func (h *AccountHandler) Logout(c *gin.Context) {
 	core.HandleEmptyJSONRequest(c, func(ctx context.Context) (api.EmptyResponse, error) {
 		session, present := service.SessionFromContext(ctx)
 		if !present {
-			return api.EmptyResponse{}, errno.AuthSessionRequired.WithCause(service.ErrSessionRequired)
+			return api.EmptyResponse{}, errno.ErrAuthSessionRequired
 		}
 
 		if err := h.svc.Logout(ctx, session.ID); err != nil {
@@ -89,7 +89,7 @@ func (h *AccountHandler) Current(c *gin.Context) {
 	ctx := c.Request.Context()
 	session, present := service.SessionFromContext(ctx)
 	if !present {
-		core.WriteResponse(c, nil, errno.AuthSessionRequired.WithCause(service.ErrSessionRequired))
+		core.WriteResponse(c, nil, errno.ErrAuthSessionRequired)
 		return
 	}
 
@@ -102,7 +102,7 @@ func (h *AccountHandler) ChangePassword(c *gin.Context) {
 	core.HandleJSONRequest(c, func(ctx context.Context, req *api.ChangePasswordRequest) (api.EmptyResponse, error) {
 		session, present := service.SessionFromContext(ctx)
 		if !present {
-			return api.EmptyResponse{}, errno.AuthSessionRequired.WithCause(service.ErrSessionRequired)
+			return api.EmptyResponse{}, errno.ErrAuthSessionRequired
 		}
 
 		if err := h.svc.ChangePassword(ctx, session.AccountID, req.CurrentPassword, req.NewPassword); err != nil {

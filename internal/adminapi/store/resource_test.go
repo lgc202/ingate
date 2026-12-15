@@ -9,7 +9,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	clientfake "github.com/lgc202/ingate/pkg/generated/clientset/versioned/fake"
 )
@@ -21,10 +20,10 @@ func TestTranslateK8sError(t *testing.T) {
 		err  error
 		want error
 	}{
-		{name: "invalid", err: apierrors.NewBadRequest("invalid page token"), want: errno.ErrInvalid},
-		{name: "already exists", err: apierrors.NewAlreadyExists(resource, "public"), want: errno.ErrAlreadyExists},
-		{name: "not found", err: apierrors.NewNotFound(resource, "public"), want: errno.ErrNotFound},
-		{name: "conflict", err: apierrors.NewConflict(resource, "public", errors.New("stale version")), want: errno.ErrConflict},
+		{name: "invalid", err: apierrors.NewBadRequest("invalid page token"), want: ErrInvalid},
+		{name: "already exists", err: apierrors.NewAlreadyExists(resource, "public"), want: ErrAlreadyExists},
+		{name: "not found", err: apierrors.NewNotFound(resource, "public"), want: ErrNotFound},
+		{name: "conflict", err: apierrors.NewConflict(resource, "public", errors.New("stale version")), want: ErrConflict},
 	}
 
 	for _, tt := range tests {
@@ -55,8 +54,8 @@ func TestGatewayUpdatePopulatesMetadataAndChecksVersionConflict(t *testing.T) {
 	}
 
 	gateways := NewGateways(client.GatewayV1alpha1(), nil)
-	if _, err := gateways.Update(t.Context(), "team-a", "edge", "stale", gatewayv1alpha1.GatewaySpec{DisplayName: "New"}); !errors.Is(err, errno.ErrConflict) {
-		t.Fatalf("Update(stale version) error = %v, want errno.ErrConflict", err)
+	if _, err := gateways.Update(t.Context(), "team-a", "edge", "stale", gatewayv1alpha1.GatewaySpec{DisplayName: "New"}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("Update(stale version) error = %v, want ErrConflict", err)
 	}
 
 	updated, err := gateways.Update(t.Context(), "team-a", "edge", "v1", gatewayv1alpha1.GatewaySpec{DisplayName: "New"})

@@ -17,7 +17,6 @@ import (
 	coreclient "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/metadata"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 )
 
@@ -103,7 +102,7 @@ func (c *Credential) Get(ctx context.Context, namespace, name string) (types.Cre
 	}
 
 	if !isManagedCredential(current.Labels[CredentialTypeLabel]) {
-		return types.Credential{}, errno.ErrNotFound
+		return types.Credential{}, ErrNotFound
 	}
 
 	return credentialFromMetadata(current.ObjectMeta), nil
@@ -117,12 +116,12 @@ func (c *Credential) ReadAPIKey(ctx context.Context, namespace, name string) (st
 	}
 
 	if !secret.DeletionTimestamp.IsZero() || secret.Labels[CredentialTypeLabel] != types.CredentialTypeAPIKey {
-		return "", errno.ErrNotFound
+		return "", ErrNotFound
 	}
 
 	apiKey := secret.Data["apiKey"]
 	if secret.Type != corev1.SecretTypeOpaque || !bearerAPIKey.Match(apiKey) {
-		return "", errno.ErrInvalid
+		return "", ErrInvalid
 	}
 
 	return string(apiKey), nil
@@ -178,11 +177,11 @@ func (c *Credential) Update(ctx context.Context, input CredentialWrite) (types.C
 	}
 
 	if input.Type != "" && input.Type != current.Type {
-		return types.Credential{}, errno.ErrInvalid
+		return types.Credential{}, ErrInvalid
 	}
 
 	if current.Version != input.Version {
-		return types.Credential{}, errno.ErrConflict
+		return types.Credential{}, ErrConflict
 	}
 
 	patch := secretMergePatch{
@@ -217,7 +216,7 @@ func (c *Credential) Delete(ctx context.Context, namespace, name string) error {
 	}
 
 	if !isManagedCredential(current.Labels[CredentialTypeLabel]) {
-		return errno.ErrNotFound
+		return ErrNotFound
 	}
 
 	if err := resources.Delete(ctx, name, metav1.DeleteOptions{

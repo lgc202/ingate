@@ -10,7 +10,6 @@ import (
 
 	goredis "github.com/redis/go-redis/v9"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 )
 
@@ -58,7 +57,7 @@ func (s *Session) Get(ctx context.Context, id string) (types.Session, error) {
 	value, err := s.client.Get(ctx, sessionKey(id)).Bytes()
 	if err != nil {
 		if errors.Is(err, goredis.Nil) {
-			return types.Session{}, fmt.Errorf("%w: %w", errno.ErrNotFound, err)
+			return types.Session{}, fmt.Errorf("%w: %w", ErrNotFound, err)
 		}
 
 		return types.Session{}, fmt.Errorf("get session: %w", err)
@@ -87,7 +86,7 @@ func (s *Session) Delete(ctx context.Context, id string) error {
 func (s *Session) getAccountVersion(ctx context.Context, accountID uint64) (uint64, error) {
 	version, err := s.client.Get(ctx, sessionVersionKey(accountID)).Uint64()
 	if errors.Is(err, goredis.Nil) {
-		return 0, fmt.Errorf("%w: %w", errno.ErrNotFound, err)
+		return 0, fmt.Errorf("%w: %w", ErrNotFound, err)
 	}
 
 	if err != nil {

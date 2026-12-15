@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/store"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	"github.com/lgc202/ingate/internal/pkg/tlscert"
@@ -53,23 +52,23 @@ func NewCredential(credentials *store.Credential) *Credential {
 func (s *Credential) Create(ctx context.Context, params CredentialCreateParams) (types.Credential, error) {
 	write, err := prepareCredentialWrite(params.APIKey, params.TLS)
 	if err != nil {
-		return types.Credential{}, errno.Credential.From(err)
+		return types.Credential{}, mapStoreError(err, ResourceCredential)
 	}
 
 	write.Namespace = params.Namespace
-	write.Name = "credential-" + strings.ToLower(rand.Text())
+	write.Name = string(ResourceCredential) + "-" + strings.ToLower(rand.Text())
 	write.DisplayName = params.DisplayName
 
 	item, err := s.credentials.Create(ctx, write)
 
-	return item, errno.Credential.From(err)
+	return item, mapStoreError(err, ResourceCredential)
 }
 
 // Get 返回指定凭据的元数据。
 func (s *Credential) Get(ctx context.Context, namespace, name string) (types.Credential, error) {
 	item, err := s.credentials.Get(ctx, namespace, name)
 
-	return item, errno.Credential.From(err)
+	return item, mapStoreError(err, ResourceCredential)
 }
 
 // List 返回当前游标页及下一页游标。
@@ -77,7 +76,7 @@ func (s *Credential) List(ctx context.Context, params types.CredentialListParams
 	params.PageSize = cmp.Or(params.PageSize, defaultCursorPageSize)
 	page, err := s.credentials.List(ctx, params)
 
-	return page, errno.Credential.From(err)
+	return page, mapStoreError(err, ResourceCredential)
 }
 
 // Update 修改展示名称，并在提交新材料时轮换同类型凭据。
@@ -89,7 +88,7 @@ func (s *Credential) Update(ctx context.Context, params CredentialUpdateParams) 
 
 	write, err := prepareCredentialWrite(apiKey, params.TLS)
 	if err != nil {
-		return types.Credential{}, errno.Credential.From(err)
+		return types.Credential{}, mapStoreError(err, ResourceCredential)
 	}
 
 	write.Namespace = params.Namespace
@@ -99,12 +98,12 @@ func (s *Credential) Update(ctx context.Context, params CredentialUpdateParams) 
 
 	item, err := s.credentials.Update(ctx, write)
 
-	return item, errno.Credential.From(err)
+	return item, mapStoreError(err, ResourceCredential)
 }
 
 // Delete 删除指定凭据。
 func (s *Credential) Delete(ctx context.Context, namespace, name string) error {
-	return errno.Credential.From(s.credentials.Delete(ctx, namespace, name))
+	return mapStoreError(s.credentials.Delete(ctx, namespace, name), ResourceCredential)
 }
 
 func prepareCredentialWrite(apiKey string, certificate *TLSCertificate) (store.CredentialWrite, error) {
@@ -119,7 +118,7 @@ func prepareCredentialWrite(apiKey string, certificate *TLSCertificate) (store.C
 	key := []byte(certificate.PrivateKey)
 	chain, err := tlscert.Parse([]byte(certificate.Certificate), key)
 	if err != nil {
-		return store.CredentialWrite{}, fmt.Errorf("%w: %w", errno.ErrInvalid, err)
+		return store.CredentialWrite{}, fmt.Errorf("%w: %w", store.ErrInvalid, err)
 	}
 
 	return store.CredentialWrite{

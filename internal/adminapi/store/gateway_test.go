@@ -14,7 +14,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	clienttesting "k8s.io/client-go/testing"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	"github.com/lgc202/ingate/internal/pkg/db/postgres/jsonb"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
@@ -36,8 +35,8 @@ func TestGatewayCreateAndAlreadyExists(t *testing.T) {
 		return true, nil, storageErr
 	})
 
-	if _, err := gateways.Create(t.Context(), "team-a", "public-gateway", gatewayv1alpha1.GatewaySpec{}); !errors.Is(err, errno.ErrAlreadyExists) {
-		t.Errorf("Create(duplicate) error = %v, want errno.ErrAlreadyExists", err)
+	if _, err := gateways.Create(t.Context(), "team-a", "public-gateway", gatewayv1alpha1.GatewaySpec{}); !errors.Is(err, ErrAlreadyExists) {
+		t.Errorf("Create(duplicate) error = %v, want ErrAlreadyExists", err)
 	}
 }
 
@@ -97,8 +96,8 @@ func TestGatewayReadsQueryModelAndUpdatesAPIServer(t *testing.T) {
 	}
 
 	_, err = gateways.Update(ctx, "team-a", "edge", "7", gatewayv1alpha1.GatewaySpec{})
-	if !errors.Is(err, errno.ErrConflict) {
-		t.Errorf("Update with stale projected version error = %v, want errno.ErrConflict", err)
+	if !errors.Is(err, ErrConflict) {
+		t.Errorf("Update with stale projected version error = %v, want ErrConflict", err)
 	}
 
 	if len(client.Actions()) != 1 || client.Actions()[0].GetVerb() != "get" {
@@ -113,8 +112,8 @@ func TestHTTPRouteTranslatesAPIValidationErrorAndCopiesInput(t *testing.T) {
 		return true, nil, wantErr
 	})
 	_, err := NewHTTPRoutes(client.GatewayV1alpha1(), nil).Create(t.Context(), "team-a", "invalid", gatewayv1alpha1.HTTPRouteSpec{})
-	if !errors.Is(err, errno.ErrInvalid) || !errors.Is(err, wantErr) {
-		t.Errorf("Create() error = %v, want errno.ErrInvalid wrapping %v", err, wantErr)
+	if !errors.Is(err, ErrInvalid) || !errors.Is(err, wantErr) {
+		t.Errorf("Create() error = %v, want ErrInvalid wrapping %v", err, wantErr)
 	}
 
 	input := gatewayv1alpha1.HTTPRoute{

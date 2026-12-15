@@ -20,7 +20,7 @@ func RequireSession(accounts *service.Account) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token, ok := sessionToken(c.Request)
 		if !ok {
-			core.WriteResponse(c, nil, errno.AuthSessionRequired.WithCause(service.ErrSessionRequired))
+			core.WriteResponse(c, nil, errno.ErrAuthSessionRequired)
 			return
 		}
 

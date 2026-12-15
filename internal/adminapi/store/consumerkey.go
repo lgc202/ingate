@@ -8,7 +8,6 @@ import (
 	"k8s.io/apimachinery/pkg/fields"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
@@ -128,7 +127,7 @@ func (k *ConsumerKey) Update(ctx context.Context, input ConsumerKeyUpdate) (type
 	}
 
 	if current.ResourceVersion != input.Version {
-		return types.ConsumerKey{}, errno.ErrConflict
+		return types.ConsumerKey{}, ErrConflict
 	}
 
 	next := current.DeepCopy()

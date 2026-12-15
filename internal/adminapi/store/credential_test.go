@@ -22,7 +22,6 @@ import (
 	"k8s.io/client-go/rest"
 	clienttesting "k8s.io/client-go/testing"
 
-	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 )
 
@@ -96,7 +95,7 @@ func TestCredentialMetadataQueriesAreScoped(t *testing.T) {
 		{namespace: "team-a", name: "foreign"},
 		{namespace: "team-b", name: "key"},
 	} {
-		if _, err := credentials.Get(t.Context(), target.namespace, target.name); !errors.Is(err, errno.ErrNotFound) {
+		if _, err := credentials.Get(t.Context(), target.namespace, target.name); !errors.Is(err, ErrNotFound) {
 			t.Errorf("Get(%s/%s) error = %v, want NotFound", target.namespace, target.name, err)
 		}
 	}
@@ -165,7 +164,7 @@ func TestCredentialPatchPreservesOrReplacesKey(t *testing.T) {
 			}
 
 			write.Version = "stale"
-			if _, err := credentials.Update(t.Context(), write); !errors.Is(err, errno.ErrConflict) || patches != 1 {
+			if _, err := credentials.Update(t.Context(), write); !errors.Is(err, ErrConflict) || patches != 1 {
 				t.Errorf("Update(stale credential) error = %v, patches %d, want conflict without another patch", err, patches)
 			}
 		})
@@ -200,7 +199,7 @@ func TestCredentialDeleteGuardsInstanceAndOwnership(t *testing.T) {
 	}
 
 	owned = false
-	if err := credentials.Delete(t.Context(), "team-a", "key"); !errors.Is(err, errno.ErrNotFound) || deletes != 1 {
+	if err := credentials.Delete(t.Context(), "team-a", "key"); !errors.Is(err, ErrNotFound) || deletes != 1 {
 		t.Errorf("Delete(foreign Secret) error = %v, deletes %d, want NotFound and one earlier delete", err, deletes)
 	}
 }
@@ -219,11 +218,11 @@ func TestCredentialErrorsHideTextAndRetainCauses(t *testing.T) {
 		}
 	}
 
-	if err := translateCredentialError(apierrors.NewBadRequest("sensitive")); !errors.Is(err, errno.ErrInvalid) {
+	if err := translateCredentialError(apierrors.NewBadRequest("sensitive")); !errors.Is(err, ErrInvalid) {
 		t.Errorf("bad credential request classification = %v, want Invalid", err)
 	}
 
-	if err := translateCredentialError(apierrors.NewConflict(schema.GroupResource{Resource: "secrets"}, "key", nil)); !errors.Is(err, errno.ErrConflict) {
+	if err := translateCredentialError(apierrors.NewConflict(schema.GroupResource{Resource: "secrets"}, "key", nil)); !errors.Is(err, ErrConflict) {
 		t.Errorf("credential conflict classification = %v, want Conflict", err)
 	}
 }
@@ -258,12 +257,12 @@ func TestCredentialReadAPIKeyRequiresManagedLabel(t *testing.T) {
 		t.Fatalf("ReadAPIKey(managed) = (%q, %v), want (sk-valid, nil)", got, err)
 	}
 
-	if _, err := credentials.ReadAPIKey(t.Context(), "team-a", "foreign"); !errors.Is(err, errno.ErrNotFound) {
-		t.Errorf("ReadAPIKey(foreign) error = %v, want errno.ErrNotFound", err)
+	if _, err := credentials.ReadAPIKey(t.Context(), "team-a", "foreign"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("ReadAPIKey(foreign) error = %v, want ErrNotFound", err)
 	}
 
-	if _, err := credentials.ReadAPIKey(t.Context(), "team-a", "empty"); !errors.Is(err, errno.ErrInvalid) {
-		t.Errorf("ReadAPIKey(empty) error = %v, want errno.ErrInvalid", err)
+	if _, err := credentials.ReadAPIKey(t.Context(), "team-a", "empty"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("ReadAPIKey(empty) error = %v, want ErrInvalid", err)
 	}
 }
 
