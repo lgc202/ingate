@@ -1,4 +1,4 @@
-package store
+package adminapi
 
 import (
 	"fmt"
@@ -12,23 +12,21 @@ import (
 	gatewayclient "github.com/lgc202/ingate/pkg/generated/clientset/versioned/typed/gateway/v1alpha1"
 )
 
-const userAgent = "ingate-admin-api"
+const apiServerUserAgent = "ingate-admin-api"
 
-// APIServer 持有访问声明式 API Server 的类型化客户端。
-type APIServer struct {
-	client   clientset.Interface
+type apiServerClients struct {
+	gateway  gatewayclient.GatewayV1alpha1Interface
 	core     coreclient.CoreV1Interface
 	metadata metadata.Interface
 }
 
-// NewAPIServer 根据 kubeconfig 创建 API Server 客户端；路径为空时使用集群内配置。
-func NewAPIServer(kubeconfig string) (*APIServer, error) {
+func openAPIServer(kubeconfig string) (*apiServerClients, error) {
 	config, err := loadAPIServerConfig(kubeconfig)
 	if err != nil {
 		return nil, err
 	}
 
-	config = rest.AddUserAgent(config, userAgent)
+	config = rest.AddUserAgent(config, apiServerUserAgent)
 
 	client, err := clientset.NewForConfig(config)
 	if err != nil {
@@ -45,22 +43,11 @@ func NewAPIServer(kubeconfig string) (*APIServer, error) {
 		return nil, fmt.Errorf("create API metadata client: %w", err)
 	}
 
-	return &APIServer{client: client, core: core, metadata: meta}, nil
-}
-
-// Gateway 返回 gateway.ingate.io/v1alpha1 客户端。
-func (a *APIServer) Gateway() gatewayclient.GatewayV1alpha1Interface {
-	return a.client.GatewayV1alpha1()
-}
-
-// Core 返回原生 CoreV1 客户端。
-func (a *APIServer) Core() coreclient.CoreV1Interface {
-	return a.core
-}
-
-// Metadata 返回原生元数据客户端。
-func (a *APIServer) Metadata() metadata.Interface {
-	return a.metadata
+	return &apiServerClients{
+		gateway:  client.GatewayV1alpha1(),
+		core:     core,
+		metadata: meta,
+	}, nil
 }
 
 func loadAPIServerConfig(kubeconfig string) (*rest.Config, error) {

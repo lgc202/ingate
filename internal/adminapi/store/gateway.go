@@ -19,8 +19,8 @@ type Gateway struct {
 	queries *dbgen.Queries
 }
 
-// NewGateways 创建 Gateway 存储门面。
-func NewGateways(client gatewayclient.GatewaysGetter, pool postgres.Pool) *Gateway {
+// NewGateway 创建 Gateway 存储门面。
+func NewGateway(client gatewayclient.GatewaysGetter, pool postgres.Pool) *Gateway {
 	return &Gateway{client: client, pool: pool, queries: newQueries(pool)}
 }
 
@@ -46,24 +46,22 @@ func (g *Gateway) Get(ctx context.Context, namespace, name string) (types.Resour
 
 // List 从 PostgreSQL 查询模型分页列出 Gateway。
 func (g *Gateway) List(ctx context.Context, params types.ListParams) (types.Page[types.Resource[gatewayv1alpha1.GatewaySpec]], error) {
-	displayName := postgres.LikePattern(params.DisplayName)
-	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
-
-	return listProjectedPage(
+	return listPage(
 		ctx,
 		g.pool,
-		func(ctx context.Context, q *dbgen.Queries) (int64, error) {
+		params,
+		func(ctx context.Context, q *dbgen.Queries, p pageQuery) (int64, error) {
 			return q.CountGateways(ctx, dbgen.CountGatewaysParams{
-				Namespace:   params.Namespace,
-				DisplayName: displayName,
+				Namespace:   p.Namespace,
+				DisplayName: p.DisplayName,
 			})
 		},
-		func(ctx context.Context, q *dbgen.Queries) ([]dbgen.Gateway, error) {
+		func(ctx context.Context, q *dbgen.Queries, p pageQuery) ([]dbgen.Gateway, error) {
 			return q.ListGateways(ctx, dbgen.ListGatewaysParams{
-				Namespace:   params.Namespace,
-				DisplayName: displayName,
-				PageLimit:   limit,
-				PageOffset:  offset,
+				Namespace:   p.Namespace,
+				DisplayName: p.DisplayName,
+				PageLimit:   p.Limit,
+				PageOffset:  p.Offset,
 			})
 		},
 		gatewayFromDB,
@@ -84,34 +82,9 @@ func (g *Gateway) Update(ctx context.Context, namespace, name, version string, s
 
 // Delete 从 API Server 删除指定 Gateway。
 func (g *Gateway) Delete(ctx context.Context, namespace, name string) error {
-	return translateK8sError(g.client.Gateways(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
+	return deleteResource(ctx, g.client.Gateways(namespace), name)
 }
 
 func gatewaySpec(obj *gatewayv1alpha1.Gateway) gatewayv1alpha1.GatewaySpec {
 	return *obj.Spec.DeepCopy()
-}
-
-func gatewayFromDB(gateway dbgen.Gateway) types.Resource[gatewayv1alpha1.GatewaySpec] {
-	listeners := make([]gatewayv1alpha1.Listener, len(gateway.Listeners))
-	for i, listener := range gateway.Listeners {
-		listeners[i] = gatewayv1alpha1.Listener{
-			Name:     listener.Name,
-			Protocol: gatewayv1alpha1.Protocol(listener.Protocol),
-			Port:     int32(listener.Port),
-			Hostname: listener.Hostname,
-		}
-		if listener.CertificateName != "" {
-			listeners[i].TLS = &gatewayv1alpha1.ListenerTLSConfig{
-				CertificateRefs: []gatewayv1alpha1.SecretObjectReference{{Name: listener.CertificateName}},
-			}
-		}
-	}
-
-	return types.Resource[gatewayv1alpha1.GatewaySpec]{
-		Namespace:  gateway.Namespace,
-		Name:       gateway.Name,
-		Version:    gateway.Version,
-		CreateTime: gateway.CreatedAt,
-		Spec:       gatewayv1alpha1.GatewaySpec{DisplayName: gateway.DisplayName, Listeners: listeners},
-	}
 }

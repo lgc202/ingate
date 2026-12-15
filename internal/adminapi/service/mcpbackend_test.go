@@ -18,7 +18,7 @@ func TestMCPBackendDiscoverToolsRejectsDeletingService(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "deleting", DeletionTimestamp: new(metav1.Now())},
 	})
 	gateway := client.GatewayV1alpha1()
-	svc := NewMCPBackend(store.NewMCPBackends(gateway, nil), store.NewBackends(gateway, nil), nil)
+	svc := NewMCPBackend(store.NewMCPBackend(gateway, nil), store.NewBackend(gateway, nil), nil)
 
 	if _, err := svc.DiscoverTools(t.Context(), "team-a", "deleting"); !errors.Is(err, errno.ErrMCPBackendDiscoveryUnavailable) {
 		t.Errorf("DiscoverTools(deleting) error = %v, want ErrMCPBackendDiscoveryUnavailable", err)

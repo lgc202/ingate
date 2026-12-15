@@ -20,8 +20,8 @@ type AccessLog struct {
 	reader AccessLogReader
 }
 
-// NewAccessLogs 装配只读访问日志存储。nil 表示当前部署未启用访问日志查询。
-func NewAccessLogs(reader AccessLogReader) *AccessLog {
+// NewAccessLog 装配只读访问日志存储。nil 表示当前部署未启用访问日志查询。
+func NewAccessLog(reader AccessLogReader) *AccessLog {
 	return &AccessLog{reader: reader}
 }
 

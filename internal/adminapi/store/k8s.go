@@ -2,35 +2,30 @@ package store
 
 import (
 	"context"
-	"errors"
-	"fmt"
 
-	"github.com/jackc/pgx/v5"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/lgc202/ingate/internal/adminapi/types"
-	"github.com/lgc202/ingate/internal/pkg/db/postgres"
-	dbgen "github.com/lgc202/ingate/internal/pkg/db/postgres/gen"
+	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
+
+// UpstreamObservation 保存 API Server 中上游服务的权威配置与引用解析状态。
+type UpstreamObservation struct {
+	Policy     *gatewayv1alpha1.UpstreamSecurityPolicy
+	Generation int64
+	Conditions []metav1.Condition
+}
 
 type k8sResourceClient[Obj metav1.Object] interface {
 	Create(ctx context.Context, obj Obj, opts metav1.CreateOptions) (Obj, error)
 	Get(ctx context.Context, name string, opts metav1.GetOptions) (Obj, error)
 	Update(ctx context.Context, obj Obj, opts metav1.UpdateOptions) (Obj, error)
+	Delete(ctx context.Context, name string, opts metav1.DeleteOptions) error
 }
 
 type copyableObject[Obj any] interface {
 	metav1.Object
 	DeepCopy() Obj
-}
-
-func newQueries(pool postgres.Pool) *dbgen.Queries {
-	if pool == nil {
-		return nil
-	}
-
-	return dbgen.New(pool)
 }
 
 func createResource[Obj metav1.Object, S any](
@@ -45,6 +40,21 @@ func createResource[Obj metav1.Object, S any](
 	}
 
 	return resourceFromObject(created, specOf(created)), nil
+}
+
+func getFromAPI[Obj metav1.Object](
+	ctx context.Context,
+	client k8sResourceClient[Obj],
+	name string,
+) (Obj, error) {
+	item, err := client.Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		var zero Obj
+
+		return zero, translateK8sError(err)
+	}
+
+	return item, nil
 }
 
 func updateResource[Obj copyableObject[Obj], S any](
@@ -74,36 +84,12 @@ func updateResource[Obj copyableObject[Obj], S any](
 	return resourceFromObject(updated, specOf(updated)), nil
 }
 
-func listProjectedPage[Row any, S any](
+func deleteResource[Obj metav1.Object](
 	ctx context.Context,
-	pool postgres.Pool,
-	count func(context.Context, *dbgen.Queries) (int64, error),
-	list func(context.Context, *dbgen.Queries) ([]Row, error),
-	convert func(Row) types.Resource[S],
-) (types.Page[types.Resource[S]], error) {
-	var total int64
-	var rows []Row
-	err := postgres.ReadOnlyTx(ctx, pool, func(q *dbgen.Queries) error {
-		var err error
-		total, err = count(ctx, q)
-		if err != nil {
-			return err
-		}
-
-		rows, err = list(ctx, q)
-
-		return err
-	})
-	if err != nil {
-		return types.Page[types.Resource[S]]{}, err
-	}
-
-	items := make([]types.Resource[S], len(rows))
-	for i, row := range rows {
-		items[i] = convert(row)
-	}
-
-	return types.Page[types.Resource[S]]{Items: items, TotalCount: total}, nil
+	client k8sResourceClient[Obj],
+	name string,
+) error {
+	return translateK8sError(client.Delete(ctx, name, metav1.DeleteOptions{}))
 }
 
 func resourceFromObject[S any](obj metav1.Object, spec S) types.Resource[S] {
@@ -116,27 +102,4 @@ func resourceFromObject[S any](obj metav1.Object, spec S) types.Resource[S] {
 		Terminating: !obj.GetDeletionTimestamp().IsZero(),
 		Spec:        spec,
 	}
-}
-
-func translateK8sError(err error) error {
-	switch {
-	case apierrors.IsBadRequest(err), apierrors.IsInvalid(err), apierrors.IsResourceExpired(err):
-		return fmt.Errorf("%w: %w", ErrInvalid, err)
-	case apierrors.IsAlreadyExists(err):
-		return fmt.Errorf("%w: %w", ErrAlreadyExists, err)
-	case apierrors.IsNotFound(err):
-		return fmt.Errorf("%w: %w", ErrNotFound, err)
-	case apierrors.IsConflict(err):
-		return fmt.Errorf("%w: %w", ErrConflict, err)
-	default:
-		return err
-	}
-}
-
-func translateDBError(err error) error {
-	if errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("%w: %w", ErrNotFound, err)
-	}
-
-	return err
 }

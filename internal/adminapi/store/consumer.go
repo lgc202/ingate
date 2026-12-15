@@ -15,8 +15,8 @@ type Consumer struct {
 	client gatewayclient.ConsumersGetter
 }
 
-// NewConsumers 创建 Consumer 存储门面。
-func NewConsumers(client gatewayclient.ConsumersGetter) *Consumer {
+// NewConsumer 创建 Consumer 存储门面。
+func NewConsumer(client gatewayclient.ConsumersGetter) *Consumer {
 	return &Consumer{client: client}
 }
 
@@ -32,9 +32,9 @@ func (c *Consumer) Create(ctx context.Context, namespace, name string, spec gate
 
 // Get 从 API Server 读取指定 Consumer。
 func (c *Consumer) Get(ctx context.Context, namespace, name string) (types.Resource[gatewayv1alpha1.ConsumerSpec], error) {
-	current, err := c.client.Consumers(namespace).Get(ctx, name, metav1.GetOptions{})
+	current, err := getFromAPI(ctx, c.client.Consumers(namespace), name)
 	if err != nil {
-		return types.Resource[gatewayv1alpha1.ConsumerSpec]{}, translateK8sError(err)
+		return types.Resource[gatewayv1alpha1.ConsumerSpec]{}, err
 	}
 
 	return resourceFromObject(current, consumerSpec(current)), nil
@@ -75,7 +75,7 @@ func (c *Consumer) Update(ctx context.Context, namespace, name, version string, 
 
 // Delete 删除指定 Consumer。
 func (c *Consumer) Delete(ctx context.Context, namespace, name string) error {
-	return translateK8sError(c.client.Consumers(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
+	return deleteResource(ctx, c.client.Consumers(namespace), name)
 }
 
 func consumerSpec(obj *gatewayv1alpha1.Consumer) gatewayv1alpha1.ConsumerSpec {

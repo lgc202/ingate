@@ -21,9 +21,9 @@ type Account struct {
 	sessions *Session
 }
 
-// NewAccounts 创建 Account 存储门面。
-func NewAccounts(pool postgres.Pool, sessions *Session) *Account {
-	return &Account{pool: pool, queries: dbgen.New(pool), sessions: sessions}
+// NewAccount 创建 Account 存储门面。
+func NewAccount(pool postgres.Pool, sessions *Session) *Account {
+	return &Account{pool: pool, queries: newQueries(pool), sessions: sessions}
 }
 
 // Create 创建账户。

@@ -47,8 +47,8 @@ type ConsumerKeyListParams struct {
 	ConsumerUID string
 }
 
-// NewConsumerKeys 创建 ConsumerKey 存储门面。
-func NewConsumerKeys(client gatewayclient.ConsumerKeysGetter) *ConsumerKey {
+// NewConsumerKey 创建 ConsumerKey 存储门面。
+func NewConsumerKey(client gatewayclient.ConsumerKeysGetter) *ConsumerKey {
 	return &ConsumerKey{client: client}
 }
 
@@ -150,7 +150,7 @@ func (k *ConsumerKey) Update(ctx context.Context, input ConsumerKeyUpdate) (type
 
 // Delete 删除指定 ConsumerKey。
 func (k *ConsumerKey) Delete(ctx context.Context, namespace, name string) error {
-	return translateK8sError(k.client.ConsumerKeys(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
+	return deleteResource(ctx, k.client.ConsumerKeys(namespace), name)
 }
 
 func consumerKeyFromAPI(key *gatewayv1alpha1.ConsumerKey) types.ConsumerKey {

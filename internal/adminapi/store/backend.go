@@ -20,8 +20,8 @@ type Backend struct {
 	queries *dbgen.Queries
 }
 
-// NewBackends 创建 Backend 存储门面。
-func NewBackends(client gatewayclient.BackendsGetter, pool postgres.Pool) *Backend {
+// NewBackend 创建 Backend 存储门面。
+func NewBackend(client gatewayclient.BackendsGetter, pool postgres.Pool) *Backend {
 	return &Backend{client: client, pool: pool, queries: newQueries(pool)}
 }
 
@@ -47,24 +47,22 @@ func (b *Backend) Get(ctx context.Context, namespace, name string) (types.Resour
 
 // List 从 PostgreSQL 查询模型分页列出 Backend。
 func (b *Backend) List(ctx context.Context, params types.ListParams) (types.Page[types.Resource[gatewayv1alpha1.BackendSpec]], error) {
-	displayName := postgres.LikePattern(params.DisplayName)
-	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
-
-	return listProjectedPage(
+	return listPage(
 		ctx,
 		b.pool,
-		func(ctx context.Context, q *dbgen.Queries) (int64, error) {
+		params,
+		func(ctx context.Context, q *dbgen.Queries, p pageQuery) (int64, error) {
 			return q.CountBackends(ctx, dbgen.CountBackendsParams{
-				Namespace:   params.Namespace,
-				DisplayName: displayName,
+				Namespace:   p.Namespace,
+				DisplayName: p.DisplayName,
 			})
 		},
-		func(ctx context.Context, q *dbgen.Queries) ([]dbgen.Backend, error) {
+		func(ctx context.Context, q *dbgen.Queries, p pageQuery) ([]dbgen.Backend, error) {
 			return q.ListBackends(ctx, dbgen.ListBackendsParams{
-				Namespace:   params.Namespace,
-				DisplayName: displayName,
-				PageLimit:   limit,
-				PageOffset:  offset,
+				Namespace:   p.Namespace,
+				DisplayName: p.DisplayName,
+				PageLimit:   p.Limit,
+				PageOffset:  p.Offset,
 			})
 		},
 		backendFromDB,
@@ -85,17 +83,12 @@ func (b *Backend) Update(ctx context.Context, namespace, name, version string, s
 
 // Delete 从 API Server 删除指定 Backend。
 func (b *Backend) Delete(ctx context.Context, namespace, name string) error {
-	return translateK8sError(b.client.Backends(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
+	return deleteResource(ctx, b.client.Backends(namespace), name)
 }
 
 // GetFromAPI 读取 API Server 当前保存的网络后端，用于实时探测。
 func (b *Backend) GetFromAPI(ctx context.Context, namespace, name string) (*gatewayv1alpha1.Backend, error) {
-	backend, err := b.client.Backends(namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return nil, translateK8sError(err)
-	}
-
-	return backend, nil
+	return getFromAPI(ctx, b.client.Backends(namespace), name)
 }
 
 // GetByNames 从 PostgreSQL 查询模型按名称批量读取指定命名空间的 Backend。
@@ -136,31 +129,4 @@ func (b *Backend) GetByNames(
 
 func backendSpec(obj *gatewayv1alpha1.Backend) gatewayv1alpha1.BackendSpec {
 	return *obj.Spec.DeepCopy()
-}
-
-func backendFromDB(backend dbgen.Backend) types.Resource[gatewayv1alpha1.BackendSpec] {
-	var tls *gatewayv1alpha1.BackendTLSSettings
-	if backend.TLS != nil {
-		tls = &gatewayv1alpha1.BackendTLSSettings{
-			SNI:                     backend.TLS.SNI,
-			WellKnownCACertificates: backend.TLS.WellKnownCACertificates,
-		}
-	}
-
-	endpoints := make([]gatewayv1alpha1.Endpoint, len(backend.Endpoints))
-	for i, endpoint := range backend.Endpoints {
-		endpoints[i] = gatewayv1alpha1.Endpoint{
-			Address: endpoint.Address,
-			Port:    int32(endpoint.Port),
-			Weight:  endpoint.Weight,
-		}
-	}
-
-	return types.Resource[gatewayv1alpha1.BackendSpec]{
-		Namespace:  backend.Namespace,
-		Name:       backend.Name,
-		Version:    backend.Version,
-		CreateTime: backend.CreatedAt,
-		Spec:       gatewayv1alpha1.BackendSpec{DisplayName: backend.DisplayName, Endpoints: endpoints, TLS: tls},
-	}
 }

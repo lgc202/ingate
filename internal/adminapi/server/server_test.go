@@ -104,8 +104,8 @@ func TestBrowserLoginAndLogoutCookieLifecycle(t *testing.T) {
 				AddRow(int64(1), "admin", string(hash), int64(3), now, now))
 	}
 
-	sessions := store.NewSessions(client)
-	accounts := service.NewAccount(store.NewAccounts(mock, sessions), sessions)
+	sessions := store.NewSession(client)
+	accounts := service.NewAccount(store.NewAccount(mock, sessions), sessions)
 	httpHandler := newRouter(&service.Set{Account: accounts}, 5*time.Second, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	// 浏览器登录：写入 HttpOnly Cookie 且隐藏正文中的 sessionToken。

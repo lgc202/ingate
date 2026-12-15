@@ -4,7 +4,6 @@ import (
 	"context"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	"github.com/lgc202/ingate/internal/pkg/db/postgres"
@@ -20,8 +19,8 @@ type MCPBackend struct {
 	queries *dbgen.Queries
 }
 
-// NewMCPBackends 创建 MCPBackend 存储门面。
-func NewMCPBackends(client gatewayclient.MCPBackendsGetter, pool postgres.Pool) *MCPBackend {
+// NewMCPBackend 创建 MCPBackend 存储门面。
+func NewMCPBackend(client gatewayclient.MCPBackendsGetter, pool postgres.Pool) *MCPBackend {
 	return &MCPBackend{client: client, pool: pool, queries: newQueries(pool)}
 }
 
@@ -47,24 +46,22 @@ func (b *MCPBackend) Get(ctx context.Context, namespace, name string) (types.Res
 
 // List 从 PostgreSQL 查询模型分页列出 MCPBackend。
 func (b *MCPBackend) List(ctx context.Context, params types.ListParams) (types.Page[types.Resource[gatewayv1alpha1.MCPBackendSpec]], error) {
-	displayName := postgres.LikePattern(params.DisplayName)
-	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
-
-	return listProjectedPage(
+	return listPage(
 		ctx,
 		b.pool,
-		func(ctx context.Context, q *dbgen.Queries) (int64, error) {
+		params,
+		func(ctx context.Context, q *dbgen.Queries, p pageQuery) (int64, error) {
 			return q.CountMCPBackends(ctx, dbgen.CountMCPBackendsParams{
-				Namespace:   params.Namespace,
-				DisplayName: displayName,
+				Namespace:   p.Namespace,
+				DisplayName: p.DisplayName,
 			})
 		},
-		func(ctx context.Context, q *dbgen.Queries) ([]dbgen.MCPBackend, error) {
+		func(ctx context.Context, q *dbgen.Queries, p pageQuery) ([]dbgen.MCPBackend, error) {
 			return q.ListMCPBackends(ctx, dbgen.ListMCPBackendsParams{
-				Namespace:   params.Namespace,
-				DisplayName: displayName,
-				PageLimit:   limit,
-				PageOffset:  offset,
+				Namespace:   p.Namespace,
+				DisplayName: p.DisplayName,
+				PageLimit:   p.Limit,
+				PageOffset:  p.Offset,
 			})
 		},
 		mcpBackendFromDB,
@@ -85,17 +82,12 @@ func (b *MCPBackend) Update(ctx context.Context, namespace, name, version string
 
 // Delete 从 API Server 删除指定 MCPBackend。
 func (b *MCPBackend) Delete(ctx context.Context, namespace, name string) error {
-	return translateK8sError(b.client.MCPBackends(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
+	return deleteResource(ctx, b.client.MCPBackends(namespace), name)
 }
 
 // GetFromAPI 读取 API Server 当前配置和上游引用解析状态。
 func (b *MCPBackend) GetFromAPI(ctx context.Context, namespace, name string) (*gatewayv1alpha1.MCPBackend, error) {
-	item, err := b.client.MCPBackends(namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return nil, translateK8sError(err)
-	}
-
-	return item, nil
+	return getFromAPI(ctx, b.client.MCPBackends(namespace), name)
 }
 
 // GetObservation 读取单个 MCP 服务的权威凭据解析状态。
@@ -129,19 +121,4 @@ func (b *MCPBackend) ListObservations(ctx context.Context, namespace string) (ma
 
 func mcpBackendSpec(obj *gatewayv1alpha1.MCPBackend) gatewayv1alpha1.MCPBackendSpec {
 	return *obj.Spec.DeepCopy()
-}
-
-func mcpBackendFromDB(backend dbgen.MCPBackend) types.Resource[gatewayv1alpha1.MCPBackendSpec] {
-	return types.Resource[gatewayv1alpha1.MCPBackendSpec]{
-		Namespace:  backend.Namespace,
-		Name:       backend.Name,
-		Version:    backend.Version,
-		CreateTime: backend.CreatedAt,
-		Spec: gatewayv1alpha1.MCPBackendSpec{
-			DisplayName:    backend.DisplayName,
-			BackendRef:     gatewayv1alpha1.BackendReference{Name: backend.BackendName},
-			Path:           ptr.To(backend.Path),
-			SecurityPolicy: upstreamSecurityPolicyFromDB(backend.SecurityPolicy),
-		},
-	}
 }

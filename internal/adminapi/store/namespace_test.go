@@ -52,7 +52,7 @@ func TestNamespaceListForwardsNativeCursor(t *testing.T) {
 		t.Fatalf("create core client: %v", err)
 	}
 
-	namespaces := NewNamespaces(core)
+	namespaces := NewNamespace(core)
 	page, err := namespaces.List(t.Context(), types.CursorParams{PageSize: 5, PageToken: "previous"})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Name != "dev" || page.Items[0].Phase != "Active" || page.Items[0].Version != "7" || !page.Items[0].CreateTime.Equal(createdAt) || page.NextPageToken != "next" {
 		t.Errorf("List(namespace page) = (%+v, %v), want dev Active version 7 and next cursor", page, err)
@@ -77,7 +77,7 @@ func TestNamespaceCreateTranslatesErrors(t *testing.T) {
 
 		return true, ns, nil
 	})
-	namespaces := NewNamespaces(core.CoreV1())
+	namespaces := NewNamespace(core.CoreV1())
 
 	created, err := namespaces.Create(t.Context(), "staging")
 	if err != nil || created.Name != "staging" || created.Phase != "Active" || created.Version != "9" || !created.CreateTime.Equal(createdAt) {

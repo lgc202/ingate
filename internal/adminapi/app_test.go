@@ -23,16 +23,16 @@ func TestNewHTTPServerAssemblesHandlerAndAddress(t *testing.T) {
 		t.Fatalf("loadConfig(example) error = %v, want nil", err)
 	}
 
-	apiServer, err := store.NewAPIServer(writeTestKubeconfig(t))
+	apiServer, err := openAPIServer(writeTestKubeconfig(t))
 	if err != nil {
-		t.Fatalf("store.NewAPIServer(test kubeconfig) error = %v, want nil", err)
+		t.Fatalf("openAPIServer(test kubeconfig) error = %v, want nil", err)
 	}
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil)).With("service", componentName)
 	services := service.NewSet(store.NewSet(store.SetDeps{
-		Gateway:  apiServer.Gateway(),
-		Core:     apiServer.Core(),
-		Metadata: apiServer.Metadata(),
+		Gateway:  apiServer.gateway,
+		Core:     apiServer.core,
+		Metadata: apiServer.metadata,
 	}))
 	srv := server.NewHTTPServer(config.GetServer().GetHttp(), services, logger)
 	if got, want := srv.Addr(), config.GetServer().GetHttp().GetAddr(); got != want {

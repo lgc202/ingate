@@ -48,7 +48,7 @@ func TestCredentialListForwardsNativeCursor(t *testing.T) {
 		t.Fatalf("create credential metadata client: %v", err)
 	}
 
-	credentials := NewCredentials(nil, meta)
+	credentials := NewCredential(nil, meta)
 	page, err := credentials.List(t.Context(), types.CredentialListParams{Namespace: "team-a", PageSize: 5, PageToken: "previous"})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Name != "key" || page.NextPageToken != "next" {
 		t.Errorf("List(credential page) = (%+v, %v), want key and next cursor", page, err)
@@ -84,7 +84,7 @@ func TestCredentialMetadataQueriesAreScoped(t *testing.T) {
 		}, nil
 	})
 
-	credentials := NewCredentials(core.CoreV1(), meta)
+	credentials := NewCredential(core.CoreV1(), meta)
 
 	got, err := credentials.Get(t.Context(), "team-a", "key")
 	if err != nil || got.DisplayName != "模型密钥" || got.Version != "7" {
@@ -146,7 +146,7 @@ func TestCredentialPatchPreservesOrReplacesKey(t *testing.T) {
 				return true, updated, nil
 			})
 
-			credentials := NewCredentials(nil, meta)
+			credentials := NewCredential(nil, meta)
 			write := CredentialWrite{
 				Namespace:   "team-a",
 				Name:        "key",
@@ -193,7 +193,7 @@ func TestCredentialDeleteGuardsInstanceAndOwnership(t *testing.T) {
 		return true, nil, nil
 	})
 
-	credentials := NewCredentials(nil, meta)
+	credentials := NewCredential(nil, meta)
 	if err := credentials.Delete(t.Context(), "team-a", "key"); err != nil {
 		t.Fatalf("Delete(owned credential): %v", err)
 	}
@@ -250,7 +250,7 @@ func TestCredentialReadAPIKeyRequiresManagedLabel(t *testing.T) {
 			},
 		},
 	)
-	credentials := NewCredentials(core.CoreV1(), nil)
+	credentials := NewCredential(core.CoreV1(), nil)
 
 	got, err := credentials.ReadAPIKey(t.Context(), "team-a", "managed")
 	if err != nil || got != "sk-valid" {

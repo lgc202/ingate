@@ -15,8 +15,8 @@ type Namespace struct {
 	client coreclient.NamespacesGetter
 }
 
-// NewNamespaces 创建 Namespace 存储门面。
-func NewNamespaces(client coreclient.NamespacesGetter) *Namespace {
+// NewNamespace 创建 Namespace 存储门面。
+func NewNamespace(client coreclient.NamespacesGetter) *Namespace {
 	return &Namespace{client: client}
 }
 

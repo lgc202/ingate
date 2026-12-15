@@ -26,7 +26,7 @@ func TestAccountCreateTranslatesDuplicateKey(t *testing.T) {
 		}
 	})
 
-	accounts := NewAccounts(mock, nil)
+	accounts := NewAccount(mock, nil)
 	mock.ExpectExec("INSERT INTO accounts").
 		WithArgs(int64(1), "admin", "hash", int64(1)).
 		WillReturnError(&pgconn.PgError{Code: pgUniqueViolation})
@@ -58,7 +58,7 @@ func TestAccountUpdatePasswordChangesHashAndSessionVersionTogether(t *testing.T)
 
 	t.Cleanup(func() { _ = client.Close() })
 
-	accounts := NewAccounts(mock, NewSessions(client))
+	accounts := NewAccount(mock, NewSession(client))
 	const query = "UPDATE accounts"
 
 	mock.ExpectBegin()

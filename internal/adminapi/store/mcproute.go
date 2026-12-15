@@ -2,10 +2,8 @@ package store
 
 import (
 	"context"
-	"slices"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	"github.com/lgc202/ingate/internal/pkg/db/postgres"
@@ -21,8 +19,8 @@ type MCPRoute struct {
 	queries *dbgen.Queries
 }
 
-// NewMCPRoutes 创建 MCPRoute 存储门面。
-func NewMCPRoutes(client gatewayclient.MCPRoutesGetter, pool postgres.Pool) *MCPRoute {
+// NewMCPRoute 创建 MCPRoute 存储门面。
+func NewMCPRoute(client gatewayclient.MCPRoutesGetter, pool postgres.Pool) *MCPRoute {
 	return &MCPRoute{client: client, pool: pool, queries: newQueries(pool)}
 }
 
@@ -48,38 +46,27 @@ func (r *MCPRoute) Get(ctx context.Context, namespace, name string) (types.Resou
 
 // List 从 PostgreSQL 查询模型分页列出 MCPRoute。
 func (r *MCPRoute) List(ctx context.Context, params types.RouteListParams) (types.Page[types.Resource[gatewayv1alpha1.MCPRouteSpec]], error) {
-	gatewayFilter, err := postgres.GatewayFilter(params.GatewayName)
-	if err != nil {
-		return types.Page[types.Resource[gatewayv1alpha1.MCPRouteSpec]]{}, err
-	}
-
-	backendFilter, err := postgres.BackendRefFilter(params.BackendName)
-	if err != nil {
-		return types.Page[types.Resource[gatewayv1alpha1.MCPRouteSpec]]{}, err
-	}
-
-	displayName := postgres.LikePattern(params.DisplayName)
-	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
-
-	return listProjectedPage(
+	return listRoutePage(
 		ctx,
 		r.pool,
-		func(ctx context.Context, q *dbgen.Queries) (int64, error) {
+		params,
+		postgres.BackendRefFilter,
+		func(ctx context.Context, q *dbgen.Queries, p routePageQuery) (int64, error) {
 			return q.CountMCPRoutes(ctx, dbgen.CountMCPRoutesParams{
-				Namespace:     params.Namespace,
-				DisplayName:   displayName,
-				GatewayFilter: gatewayFilter,
-				BackendFilter: backendFilter,
+				Namespace:     p.Namespace,
+				DisplayName:   p.DisplayName,
+				GatewayFilter: p.GatewayFilter,
+				BackendFilter: p.BackendFilter,
 			})
 		},
-		func(ctx context.Context, q *dbgen.Queries) ([]dbgen.MCPRoute, error) {
+		func(ctx context.Context, q *dbgen.Queries, p routePageQuery) ([]dbgen.MCPRoute, error) {
 			return q.ListMCPRoutes(ctx, dbgen.ListMCPRoutesParams{
-				Namespace:     params.Namespace,
-				DisplayName:   displayName,
-				GatewayFilter: gatewayFilter,
-				BackendFilter: backendFilter,
-				PageLimit:     limit,
-				PageOffset:    offset,
+				Namespace:     p.Namespace,
+				DisplayName:   p.DisplayName,
+				GatewayFilter: p.GatewayFilter,
+				BackendFilter: p.BackendFilter,
+				PageLimit:     p.Limit,
+				PageOffset:    p.Offset,
 			})
 		},
 		mcpRouteFromDB,
@@ -100,48 +87,9 @@ func (r *MCPRoute) Update(ctx context.Context, namespace, name, version string, 
 
 // Delete 从 API Server 删除指定 MCPRoute。
 func (r *MCPRoute) Delete(ctx context.Context, namespace, name string) error {
-	return translateK8sError(r.client.MCPRoutes(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
+	return deleteResource(ctx, r.client.MCPRoutes(namespace), name)
 }
 
 func mcpRouteSpec(obj *gatewayv1alpha1.MCPRoute) gatewayv1alpha1.MCPRouteSpec {
 	return *obj.Spec.DeepCopy()
-}
-
-func mcpRouteFromDB(route dbgen.MCPRoute) types.Resource[gatewayv1alpha1.MCPRouteSpec] {
-	result := types.Resource[gatewayv1alpha1.MCPRouteSpec]{
-		Namespace:  route.Namespace,
-		Name:       route.Name,
-		Version:    route.Version,
-		CreateTime: route.CreatedAt,
-	}
-	result.Spec.DisplayName = route.DisplayName
-	result.Spec.Path = ptr.To(route.Path)
-	result.Spec.RateLimit = rateLimitFromDB(route.RateLimit)
-
-	for _, ref := range route.Parents {
-		result.Spec.ParentRefs = append(result.Spec.ParentRefs, gatewayv1alpha1.ParentReference{
-			Name:        ref.Name,
-			SectionName: ref.SectionName,
-		})
-	}
-
-	for _, ref := range route.BackendRefs {
-		result.Spec.BackendRefs = append(result.Spec.BackendRefs, gatewayv1alpha1.MCPBackendReference{
-			Name:       ref.Name,
-			ToolPrefix: ref.ToolPrefix,
-			Tools:      slices.Clone(ref.Tools),
-		})
-	}
-
-	if auth := route.Authentication; auth != nil {
-		result.Spec.Authentication = &gatewayv1alpha1.MCPRouteAuthentication{Mode: gatewayv1alpha1.ClientAuthMode(auth.Mode)}
-		for _, grant := range auth.Grants {
-			result.Spec.Authentication.Grants = append(result.Spec.Authentication.Grants, gatewayv1alpha1.MCPRouteGrant{
-				ConsumerName: grant.ConsumerName,
-				Tools:        slices.Clone(grant.Tools),
-			})
-		}
-	}
-
-	return result
 }

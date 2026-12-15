@@ -53,9 +53,9 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 	logger = logger.With("service", componentName)
 
 	// kubeconfig 的本地错误必须先于建库连接和初始化管理员被发现。
-	apiServer, err := store.NewAPIServer(config.GetApiServer().GetKubeconfig())
+	apiServer, err := openAPIServer(config.GetApiServer().GetKubeconfig())
 	if err != nil {
-		return fmt.Errorf("create API server store: %w", err)
+		return fmt.Errorf("create API server client: %w", err)
 	}
 
 	pool, err := postgres.Open(ctx, config.GetPostgres())
@@ -117,12 +117,12 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 	}
 
 	stores := store.NewSet(store.SetDeps{
-		Gateway:    apiServer.Gateway(),
-		Core:       apiServer.Core(),
-		Metadata:   apiServer.Metadata(),
-		DB:         postgres.Pool(pool),
-		Redis:      redisClient,
-		AccessLogs: accessLogReader,
+		Gateway:   apiServer.gateway,
+		Core:      apiServer.core,
+		Metadata:  apiServer.metadata,
+		DB:        postgres.Pool(pool),
+		Redis:     redisClient,
+		AccessLog: accessLogReader,
 	})
 	services := service.NewSet(stores)
 	if err := services.Account.Bootstrap(ctx); err != nil {

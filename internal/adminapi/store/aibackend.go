@@ -19,8 +19,8 @@ type AIBackend struct {
 	queries *dbgen.Queries
 }
 
-// NewAIBackends 创建 AIBackend 存储门面。
-func NewAIBackends(client gatewayclient.AIBackendsGetter, pool postgres.Pool) *AIBackend {
+// NewAIBackend 创建 AIBackend 存储门面。
+func NewAIBackend(client gatewayclient.AIBackendsGetter, pool postgres.Pool) *AIBackend {
 	return &AIBackend{client: client, pool: pool, queries: newQueries(pool)}
 }
 
@@ -46,24 +46,22 @@ func (b *AIBackend) Get(ctx context.Context, namespace, name string) (types.Reso
 
 // List 从 PostgreSQL 查询模型分页列出 AIBackend。
 func (b *AIBackend) List(ctx context.Context, params types.ListParams) (types.Page[types.Resource[gatewayv1alpha1.AIBackendSpec]], error) {
-	displayName := postgres.LikePattern(params.DisplayName)
-	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
-
-	return listProjectedPage(
+	return listPage(
 		ctx,
 		b.pool,
-		func(ctx context.Context, q *dbgen.Queries) (int64, error) {
+		params,
+		func(ctx context.Context, q *dbgen.Queries, p pageQuery) (int64, error) {
 			return q.CountAIBackends(ctx, dbgen.CountAIBackendsParams{
-				Namespace:   params.Namespace,
-				DisplayName: displayName,
+				Namespace:   p.Namespace,
+				DisplayName: p.DisplayName,
 			})
 		},
-		func(ctx context.Context, q *dbgen.Queries) ([]dbgen.AIBackend, error) {
+		func(ctx context.Context, q *dbgen.Queries, p pageQuery) ([]dbgen.AIBackend, error) {
 			return q.ListAIBackends(ctx, dbgen.ListAIBackendsParams{
-				Namespace:   params.Namespace,
-				DisplayName: displayName,
-				PageLimit:   limit,
-				PageOffset:  offset,
+				Namespace:   p.Namespace,
+				DisplayName: p.DisplayName,
+				PageLimit:   p.Limit,
+				PageOffset:  p.Offset,
 			})
 		},
 		aiBackendFromDB,
@@ -84,17 +82,12 @@ func (b *AIBackend) Update(ctx context.Context, namespace, name, version string,
 
 // Delete 从 API Server 删除指定 AIBackend。
 func (b *AIBackend) Delete(ctx context.Context, namespace, name string) error {
-	return translateK8sError(b.client.AIBackends(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
+	return deleteResource(ctx, b.client.AIBackends(namespace), name)
 }
 
 // GetFromAPI 读取 API Server 当前配置和上游引用解析状态。
 func (b *AIBackend) GetFromAPI(ctx context.Context, namespace, name string) (*gatewayv1alpha1.AIBackend, error) {
-	item, err := b.client.AIBackends(namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return nil, translateK8sError(err)
-	}
-
-	return item, nil
+	return getFromAPI(ctx, b.client.AIBackends(namespace), name)
 }
 
 // GetObservation 读取单个模型服务的权威凭据解析状态。
@@ -128,22 +121,4 @@ func (b *AIBackend) ListObservations(ctx context.Context, namespace string) (map
 
 func aiBackendSpec(obj *gatewayv1alpha1.AIBackend) gatewayv1alpha1.AIBackendSpec {
 	return *obj.Spec.DeepCopy()
-}
-
-func aiBackendFromDB(backend dbgen.AIBackend) types.Resource[gatewayv1alpha1.AIBackendSpec] {
-	return types.Resource[gatewayv1alpha1.AIBackendSpec]{
-		Namespace:  backend.Namespace,
-		Name:       backend.Name,
-		Version:    backend.Version,
-		CreateTime: backend.CreatedAt,
-		Spec: gatewayv1alpha1.AIBackendSpec{
-			DisplayName: backend.DisplayName,
-			BackendRef:  gatewayv1alpha1.BackendReference{Name: backend.BackendName},
-			Schema: gatewayv1alpha1.APISchema{
-				Name:   gatewayv1alpha1.APISchemaName(backend.SchemaName),
-				Prefix: backend.SchemaPrefix,
-			},
-			SecurityPolicy: upstreamSecurityPolicyFromDB(backend.SecurityPolicy),
-		},
-	}
 }

@@ -28,8 +28,8 @@ type sessionRecord struct {
 	AccountVersion uint64 `json:"account_version"`
 }
 
-// NewSessions 使用已有 Redis 客户端创建 Session 存储；客户端由调用方负责关闭。
-func NewSessions(client goredis.UniversalClient) *Session {
+// NewSession 使用已有 Redis 客户端创建 Session 存储；客户端由调用方负责关闭。
+func NewSession(client goredis.UniversalClient) *Session {
 	return &Session{client: client}
 }
 

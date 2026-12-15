@@ -53,7 +53,7 @@ func TestGatewayUpdatePopulatesMetadataAndChecksVersionConflict(t *testing.T) {
 		t.Fatalf("seed gateway: %v", err)
 	}
 
-	gateways := NewGateways(client.GatewayV1alpha1(), nil)
+	gateways := NewGateway(client.GatewayV1alpha1(), nil)
 	if _, err := gateways.Update(t.Context(), "team-a", "edge", "stale", gatewayv1alpha1.GatewaySpec{DisplayName: "New"}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("Update(stale version) error = %v, want ErrConflict", err)
 	}

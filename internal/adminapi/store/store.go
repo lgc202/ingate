@@ -12,58 +12,58 @@ import (
 
 // Set 保存 Admin API 所需的全部持久化门面，供运行时装配与集成测试共用。
 type Set struct {
-	Gateways     *Gateway
-	Backends     *Backend
-	HTTPRoutes   *HTTPRoute
-	AIBackends   *AIBackend
-	ModelRoutes  *ModelRoute
-	MCPBackends  *MCPBackend
-	MCPRoutes    *MCPRoute
-	Consumers    *Consumer
-	ConsumerKeys *ConsumerKey
-	Credentials  *Credential
-	Namespaces   *Namespace
-	Accounts     *Account
-	Sessions     *Session
-	AccessLogs   *AccessLog
+	Gateway     *Gateway
+	Backend     *Backend
+	HTTPRoute   *HTTPRoute
+	AIBackend   *AIBackend
+	ModelRoute  *ModelRoute
+	MCPBackend  *MCPBackend
+	MCPRoute    *MCPRoute
+	Consumer    *Consumer
+	ConsumerKey *ConsumerKey
+	Credential  *Credential
+	Namespace   *Namespace
+	Account     *Account
+	Session     *Session
+	AccessLog   *AccessLog
 }
 
 // SetDeps 描述构造 Set 所需的底层客户端。
 type SetDeps struct {
-	Gateway    gatewayclient.GatewayV1alpha1Interface
-	Core       coreclient.CoreV1Interface
-	Metadata   metadata.Interface
-	DB         postgres.Pool
-	Redis      goredis.UniversalClient
-	AccessLogs AccessLogReader
+	Gateway   gatewayclient.GatewayV1alpha1Interface
+	Core      coreclient.CoreV1Interface
+	Metadata  metadata.Interface
+	DB        postgres.Pool
+	Redis     goredis.UniversalClient
+	AccessLog AccessLogReader
 }
 
 // NewSet 按底层客户端一次性装配全部存储门面。
 func NewSet(deps SetDeps) Set {
-	var sessions *Session
+	var session *Session
 	if deps.Redis != nil {
-		sessions = NewSessions(deps.Redis)
+		session = NewSession(deps.Redis)
 	}
 
-	var accounts *Account
+	var account *Account
 	if deps.DB != nil {
-		accounts = NewAccounts(deps.DB, sessions)
+		account = NewAccount(deps.DB, session)
 	}
 
 	return Set{
-		Gateways:     NewGateways(deps.Gateway, deps.DB),
-		Backends:     NewBackends(deps.Gateway, deps.DB),
-		HTTPRoutes:   NewHTTPRoutes(deps.Gateway, deps.DB),
-		AIBackends:   NewAIBackends(deps.Gateway, deps.DB),
-		ModelRoutes:  NewModelRoutes(deps.Gateway, deps.DB),
-		MCPBackends:  NewMCPBackends(deps.Gateway, deps.DB),
-		MCPRoutes:    NewMCPRoutes(deps.Gateway, deps.DB),
-		Consumers:    NewConsumers(deps.Gateway),
-		ConsumerKeys: NewConsumerKeys(deps.Gateway),
-		Credentials:  NewCredentials(deps.Core, deps.Metadata),
-		Namespaces:   NewNamespaces(deps.Core),
-		Accounts:     accounts,
-		Sessions:     sessions,
-		AccessLogs:   NewAccessLogs(deps.AccessLogs),
+		Gateway:     NewGateway(deps.Gateway, deps.DB),
+		Backend:     NewBackend(deps.Gateway, deps.DB),
+		HTTPRoute:   NewHTTPRoute(deps.Gateway, deps.DB),
+		AIBackend:   NewAIBackend(deps.Gateway, deps.DB),
+		ModelRoute:  NewModelRoute(deps.Gateway, deps.DB),
+		MCPBackend:  NewMCPBackend(deps.Gateway, deps.DB),
+		MCPRoute:    NewMCPRoute(deps.Gateway, deps.DB),
+		Consumer:    NewConsumer(deps.Gateway),
+		ConsumerKey: NewConsumerKey(deps.Gateway),
+		Credential:  NewCredential(deps.Core, deps.Metadata),
+		Namespace:   NewNamespace(deps.Core),
+		Account:     account,
+		Session:     session,
+		AccessLog:   NewAccessLog(deps.AccessLog),
 	}
 }

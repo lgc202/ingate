@@ -35,7 +35,7 @@ func TestModelRouteUpdatePreservesAPIConflictCause(t *testing.T) {
 		return true, nil, storageErr
 	})
 
-	routes := NewModelRoutes(client.GatewayV1alpha1(), nil)
+	routes := NewModelRoute(client.GatewayV1alpha1(), nil)
 	next := seed.DeepCopy()
 	next.Spec.DisplayName = "新名称"
 
@@ -74,7 +74,7 @@ func TestMCPRouteUpdatePreservesAPIConflictAndDoesNotAliasProjectionTools(t *tes
 		return true, nil, storageErr
 	})
 
-	routes := NewMCPRoutes(client.GatewayV1alpha1(), nil)
+	routes := NewMCPRoute(client.GatewayV1alpha1(), nil)
 	next := seed.DeepCopy()
 	next.Spec.DisplayName = "新名称"
 

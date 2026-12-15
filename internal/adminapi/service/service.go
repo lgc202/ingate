@@ -27,18 +27,18 @@ type Set struct {
 // NewSet 按统一存储集合构建全部业务服务。
 func NewSet(stores store.Set) *Set {
 	return &Set{
-		Namespace:   NewNamespace(stores.Namespaces),
-		Gateway:     NewCRUD[gatewayv1alpha1.GatewaySpec](stores.Gateways, ResourceGateway),
-		HTTPRoute:   NewCRUD[gatewayv1alpha1.HTTPRouteSpec](stores.HTTPRoutes, ResourceHTTPRoute),
-		Backend:     NewCRUD[gatewayv1alpha1.BackendSpec](stores.Backends, ResourceBackend),
-		AIBackend:   NewAIBackend(stores.AIBackends, stores.Backends, stores.Credentials),
-		ModelRoute:  NewCRUD[gatewayv1alpha1.ModelRouteSpec](stores.ModelRoutes, ResourceModelRoute),
-		MCPBackend:  NewMCPBackend(stores.MCPBackends, stores.Backends, stores.Credentials),
-		MCPRoute:    NewCRUD[gatewayv1alpha1.MCPRouteSpec](stores.MCPRoutes, ResourceMCPRoute),
-		Credential:  NewCredential(stores.Credentials),
-		Consumer:    NewCRUD[gatewayv1alpha1.ConsumerSpec](stores.Consumers, ResourceConsumer),
-		ConsumerKey: NewConsumerKey(stores.ConsumerKeys, stores.Consumers),
-		Account:     NewAccount(stores.Accounts, stores.Sessions),
-		AccessLog:   NewAccessLog(stores.AccessLogs),
+		Namespace:   NewNamespace(stores.Namespace),
+		Gateway:     NewCRUD[gatewayv1alpha1.GatewaySpec](stores.Gateway, ResourceGateway),
+		HTTPRoute:   NewCRUD[gatewayv1alpha1.HTTPRouteSpec](stores.HTTPRoute, ResourceHTTPRoute),
+		Backend:     NewCRUD[gatewayv1alpha1.BackendSpec](stores.Backend, ResourceBackend),
+		AIBackend:   NewAIBackend(stores.AIBackend, stores.Backend, stores.Credential),
+		ModelRoute:  NewCRUD[gatewayv1alpha1.ModelRouteSpec](stores.ModelRoute, ResourceModelRoute),
+		MCPBackend:  NewMCPBackend(stores.MCPBackend, stores.Backend, stores.Credential),
+		MCPRoute:    NewCRUD[gatewayv1alpha1.MCPRouteSpec](stores.MCPRoute, ResourceMCPRoute),
+		Credential:  NewCredential(stores.Credential),
+		Consumer:    NewCRUD[gatewayv1alpha1.ConsumerSpec](stores.Consumer, ResourceConsumer),
+		ConsumerKey: NewConsumerKey(stores.ConsumerKey, stores.Consumer),
+		Account:     NewAccount(stores.Account, stores.Session),
+		AccessLog:   NewAccessLog(stores.AccessLog),
 	}
 }

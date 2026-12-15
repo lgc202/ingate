@@ -16,7 +16,7 @@ import (
 
 func TestConsumerKeyCRUDAndVersionConflict(t *testing.T) {
 	client := clientfake.NewSimpleClientset()
-	keys := NewConsumerKeys(client.GatewayV1alpha1())
+	keys := NewConsumerKey(client.GatewayV1alpha1())
 
 	expiresAt := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	hash := "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -95,7 +95,7 @@ func TestConsumerKeyListForwardsContinueCursor(t *testing.T) {
 		}, nil
 	})
 
-	keys := NewConsumerKeys(client.GatewayV1alpha1())
+	keys := NewConsumerKey(client.GatewayV1alpha1())
 	page, err := keys.List(t.Context(), ConsumerKeyListParams{
 		ConsumerKeyListParams: types.ConsumerKeyListParams{Namespace: "team-a", PageSize: 20, PageToken: "cursor-prev"},
 	})

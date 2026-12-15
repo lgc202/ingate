@@ -28,7 +28,7 @@ func TestSessionIntegration(t *testing.T) {
 	defer cancel()
 
 	client := newIntegrationClient(t, ctx, config)
-	sessions := NewSessions(client)
+	sessions := NewSession(client)
 	prefix := fmt.Sprintf("integration-%d", time.Now().UnixNano())
 	ids := []string{prefix + "-deleted", prefix + "-expired", prefix + "-past"}
 	cleanupIntegrationSessions(t, sessions, ids)
@@ -116,7 +116,7 @@ func TestClusterRoutesSessionsAcrossMasters(t *testing.T) {
 		t.Fatalf("New() type = %T, want *redis.ClusterClient", client)
 	}
 
-	sessions := NewSessions(client)
+	sessions := NewSession(client)
 	ids := make([]string, 24)
 	prefix := fmt.Sprintf("integration-cluster-%d", time.Now().UnixNano())
 	for i := range ids {

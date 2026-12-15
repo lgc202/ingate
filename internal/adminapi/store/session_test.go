@@ -26,7 +26,7 @@ func TestSessionExpiresAndCanBeDeleted(t *testing.T) {
 		}
 	})
 
-	sessions := NewSessions(client)
+	sessions := NewSession(client)
 	want := types.Session{AccountID: 1, AccountVersion: 3}
 
 	if err := sessions.Create(t.Context(), "first", want, time.Now().Add(time.Hour)); err != nil {

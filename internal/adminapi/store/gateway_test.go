@@ -22,7 +22,7 @@ import (
 
 func TestGatewayCreateAndAlreadyExists(t *testing.T) {
 	client := clientfake.NewSimpleClientset()
-	gateways := NewGateways(client.GatewayV1alpha1(), nil)
+	gateways := NewGateway(client.GatewayV1alpha1(), nil)
 
 	created, err := gateways.Create(t.Context(), "team-a", "public-gateway", gatewayv1alpha1.GatewaySpec{})
 	if err != nil || created.Name != "public-gateway" {
@@ -62,7 +62,7 @@ func TestGatewayReadsQueryModelAndUpdatesAPIServer(t *testing.T) {
 		}
 	})
 
-	gateways := NewGateways(client.GatewayV1alpha1(), mock)
+	gateways := NewGateway(client.GatewayV1alpha1(), mock)
 	readOnly := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 	now := time.Date(2026, 9, 26, 0, 0, 0, 0, time.UTC)
 
@@ -111,7 +111,7 @@ func TestHTTPRouteTranslatesAPIValidationErrorAndCopiesInput(t *testing.T) {
 	client.PrependReactor("create", "httproutes", func(clienttesting.Action) (bool, runtime.Object, error) {
 		return true, nil, wantErr
 	})
-	_, err := NewHTTPRoutes(client.GatewayV1alpha1(), nil).Create(t.Context(), "team-a", "invalid", gatewayv1alpha1.HTTPRouteSpec{})
+	_, err := NewHTTPRoute(client.GatewayV1alpha1(), nil).Create(t.Context(), "team-a", "invalid", gatewayv1alpha1.HTTPRouteSpec{})
 	if !errors.Is(err, ErrInvalid) || !errors.Is(err, wantErr) {
 		t.Errorf("Create() error = %v, want ErrInvalid wrapping %v", err, wantErr)
 	}
@@ -152,7 +152,7 @@ func TestHTTPRouteTranslatesAPIValidationErrorAndCopiesInput(t *testing.T) {
 		return false, nil, nil
 	})
 
-	created, err := NewHTTPRoutes(fresh.GatewayV1alpha1(), nil).Create(t.Context(), input.Namespace, input.Name, input.Spec)
+	created, err := NewHTTPRoute(fresh.GatewayV1alpha1(), nil).Create(t.Context(), input.Namespace, input.Name, input.Spec)
 	if err != nil {
 		t.Fatal(err)
 	}

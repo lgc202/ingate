@@ -19,8 +19,8 @@ type HTTPRoute struct {
 	queries *dbgen.Queries
 }
 
-// NewHTTPRoutes 创建 HTTPRoute 存储门面。
-func NewHTTPRoutes(client gatewayclient.HTTPRoutesGetter, pool postgres.Pool) *HTTPRoute {
+// NewHTTPRoute 创建 HTTPRoute 存储门面。
+func NewHTTPRoute(client gatewayclient.HTTPRoutesGetter, pool postgres.Pool) *HTTPRoute {
 	return &HTTPRoute{client: client, pool: pool, queries: newQueries(pool)}
 }
 
@@ -46,38 +46,27 @@ func (r *HTTPRoute) Get(ctx context.Context, namespace, name string) (types.Reso
 
 // List 从 PostgreSQL 查询模型分页列出 HTTPRoute。
 func (r *HTTPRoute) List(ctx context.Context, params types.RouteListParams) (types.Page[types.Resource[gatewayv1alpha1.HTTPRouteSpec]], error) {
-	gatewayFilter, err := postgres.GatewayFilter(params.GatewayName)
-	if err != nil {
-		return types.Page[types.Resource[gatewayv1alpha1.HTTPRouteSpec]]{}, err
-	}
-
-	backendFilter, err := postgres.RuleBackendFilter(params.BackendName)
-	if err != nil {
-		return types.Page[types.Resource[gatewayv1alpha1.HTTPRouteSpec]]{}, err
-	}
-
-	displayName := postgres.LikePattern(params.DisplayName)
-	limit, offset := postgres.PageBounds(params.PageSize, params.PageNum)
-
-	return listProjectedPage(
+	return listRoutePage(
 		ctx,
 		r.pool,
-		func(ctx context.Context, q *dbgen.Queries) (int64, error) {
+		params,
+		postgres.RuleBackendFilter,
+		func(ctx context.Context, q *dbgen.Queries, p routePageQuery) (int64, error) {
 			return q.CountHTTPRoutes(ctx, dbgen.CountHTTPRoutesParams{
-				Namespace:     params.Namespace,
-				DisplayName:   displayName,
-				GatewayFilter: gatewayFilter,
-				BackendFilter: backendFilter,
+				Namespace:     p.Namespace,
+				DisplayName:   p.DisplayName,
+				GatewayFilter: p.GatewayFilter,
+				BackendFilter: p.BackendFilter,
 			})
 		},
-		func(ctx context.Context, q *dbgen.Queries) ([]dbgen.HTTPRoute, error) {
+		func(ctx context.Context, q *dbgen.Queries, p routePageQuery) ([]dbgen.HTTPRoute, error) {
 			return q.ListHTTPRoutes(ctx, dbgen.ListHTTPRoutesParams{
-				Namespace:     params.Namespace,
-				DisplayName:   displayName,
-				GatewayFilter: gatewayFilter,
-				BackendFilter: backendFilter,
-				PageLimit:     limit,
-				PageOffset:    offset,
+				Namespace:     p.Namespace,
+				DisplayName:   p.DisplayName,
+				GatewayFilter: p.GatewayFilter,
+				BackendFilter: p.BackendFilter,
+				PageLimit:     p.Limit,
+				PageOffset:    p.Offset,
 			})
 		},
 		httpRouteFromDB,
@@ -98,47 +87,9 @@ func (r *HTTPRoute) Update(ctx context.Context, namespace, name, version string,
 
 // Delete 从 API Server 删除指定 HTTPRoute。
 func (r *HTTPRoute) Delete(ctx context.Context, namespace, name string) error {
-	return translateK8sError(r.client.HTTPRoutes(namespace).Delete(ctx, name, metav1.DeleteOptions{}))
+	return deleteResource(ctx, r.client.HTTPRoutes(namespace), name)
 }
 
 func httpRouteSpec(obj *gatewayv1alpha1.HTTPRoute) gatewayv1alpha1.HTTPRouteSpec {
 	return *obj.Spec.DeepCopy()
-}
-
-func httpRouteFromDB(route dbgen.HTTPRoute) types.Resource[gatewayv1alpha1.HTTPRouteSpec] {
-	result := types.Resource[gatewayv1alpha1.HTTPRouteSpec]{
-		Namespace:  route.Namespace,
-		Name:       route.Name,
-		CreateTime: route.CreatedAt,
-		Version:    route.Version,
-	}
-	result.Spec.DisplayName = route.DisplayName
-	result.Spec.RateLimit = rateLimitFromDB(route.RateLimit)
-
-	for _, ref := range route.Parents {
-		result.Spec.ParentRefs = append(result.Spec.ParentRefs, gatewayv1alpha1.ParentReference{
-			Name:        ref.Name,
-			SectionName: ref.SectionName,
-		})
-	}
-
-	for _, rule := range route.Rules {
-		target := gatewayv1alpha1.HTTPRouteRule{Name: rule.Name}
-		for _, match := range rule.Matches {
-			target.Matches = append(target.Matches, gatewayv1alpha1.HTTPRouteMatch{
-				Path: &gatewayv1alpha1.PathMatch{
-					Type:  gatewayv1alpha1.PathMatchType(match.PathType),
-					Value: match.PathValue,
-				},
-			})
-		}
-
-		for _, ref := range rule.BackendRefs {
-			target.BackendRefs = append(target.BackendRefs, gatewayv1alpha1.BackendReference{Name: ref.Name})
-		}
-
-		result.Spec.Rules = append(result.Spec.Rules, target)
-	}
-
-	return result
 }

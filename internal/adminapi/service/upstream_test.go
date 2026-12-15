@@ -77,7 +77,7 @@ func TestResolveUpstreamAuthClassifiesCredentialReadErrors(t *testing.T) {
 			core.PrependReactor("get", "secrets", func(clienttesting.Action) (bool, runtime.Object, error) {
 				return true, nil, tt.apiError
 			})
-			credentials := store.NewCredentials(core.CoreV1(), nil)
+			credentials := store.NewCredential(core.CoreV1(), nil)
 
 			_, err := resolveUpstreamAuth(t.Context(), credentials, "team-a", policy)
 			if !errors.Is(err, tt.apiError) || errors.Is(err, errCredentialUnavailable) != tt.wantMissing {

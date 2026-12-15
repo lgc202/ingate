@@ -67,8 +67,8 @@ type credentialStorageError struct {
 	cause error
 }
 
-// NewCredentials 注入同一 API Server 的原生写入与元数据客户端。
-func NewCredentials(client coreclient.SecretsGetter, meta metadata.Interface) *Credential {
+// NewCredential 注入同一 API Server 的原生写入与元数据客户端。
+func NewCredential(client coreclient.SecretsGetter, meta metadata.Interface) *Credential {
 	return &Credential{client: client, metadata: meta}
 }
 

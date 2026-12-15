@@ -95,7 +95,7 @@ func TestRequireSession(t *testing.T) {
 			client := goredis.NewClient(&goredis.Options{Addr: redisServer.Addr()})
 			t.Cleanup(func() { _ = client.Close() })
 
-			sessions := store.NewSessions(client)
+			sessions := store.NewSession(client)
 			if tt.createSession {
 				if err := sessions.Create(t.Context(), id, types.Session{
 					AccountID:      1,
@@ -115,7 +115,7 @@ func TestRequireSession(t *testing.T) {
 				redisServer.SetError("test Redis failure")
 			}
 
-			accounts := service.NewAccount(store.NewAccounts(mock, sessions), sessions)
+			accounts := service.NewAccount(store.NewAccount(mock, sessions), sessions)
 			router := gin.New()
 			calls := 0
 			router.GET("/session", RequireSession(accounts), func(c *gin.Context) {
