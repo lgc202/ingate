@@ -3,178 +3,97 @@ package handler
 import (
 	"context"
 
-	"google.golang.org/protobuf/types/known/timestamppb"
+	"github.com/gin-gonic/gin"
 
-	adminv1 "github.com/lgc202/ingate/api/admin/v1"
-	"github.com/lgc202/ingate/internal/adminapi/errno"
+	"github.com/lgc202/ingate/internal/adminapi/api"
 	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/types"
+	"github.com/lgc202/ingate/internal/pkg/ginx/core"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-type gatewayHandler struct {
-	adminv1.UnimplementedGatewayServiceServer
-	service *service.CRUD[gatewayv1alpha1.GatewaySpec, types.ListParams]
+// GatewayHandler 处理 Gateway 资源的增删改查。
+type GatewayHandler struct {
+	svc *service.CRUD[gatewayv1alpha1.GatewaySpec, types.ListParams]
 }
 
-func (h *gatewayHandler) CreateGateway(
-	ctx context.Context,
-	req *adminv1.CreateGatewayRequest,
-) (*adminv1.CreateGatewayReply, error) {
-	created, err := h.service.Create(ctx, req.GetNamespace(), gatewayv1alpha1.GatewaySpec{
-		DisplayName: req.GetDisplayName(),
-		Listeners:   gatewayListenersFromProto(req.GetListeners()),
+// NewGateway 创建 Gateway 处理器。
+func NewGateway(svc *service.CRUD[gatewayv1alpha1.GatewaySpec, types.ListParams]) *GatewayHandler {
+	return &GatewayHandler{svc: svc}
+}
+
+// RegisterRoutes 注册 Gateway CRUD 路由。
+func (h *GatewayHandler) RegisterRoutes(rg *gin.RouterGroup) {
+	gateways := rg.Group("/gateways")
+	gateways.POST("", h.Create)
+	gateways.GET("", h.List)
+	gateways.GET("/:name", h.Get)
+	gateways.PUT("/:name", h.Update)
+	gateways.DELETE("/:name", h.Delete)
+}
+
+// Create 创建 Gateway。
+func (h *GatewayHandler) Create(c *gin.Context) {
+	core.HandleJSONRequest(c, h.create)
+}
+
+// Get 读取单个 Gateway。
+func (h *GatewayHandler) Get(c *gin.Context) {
+	ctx := c.Request.Context()
+	item, err := h.svc.Get(ctx, service.NamespaceFromContext(ctx), c.Param("name"))
+	core.WriteResponse(c, &api.GatewayResponse{Gateway: toGateway(item)}, err)
+}
+
+// List 分页列出 Gateway。
+func (h *GatewayHandler) List(c *gin.Context) {
+	core.HandleQueryRequest(c, h.list)
+}
+
+// Update 按乐观锁版本更新 Gateway。
+func (h *GatewayHandler) Update(c *gin.Context) {
+	core.HandleJSONRequest(c, func(ctx context.Context, req *api.UpdateGatewayRequest) (*api.GatewayResponse, error) {
+		updated, err := h.svc.Update(ctx, service.NamespaceFromContext(ctx), c.Param("name"), req.Version, req.GatewaySpec)
+
+		return &api.GatewayResponse{Gateway: toGateway(updated)}, err
 	})
+}
+
+// Delete 删除 Gateway。
+func (h *GatewayHandler) Delete(c *gin.Context) {
+	ctx := c.Request.Context()
+	err := h.svc.Delete(ctx, service.NamespaceFromContext(ctx), c.Param("name"))
+	core.WriteResponse(c, api.EmptyResponse{}, err)
+}
+
+func (h *GatewayHandler) create(ctx context.Context, req *api.CreateGatewayRequest) (*api.GatewayResponse, error) {
+	created, err := h.svc.Create(ctx, service.NamespaceFromContext(ctx), *req)
+
+	return &api.GatewayResponse{Gateway: toGateway(created)}, err
+}
+
+func (h *GatewayHandler) list(ctx context.Context, req *api.ListGatewaysRequest) (*api.ListGatewaysResponse, error) {
+	page, err := h.svc.List(ctx, toListParams(service.NamespaceFromContext(ctx), *req))
 	if err != nil {
-		return nil, errno.Gateway.From(err)
+		return nil, err
 	}
 
-	return &adminv1.CreateGatewayReply{Gateway: gatewayToProto(created)}, nil
+	items := make([]api.Gateway, len(page.Items))
+	for i, item := range page.Items {
+		items[i] = toGateway(item)
+	}
+
+	return &api.ListGatewaysResponse{
+		Gateways:   items,
+		TotalCount: page.TotalCount,
+	}, nil
 }
 
-func (h *gatewayHandler) GetGateway(
-	ctx context.Context,
-	req *adminv1.GetGatewayRequest,
-) (*adminv1.GetGatewayReply, error) {
-	gateway, err := h.service.Get(ctx, req.GetNamespace(), req.GetName())
-	if err != nil {
-		return nil, errno.Gateway.From(err)
+func toGateway(item types.Resource[gatewayv1alpha1.GatewaySpec]) api.Gateway {
+	return api.Gateway{
+		Name:        item.Name,
+		Namespace:   item.Namespace,
+		CreateTime:  timePtr(item.CreateTime),
+		Version:     item.Version,
+		GatewaySpec: item.Spec,
 	}
-
-	return &adminv1.GetGatewayReply{Gateway: gatewayToProto(gateway)}, nil
-}
-
-func (h *gatewayHandler) ListGateways(
-	ctx context.Context,
-	req *adminv1.ListGatewaysRequest,
-) (*adminv1.ListGatewaysReply, error) {
-	page, err := h.service.List(ctx, types.ListParams{
-		Namespace:   req.GetNamespace(),
-		PageSize:    req.GetPageSize(),
-		PageNum:     req.GetPageNum(),
-		DisplayName: req.GetDisplayName(),
-	})
-	if err != nil {
-		return nil, errno.Gateway.From(err)
-	}
-
-	gateways := make([]*adminv1.Gateway, len(page.Items))
-	for i, gateway := range page.Items {
-		gateways[i] = gatewayToProto(gateway)
-	}
-
-	return &adminv1.ListGatewaysReply{Gateways: gateways, TotalCount: page.TotalCount}, nil
-}
-
-func (h *gatewayHandler) UpdateGateway(
-	ctx context.Context,
-	req *adminv1.UpdateGatewayRequest,
-) (*adminv1.UpdateGatewayReply, error) {
-	updated, err := h.service.Update(ctx, req.GetNamespace(), req.GetName(), req.GetVersion(), gatewayv1alpha1.GatewaySpec{
-		DisplayName: req.GetDisplayName(),
-		Listeners:   gatewayListenersFromProto(req.GetListeners()),
-	})
-	if err != nil {
-		return nil, errno.Gateway.From(err)
-	}
-
-	return &adminv1.UpdateGatewayReply{Gateway: gatewayToProto(updated)}, nil
-}
-
-func (h *gatewayHandler) DeleteGateway(
-	ctx context.Context,
-	req *adminv1.DeleteGatewayRequest,
-) (*adminv1.DeleteGatewayReply, error) {
-	if err := h.service.Delete(ctx, req.GetNamespace(), req.GetName()); err != nil {
-		return nil, errno.Gateway.From(err)
-	}
-
-	return &adminv1.DeleteGatewayReply{}, nil
-}
-
-func gatewayListenersFromProto(items []*adminv1.Listener) []gatewayv1alpha1.Listener {
-	listeners := make([]gatewayv1alpha1.Listener, len(items))
-	for i, listener := range items {
-		listeners[i] = gatewayv1alpha1.Listener{
-			Name:     listener.GetName(),
-			Protocol: gatewayProtocolFromProto(listener.GetProtocol()),
-			Port:     listener.GetPort(),
-			Hostname: listener.GetHostname(),
-			TLS:      listenerTLSFromProto(listener.GetTls()),
-		}
-	}
-
-	return listeners
-}
-
-func gatewayProtocolFromProto(protocol adminv1.ListenerProtocol) gatewayv1alpha1.Protocol {
-	if protocol == adminv1.ListenerProtocol_LISTENER_PROTOCOL_HTTP {
-		return gatewayv1alpha1.ProtocolHTTP
-	}
-
-	if protocol == adminv1.ListenerProtocol_LISTENER_PROTOCOL_HTTPS {
-		return gatewayv1alpha1.ProtocolHTTPS
-	}
-
-	return ""
-}
-
-func gatewayToProto(gateway types.Resource[gatewayv1alpha1.GatewaySpec]) *adminv1.Gateway {
-	listeners := make([]*adminv1.Listener, len(gateway.Spec.Listeners))
-	for i, listener := range gateway.Spec.Listeners {
-		listeners[i] = &adminv1.Listener{
-			Name:     listener.Name,
-			Protocol: gatewayProtocolToProto(listener.Protocol),
-			Port:     listener.Port,
-			Hostname: listener.Hostname,
-			Tls:      listenerTLSToProto(listener.TLS),
-		}
-	}
-
-	return &adminv1.Gateway{
-		Namespace:   gateway.Namespace,
-		Name:        gateway.Name,
-		DisplayName: gateway.Spec.DisplayName,
-		Listeners:   listeners,
-		CreateTime:  timestamppb.New(gateway.CreateTime),
-		Version:     gateway.Version,
-	}
-}
-
-func gatewayProtocolToProto(protocol gatewayv1alpha1.Protocol) adminv1.ListenerProtocol {
-	if protocol == gatewayv1alpha1.ProtocolHTTP {
-		return adminv1.ListenerProtocol_LISTENER_PROTOCOL_HTTP
-	}
-
-	if protocol == gatewayv1alpha1.ProtocolHTTPS {
-		return adminv1.ListenerProtocol_LISTENER_PROTOCOL_HTTPS
-	}
-
-	return adminv1.ListenerProtocol_LISTENER_PROTOCOL_UNSPECIFIED
-}
-
-func listenerTLSFromProto(config *adminv1.ListenerTLSConfig) *gatewayv1alpha1.ListenerTLSConfig {
-	if config == nil {
-		return nil
-	}
-
-	result := &gatewayv1alpha1.ListenerTLSConfig{}
-	for _, ref := range config.GetCertificateRefs() {
-		result.CertificateRefs = append(result.CertificateRefs, gatewayv1alpha1.SecretObjectReference{Name: ref.GetName()})
-	}
-
-	return result
-}
-
-func listenerTLSToProto(config *gatewayv1alpha1.ListenerTLSConfig) *adminv1.ListenerTLSConfig {
-	if config == nil {
-		return nil
-	}
-
-	result := &adminv1.ListenerTLSConfig{}
-	for _, ref := range config.CertificateRefs {
-		result.CertificateRefs = append(result.CertificateRefs, &adminv1.SecretObjectReference{Name: ref.Name})
-	}
-
-	return result
 }

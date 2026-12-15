@@ -2,6 +2,7 @@
 package service
 
 import (
+	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/store"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
@@ -34,16 +35,16 @@ func NewSet(stores store.Set) *Set {
 	return &Set{
 		AccessLog:   NewAccessLog(stores.AccessLogs),
 		Account:     accounts,
-		Gateway:     NewCRUD[gatewayv1alpha1.GatewaySpec](stores.Gateways, "gateway"),
-		HTTPRoute:   NewCRUD[gatewayv1alpha1.HTTPRouteSpec](stores.HTTPRoutes, "httproute"),
-		Backend:     NewCRUD[gatewayv1alpha1.BackendSpec](stores.Backends, "backend"),
+		Gateway:     NewCRUD[gatewayv1alpha1.GatewaySpec](stores.Gateways, "gateway", errno.Gateway),
+		HTTPRoute:   NewCRUD[gatewayv1alpha1.HTTPRouteSpec](stores.HTTPRoutes, "httproute", errno.HTTPRoute),
+		Backend:     NewCRUD[gatewayv1alpha1.BackendSpec](stores.Backends, "backend", errno.Backend),
 		AIBackend:   NewAIBackend(stores.AIBackends, stores.Backends, stores.Credentials),
-		ModelRoute:  NewCRUD[gatewayv1alpha1.ModelRouteSpec](stores.ModelRoutes, "modelroute"),
+		ModelRoute:  NewCRUD[gatewayv1alpha1.ModelRouteSpec](stores.ModelRoutes, "modelroute", errno.ModelRoute),
 		MCPBackend:  NewMCPBackend(stores.MCPBackends, stores.Backends, stores.Credentials),
-		MCPRoute:    NewCRUD[gatewayv1alpha1.MCPRouteSpec](stores.MCPRoutes, "mcproute"),
+		MCPRoute:    NewCRUD[gatewayv1alpha1.MCPRouteSpec](stores.MCPRoutes, "mcproute", errno.MCPRoute),
 		Namespace:   NewNamespace(stores.Namespaces),
 		Credential:  NewCredential(stores.Credentials),
-		Consumer:    NewCRUD[gatewayv1alpha1.ConsumerSpec](stores.Consumers, "consumer"),
+		Consumer:    NewCRUD[gatewayv1alpha1.ConsumerSpec](stores.Consumers, "consumer", errno.Consumer),
 		ConsumerKey: NewConsumerKey(stores.ConsumerKeys, stores.Consumers),
 	}
 }

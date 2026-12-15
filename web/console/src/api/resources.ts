@@ -133,8 +133,7 @@ export async function saveResource<K extends Kind>(
   const mcpRoute = kind === 'mcp-routes' ? (spec as Spec<MCPRoute>) : undefined;
   const body = {
     ...spec,
-    namespace,
-    ...(observed ? { name: observed.name, version: observed.version } : {}),
+    ...(observed ? { version: observed.version } : {}),
     ...(mcpRoute
       ? {
           authentication: mcpRouteAuthenticationSpec(mcpRoute),
@@ -163,7 +162,7 @@ export async function discoverAIBackendModels(
   signal?: AbortSignal,
 ): Promise<DiscoveredModel[]> {
   const reply = await request<{ models?: DiscoveredModel[] }>(
-    `${collectionPath(namespace, 'ai-backends')}/${encodeURIComponent(name)}:discoverModels`,
+    `${collectionPath(namespace, 'ai-backends')}/${encodeURIComponent(name)}/discover-models`,
     {
       method: 'POST',
       body: '{}',
@@ -181,7 +180,7 @@ export async function discoverMCPBackendTools(
 ): Promise<string[]> {
   try {
     const reply = await request<{ toolNames?: string[] }>(
-      `${collectionPath(namespace, 'mcp-backends')}/${encodeURIComponent(mcpBackendName)}:discoverTools`,
+      `${collectionPath(namespace, 'mcp-backends')}/${encodeURIComponent(mcpBackendName)}/discover-tools`,
       { method: 'POST', body: '{}', mutating: false, signal },
     );
 

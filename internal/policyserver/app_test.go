@@ -24,7 +24,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
-	policyv1 "github.com/lgc202/ingate/api/policy/v1"
+	policyv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/policy/v1"
 	"github.com/lgc202/ingate/internal/pkg/unixsocket"
 )
 
@@ -191,18 +191,19 @@ func TestServeDrainsOrCancelsInflightRPC(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			service := &blockingService{started: make(chan struct{}), release: make(chan struct{}), canceled: make(chan struct{})}
-			server := newServer(slog.New(slog.DiscardHandler))
-			envoyrls.RegisterRateLimitServiceServer(server, service)
+			log := slog.New(slog.DiscardHandler)
+			srv := newServer(log, tt.timeout, func(r grpc.ServiceRegistrar) {
+				envoyrls.RegisterRateLimitServiceServer(r, service)
+			})
 			listener := bufconn.Listen(16 * 1024)
 			closing := &closingListener{Listener: listener, closed: make(chan struct{})}
-			log := slog.New(slog.DiscardHandler)
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
 
 			serveCtx, stop := context.WithCancel(ctx)
 			defer stop()
 			serveDone := make(chan error, 1)
-			go func() { serveDone <- serve(serveCtx, server, closing, tt.timeout, log) }()
+			go func() { serveDone <- srv.Serve(serveCtx, closing) }()
 
 			client := newPolicyClient(t, func(ctx context.Context, _ string) (net.Conn, error) {
 				return listener.DialContext(ctx)
@@ -253,13 +254,15 @@ func TestServeDrainsOrCancelsInflightRPC(t *testing.T) {
 
 func TestPolicyServerRecoversPanicsAndBoundsRequests(t *testing.T) {
 	var logs bytes.Buffer
-	server := newServer(slog.New(slog.NewJSONHandler(&logs, nil)))
-	envoyrls.RegisterRateLimitServiceServer(server, panicService{})
+	srv := newServer(slog.New(slog.NewJSONHandler(&logs, nil)), time.Second, func(r grpc.ServiceRegistrar) {
+		envoyrls.RegisterRateLimitServiceServer(r, panicService{})
+	})
+	grpcSrv := srv.Server()
 	listener := bufconn.Listen(16 * 1024)
 	done := make(chan error, 1)
-	go func() { done <- server.Serve(listener) }()
+	go func() { done <- grpcSrv.Serve(listener) }()
 	t.Cleanup(func() {
-		server.Stop()
+		grpcSrv.Stop()
 		if err := <-done; err != nil && !errors.Is(err, grpc.ErrServerStopped) {
 			t.Error(err)
 		}
@@ -286,7 +289,7 @@ func TestPolicyServerRecoversPanicsAndBoundsRequests(t *testing.T) {
 		t.Errorf("RPC after panic = %v, %v, want OK", response, err)
 	}
 
-	server.Stop()
+	grpcSrv.Stop()
 	if output := logs.String(); !strings.Contains(output, `"panic":"`+testPanicValue+`"`) ||
 		!strings.Contains(output, `"stack":"goroutine`) {
 		t.Errorf("panic log = %q, want panic value and stack", output)

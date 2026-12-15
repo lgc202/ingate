@@ -2,149 +2,135 @@ package handler
 
 import (
 	"context"
-	"errors"
 
-	"google.golang.org/protobuf/types/known/timestamppb"
+	"github.com/gin-gonic/gin"
 	"k8s.io/utils/ptr"
 
-	adminv1 "github.com/lgc202/ingate/api/admin/v1"
-	"github.com/lgc202/ingate/internal/adminapi/errno"
+	"github.com/lgc202/ingate/internal/adminapi/api"
 	"github.com/lgc202/ingate/internal/adminapi/service"
-	"github.com/lgc202/ingate/internal/adminapi/types"
+	"github.com/lgc202/ingate/internal/pkg/ginx/core"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-type mcpBackendHandler struct {
-	adminv1.UnimplementedMCPBackendServiceServer
-	service *service.MCPBackend
+// MCPBackendHandler 处理 MCP 服务 CRUD 与上游工具目录探测。
+type MCPBackendHandler struct {
+	svc *service.MCPBackend
 }
 
-func (h *mcpBackendHandler) CreateMCPBackend(
-	ctx context.Context,
-	req *adminv1.CreateMCPBackendRequest,
-) (*adminv1.CreateMCPBackendReply, error) {
-	created, err := h.service.Create(ctx, req.GetNamespace(), gatewayv1alpha1.MCPBackendSpec{
-		DisplayName:    req.GetDisplayName(),
-		BackendRef:     gatewayv1alpha1.BackendReference{Name: req.GetBackendRef().GetName()},
-		Path:           req.Path,
-		SecurityPolicy: upstreamSecurityPolicyFromProto(req.GetSecurityPolicy()),
+// NewMCPBackend 创建 MCP 服务处理器。
+func NewMCPBackend(svc *service.MCPBackend) *MCPBackendHandler {
+	return &MCPBackendHandler{svc: svc}
+}
+
+// RegisterRoutes 注册 MCPBackend CRUD 与工具探测路由。
+func (h *MCPBackendHandler) RegisterRoutes(rg *gin.RouterGroup) {
+	backends := rg.Group("/mcp-backends")
+	backends.POST("", h.Create)
+	backends.GET("", h.List)
+	backends.GET("/:name", h.Get)
+	backends.PUT("/:name", h.Update)
+	backends.DELETE("/:name", h.Delete)
+	backends.POST("/:name/discover-tools", h.DiscoverTools)
+}
+
+// Create 创建 MCP 服务。
+func (h *MCPBackendHandler) Create(c *gin.Context) {
+	core.HandleJSONRequest(c, h.create)
+}
+
+// Get 读取单个 MCP 服务及可选关联摘要。
+func (h *MCPBackendHandler) Get(c *gin.Context) {
+	core.HandleQueryRequest(c, func(ctx context.Context, req *api.GetMCPBackendRequest) (*api.MCPBackendResponse, error) {
+		info, err := h.svc.Get(ctx, service.NamespaceFromContext(ctx), c.Param("name"), req.IncludeSummary)
+
+		return &api.MCPBackendResponse{Backend: toMCPBackend(info)}, err
+	})
+}
+
+// List 分页列出 MCP 服务。
+func (h *MCPBackendHandler) List(c *gin.Context) {
+	core.HandleQueryRequest(c, h.list)
+}
+
+// Update 按乐观锁版本更新 MCP 服务。
+func (h *MCPBackendHandler) Update(c *gin.Context) {
+	core.HandleJSONRequest(c, func(ctx context.Context, req *api.UpdateMCPBackendRequest) (*api.MCPBackendResponse, error) {
+		updated, err := h.svc.Update(ctx, service.NamespaceFromContext(ctx), c.Param("name"), req.Version, req.MCPBackendSpec)
+
+		return &api.MCPBackendResponse{
+			Backend: toMCPBackend(service.UpstreamInfo[gatewayv1alpha1.MCPBackendSpec]{Resource: updated}),
+		}, err
+	})
+}
+
+// Delete 删除 MCP 服务。
+func (h *MCPBackendHandler) Delete(c *gin.Context) {
+	ctx := c.Request.Context()
+	err := h.svc.Delete(ctx, service.NamespaceFromContext(ctx), c.Param("name"))
+	core.WriteResponse(c, api.EmptyResponse{}, err)
+}
+
+// DiscoverTools 实时探测上游可用 MCP 工具名列表。
+func (h *MCPBackendHandler) DiscoverTools(c *gin.Context) {
+	core.HandleEmptyJSONRequest(c, func(ctx context.Context) (*api.DiscoverToolsResponse, error) {
+		names, err := h.svc.DiscoverTools(ctx, service.NamespaceFromContext(ctx), c.Param("name"))
+		if err != nil {
+			return nil, err
+		}
+
+		if names == nil {
+			names = []string{}
+		}
+
+		return &api.DiscoverToolsResponse{ToolNames: names}, nil
+	})
+}
+
+func (h *MCPBackendHandler) create(ctx context.Context, req *api.CreateMCPBackendRequest) (*api.MCPBackendResponse, error) {
+	created, err := h.svc.Create(ctx, service.NamespaceFromContext(ctx), *req)
+
+	return &api.MCPBackendResponse{
+		Backend: toMCPBackend(service.UpstreamInfo[gatewayv1alpha1.MCPBackendSpec]{Resource: created}),
+	}, err
+}
+
+func (h *MCPBackendHandler) list(ctx context.Context, req *api.ListMCPBackendsRequest) (*api.ListMCPBackendsResponse, error) {
+	page, err := h.svc.List(ctx, service.UpstreamListParams{
+		ListParams:     toListParams(service.NamespaceFromContext(ctx), req.PageQuery),
+		IncludeSummary: req.IncludeSummary,
 	})
 	if err != nil {
-		return nil, toMCPBackendError(err)
+		return nil, err
 	}
 
-	return &adminv1.CreateMCPBackendReply{
-		Backend: mcpBackendToProto(service.UpstreamInfo[gatewayv1alpha1.MCPBackendSpec]{Resource: created}),
+	items := make([]api.MCPBackend, len(page.Items))
+	for i, item := range page.Items {
+		items[i] = toMCPBackend(item)
+	}
+
+	return &api.ListMCPBackendsResponse{
+		Backends:   items,
+		TotalCount: page.TotalCount,
 	}, nil
 }
 
-func (h *mcpBackendHandler) GetMCPBackend(
-	ctx context.Context,
-	req *adminv1.GetMCPBackendRequest,
-) (*adminv1.GetMCPBackendReply, error) {
-	backend, err := h.service.Get(ctx, req.GetNamespace(), req.GetName(), req.GetIncludeSummary())
-	if err != nil {
-		return nil, toMCPBackendError(err)
+func toMCPBackend(info service.UpstreamInfo[gatewayv1alpha1.MCPBackendSpec]) api.MCPBackend {
+	item := info.Resource
+	spec := item.Spec
+	spec.Path = ptr.To(ptr.Deref(spec.Path, "/mcp"))
+
+	out := api.MCPBackend{
+		Name:              item.Name,
+		Namespace:         item.Namespace,
+		CredentialSummary: toCredentialSummary(info.CredentialSummary),
+		CreateTime:        timePtr(item.CreateTime),
+		Version:           item.Version,
+		MCPBackendSpec:    spec,
+	}
+	if info.Backend != nil {
+		backend := toBackend(*info.Backend)
+		out.Backend = &backend
 	}
 
-	return &adminv1.GetMCPBackendReply{Backend: mcpBackendToProto(backend)}, nil
-}
-
-func (h *mcpBackendHandler) ListMCPBackends(
-	ctx context.Context,
-	req *adminv1.ListMCPBackendsRequest,
-) (*adminv1.ListMCPBackendsReply, error) {
-	page, err := h.service.List(ctx, service.UpstreamListParams{
-		ListParams: types.ListParams{
-			Namespace:   req.GetNamespace(),
-			PageSize:    req.GetPageSize(),
-			PageNum:     req.GetPageNum(),
-			DisplayName: req.GetDisplayName(),
-		},
-		IncludeSummary: req.GetIncludeSummary(),
-	})
-	if err != nil {
-		return nil, toMCPBackendError(err)
-	}
-
-	backends := make([]*adminv1.MCPBackend, len(page.Items))
-	for i, backend := range page.Items {
-		backends[i] = mcpBackendToProto(backend)
-	}
-
-	return &adminv1.ListMCPBackendsReply{Backends: backends, TotalCount: page.TotalCount}, nil
-}
-
-func (h *mcpBackendHandler) UpdateMCPBackend(
-	ctx context.Context,
-	req *adminv1.UpdateMCPBackendRequest,
-) (*adminv1.UpdateMCPBackendReply, error) {
-	updated, err := h.service.Update(ctx, req.GetNamespace(), req.GetName(), req.GetVersion(), gatewayv1alpha1.MCPBackendSpec{
-		DisplayName:    req.GetDisplayName(),
-		BackendRef:     gatewayv1alpha1.BackendReference{Name: req.GetBackendRef().GetName()},
-		Path:           req.Path,
-		SecurityPolicy: upstreamSecurityPolicyFromProto(req.GetSecurityPolicy()),
-	})
-	if err != nil {
-		return nil, toMCPBackendError(err)
-	}
-
-	return &adminv1.UpdateMCPBackendReply{
-		Backend: mcpBackendToProto(service.UpstreamInfo[gatewayv1alpha1.MCPBackendSpec]{Resource: updated}),
-	}, nil
-}
-
-func (h *mcpBackendHandler) DeleteMCPBackend(
-	ctx context.Context,
-	req *adminv1.DeleteMCPBackendRequest,
-) (*adminv1.DeleteMCPBackendReply, error) {
-	if err := h.service.Delete(ctx, req.GetNamespace(), req.GetName()); err != nil {
-		return nil, toMCPBackendError(err)
-	}
-
-	return &adminv1.DeleteMCPBackendReply{}, nil
-}
-
-func (h *mcpBackendHandler) DiscoverMCPBackendTools(
-	ctx context.Context,
-	req *adminv1.DiscoverMCPBackendToolsRequest,
-) (*adminv1.DiscoverMCPBackendToolsReply, error) {
-	names, err := h.service.DiscoverTools(ctx, req.GetNamespace(), req.GetName())
-	if err != nil {
-		return nil, toMCPBackendError(err)
-	}
-
-	return &adminv1.DiscoverMCPBackendToolsReply{ToolNames: names}, nil
-}
-
-func mcpBackendToProto(backend service.UpstreamInfo[gatewayv1alpha1.MCPBackendSpec]) *adminv1.MCPBackend {
-	result := &adminv1.MCPBackend{
-		Namespace:         backend.Namespace,
-		Name:              backend.Name,
-		DisplayName:       backend.Spec.DisplayName,
-		BackendRef:        &adminv1.BackendReference{Name: backend.Spec.BackendRef.Name},
-		Path:              ptr.Deref(backend.Spec.Path, "/mcp"),
-		CreateTime:        timestamppb.New(backend.CreateTime),
-		Version:           backend.Version,
-		SecurityPolicy:    upstreamSecurityPolicyToProto(backend.Spec.SecurityPolicy),
-		CredentialSummary: upstreamCredentialSummaryToProto(backend.CredentialSummary),
-	}
-	if backend.Backend != nil {
-		result.Backend = backendToProto(*backend.Backend)
-	}
-
-	return result
-}
-
-func toMCPBackendError(err error) error {
-	switch {
-	case errors.Is(err, service.ErrDiscoveryUnavailable):
-		return errno.MCPBackendDiscoveryUnavailable.WithCause(err)
-	case errors.Is(err, service.ErrDiscoveryCredentialUnavailable):
-		return errno.MCPBackendDiscoveryCredentialUnavailable.WithCause(err)
-	case errors.Is(err, service.ErrDiscoveryFailed):
-		return errno.MCPBackendDiscoveryFailed.WithCause(err)
-	default:
-		return errno.MCPBackend.From(err)
-	}
+	return out
 }

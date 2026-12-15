@@ -1,29 +1,23 @@
-import type { AIBackendJson } from '../api/generated/admin/v1/aibackend_pb';
-import type { BackendJson } from '../api/generated/admin/v1/backend_pb';
-import type { GatewayJson } from '../api/generated/admin/v1/gateway_pb';
-import type { HTTPRouteJson } from '../api/generated/admin/v1/httproute_pb';
-import type { MCPBackendJson } from '../api/generated/admin/v1/mcpbackend_pb';
-import type { MCPRouteJson } from '../api/generated/admin/v1/mcproute_pb';
-import type { ModelRouteJson } from '../api/generated/admin/v1/modelroute_pb';
-
-// 对应 api/admin/v1 的 ProtoJSON 契约；版本、int64 和稳定名称不转为数字。
-export type Resource = Required<
-  Pick<GatewayJson, 'name' | 'namespace' | 'displayName' | 'version'>
-> &
-  Pick<GatewayJson, 'createTime'>;
+// 对应 internal/adminapi/httpapi 的 JSON 契约；版本、int64 和稳定名称保持字符串。
+export interface Resource {
+  name: string;
+  namespace: string;
+  displayName: string;
+  version: string;
+  createTime?: string;
+}
 
 export interface Listener {
   name: string;
-  protocol: 'LISTENER_PROTOCOL_HTTP' | 'LISTENER_PROTOCOL_HTTPS';
+  protocol: 'HTTP' | 'HTTPS';
   tls?: { certificateRefs: { name: string }[] };
   port: number;
   hostname?: string;
 }
 
-export type Gateway = Resource &
-  Omit<GatewayJson, keyof Resource | 'listeners'> & {
-    listeners?: Listener[];
-  };
+export interface Gateway extends Resource {
+  listeners?: Listener[];
+}
 
 export interface Endpoint {
   address: string;
@@ -36,14 +30,18 @@ interface BackendTLS {
   wellKnownCaCertificates: 'System';
 }
 
-export type Backend = Resource &
-  Omit<BackendJson, keyof Resource | 'endpoints' | 'tls'> & {
-    endpoints?: Endpoint[];
-    tls?: BackendTLS | null;
-  };
+export interface Backend extends Resource {
+  endpoints?: Endpoint[];
+  tls?: BackendTLS | null;
+}
 
 interface BackendRef {
   name: string;
+}
+
+interface APISchema {
+  name?: string;
+  prefix?: string;
 }
 
 interface UpstreamAPIKeyAuth {
@@ -63,19 +61,21 @@ export interface UpstreamCredentialSummary {
   status?: 'RESOLVED' | 'INVALID_REF' | 'PENDING';
 }
 
-export type AIBackend = Resource &
-  Omit<AIBackendJson, keyof Resource | 'backend' | 'credentialSummary' | 'securityPolicy'> & {
-    securityPolicy?: UpstreamSecurityPolicy | null;
-    backend?: Backend | null;
-    credentialSummary?: UpstreamCredentialSummary | null;
-  };
+export interface AIBackend extends Resource {
+  backendRef?: BackendRef;
+  schema?: APISchema;
+  securityPolicy?: UpstreamSecurityPolicy | null;
+  backend?: Backend | null;
+  credentialSummary?: UpstreamCredentialSummary | null;
+}
 
-export type MCPBackend = Resource &
-  Omit<MCPBackendJson, keyof Resource | 'backend' | 'credentialSummary' | 'securityPolicy'> & {
-    securityPolicy?: UpstreamSecurityPolicy | null;
-    backend?: Backend | null;
-    credentialSummary?: UpstreamCredentialSummary | null;
-  };
+export interface MCPBackend extends Resource {
+  backendRef?: BackendRef;
+  path?: string;
+  securityPolicy?: UpstreamSecurityPolicy | null;
+  backend?: Backend | null;
+  credentialSummary?: UpstreamCredentialSummary | null;
+}
 
 export interface ParentRef {
   name: string;
@@ -84,7 +84,7 @@ export interface ParentRef {
 
 export interface HTTPMatch {
   path?: {
-    type?: 'PATH_MATCH_TYPE_EXACT' | 'PATH_MATCH_TYPE_PREFIX' | 'PATH_MATCH_TYPE_UNSPECIFIED';
+    type?: 'Exact' | 'PathPrefix';
     value?: string;
   };
 }
@@ -95,20 +95,15 @@ export interface HTTPRule {
   backendRefs?: BackendRef[];
 }
 
-export type RateLimitFailureMode =
-  | 'RATE_LIMIT_FAILURE_MODE_FAIL_OPEN'
-  | 'RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED';
-export type RateLimitMetric = 'RATE_LIMIT_METRIC_REQUESTS' | 'RATE_LIMIT_METRIC_TOKENS';
-export type RateLimitWindow =
-  | 'RATE_LIMIT_WINDOW_SECOND'
-  | 'RATE_LIMIT_WINDOW_MINUTE'
-  | 'RATE_LIMIT_WINDOW_DAY';
+export type RateLimitFailureMode = 'FailOpen' | 'FailClosed';
+export type RateLimitMetric = 'Requests' | 'Tokens';
+export type RateLimitWindow = 'Second' | 'Minute' | 'Day';
 
 export interface RateLimitRule {
   name: string;
   metric: RateLimitMetric;
   window: RateLimitWindow;
-  limit: string;
+  limit: number;
 }
 
 export interface RateLimitConfig {
@@ -117,37 +112,36 @@ export interface RateLimitConfig {
 }
 
 export const rateLimitFailureModes: Record<RateLimitFailureMode, string> = {
-  RATE_LIMIT_FAILURE_MODE_FAIL_OPEN: 'FailOpen · 放行',
-  RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED: 'FailClosed · 拒绝',
+  FailOpen: 'FailOpen · 放行',
+  FailClosed: 'FailClosed · 拒绝',
 };
 
 export const rateLimitWindows: Record<RateLimitWindow, string> = {
-  RATE_LIMIT_WINDOW_SECOND: '秒',
-  RATE_LIMIT_WINDOW_MINUTE: '分钟',
-  RATE_LIMIT_WINDOW_DAY: '天',
+  Second: '秒',
+  Minute: '分钟',
+  Day: '天',
 };
 
 export function describeRateLimitRule(rule: RateLimitRule): { label: string; unit: string } {
   const windowLabel = rateLimitWindows[rule.window];
-  if (rule.metric === 'RATE_LIMIT_METRIC_TOKENS') {
+  if (rule.metric === 'Tokens') {
     return {
-      label: rule.window === 'RATE_LIMIT_WINDOW_DAY' ? '每日 Token 上限' : '每分钟 Token 上限',
+      label: rule.window === 'Day' ? '每日 Token 上限' : '每分钟 Token 上限',
       unit: `Token / ${windowLabel}`,
     };
   }
 
   return {
-    label: rule.window === 'RATE_LIMIT_WINDOW_SECOND' ? '每秒请求数（RPS）' : '每分钟请求数（RPM）',
+    label: rule.window === 'Second' ? '每秒请求数（RPS）' : '每分钟请求数（RPM）',
     unit: `次 / ${windowLabel}`,
   };
 }
 
-export type HTTPRoute = Resource &
-  Omit<HTTPRouteJson, keyof Resource | 'parentRefs' | 'rules' | 'rateLimit'> & {
-    parentRefs?: ParentRef[];
-    rules?: HTTPRule[];
-    rateLimit?: RateLimitConfig | null;
-  };
+export interface HTTPRoute extends Resource {
+  parentRefs?: ParentRef[];
+  rules?: HTTPRule[];
+  rateLimit?: RateLimitConfig | null;
+}
 
 interface ModelMatch {
   headers?: { name: string; type?: string; value: string }[];
@@ -166,10 +160,7 @@ export interface ModelRule {
   backendRefs?: AIBackendRef[];
 }
 
-type ClientAuthMode =
-  | 'CLIENT_AUTH_MODE_UNSPECIFIED'
-  | 'CLIENT_AUTH_MODE_NONE'
-  | 'CLIENT_AUTH_MODE_REQUIRED';
+type ClientAuthMode = 'None' | 'Required';
 
 export interface ModelRouteGrant {
   consumerName: string;
@@ -181,13 +172,12 @@ export interface ModelRouteAuthentication {
   grants?: ModelRouteGrant[];
 }
 
-export type ModelRoute = Resource &
-  Omit<ModelRouteJson, keyof Resource | 'parentRefs' | 'rules' | 'authentication' | 'rateLimit'> & {
-    parentRefs?: ParentRef[];
-    rules?: ModelRule[];
-    authentication?: ModelRouteAuthentication | null;
-    rateLimit?: RateLimitConfig | null;
-  };
+export interface ModelRoute extends Resource {
+  parentRefs?: ParentRef[];
+  rules?: ModelRule[];
+  authentication?: ModelRouteAuthentication | null;
+  rateLimit?: RateLimitConfig | null;
+}
 
 export interface MCPBackendReference {
   name: string;
@@ -205,16 +195,13 @@ export interface MCPRouteAuthentication {
   grants?: MCPRouteGrant[];
 }
 
-export type MCPRoute = Resource &
-  Omit<
-    MCPRouteJson,
-    keyof Resource | 'parentRefs' | 'backendRefs' | 'authentication' | 'rateLimit'
-  > & {
-    parentRefs?: ParentRef[];
-    backendRefs?: MCPBackendReference[];
-    authentication?: MCPRouteAuthentication | null;
-    rateLimit?: RateLimitConfig | null;
-  };
+export interface MCPRoute extends Resource {
+  parentRefs?: ParentRef[];
+  path?: string;
+  backendRefs?: MCPBackendReference[];
+  authentication?: MCPRouteAuthentication | null;
+  rateLimit?: RateLimitConfig | null;
+}
 
 export interface Resources {
   gateways: Gateway;

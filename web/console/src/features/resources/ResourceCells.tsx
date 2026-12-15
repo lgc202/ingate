@@ -185,7 +185,7 @@ export function ResourceCells({
                 ? rule.matches
                     .map(
                       (match) =>
-                        `${match.path?.type === 'PATH_MATCH_TYPE_EXACT' ? '精确' : '前缀'} ${match.path?.value || '/'}`,
+                        `${match.path?.type === 'Exact' ? '精确' : '前缀'} ${match.path?.value || '/'}`,
                     )
                     .join(' / ')
                 : '前缀 /'}

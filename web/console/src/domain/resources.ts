@@ -12,7 +12,7 @@ export * from './resourceTypes';
 export * from './resourceSpecs';
 
 export function listenerProtocol(listener: Listener): 'HTTP' | 'HTTPS' {
-  return listener.protocol === 'LISTENER_PROTOCOL_HTTPS' ? 'HTTPS' : 'HTTP';
+  return listener.protocol === 'HTTPS' ? 'HTTPS' : 'HTTP';
 }
 
 export function formatUpstreamAuthHeader(policy?: UpstreamSecurityPolicy | null): string {
@@ -28,7 +28,7 @@ export function formatUpstreamAuthHeader(policy?: UpstreamSecurityPolicy | null)
 export function isModelRouteAuthRequired(route?: {
   authentication?: ModelRouteAuthentication | null;
 }): boolean {
-  return route?.authentication?.mode === 'CLIENT_AUTH_MODE_REQUIRED';
+  return route?.authentication?.mode === 'Required';
 }
 
 export function modelRouteMatchesAll(route: Pick<ModelRoute, 'rules'>): boolean {
@@ -56,7 +56,7 @@ export function extractRouteModels(route: Pick<ModelRoute, 'rules'>): string[] {
 }
 
 export function isMCPRouteAuthRequired(route: Pick<MCPRoute, 'authentication'>): boolean {
-  return route.authentication?.mode === 'CLIENT_AUTH_MODE_REQUIRED';
+  return route.authentication?.mode === 'Required';
 }
 
 export function namespaceSearch(namespace: string, extra?: Record<string, string | undefined>) {

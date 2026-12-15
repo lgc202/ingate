@@ -3,9 +3,10 @@
 // 启动与请求链路：
 //
 //	Run() [app.go] -> loadConfig() -> Open API Server / PostgreSQL / Redis / (ClickHouse)
-//	  └─ store.NewSet() -> service.NewSet() -> Bootstrap admin -> server.New() [HTTP]
-//	       └─ server [Logging / SanitizeErrors / Recovery / Auth / Validate / Codec / Browser]
-//	            └─ handler [Protobuf HTTP adapters]
+//	  └─ store.NewSet() -> service.NewSet() -> Bootstrap admin -> pkg/server.Run(server.NewHTTPServer())
+//	       ├─ ginx/middleware [Logger / Recovery / Timeout / MaxBodySize / RequireJSON]
+//	       └─ middleware [CSRF / RequireSession / RequireNamespace]
+//	            └─ handler [api Request/Response DTOs + ginx/core]
 //	                 └─ service [CRUD / Account / Credential / ConsumerKey / Upstream / AccessLog]
 //	                      ├─ store [API Server / PostgreSQL / Redis / ClickHouse]
 //	                      └─ discovery [Outbound OpenAI / MCP discovery]
@@ -15,12 +16,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
-	"github.com/go-kratos/kratos/v3"
-
-	"github.com/lgc202/ingate/internal/adminapi/conf"
 	"github.com/lgc202/ingate/internal/adminapi/server"
 	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/store"
@@ -28,14 +25,12 @@ import (
 	"github.com/lgc202/ingate/internal/pkg/db/postgres"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
 	redisclient "github.com/lgc202/ingate/internal/pkg/redis"
-	"github.com/lgc202/ingate/internal/pkg/version"
+	pkgserver "github.com/lgc202/ingate/internal/pkg/server"
 )
 
 const (
 	componentName         = "ingate-admin-api"
 	clickHousePingTimeout = 5 * time.Second
-	// shutdownTimeout 限制 HTTP 排空等待，避免退出被长请求无限拖住。
-	shutdownTimeout = 10 * time.Second
 )
 
 // Run 组装并运行 Admin API，直到 Context 取消或服务退出。
@@ -134,23 +129,10 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 		return fmt.Errorf("bootstrap initial admin: %w", err)
 	}
 
-	app := newApp(ctx, config, services, logger)
-	if err := app.Run(); err != nil {
+	httpServer := server.NewHTTPServer(config.GetServer().GetHttp(), services, logger)
+	if err := pkgserver.Run(ctx, httpServer); err != nil {
 		return fmt.Errorf("run Admin API: %w", err)
 	}
 
 	return nil
-}
-
-func newApp(ctx context.Context, config *conf.Bootstrap, services *service.Set, logger *slog.Logger) *kratos.App {
-	httpServer := server.New(config.GetServer(), services, logger)
-
-	return kratos.New(
-		kratos.Context(ctx),
-		kratos.Name(componentName),
-		kratos.Version(version.Get().String()),
-		kratos.Logger(logger),
-		kratos.StopTimeout(shutdownTimeout),
-		kratos.Server(httpServer),
-	)
 }

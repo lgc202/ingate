@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/lgc202/ingate/internal/adminapi/discovery"
+	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/store"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
@@ -22,7 +23,7 @@ type AIBackend struct {
 
 // NewAIBackend 创建模型服务业务对象。
 func NewAIBackend(aiBackends *store.AIBackend, backends *store.Backend, credentials *store.Credential) *AIBackend {
-	crud := NewCRUD[gatewayv1alpha1.AIBackendSpec](aiBackends, "aibackend")
+	crud := NewCRUD[gatewayv1alpha1.AIBackendSpec](aiBackends, "aibackend", errno.AIBackend)
 
 	return &AIBackend{
 		CRUD: crud,
@@ -63,36 +64,49 @@ func (s *AIBackend) List(
 func (s *AIBackend) DiscoverModels(ctx context.Context, namespace, name string) ([]discovery.Model, error) {
 	aiBackend, err := s.aiBackends.GetFromAPI(ctx, namespace, name)
 	if err != nil {
-		return nil, err
+		return nil, errno.AIBackend.From(err)
 	}
 
 	if !aiBackend.DeletionTimestamp.IsZero() {
-		return nil, fmt.Errorf("%w: model backend is being deleted", ErrDiscoveryUnavailable)
+		return nil, errno.AIBackendDiscoveryUnavailable.WithCause(fmt.Errorf("%w: model backend is being deleted", ErrDiscoveryUnavailable))
 	}
 
 	backend, err := loadDiscoverableBackend(ctx, s.backends, namespace, aiBackend.Spec.BackendRef.Name)
 	if err != nil {
-		return nil, err
+		return nil, mapAIBackendDiscoveryError(err)
 	}
 
 	auth, err := resolveUpstreamAuth(ctx, s.credentials, namespace, aiBackend.Spec.SecurityPolicy)
 	if errors.Is(err, errCredentialUnavailable) {
-		return nil, fmt.Errorf("%w: %w", ErrDiscoveryAuthFailed, err)
+		return nil, errno.AIBackendDiscoveryAuthFailed.WithCause(fmt.Errorf("%w: %w", ErrDiscoveryAuthFailed, err))
 	}
 
 	if err != nil {
-		return nil, err
+		return nil, mapAIBackendDiscoveryError(err)
 	}
 
 	models, err := discovery.DiscoverModels(ctx, aiBackend.Spec.Schema, backend.Spec, auth.header, auth.value)
 	switch {
 	case errors.Is(err, discovery.ErrUnauthorized):
-		return nil, fmt.Errorf("%w: %w", ErrDiscoveryAuthFailed, err)
+		return nil, errno.AIBackendDiscoveryAuthFailed.WithCause(fmt.Errorf("%w: %w", ErrDiscoveryAuthFailed, err))
 	case errors.Is(err, discovery.ErrFailed):
-		return nil, fmt.Errorf("%w: %w", ErrDiscoveryFailed, err)
+		return nil, errno.AIBackendDiscoveryFailed.WithCause(fmt.Errorf("%w: %w", ErrDiscoveryFailed, err))
 	case err != nil:
-		return nil, err
+		return nil, mapAIBackendDiscoveryError(err)
 	}
 
 	return models, nil
+}
+
+func mapAIBackendDiscoveryError(err error) error {
+	switch {
+	case errors.Is(err, ErrDiscoveryUnavailable):
+		return errno.AIBackendDiscoveryUnavailable.WithCause(err)
+	case errors.Is(err, ErrDiscoveryAuthFailed):
+		return errno.AIBackendDiscoveryAuthFailed.WithCause(err)
+	case errors.Is(err, ErrDiscoveryFailed):
+		return errno.AIBackendDiscoveryFailed.WithCause(err)
+	default:
+		return errno.AIBackend.From(err)
+	}
 }

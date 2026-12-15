@@ -14,8 +14,8 @@ import (
 	"google.golang.org/protobuf/testing/protocmp"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	policyv1 "github.com/lgc202/ingate/api/policy/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
+	policyv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/policy/v1"
 )
 
 type fakePolicyService struct {

@@ -3,128 +3,138 @@ package handler
 import (
 	"context"
 
-	"google.golang.org/protobuf/types/known/timestamppb"
+	"github.com/gin-gonic/gin"
 
-	adminv1 "github.com/lgc202/ingate/api/admin/v1"
-	"github.com/lgc202/ingate/internal/adminapi/errno"
+	"github.com/lgc202/ingate/internal/adminapi/api"
 	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/types"
+	"github.com/lgc202/ingate/internal/pkg/ginx/core"
 )
 
-type credentialHandler struct {
-	adminv1.UnimplementedCredentialServiceServer
-	service *service.Credential
+// CredentialHandler 处理上游 API Key 与 TLS 证书凭据的生命周期管理。
+type CredentialHandler struct {
+	svc *service.Credential
 }
 
-func (h *credentialHandler) CreateCredential(
-	ctx context.Context,
-	req *adminv1.CreateCredentialRequest,
-) (*adminv1.CreateCredentialReply, error) {
-	created, err := h.service.Create(ctx, service.CredentialCreateParams{
-		Namespace:   req.GetNamespace(),
-		DisplayName: req.GetDisplayName(),
-		APIKey:      req.GetApiKey(),
-		TLS:         tlsCertificateFromProto(req.GetTlsCertificate()),
+// NewCredential 创建受管凭据处理器。
+func NewCredential(svc *service.Credential) *CredentialHandler {
+	return &CredentialHandler{svc: svc}
+}
+
+// RegisterRoutes 注册 Credential CRUD 路由。
+func (h *CredentialHandler) RegisterRoutes(rg *gin.RouterGroup) {
+	credentials := rg.Group("/credentials")
+	credentials.POST("", h.Create)
+	credentials.GET("", h.List)
+	credentials.GET("/:name", h.Get)
+	credentials.PUT("/:name", h.Update)
+	credentials.DELETE("/:name", h.Delete)
+}
+
+// Create 创建 API Key 或 TLS 证书凭据。
+func (h *CredentialHandler) Create(c *gin.Context) {
+	core.HandleJSONRequest(c, h.create)
+}
+
+// Get 读取单个凭据元数据。
+func (h *CredentialHandler) Get(c *gin.Context) {
+	ctx := c.Request.Context()
+	item, err := h.svc.Get(ctx, service.NamespaceFromContext(ctx), c.Param("name"))
+	core.WriteResponse(c, &api.CredentialResponse{Credential: toCredential(item)}, err)
+}
+
+// List 游标分页列出凭据元数据。
+func (h *CredentialHandler) List(c *gin.Context) {
+	core.HandleQueryRequest(c, h.list)
+}
+
+// Update 按乐观锁版本更新凭据展示名称或密文材料。
+func (h *CredentialHandler) Update(c *gin.Context) {
+	core.HandleJSONRequest(c, func(ctx context.Context, req *api.UpdateCredentialRequest) (*api.CredentialResponse, error) {
+		updated, err := h.svc.Update(ctx, service.CredentialUpdateParams{
+			Namespace:   service.NamespaceFromContext(ctx),
+			Name:        c.Param("name"),
+			Version:     req.Version,
+			DisplayName: req.DisplayName,
+			APIKey:      req.APIKey,
+			TLS:         tlsCertificateFrom(req.TLSCertificate),
+		})
+
+		return &api.CredentialResponse{Credential: toCredential(updated)}, err
+	})
+}
+
+// Delete 删除受管凭据。
+func (h *CredentialHandler) Delete(c *gin.Context) {
+	ctx := c.Request.Context()
+	err := h.svc.Delete(ctx, service.NamespaceFromContext(ctx), c.Param("name"))
+	core.WriteResponse(c, api.EmptyResponse{}, err)
+}
+
+func (h *CredentialHandler) create(ctx context.Context, req *api.CreateCredentialRequest) (*api.CredentialResponse, error) {
+	created, err := h.svc.Create(ctx, service.CredentialCreateParams{
+		Namespace:   service.NamespaceFromContext(ctx),
+		DisplayName: req.DisplayName,
+		APIKey:      req.APIKey,
+		TLS:         tlsCertificateFrom(req.TLSCertificate),
+	})
+
+	return &api.CredentialResponse{Credential: toCredential(created)}, err
+}
+
+func (h *CredentialHandler) list(ctx context.Context, req *api.ListCredentialsRequest) (*api.ListCredentialsResponse, error) {
+	page, err := h.svc.List(ctx, types.CredentialListParams{
+		Namespace: service.NamespaceFromContext(ctx),
+		PageSize:  req.PageSize,
+		PageToken: req.PageToken,
+		Type:      credentialTypeFrom(req.Type),
 	})
 	if err != nil {
-		return nil, errno.Credential.From(err)
+		return nil, err
 	}
 
-	return &adminv1.CreateCredentialReply{Credential: credentialToProto(created)}, nil
+	items := make([]api.Credential, len(page.Items))
+	for i, item := range page.Items {
+		items[i] = toCredential(item)
+	}
+
+	return &api.ListCredentialsResponse{
+		Credentials:   items,
+		NextPageToken: page.NextPageToken,
+	}, nil
 }
 
-func (h *credentialHandler) GetCredential(
-	ctx context.Context,
-	req *adminv1.GetCredentialRequest,
-) (*adminv1.GetCredentialReply, error) {
-	credential, err := h.service.Get(ctx, req.GetNamespace(), req.GetName())
-	if err != nil {
-		return nil, errno.Credential.From(err)
+func tlsCertificateFrom(cert *api.TLSCertificate) *service.TLSCertificate {
+	if cert == nil {
+		return nil
 	}
 
-	return &adminv1.GetCredentialReply{Credential: credentialToProto(credential)}, nil
+	return &service.TLSCertificate{
+		Certificate: cert.Certificate,
+		PrivateKey:  cert.PrivateKey,
+	}
 }
 
-func (h *credentialHandler) ListCredentials(
-	ctx context.Context,
-	req *adminv1.ListCredentialsRequest,
-) (*adminv1.ListCredentialsReply, error) {
-	page, err := h.service.List(ctx, types.CredentialListParams{
-		Type:      credentialTypeFromProto(req.GetType()),
-		Namespace: req.GetNamespace(),
-		PageSize:  req.GetPageSize(),
-		PageToken: req.GetPageToken(),
-	})
-	if err != nil {
-		return nil, errno.Credential.From(err)
-	}
-
-	credentials := make([]*adminv1.Credential, len(page.Items))
-	for i, credential := range page.Items {
-		credentials[i] = credentialToProto(credential)
-	}
-
-	return &adminv1.ListCredentialsReply{Credentials: credentials, NextPageToken: page.NextPageToken}, nil
-}
-
-func (h *credentialHandler) UpdateCredential(
-	ctx context.Context,
-	req *adminv1.UpdateCredentialRequest,
-) (*adminv1.UpdateCredentialReply, error) {
-	updated, err := h.service.Update(ctx, service.CredentialUpdateParams{
-		Namespace:   req.GetNamespace(),
-		Name:        req.GetName(),
-		Version:     req.GetVersion(),
-		DisplayName: req.GetDisplayName(),
-		APIKey:      req.ApiKey,
-		TLS:         tlsCertificateFromProto(req.GetTlsCertificate()),
-	})
-	if err != nil {
-		return nil, errno.Credential.From(err)
-	}
-
-	return &adminv1.UpdateCredentialReply{Credential: credentialToProto(updated)}, nil
-}
-
-func (h *credentialHandler) DeleteCredential(
-	ctx context.Context,
-	req *adminv1.DeleteCredentialRequest,
-) (*adminv1.DeleteCredentialReply, error) {
-	if err := h.service.Delete(ctx, req.GetNamespace(), req.GetName()); err != nil {
-		return nil, errno.Credential.From(err)
-	}
-
-	return &adminv1.DeleteCredentialReply{}, nil
-}
-
-func credentialTypeFromProto(kind adminv1.CredentialType) string {
-	if kind == adminv1.CredentialType_CREDENTIAL_TYPE_TLS_CERTIFICATE {
+func credentialTypeFrom(credentialType string) string {
+	if credentialType == api.CredentialTypeTLSCertificate {
 		return types.CredentialTypeTLS
 	}
 
 	return types.CredentialTypeAPIKey
 }
 
-func credentialToProto(credential types.Credential) *adminv1.Credential {
-	kind := adminv1.CredentialType_CREDENTIAL_TYPE_API_KEY
-	if credential.Type == types.CredentialTypeTLS {
-		kind = adminv1.CredentialType_CREDENTIAL_TYPE_TLS_CERTIFICATE
+func toCredential(item types.Credential) api.Credential {
+	credentialType := api.CredentialTypeAPIKey
+	if item.Type == types.CredentialTypeTLS {
+		credentialType = api.CredentialTypeTLSCertificate
 	}
 
-	return &adminv1.Credential{
-		Namespace:   credential.Namespace,
-		Name:        credential.Name,
-		DisplayName: credential.DisplayName,
-		CreateTime:  timestamppb.New(credential.CreateTime),
-		Version:     credential.Version,
-		Type:        kind,
+	return api.Credential{
+		Namespace:   item.Namespace,
+		Name:        item.Name,
+		DisplayName: item.DisplayName,
+		Type:        credentialType,
+		CreateTime:  timePtr(item.CreateTime),
+		Version:     item.Version,
 	}
-}
-
-func tlsCertificateFromProto(certificate *adminv1.TLSCertificate) *service.TLSCertificate {
-	if certificate == nil {
-		return nil
-	}
-
-	return &service.TLSCertificate{Certificate: certificate.GetCertificate(), PrivateKey: certificate.GetPrivateKey()}
 }

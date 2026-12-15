@@ -24,8 +24,9 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
+	alsv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/als/v1"
+	pkgserver "github.com/lgc202/ingate/internal/pkg/server"
 )
 
 type panicALSServer struct {
@@ -62,8 +63,8 @@ func (s *blockingModelServer) ReportModelLogs(context.Context, *alsv1.ReportMode
 
 func TestReceiveAccessLogs(t *testing.T) {
 	buf := newMemoryBuffer(maxMemoryRecords, maxMemoryBytes)
-	server := newServer(buf, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	connection := dialALS(t, server)
+	srv := newServer(buf, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	connection := dialALS(t, srv.Server())
 	const id = "7ca97027-e152-4e6c-8522-154bb4ad3467"
 	start := timestamppb.Now()
 
@@ -164,8 +165,8 @@ func TestReceiveAccessLogs(t *testing.T) {
 
 func TestReportLogsReturnsUnavailableWhenBufferFull(t *testing.T) {
 	buf := newMemoryBuffer(1, maxMemoryBytes)
-	server := newServer(buf, slog.New(slog.DiscardHandler))
-	connection := dialALS(t, server)
+	srv := newServer(buf, slog.New(slog.DiscardHandler))
+	connection := dialALS(t, srv.Server())
 	const id = "7ca97027-e152-4e6c-8522-154bb4ad3467"
 	start := timestamppb.Now()
 
@@ -278,9 +279,39 @@ func TestALSGracefulStopDeadline(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	defer close(release)
 
-	server := grpc.NewServer()
-	alsv1.RegisterModelLogServiceServer(server, &blockingModelServer{entered: entered, release: release})
-	connection := dialALS(t, server)
+	const timeout = 25 * time.Millisecond
+	listener := bufconn.Listen(128 * 1024)
+	srv := pkgserver.NewGRPCServer(pkgserver.GRPCConfig{
+		Name:            "ALS test gRPC server",
+		ShutdownTimeout: timeout,
+		Logger:          slog.New(slog.DiscardHandler),
+	}, func(registrar grpc.ServiceRegistrar) {
+		alsv1.RegisterModelLogServiceServer(registrar, &blockingModelServer{entered: entered, release: release})
+	})
+
+	serveCtx, stopServe := context.WithCancel(t.Context())
+	defer stopServe()
+
+	serveDone := make(chan error, 1)
+	go func() {
+		serveDone <- srv.Serve(serveCtx, listener)
+	}()
+
+	connection, err := grpc.NewClient("passthrough:///test-als-deadline",
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			return listener.DialContext(ctx)
+		}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := connection.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	model := alsv1.NewModelLogServiceClient(connection)
 	rpcDone := make(chan error, 1)
@@ -299,14 +330,12 @@ func TestALSGracefulStopDeadline(t *testing.T) {
 		t.Fatal("RPC did not reach the handler")
 	}
 
-	const timeout = 25 * time.Millisecond
-	stopped := make(chan bool, 1)
-	go func() { stopped <- stopServer(t.Context(), server, timeout, slog.New(slog.DiscardHandler)) }()
+	stopServe()
 
 	select {
-	case graceful := <-stopped:
-		if graceful {
-			t.Error("blocked handler reported a graceful stop")
+	case err := <-serveDone:
+		if err != nil {
+			t.Errorf("Serve() forced stop error = %v, want nil", err)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("forced stop blocked on the handler")

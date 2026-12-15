@@ -1,13 +1,15 @@
 version: v2
 
 modules:
-  - path: api
+  - path: internal/pkg/rpc/proto
     lint:
       use:
         - STANDARD
       except:
         - RPC_RESPONSE_STANDARD_NAME
   - path: internal
+    excludes:
+      - internal/pkg/rpc/proto
     lint:
       use:
         - STANDARD
@@ -16,7 +18,6 @@ modules:
 
 deps:
   - buf.build/bufbuild/protovalidate
-  - buf.build/googleapis/googleapis
 
 breaking:
   use:

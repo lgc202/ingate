@@ -252,10 +252,10 @@ Redis 操作失败时停止后续判定，已完成的扣减会保留。写入�
 
 1. **资源扩展**：
    - `ModelRoute.spec.rateLimit`、`MCPRoute.spec.rateLimit`、`Consumer.spec.rateLimit` 复用同一 `RateLimitRule` 结构；
-   - `api/aidataplane/v1/resource.proto`：
+   - `internal/pkg/rpc/proto/aidataplane/v1/resource.proto`：
      - `ConsumerKey` 补充 `consumer_uid`（删除重建同名 Consumer 获得全新配额桶）；
      - 新增 `ConsumerRateLimit`（按 `consumer_uid` 索引）并在 `ModelRule`/`MCPRoute` 上携带路由限流规则。
-2. **内部 UDS RPC（`api/policy/v1/ratelimit.proto`，监听 `/run/ingate/policy-ai.sock`）**：
+2. **内部 UDS RPC（`internal/pkg/rpc/proto/policy/v1/ratelimit.proto`，监听 `/run/ingate/policy-ai.sock`）**：
    - `CheckLimits(CheckLimitsRequest) returns (CheckLimitsReply)`：接收已解析的路由与 Consumer 规则及请求 ID，在 `ingate-policy` 内使用独立并发池和独立 Redis 连接池执行，与 HTTP RLS 互不挤占。
 3. **各协议计数与 `429` 错误体规范**：
    - `ModelRoute`：鉴权与参数校验后、出站前计 1 次 RPM；超限返回 HTTP `429` + `Retry-After` + OpenAI 标准 `{"error":{"message":"...","type":"rate_limit_error","param":null,"code":"rate_limit_exceeded"}}`（修复现有 `encodeModelError` 将所有 4xx 归为 `invalid_request_error` 的行为）；详情日志记 `RATE_LIMIT_EXCEEDED`。

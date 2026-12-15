@@ -12,7 +12,7 @@ const saved: Gateway = {
   namespace: 'team-a',
   version: 'opaque-after-write',
   displayName: 'New',
-  listeners: [{ name: 'http', port: 8080, protocol: 'LISTENER_PROTOCOL_HTTP', hostname: '' }],
+  listeners: [{ name: 'http', port: 8080, protocol: 'HTTP', hostname: '' }],
 };
 
 test('投影比较保留路由规则的先后顺序', () => {
@@ -162,19 +162,19 @@ test('上游服务投影核对内联认证和 MCP 路径，忽略只读摘要', 
 
 test('HTTPRoute projection must preserve rule order and confirm a clear', () => {
   const rateLimit = {
-    failureMode: 'RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED',
+    failureMode: 'FailClosed',
     rules: [
       {
         name: 'minute',
-        metric: 'RATE_LIMIT_METRIC_REQUESTS',
-        window: 'RATE_LIMIT_WINDOW_MINUTE',
-        limit: '600',
+        metric: 'Requests',
+        window: 'Minute',
+        limit: 600,
       },
       {
         name: 'burst',
-        metric: 'RATE_LIMIT_METRIC_REQUESTS',
-        window: 'RATE_LIMIT_WINDOW_SECOND',
-        limit: '25',
+        metric: 'Requests',
+        window: 'Second',
+        limit: 25,
       },
     ],
   } satisfies HTTPRoute['rateLimit'];

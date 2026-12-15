@@ -167,7 +167,7 @@ function ResourceForm({
     ? '保存中…'
     : observed
       ? '保存修改'
-      : chooseAccessMode && accessMode === 'CLIENT_AUTH_MODE_REQUIRED'
+      : chooseAccessMode && accessMode === 'Required'
         ? '保存并配置权限'
         : returnLabel
           ? '保存并继续'

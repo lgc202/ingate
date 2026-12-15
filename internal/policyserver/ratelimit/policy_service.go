@@ -11,7 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	policyv1 "github.com/lgc202/ingate/api/policy/v1"
+	policyv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/policy/v1"
 )
 
 // PolicyService 实现内部 policy.v1.RateLimitService，为模型路由、MCP 路由与调用方执行请求限流和 Token 配额控制。

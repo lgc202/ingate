@@ -8,12 +8,11 @@ import (
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	cachev3 "github.com/envoyproxy/go-control-plane/pkg/cache/v3"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
-const sharedDataPlaneCluster = aidataplanev1.SharedDataPlaneCluster
+const sharedDataPlaneCluster = aidataplane.SharedDataPlaneCluster
 
 // Publisher 编译变更的 Envoy IR 并将完整视图安装到原生 SnapshotCache。
 type Publisher struct {

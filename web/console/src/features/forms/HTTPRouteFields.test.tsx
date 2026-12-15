@@ -62,7 +62,7 @@ it('edits request rate limits and clears the setting when disabled', () => {
 
   fireEvent.click(screen.getByRole('checkbox', { name: '启用请求限流' }));
   fireEvent.change(screen.getByRole('combobox', { name: '限流服务不可用时' }), {
-    target: { value: 'RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED' },
+    target: { value: 'FailClosed' },
   });
   fireEvent.change(screen.getByRole('spinbutton', { name: '每秒请求数（RPS）' }), {
     target: { value: '25' },
@@ -72,19 +72,19 @@ it('edits request rate limits and clears the setting when disabled', () => {
   });
 
   expect(onChange.mock.lastCall?.[0].rateLimit).toEqual({
-    failureMode: 'RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED',
+    failureMode: 'FailClosed',
     rules: [
       {
         name: 'rps',
-        limit: '25',
-        metric: 'RATE_LIMIT_METRIC_REQUESTS',
-        window: 'RATE_LIMIT_WINDOW_SECOND',
+        limit: 25,
+        metric: 'Requests',
+        window: 'Second',
       },
       {
         name: 'rpm',
-        limit: '100',
-        metric: 'RATE_LIMIT_METRIC_REQUESTS',
-        window: 'RATE_LIMIT_WINDOW_MINUTE',
+        limit: 100,
+        metric: 'Requests',
+        window: 'Minute',
       },
     ],
   });

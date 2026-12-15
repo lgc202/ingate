@@ -16,11 +16,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
-	"google.golang.org/grpc"
 
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/kafka"
@@ -90,7 +88,7 @@ func Run(ctx context.Context, path string) (runErr error) {
 
 	buffer := newMemoryBuffer(maxMemoryRecords, maxMemoryBytes)
 	sender := newPublisher(client, buffer, queue, logger)
-	server := newServer(buffer, logger)
+	srv := newServer(buffer, logger)
 
 	publishCtx, cancelPublish := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelPublish()
@@ -98,45 +96,10 @@ func Run(ctx context.Context, path string) (runErr error) {
 	publishDone := make(chan error, 1)
 	go func() { publishDone <- sender.run(publishCtx) }()
 
-	serveDone := make(chan error, 1)
-	go func() { serveDone <- server.Serve(listener) }()
-	select {
-	case <-ctx.Done():
-		if stopServer(ctx, server, serverShutdownTimeout, logger) {
-			err = <-serveDone
-		}
-	case err = <-serveDone:
-		server.Stop()
-	}
+	serveErr := srv.Serve(ctx, listener)
 
 	cancelPublish()
 	drainErr := <-publishDone
-	if err != nil && !errors.Is(err, grpc.ErrServerStopped) {
-		return errors.Join(fmt.Errorf("serve access logs: %w", err), drainErr)
-	}
 
-	return drainErr
-}
-
-func stopServer(ctx context.Context, server *grpc.Server, timeout time.Duration, logger *slog.Logger) bool {
-	drained := make(chan struct{})
-	go func() {
-		server.GracefulStop()
-		close(drained)
-	}()
-
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-
-	select {
-	case <-drained:
-		return true
-	case <-timer.C:
-		logger.WarnContext(ctx, "ALS shutdown deadline exceeded")
-		// gRPC 可以在 GracefulStop 等待处理函数期间持有内部锁。
-		// 发送端退出前会封闭内存缓冲，强制停止不占用磁盘排空的预算。
-		go server.Stop()
-
-		return false
-	}
+	return errors.Join(serveErr, drainErr)
 }

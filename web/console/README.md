@@ -1,7 +1,7 @@
 # Ingate 控制台
 
 基于 React、TypeScript 和 Vite，页面按“网关—路由—服务”组织。协议以
-`api/admin/v1/*.proto` 为准，不复用 main 分支旧版 Service/Route 数据模型。
+以 `internal/adminapi/handler/` 的 JSON 接口契约为准，不复用 main 分支旧版 Service/Route 数据模型。
 
 ## 本地开发
 

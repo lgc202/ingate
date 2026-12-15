@@ -23,11 +23,11 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/als"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	"github.com/lgc202/ingate/internal/pkg/db/clickhouse"
+	alsv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/als/v1"
 	"github.com/lgc202/ingate/internal/sinkworker"
 )
 

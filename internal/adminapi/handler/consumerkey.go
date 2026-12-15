@@ -2,158 +2,125 @@ package handler
 
 import (
 	"context"
-	"errors"
-	"time"
 
-	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
-	"google.golang.org/protobuf/types/known/timestamppb"
+	"github.com/gin-gonic/gin"
 
-	adminv1 "github.com/lgc202/ingate/api/admin/v1"
-	"github.com/lgc202/ingate/internal/adminapi/errno"
+	"github.com/lgc202/ingate/internal/adminapi/api"
 	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/types"
+	"github.com/lgc202/ingate/internal/pkg/ginx/core"
 )
 
-type consumerKeyHandler struct {
-	adminv1.UnimplementedConsumerKeyServiceServer
-	service *service.ConsumerKey
+// ConsumerKeyHandler 处理调用密钥的创建、查询、更新与删除。
+type ConsumerKeyHandler struct {
+	svc *service.ConsumerKey
 }
 
-func (h *consumerKeyHandler) CreateConsumerKey(
-	ctx context.Context,
-	req *adminv1.CreateConsumerKeyRequest,
-) (*adminv1.CreateConsumerKeyReply, error) {
-	expiresAt, err := timestampToTimePtr(req.GetExpiresAt())
+// NewConsumerKey 创建调用密钥处理器。
+func NewConsumerKey(svc *service.ConsumerKey) *ConsumerKeyHandler {
+	return &ConsumerKeyHandler{svc: svc}
+}
+
+// RegisterRoutes 注册 ConsumerKey CRUD 路由。
+func (h *ConsumerKeyHandler) RegisterRoutes(rg *gin.RouterGroup) {
+	keys := rg.Group("/consumer-keys")
+	keys.POST("", h.Create)
+	keys.GET("", h.List)
+	keys.GET("/:name", h.Get)
+	keys.PUT("/:name", h.Update)
+	keys.DELETE("/:name", h.Delete)
+}
+
+// Create 创建调用密钥并一次性返回明文密钥与禁缓存响应头。
+func (h *ConsumerKeyHandler) Create(c *gin.Context) {
+	core.HandleJSONRequest(c, func(ctx context.Context, req *api.CreateConsumerKeyRequest) (*api.CreateConsumerKeyResponse, error) {
+		created, err := h.svc.Create(ctx, service.ConsumerKeyCreateParams{
+			Namespace:    service.NamespaceFromContext(ctx),
+			DisplayName:  req.DisplayName,
+			Disabled:     req.Disabled,
+			ConsumerName: req.ConsumerName,
+			ExpiresAt:    req.ExpiresAt,
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		c.Header("Cache-Control", "no-store")
+
+		return &api.CreateConsumerKeyResponse{
+			ConsumerKey:  toConsumerKey(created.ConsumerKey),
+			PlaintextKey: created.PlaintextKey,
+		}, nil
+	})
+}
+
+// Get 读取单个调用密钥元数据。
+func (h *ConsumerKeyHandler) Get(c *gin.Context) {
+	ctx := c.Request.Context()
+	item, err := h.svc.Get(ctx, service.NamespaceFromContext(ctx), c.Param("name"))
+	core.WriteResponse(c, &api.ConsumerKeyResponse{ConsumerKey: toConsumerKey(item)}, err)
+}
+
+// List 游标分页列出调用密钥元数据。
+func (h *ConsumerKeyHandler) List(c *gin.Context) {
+	core.HandleQueryRequest(c, h.list)
+}
+
+// Update 按乐观锁版本更新调用密钥状态与过期时间。
+func (h *ConsumerKeyHandler) Update(c *gin.Context) {
+	core.HandleJSONRequest(c, func(ctx context.Context, req *api.UpdateConsumerKeyRequest) (*api.ConsumerKeyResponse, error) {
+		updated, err := h.svc.Update(ctx, service.ConsumerKeyUpdateParams{
+			Namespace:   service.NamespaceFromContext(ctx),
+			Name:        c.Param("name"),
+			Version:     req.Version,
+			DisplayName: req.DisplayName,
+			Disabled:    req.Disabled,
+			ExpiresAt:   req.ExpiresAt,
+		})
+
+		return &api.ConsumerKeyResponse{ConsumerKey: toConsumerKey(updated)}, err
+	})
+}
+
+// Delete 删除调用密钥。
+func (h *ConsumerKeyHandler) Delete(c *gin.Context) {
+	ctx := c.Request.Context()
+	err := h.svc.Delete(ctx, service.NamespaceFromContext(ctx), c.Param("name"))
+	core.WriteResponse(c, api.EmptyResponse{}, err)
+}
+
+func (h *ConsumerKeyHandler) list(ctx context.Context, req *api.ListConsumerKeysRequest) (*api.ListConsumerKeysResponse, error) {
+	page, err := h.svc.List(ctx, types.ConsumerKeyListParams{
+		Namespace:    service.NamespaceFromContext(ctx),
+		PageSize:     req.PageSize,
+		PageToken:    req.PageToken,
+		ConsumerName: req.ConsumerName,
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	created, err := h.service.Create(ctx, service.ConsumerKeyCreateParams{
-		Namespace:    req.GetNamespace(),
-		DisplayName:  req.GetDisplayName(),
-		Disabled:     req.GetDisabled(),
-		ConsumerName: req.GetConsumerName(),
-		ExpiresAt:    expiresAt,
-	})
-	if err != nil {
-		return nil, toConsumerKeyError(err)
+	items := make([]api.ConsumerKey, len(page.Items))
+	for i, item := range page.Items {
+		items[i] = toConsumerKey(item)
 	}
 
-	if response, ok := kratoshttp.ResponseWriterFromServerContext(ctx); ok {
-		response.Header().Set("Cache-Control", "no-store")
-	}
-
-	return &adminv1.CreateConsumerKeyReply{
-		ConsumerKey:  consumerKeyToProto(created.ConsumerKey),
-		PlaintextKey: created.PlaintextKey,
+	return &api.ListConsumerKeysResponse{
+		ConsumerKeys:  items,
+		NextPageToken: page.NextPageToken,
 	}, nil
 }
 
-func (h *consumerKeyHandler) GetConsumerKey(
-	ctx context.Context,
-	req *adminv1.GetConsumerKeyRequest,
-) (*adminv1.GetConsumerKeyReply, error) {
-	key, err := h.service.Get(ctx, req.GetNamespace(), req.GetName())
-	if err != nil {
-		return nil, toConsumerKeyError(err)
+func toConsumerKey(item types.ConsumerKey) api.ConsumerKey {
+	return api.ConsumerKey{
+		Namespace:    item.Namespace,
+		Name:         item.Name,
+		DisplayName:  item.DisplayName,
+		KeyPrefix:    item.KeyPrefix,
+		Disabled:     item.Disabled,
+		ExpiresAt:    item.ExpiresAt,
+		CreateTime:   timePtr(item.CreateTime),
+		Version:      item.Version,
+		ConsumerName: item.ConsumerName,
 	}
-
-	return &adminv1.GetConsumerKeyReply{ConsumerKey: consumerKeyToProto(key)}, nil
-}
-
-func (h *consumerKeyHandler) ListConsumerKeys(
-	ctx context.Context,
-	req *adminv1.ListConsumerKeysRequest,
-) (*adminv1.ListConsumerKeysReply, error) {
-	page, err := h.service.List(ctx, types.ConsumerKeyListParams{
-		Namespace:    req.GetNamespace(),
-		PageSize:     req.GetPageSize(),
-		PageToken:    req.GetPageToken(),
-		ConsumerName: req.GetConsumerName(),
-	})
-	if err != nil {
-		return nil, toConsumerKeyError(err)
-	}
-
-	keys := make([]*adminv1.ConsumerKey, len(page.Items))
-	for i, key := range page.Items {
-		keys[i] = consumerKeyToProto(key)
-	}
-
-	return &adminv1.ListConsumerKeysReply{ConsumerKeys: keys, NextPageToken: page.NextPageToken}, nil
-}
-
-func (h *consumerKeyHandler) UpdateConsumerKey(
-	ctx context.Context,
-	req *adminv1.UpdateConsumerKeyRequest,
-) (*adminv1.UpdateConsumerKeyReply, error) {
-	expiresAt, err := timestampToTimePtr(req.GetExpiresAt())
-	if err != nil {
-		return nil, err
-	}
-
-	updated, err := h.service.Update(ctx, service.ConsumerKeyUpdateParams{
-		Namespace:   req.GetNamespace(),
-		Name:        req.GetName(),
-		Version:     req.GetVersion(),
-		DisplayName: req.GetDisplayName(),
-		Disabled:    req.GetDisabled(),
-		ExpiresAt:   expiresAt,
-	})
-	if err != nil {
-		return nil, toConsumerKeyError(err)
-	}
-
-	return &adminv1.UpdateConsumerKeyReply{ConsumerKey: consumerKeyToProto(updated)}, nil
-}
-
-func (h *consumerKeyHandler) DeleteConsumerKey(
-	ctx context.Context,
-	req *adminv1.DeleteConsumerKeyRequest,
-) (*adminv1.DeleteConsumerKeyReply, error) {
-	if err := h.service.Delete(ctx, req.GetNamespace(), req.GetName()); err != nil {
-		return nil, toConsumerKeyError(err)
-	}
-
-	return &adminv1.DeleteConsumerKeyReply{}, nil
-}
-
-func timestampToTimePtr(ts *timestamppb.Timestamp) (*time.Time, error) {
-	if ts == nil {
-		return nil, nil
-	}
-
-	if err := ts.CheckValid(); err != nil {
-		return nil, errno.InvalidArgument.WithCause(err)
-	}
-
-	value := ts.AsTime().UTC()
-
-	return &value, nil
-}
-
-func consumerKeyToProto(key types.ConsumerKey) *adminv1.ConsumerKey {
-	result := &adminv1.ConsumerKey{
-		Namespace:    key.Namespace,
-		Name:         key.Name,
-		DisplayName:  key.DisplayName,
-		KeyPrefix:    key.KeyPrefix,
-		Disabled:     key.Disabled,
-		ConsumerName: key.ConsumerName,
-		CreateTime:   timestamppb.New(key.CreateTime),
-		Version:      key.Version,
-	}
-	if key.ExpiresAt != nil {
-		result.ExpiresAt = timestamppb.New(*key.ExpiresAt)
-	}
-
-	return result
-}
-
-func toConsumerKeyError(err error) error {
-	if errors.Is(err, service.ErrConsumerNotFound) {
-		return errno.Consumer.NotFound.WithCause(err)
-	}
-
-	return errno.ConsumerKey.From(err)
 }

@@ -24,7 +24,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/grpc"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/model"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
 	"github.com/lgc202/ingate/internal/aiproxy/xds/xdstest"
@@ -206,7 +205,7 @@ func TestAppStopTimeoutCancelsOpenStream(t *testing.T) {
 	defer stopRun()
 	result := make(chan error, 1)
 	var worker sync.WaitGroup
-	worker.Go(func() { result <- runServer(runCtx, ingress, handler, 20*time.Millisecond, clientXDS) })
+	worker.Go(func() { result <- runServer(runCtx, ingress, handler, 20*time.Millisecond, clientXDS, logger) })
 	t.Cleanup(func() {
 		stopRun()
 		worker.Wait()
@@ -459,7 +458,7 @@ func (s *runtimeADS) DeltaAggregatedResources(stream discoveryv3.AggregatedDisco
 
 	close(s.started)
 	defer close(s.stopped)
-	if err := stream.Send(&discoveryv3.DeltaDiscoveryResponse{TypeUrl: aidataplanev1.ResourceType, Nonce: "empty"}); err != nil {
+	if err := stream.Send(&discoveryv3.DeltaDiscoveryResponse{TypeUrl: aidataplane.ResourceType, Nonce: "empty"}); err != nil {
 		return err
 	}
 

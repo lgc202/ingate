@@ -17,7 +17,7 @@ import (
 	"github.com/go-logr/logr"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
 func TestCallbacksFeedback(t *testing.T) {
@@ -299,7 +299,7 @@ func TestCallbacksResponseStateBounded(t *testing.T) {
 	}
 
 	for _, typeURL := range []string{
-		resourcev3.ListenerType, resourcev3.RouteType, resourcev3.ClusterType, resourcev3.EndpointType, aidataplanev1.ResourceType,
+		resourcev3.ListenerType, resourcev3.RouteType, resourcev3.ClusterType, resourcev3.EndpointType, aidataplane.ResourceType,
 	} {
 		for i := range 100 {
 			response := &discoveryv3.DeltaDiscoveryResponse{

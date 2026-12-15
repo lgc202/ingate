@@ -28,7 +28,7 @@ test('extractRouteModels 提取去重后的模型名称', () => {
 });
 
 test('resolveGatewayAddress 使用所选监听器，开发端口映射保留 Host', () => {
-  const local: Listener = { name: 'http', protocol: 'LISTENER_PROTOCOL_HTTP', port: 8080 };
+  const local: Listener = { name: 'http', protocol: 'HTTP', port: 8080 };
   const wildcard = { ...local, hostname: '*.ai.local' };
 
   assert.deepEqual(resolveGatewayAddress(local, true), {
@@ -52,7 +52,7 @@ test('resolveGatewayAddress 使用所选监听器，开发端口映射保留 Hos
 test('HTTPS 示例保留 SNI 域名并使用开发环境发布端口', () => {
   const listener: Listener = {
     name: 'https',
-    protocol: 'LISTENER_PROTOCOL_HTTPS',
+    protocol: 'HTTPS',
     hostname: 'api.example.com',
     port: 8443,
   };

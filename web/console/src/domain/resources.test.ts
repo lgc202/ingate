@@ -28,8 +28,8 @@ test('完整 PUT 保留全部规则、OR 匹配和父引用，不提交只读元
       {
         name: 'first',
         matches: [
-          { path: { type: 'PATH_MATCH_TYPE_EXACT', value: '/a' } },
-          { path: { type: 'PATH_MATCH_TYPE_PREFIX', value: '/b' } },
+          { path: { type: 'Exact', value: '/a' } },
+          { path: { type: 'PathPrefix', value: '/b' } },
         ],
         backendRefs: [{ name: 'b1' }],
       },
@@ -73,14 +73,14 @@ test('模型精确匹配和覆盖值不自动修剪或改变大小写', () => {
 test('完整 PUT 保留 MCP 路由的访问权限和调用方授权', () => {
   const route: MCPRoute = {
     ...identity,
-    authentication: { mode: 'CLIENT_AUTH_MODE_REQUIRED', grants: [{ consumerName: 'caller' }] },
+    authentication: { mode: 'Required', grants: [{ consumerName: 'caller' }] },
   };
 
   const spec = resourceSpec('mcp-routes', route);
 
   assert.deepEqual(spec.authentication, route.authentication);
   assert.deepEqual(resourceSpec('mcp-routes', identity).authentication, {
-    mode: 'CLIENT_AUTH_MODE_NONE',
+    mode: 'None',
     grants: [],
   });
 });

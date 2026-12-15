@@ -1,7 +1,3 @@
-import type { ConsumerJson } from '../api/generated/admin/v1/consumer_pb';
-import type { ConsumerKeyJson } from '../api/generated/admin/v1/consumerkey_pb';
-import type { CredentialJson, TLSCertificateJson } from '../api/generated/admin/v1/credential_pb';
-
 import {
   type MCPRoute,
   type ModelRoute,
@@ -11,25 +7,28 @@ import {
 } from './resources';
 
 // 凭据查询只包含元数据，原始密钥只作为写入参数传递。
-export type CredentialType = Exclude<
-  CredentialJson['type'],
-  undefined | 'CREDENTIAL_TYPE_UNSPECIFIED'
->;
-export type Credential = Resource & CredentialJson;
-export type TLSCertificate = Required<Pick<TLSCertificateJson, 'certificate' | 'privateKey'>>;
+export type CredentialType = 'CREDENTIAL_TYPE_API_KEY' | 'CREDENTIAL_TYPE_TLS_CERTIFICATE';
 
-export type Consumer = Resource &
-  Omit<ConsumerJson, keyof Resource | 'rateLimit'> & {
-    rateLimit?: RateLimitConfig | null;
-  };
+export interface TLSCertificate {
+  certificate: string;
+  privateKey: string;
+}
+
+export interface Credential extends Resource {
+  type?: CredentialType | 'CREDENTIAL_TYPE_UNSPECIFIED';
+}
+
+export interface Consumer extends Resource {
+  rateLimit?: RateLimitConfig | null;
+}
 
 // 下游调用密钥引用所属调用方，明文仅在生成响应返回一次。
-export type ConsumerKey = Resource &
-  Omit<ConsumerKeyJson, 'expiresAt'> & {
-    keyPrefix: string;
-    consumerName: string;
-    expiresAt?: string | null;
-  };
+export interface ConsumerKey extends Resource {
+  keyPrefix: string;
+  disabled?: boolean;
+  consumerName: string;
+  expiresAt?: string | null;
+}
 
 export interface SecurityResources {
   credentials: Credential;
@@ -69,7 +68,7 @@ export function consumerKeyState(
 export function consumerHasRouteGrant(consumer: Consumer, route: ModelRoute | MCPRoute): boolean {
   return (
     consumer.namespace === route.namespace &&
-    route.authentication?.mode === 'CLIENT_AUTH_MODE_REQUIRED' &&
+    route.authentication?.mode === 'Required' &&
     (route.authentication?.grants ?? []).some((grant) => grant.consumerName === consumer.name)
   );
 }

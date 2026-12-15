@@ -25,10 +25,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/xds"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
+	aidataplanev1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/aidataplane/v1"
 	gatewayapi "github.com/lgc202/ingate/pkg/apis/gateway"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
@@ -171,8 +171,8 @@ func TestReconcilePublishesAIResourcesOverADS(t *testing.T) {
 	}
 
 	if err := stream.Send(&discoveryv3.DeltaDiscoveryRequest{
-		Node:    &corev3.Node{Id: "aiproxy-1", Cluster: aidataplanev1.SharedDataPlaneCluster},
-		TypeUrl: aidataplanev1.ResourceType, ResourceNamesSubscribe: []string{"*"},
+		Node:    &corev3.Node{Id: "aiproxy-1", Cluster: aidataplane.SharedDataPlaneCluster},
+		TypeUrl: aidataplane.ResourceType, ResourceNamesSubscribe: []string{"*"},
 	}); err != nil {
 		t.Fatalf("Send(AI Proxy publication) error = %v", err)
 	}
@@ -182,7 +182,7 @@ func TestReconcilePublishesAIResourcesOverADS(t *testing.T) {
 		t.Fatalf("Recv(AI Proxy publication) error = %v", err)
 	}
 
-	if response.TypeUrl != aidataplanev1.ResourceType || len(response.Resources) != 3 || len(response.RemovedResources) != 0 {
+	if response.TypeUrl != aidataplane.ResourceType || len(response.Resources) != 3 || len(response.RemovedResources) != 0 {
 		t.Fatalf("Recv(AI Proxy publication) = %v, want entry, model rule and MCP route", response)
 	}
 
@@ -241,8 +241,8 @@ func TestConsumerKeyRotationPublishesOnlyAIKeyDelta(t *testing.T) {
 	}
 
 	err = stream.Send(&discoveryv3.DeltaDiscoveryRequest{
-		Node:    &corev3.Node{Id: "key-rotation", Cluster: aidataplanev1.SharedDataPlaneCluster},
-		TypeUrl: aidataplanev1.ResourceType, ResourceNamesSubscribe: []string{"*"},
+		Node:    &corev3.Node{Id: "key-rotation", Cluster: aidataplane.SharedDataPlaneCluster},
+		TypeUrl: aidataplane.ResourceType, ResourceNamesSubscribe: []string{"*"},
 	})
 	if err != nil {
 		t.Fatalf("subscribe AI Delta ADS: %v", err)
@@ -253,7 +253,7 @@ func TestConsumerKeyRotationPublishesOnlyAIKeyDelta(t *testing.T) {
 		t.Fatalf("receive initial AI resources: %d, %v, want three topology resources and one key", len(initial.GetResources()), err)
 	}
 
-	if err := stream.Send(&discoveryv3.DeltaDiscoveryRequest{TypeUrl: aidataplanev1.ResourceType, ResponseNonce: initial.Nonce}); err != nil {
+	if err := stream.Send(&discoveryv3.DeltaDiscoveryRequest{TypeUrl: aidataplane.ResourceType, ResponseNonce: initial.Nonce}); err != nil {
 		t.Fatalf("ack initial AI resources: %v", err)
 	}
 

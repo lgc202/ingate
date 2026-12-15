@@ -28,8 +28,9 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/proto"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/conf"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
+	aidataplanev1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/aidataplane/v1"
 )
 
 // Client 维护与 Controller 的 Delta ADS 订阅连接，并在内存中保存最新的只读配置快照。
@@ -151,8 +152,8 @@ func (c *Client) runStream(ctx context.Context) (bool, error) {
 
 	// 发送订阅请求：通配 "*" 表示订阅全部 AI 配置；重连时带上已生效版本，让服务端只推送差异。
 	if err := stream.Send(&discoveryv3.DeltaDiscoveryRequest{
-		Node:                    &corev3.Node{Id: c.nodeID, Cluster: aidataplanev1.SharedDataPlaneCluster},
-		TypeUrl:                 aidataplanev1.ResourceType,
+		Node:                    &corev3.Node{Id: c.nodeID, Cluster: aidataplane.SharedDataPlaneCluster},
+		TypeUrl:                 aidataplane.ResourceType,
 		ResourceNamesSubscribe:  []string{"*"},
 		InitialResourceVersions: maps.Clone(c.versions),
 	}); err != nil {
@@ -168,7 +169,7 @@ func (c *Client) runStream(ctx context.Context) (bool, error) {
 
 		// xDS 协议要求客户端用服务端下发的同一个 Nonce 回复 ACK 或 NACK。
 		feedback := &discoveryv3.DeltaDiscoveryRequest{
-			TypeUrl:       aidataplanev1.ResourceType,
+			TypeUrl:       aidataplane.ResourceType,
 			ResponseNonce: resp.Nonce,
 		}
 		if err := c.apply(resp); err != nil {
@@ -192,7 +193,7 @@ func (c *Client) runStream(ctx context.Context) (bool, error) {
 // apply 在副本上整批合入本轮新增/更新与删除，全部合法后再编译并原子切换 Snapshot。
 // 任意一条资源非法都会直接报错，线上继续沿用上一版快照与版本表。
 func (c *Client) apply(resp *discoveryv3.DeltaDiscoveryResponse) error {
-	if resp.TypeUrl != aidataplanev1.ResourceType {
+	if resp.TypeUrl != aidataplane.ResourceType {
 		return errors.New("unexpected type URL")
 	}
 

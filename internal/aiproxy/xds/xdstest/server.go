@@ -25,8 +25,8 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
+	aidataplanev1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/aidataplane/v1"
 )
 
 // Server 通过真实 gRPC 传输驱动 xds.Client，使用上游 LinearCache 生成资源版本和差异。
@@ -45,7 +45,7 @@ type adsServer struct {
 func New(t *testing.T) *Server {
 	t.Helper()
 	listener := bufconn.Listen(1 << 20)
-	cache := cachev3.NewLinearCache(aidataplanev1.ResourceType)
+	cache := cachev3.NewLinearCache(aidataplane.ResourceType)
 	server := grpc.NewServer()
 	discoveryv3.RegisterAggregatedDiscoveryServiceServer(server, &adsServer{server: deltav3.NewServer(context.Background(), cache, nil)})
 	var worker sync.WaitGroup

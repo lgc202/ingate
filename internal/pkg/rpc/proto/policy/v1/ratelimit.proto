@@ -1,0 +1,162 @@
+syntax = "proto3";
+
+package policy.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/lgc202/ingate/internal/pkg/rpc/gen/policy/v1;policyv1";
+
+// RateLimitService 为数据面内部组件提供请求限流判定与 Token 配额扣减，与 Envoy RLS 共用同一策略服务。
+service RateLimitService {
+  // CheckLimits 按声明顺序判定一个或多个限流主体的请求额度及 Token 配额准入。
+  rpc CheckLimits(CheckLimitsRequest) returns (CheckLimitsReply);
+  // RecordTokens 在模型响应结束后按准入窗口与 event_id 幂等累加实际消耗的 Token 数。
+  rpc RecordTokens(RecordTokensRequest) returns (RecordTokensReply);
+}
+
+// LimitScope 表示限流主体的计数作用域。
+enum LimitScope {
+  LIMIT_SCOPE_UNSPECIFIED = 0;
+  LIMIT_SCOPE_MODEL_ROUTE = 1;
+  LIMIT_SCOPE_MCP_ROUTE = 2;
+  LIMIT_SCOPE_CONSUMER = 3;
+}
+
+// LimitMetric 表示限流计量维度。
+enum LimitMetric {
+  LIMIT_METRIC_UNSPECIFIED = 0;
+  LIMIT_METRIC_REQUESTS = 1;
+  LIMIT_METRIC_TOKENS = 2;
+}
+
+// LimitWindow 表示限流的周期窗口。
+enum LimitWindow {
+  LIMIT_WINDOW_UNSPECIFIED = 0;
+  LIMIT_WINDOW_SECOND = 1;
+  LIMIT_WINDOW_MINUTE = 2;
+  LIMIT_WINDOW_DAY = 3;
+}
+
+// LimitRule 描述同一主体下的单条限流或配额规则。
+message LimitRule {
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+    pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+  }];
+  LimitWindow window = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  int64 limit = 3 [(buf.validate.field).int64 = {
+    gte: 1
+    lte: 1000000000000
+  }];
+  int64 hits = 4 [(buf.validate.field).int64 = {
+    gte: 0
+    lte: 1000000
+  }];
+  // metric 省略时兼容按 REQUESTS 处理。
+  LimitMetric metric = 5 [(buf.validate.field).enum.defined_only = true];
+}
+
+// LimitTarget 描述单个待判定的限流主体及其有序规则列表。
+message LimitTarget {
+  LimitScope scope = 1 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  string namespace = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 63
+  }];
+  // subject_id 为路由名称（model_route/mcp_route）或调用方 UID（consumer）。
+  string subject_id = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 253
+  }];
+  repeated LimitRule rules = 4 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 8
+  }];
+}
+
+// CheckLimitsRequest 按判定顺序携带同一请求涉及的全部限流主体。
+message CheckLimitsRequest {
+  repeated LimitTarget targets = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 4
+  }];
+}
+
+// CheckLimitsReply 返回联合判定结果、准入时间戳与首条触发拒绝的归因信息。
+message CheckLimitsReply {
+  bool allowed = 1;
+  google.protobuf.Duration retry_after = 2;
+  LimitScope denied_scope = 3;
+  string denied_subject_id = 4;
+  string denied_rule = 5;
+  // admitted_at 是策略服务在准入判定时钉住的 UTC 时间，用于事后 RecordTokens 归属窗口。
+  google.protobuf.Timestamp admitted_at = 6;
+}
+
+// TokenRule 描述待事后累加 Token 的单条配额规则。
+message TokenRule {
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+    pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+  }];
+  LimitWindow window = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    in: [
+      2,
+      3
+    ]
+  }];
+}
+
+// TokenTarget 描述待累加 Token 用量的单个主体及其 Token 规则列表。
+message TokenTarget {
+  LimitScope scope = 1 [(buf.validate.field).enum = {
+    defined_only: true
+    in: [
+      1,
+      3
+    ]
+  }];
+  string namespace = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 63
+  }];
+  string subject_id = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 253
+  }];
+  repeated TokenRule rules = 4 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 4
+  }];
+}
+
+// RecordTokensRequest 在响应完成后按准入时间与幂等键回写实际消耗的 Token 总量。
+message RecordTokensRequest {
+  string event_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+  google.protobuf.Timestamp admitted_at = 2 [(buf.validate.field).required = true];
+  int64 tokens = 3 [(buf.validate.field).int64 = {
+    gte: 1
+    lte: 1000000000
+  }];
+  repeated TokenTarget targets = 4 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 4
+  }];
+}
+
+// RecordTokensReply 表示幂等回写完成。
+message RecordTokensReply {}

@@ -18,7 +18,7 @@ import type {
 export function rateLimitSpec(rateLimit?: RateLimitConfig | null): RateLimitConfig | undefined {
   if (!rateLimit) return undefined;
   return {
-    failureMode: rateLimit.failureMode || 'RATE_LIMIT_FAILURE_MODE_FAIL_OPEN',
+    failureMode: rateLimit.failureMode || 'FailOpen',
     rules: rateLimit.rules,
   };
 }
@@ -34,9 +34,9 @@ export function mcpBackendRefsSpec(refs: MCPBackendReference[] = []): MCPBackend
 export function mcpRouteAuthenticationSpec(
   route: Pick<MCPRoute, 'authentication'>,
 ): MCPRouteAuthentication {
-  const required = route.authentication?.mode === 'CLIENT_AUTH_MODE_REQUIRED';
+  const required = route.authentication?.mode === 'Required';
   return {
-    mode: required ? 'CLIENT_AUTH_MODE_REQUIRED' : 'CLIENT_AUTH_MODE_NONE',
+    mode: required ? 'Required' : 'None',
     grants: required
       ? (route.authentication?.grants ?? []).map(({ consumerName, tools }) =>
           tools?.length ? { consumerName, tools } : { consumerName },
@@ -102,10 +102,7 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
         parentRefs: route.parentRefs ?? [],
         rules: route.rules ?? [],
         authentication: {
-          mode:
-            route.authentication?.mode === 'CLIENT_AUTH_MODE_REQUIRED'
-              ? 'CLIENT_AUTH_MODE_REQUIRED'
-              : 'CLIENT_AUTH_MODE_NONE',
+          mode: route.authentication?.mode === 'Required' ? 'Required' : 'None',
           grants: (route.authentication?.grants ?? []).map((grant) => ({
             consumerName: grant.consumerName,
             models: grant.models ?? [],
@@ -141,7 +138,7 @@ export function newSpec(kind: Kind): ResourceSpec {
         listeners: [
           {
             name: 'http',
-            protocol: 'LISTENER_PROTOCOL_HTTP',
+            protocol: 'HTTP',
             port: 8080,
             hostname: '',
           },
@@ -171,7 +168,7 @@ export function newSpec(kind: Kind): ResourceSpec {
         parentRefs: [{ name: '' }],
         rules: [
           {
-            matches: [{ path: { type: 'PATH_MATCH_TYPE_PREFIX', value: '/' } }],
+            matches: [{ path: { type: 'PathPrefix', value: '/' } }],
             backendRefs: [{ name: '' }],
           },
         ],
@@ -179,7 +176,7 @@ export function newSpec(kind: Kind): ResourceSpec {
     case 'model-routes':
       return {
         displayName,
-        authentication: { mode: 'CLIENT_AUTH_MODE_NONE' },
+        authentication: { mode: 'None' },
         parentRefs: [{ name: '' }],
         rules: [
           {
@@ -198,7 +195,7 @@ export function newSpec(kind: Kind): ResourceSpec {
         parentRefs: [{ name: '' }],
         path: '/mcp',
         backendRefs: [{ name: '', toolPrefix: '' }],
-        authentication: { mode: 'CLIENT_AUTH_MODE_NONE', grants: [] },
+        authentication: { mode: 'None', grants: [] },
       } as Spec<MCPRoute>;
   }
 }

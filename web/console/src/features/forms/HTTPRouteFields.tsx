@@ -107,10 +107,7 @@ export function HTTPRouteFields({
               onClick={() =>
                 update(index, {
                   ...rule,
-                  matches: [
-                    ...(rule.matches ?? []),
-                    { path: { type: 'PATH_MATCH_TYPE_PREFIX', value: '/' } },
-                  ],
+                  matches: [...(rule.matches ?? []), { path: { type: 'PathPrefix', value: '/' } }],
                 })
               }
             >
@@ -123,19 +120,13 @@ export function HTTPRouteFields({
               <Field label="路径匹配">
                 <select
                   aria-label={`路径匹配 ${index + 1}-${matchIndex + 1}`}
-                  value={
-                    match.path?.type === 'PATH_MATCH_TYPE_EXACT'
-                      ? 'PATH_MATCH_TYPE_EXACT'
-                      : 'PATH_MATCH_TYPE_PREFIX'
-                  }
+                  value={match.path?.type === 'Exact' ? 'Exact' : 'PathPrefix'}
                   onChange={(event) => {
                     const next: HTTPMatch = {
                       ...match,
                       path: {
                         value: match.path?.value ?? '/',
-                        type: event.target.value as
-                          | 'PATH_MATCH_TYPE_EXACT'
-                          | 'PATH_MATCH_TYPE_PREFIX',
+                        type: event.target.value as 'Exact' | 'PathPrefix',
                       },
                     };
                     update(index, {
@@ -146,8 +137,8 @@ export function HTTPRouteFields({
                     });
                   }}
                 >
-                  <option value="PATH_MATCH_TYPE_PREFIX">前缀匹配</option>
-                  <option value="PATH_MATCH_TYPE_EXACT">精确匹配</option>
+                  <option value="PathPrefix">前缀匹配</option>
+                  <option value="Exact">精确匹配</option>
                 </select>
               </Field>
               <Field label="请求路径">
@@ -163,7 +154,7 @@ export function HTTPRouteFields({
                           ? replace(item, {
                               ...match,
                               path: {
-                                type: match.path?.type ?? 'PATH_MATCH_TYPE_PREFIX',
+                                type: match.path?.type ?? 'PathPrefix',
                                 value: event.target.value,
                               },
                             })
@@ -209,7 +200,7 @@ export function HTTPRouteFields({
             rules: [
               ...(current.rules ?? []),
               {
-                matches: [{ path: { type: 'PATH_MATCH_TYPE_PREFIX', value: '/' } }],
+                matches: [{ path: { type: 'PathPrefix', value: '/' } }],
                 backendRefs: [{ name: '' }],
               },
             ],

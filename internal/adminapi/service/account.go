@@ -52,20 +52,6 @@ type AuthenticatedSession struct {
 	AccountID uint64
 }
 
-type sessionContextKey struct{}
-
-// WithSession 将已验证的会话身份写入请求 Context。
-func WithSession(ctx context.Context, session AuthenticatedSession) context.Context {
-	return context.WithValue(ctx, sessionContextKey{}, session)
-}
-
-// SessionFromContext 从请求 Context 读取已验证的会话身份。
-func SessionFromContext(ctx context.Context) (AuthenticatedSession, bool) {
-	session, ok := ctx.Value(sessionContextKey{}).(AuthenticatedSession)
-
-	return session, ok
-}
-
 // Account 实现管理员账户初始化、登录、认证与改密用例。
 type Account struct {
 	accounts accountStore
@@ -143,23 +129,23 @@ func (s *Account) Login(ctx context.Context, username, password string) (LoginRe
 		if errors.Is(err, errno.ErrNotFound) {
 			_ = verifyPassword(dummyPasswordHash, password)
 
-			return LoginResult{}, fmt.Errorf("%w: %w", ErrInvalidCredentials, err)
+			return LoginResult{}, mapAccountError(fmt.Errorf("%w: %w", ErrInvalidCredentials, err))
 		}
 
-		return LoginResult{}, fmt.Errorf("%w: read account: %w", ErrAuthUnavailable, err)
+		return LoginResult{}, mapAccountError(fmt.Errorf("%w: read account: %w", ErrAuthUnavailable, err))
 	}
 
 	if err := verifyPassword(account.PasswordHash, password); err != nil {
 		if errors.Is(err, ErrInvalidCredentials) {
-			return LoginResult{}, err
+			return LoginResult{}, mapAccountError(err)
 		}
 
-		return LoginResult{}, fmt.Errorf("%w: compare password: %w", ErrAuthUnavailable, err)
+		return LoginResult{}, mapAccountError(fmt.Errorf("%w: compare password: %w", ErrAuthUnavailable, err))
 	}
 
 	randomBytes := make([]byte, sessionTokenSize)
 	if _, err := rand.Read(randomBytes); err != nil {
-		return LoginResult{}, fmt.Errorf("generate session token: %w", err)
+		return LoginResult{}, mapAccountError(fmt.Errorf("generate session token: %w", err))
 	}
 
 	token := base64.RawURLEncoding.EncodeToString(randomBytes)
@@ -168,7 +154,7 @@ func (s *Account) Login(ctx context.Context, username, password string) (LoginRe
 		AccountID:      account.ID,
 		AccountVersion: account.SessionVersion,
 	}, expireTime); err != nil {
-		return LoginResult{}, fmt.Errorf("%w: create session: %w", ErrAuthUnavailable, err)
+		return LoginResult{}, mapAccountError(fmt.Errorf("%w: create session: %w", ErrAuthUnavailable, err))
 	}
 
 	return LoginResult{Token: token, ExpireTime: expireTime, Account: account}, nil
@@ -178,30 +164,30 @@ func (s *Account) Login(ctx context.Context, username, password string) (LoginRe
 func (s *Account) Authenticate(ctx context.Context, token string) (AuthenticatedSession, error) {
 	decoded, err := base64.RawURLEncoding.DecodeString(token)
 	if err != nil || len(decoded) != sessionTokenSize {
-		return AuthenticatedSession{}, ErrSessionRequired
+		return AuthenticatedSession{}, mapAccountError(ErrSessionRequired)
 	}
 
 	id := sessionID(token)
 	session, err := s.sessions.Get(ctx, id)
 	if err != nil {
 		if errors.Is(err, errno.ErrNotFound) {
-			return AuthenticatedSession{}, fmt.Errorf("%w: %w", ErrSessionRequired, err)
+			return AuthenticatedSession{}, mapAccountError(fmt.Errorf("%w: %w", ErrSessionRequired, err))
 		}
 
-		return AuthenticatedSession{}, fmt.Errorf("%w: read session: %w", ErrAuthUnavailable, err)
+		return AuthenticatedSession{}, mapAccountError(fmt.Errorf("%w: read session: %w", ErrAuthUnavailable, err))
 	}
 
 	version, err := s.accounts.SessionVersion(ctx, session.AccountID)
 	if err != nil {
 		if errors.Is(err, errno.ErrNotFound) {
-			return AuthenticatedSession{}, fmt.Errorf("%w: %w", ErrSessionRequired, err)
+			return AuthenticatedSession{}, mapAccountError(fmt.Errorf("%w: %w", ErrSessionRequired, err))
 		}
 
-		return AuthenticatedSession{}, fmt.Errorf("%w: read account session version: %w", ErrAuthUnavailable, err)
+		return AuthenticatedSession{}, mapAccountError(fmt.Errorf("%w: read account session version: %w", ErrAuthUnavailable, err))
 	}
 
 	if version != session.AccountVersion {
-		return AuthenticatedSession{}, ErrSessionRequired
+		return AuthenticatedSession{}, mapAccountError(ErrSessionRequired)
 	}
 
 	return AuthenticatedSession{ID: id, AccountID: session.AccountID}, nil
@@ -210,7 +196,7 @@ func (s *Account) Authenticate(ctx context.Context, token string) (Authenticated
 // Logout 撤销当前登录态。
 func (s *Account) Logout(ctx context.Context, id string) error {
 	if err := s.sessions.Delete(ctx, id); err != nil {
-		return fmt.Errorf("%w: delete session: %w", ErrAuthUnavailable, err)
+		return mapAccountError(fmt.Errorf("%w: delete session: %w", ErrAuthUnavailable, err))
 	}
 
 	return nil
@@ -221,10 +207,10 @@ func (s *Account) Get(ctx context.Context, accountID uint64) (types.Account, err
 	account, err := s.accounts.Get(ctx, accountID)
 	if err != nil {
 		if errors.Is(err, errno.ErrNotFound) {
-			return types.Account{}, fmt.Errorf("%w: %w", ErrSessionRequired, err)
+			return types.Account{}, mapAccountError(fmt.Errorf("%w: %w", ErrSessionRequired, err))
 		}
 
-		return types.Account{}, fmt.Errorf("%w: read account: %w", ErrAuthUnavailable, err)
+		return types.Account{}, mapAccountError(fmt.Errorf("%w: read account: %w", ErrAuthUnavailable, err))
 	}
 
 	return account, nil
@@ -239,30 +225,51 @@ func (s *Account) ChangePassword(ctx context.Context, accountID uint64, currentP
 
 	if err := verifyPassword(account.PasswordHash, currentPassword); err != nil {
 		if errors.Is(err, ErrInvalidCredentials) {
-			return err
+			return errno.CurrentPasswordInvalid.WithCause(err)
 		}
 
-		return fmt.Errorf("%w: compare current password: %w", ErrAuthUnavailable, err)
+		return mapAccountError(fmt.Errorf("%w: compare current password: %w", ErrAuthUnavailable, err))
 	}
 
 	if currentPassword == newPassword {
-		return ErrPasswordUnchanged
+		return mapAccountError(ErrPasswordUnchanged)
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
 	if err != nil {
-		return fmt.Errorf("hash new password: %w", err)
+		return mapAccountError(fmt.Errorf("hash new password: %w", err))
 	}
 
 	if err := s.accounts.UpdatePassword(ctx, accountID, account.PasswordHash, string(hash)); err != nil {
 		if errors.Is(err, errno.ErrConflict) {
-			return fmt.Errorf("%w: %w", ErrInvalidCredentials, err)
+			return errno.CurrentPasswordInvalid.WithCause(fmt.Errorf("%w: %w", ErrInvalidCredentials, err))
 		}
 
-		return fmt.Errorf("%w: update password: %w", ErrAuthUnavailable, err)
+		return mapAccountError(fmt.Errorf("%w: update password: %w", ErrAuthUnavailable, err))
 	}
 
 	return nil
+}
+
+func mapAccountError(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	switch {
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return errno.Fallback(err)
+	case errors.Is(err, ErrInvalidCredentials):
+		return errno.AuthInvalidCredentials.WithCause(err)
+	case errors.Is(err, ErrPasswordUnchanged):
+		return errno.PasswordUnchanged.WithCause(err)
+	case errors.Is(err, ErrSessionRequired):
+		return errno.AuthSessionRequired.WithCause(err)
+	case errors.Is(err, ErrAuthUnavailable):
+		return errno.AuthUnavailable.WithCause(err)
+	default:
+		return errno.Fallback(err)
+	}
 }
 
 func verifyPassword(hash, password string) error {

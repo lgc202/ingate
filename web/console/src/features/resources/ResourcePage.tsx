@@ -147,8 +147,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
   const handleSaved = (resource: AnyResource) => {
     const isCreate = !editor?.observed;
     const protectedRoute =
-      isAIRoute &&
-      (resource as ModelRoute | MCPRoute).authentication?.mode === 'CLIENT_AUTH_MODE_REQUIRED';
+      isAIRoute && (resource as ModelRoute | MCPRoute).authentication?.mode === 'Required';
     setEditor(undefined);
     if (isCreate && protectedRoute) {
       setDetail({ resource, tab: 'access' });

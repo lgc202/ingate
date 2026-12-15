@@ -152,7 +152,7 @@ type MCPBackendReference struct {
 
 ## 三、控制面、Delta ADS 与 AI Proxy 数据面
 
-### 1. Data Plane Protobuf（`api/aidataplane/v1/resource.proto`）
+### 1. Data Plane Protobuf（`internal/pkg/rpc/proto/aidataplane/v1/resource.proto`）
 
 `ModelTarget` 与 `MCPTarget` 统一携带三个认证字段及一致的 protovalidate CEL 约束：
 

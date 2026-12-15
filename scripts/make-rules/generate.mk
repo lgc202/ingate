@@ -5,18 +5,15 @@ SQLC = $(GO) run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 GENERATE_TARGETS += generate-proto generate-sqlc generate-kubernetes
 LINT_TARGETS += proto-lint
 
-.PHONY: generate-proto generate-sqlc generate-kubernetes generate-console-proto proto-lint
+.PHONY: generate-proto generate-sqlc generate-kubernetes proto-lint
 
-generate-proto: generate-console-proto ## 重新生成 protobuf Go 和控制台类型
+generate-proto: ## 重新生成内部 gRPC 与配置 protobuf Go 代码
+	rm -rf internal/pkg/rpc/gen
 	$(BUF) generate
 
 generate-sqlc: ## 重新生成 PostgreSQL sqlc 访问代码
 	rm -rf internal/pkg/db/postgres/gen
 	$(SQLC) generate
-
-generate-console-proto: ## 重新生成控制台 ProtoJSON 类型
-	$(BUF) generate --template buf.gen.console.yaml
-	cd web/console && ./node_modules/.bin/prettier --write src/api/generated
 
 generate-kubernetes: ## 按现有脚本重新生成 Kubernetes API 与客户端代码
 	bash scripts/generate-api.sh

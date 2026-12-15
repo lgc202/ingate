@@ -24,15 +24,15 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
-	alsv1 "github.com/lgc202/ingate/api/als/v1"
-	policyv1 "github.com/lgc202/ingate/api/policy/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/httpproxy"
 	"github.com/lgc202/ingate/internal/aiproxy/ratelimit"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
 	"github.com/lgc202/ingate/internal/aiproxy/xds/xdstest"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
+	aidataplanev1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/aidataplane/v1"
+	alsv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/als/v1"
+	policyv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/policy/v1"
 )
 
 const testEntryHost = "gateway/team-a/public/listener/api"

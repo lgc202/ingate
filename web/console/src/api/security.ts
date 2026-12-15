@@ -10,38 +10,23 @@ import {
   type SecurityResources,
 } from '../domain/security';
 
-import type {
-  CreateConsumerReplyJson,
-  CreateConsumerRequestJson,
-  UpdateConsumerRequestJson,
-  GetConsumerReplyJson,
-  ListConsumersReplyJson,
-  UpdateConsumerReplyJson,
-} from './generated/admin/v1/consumer_pb';
-import type {
-  CreateConsumerKeyReplyJson,
-  CreateConsumerKeyRequestJson,
-  UpdateConsumerKeyRequestJson,
-  GetConsumerKeyReplyJson,
-  ListConsumerKeysReplyJson,
-  UpdateConsumerKeyReplyJson,
-} from './generated/admin/v1/consumerkey_pb';
-import type {
-  CreateCredentialReplyJson,
-  CreateCredentialRequestJson,
-  GetCredentialReplyJson,
-  ListCredentialsReplyJson,
-  UpdateCredentialReplyJson,
-  UpdateCredentialRequestJson,
-} from './generated/admin/v1/credential_pb';
+interface SecurityReply {
+  credential?: Credential;
+  consumer?: Consumer;
+  consumerKey?: ConsumerKey;
+}
 
-type SecurityReply = GetCredentialReplyJson & GetConsumerReplyJson & GetConsumerKeyReplyJson;
-type SecurityListReply = ListCredentialsReplyJson &
-  ListConsumersReplyJson &
-  ListConsumerKeysReplyJson;
-type ConsumerKeyWrite<T extends { expiresAt?: string }> = Omit<T, 'expiresAt'> & {
-  expiresAt: T['expiresAt'] | null;
-};
+interface SecurityListReply {
+  credentials?: Credential[];
+  consumers?: Consumer[];
+  consumerKeys?: ConsumerKey[];
+  nextPageToken?: string;
+}
+
+interface CreateConsumerKeyReply {
+  consumerKey?: ConsumerKey;
+  plaintextKey?: string;
+}
 
 export interface CursorPage<T> {
   items: T[];
@@ -121,13 +106,8 @@ export async function saveConsumer(
     displayName,
     ...(normalizedRateLimit ? { rateLimit: normalizedRateLimit } : {}),
   };
-  const body = observed
-    ? ({ ...fields, version: observed.version } satisfies Omit<
-        UpdateConsumerRequestJson,
-        'namespace' | 'name'
-      >)
-    : (fields satisfies Omit<CreateConsumerRequestJson, 'namespace'>);
-  const reply = await request<CreateConsumerReplyJson | UpdateConsumerReplyJson>(
+  const body = observed ? { ...fields, version: observed.version } : fields;
+  const reply = await request<SecurityReply>(
     observed ? path + '/' + encodeURIComponent(observed.name) : path,
     { method: observed ? 'PUT' : 'POST', body: JSON.stringify(body) },
   );
@@ -160,13 +140,8 @@ export async function saveCredential(
     displayName,
     ...(typeof material === 'string' ? { apiKey: material } : { tlsCertificate: material }),
   };
-  const body = observed
-    ? ({ ...fields, version: observed.version } satisfies Omit<
-        UpdateCredentialRequestJson,
-        'namespace' | 'name'
-      >)
-    : (fields satisfies Omit<CreateCredentialRequestJson, 'namespace'>);
-  const reply = await request<CreateCredentialReplyJson | UpdateCredentialReplyJson>(
+  const body = observed ? { ...fields, version: observed.version } : fields;
+  const reply = await request<SecurityReply>(
     path + (observed ? '/' + encodeURIComponent(observed.name) : ''),
     { method: observed ? 'PUT' : 'POST', body: JSON.stringify(body) },
   );
@@ -186,14 +161,14 @@ export async function createConsumerKey(
   spec: ConsumerKeySpec,
 ): Promise<CreatedConsumerKey> {
   const path = collectionPath(namespace, 'consumer-keys');
-  const reply = await request<CreateConsumerKeyReplyJson>(path, {
+  const reply = await request<CreateConsumerKeyReply>(path, {
     method: 'POST',
     body: JSON.stringify({
       displayName: spec.displayName,
       disabled: spec.disabled,
       consumerName,
       expiresAt: spec.expiresAt,
-    } satisfies ConsumerKeyWrite<Required<Omit<CreateConsumerKeyRequestJson, 'namespace'>>>),
+    }),
   });
   return { consumerKey: unwrap('consumer-keys', reply), plaintextKey: reply.plaintextKey! };
 }
@@ -204,20 +179,15 @@ export async function updateConsumerKey(
   spec: ConsumerKeySpec,
 ): Promise<ConsumerKey> {
   const path = collectionPath(namespace, 'consumer-keys');
-  const reply = await request<UpdateConsumerKeyReplyJson>(
-    `${path}/${encodeURIComponent(observed.name)}`,
-    {
-      method: 'PUT',
-      body: JSON.stringify({
-        version: observed.version,
-        displayName: spec.displayName,
-        disabled: spec.disabled,
-        expiresAt: spec.expiresAt,
-      } satisfies ConsumerKeyWrite<
-        Required<Omit<UpdateConsumerKeyRequestJson, 'namespace' | 'name'>>
-      >),
-    },
-  );
+  const reply = await request<SecurityReply>(`${path}/${encodeURIComponent(observed.name)}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      version: observed.version,
+      displayName: spec.displayName,
+      disabled: spec.disabled,
+      expiresAt: spec.expiresAt,
+    }),
+  });
 
   return unwrap('consumer-keys', reply);
 }

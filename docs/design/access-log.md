@@ -64,7 +64,7 @@ MCP    Client ─── Envoy (public) ─── AI Proxy ─── Envoy (egres
 
 ### 3.2 消息格式与分区
 
-Topic 为 `ingate.access-logs.v1`，消费组为 `ingate-sink-worker`。一条消息保存一个 protobuf 事件。公共字段为 `namespace`、`request_id` 和 `google.protobuf.Timestamp start_time`，载荷使用 `oneof` 区分 `access_log`、`model_log` 和 `mcp_log`。三类载荷字段与明细表对应，Token 使用 `optional uint64`。本地 `ReportModelLogs` 与 `ReportMCPLogs` 协议携带公网请求开始时间。 [模型批量协议](../../api/als/v1/model_log.proto) · [MCP 批量协议](../../api/als/v1/mcp_log.proto)
+Topic 为 `ingate.access-logs.v1`，消费组为 `ingate-sink-worker`。一条消息保存一个 protobuf 事件。公共字段为 `namespace`、`request_id` 和 `google.protobuf.Timestamp start_time`，载荷使用 `oneof` 区分 `access_log`、`model_log` 和 `mcp_log`。三类载荷字段与明细表对应，Token 使用 `optional uint64`。本地 `ReportModelLogs` 与 `ReportMCPLogs` 协议携带公网请求开始时间。 [模型批量协议](../../internal/pkg/rpc/proto/als/v1/model_log.proto) · [MCP 批量协议](../../internal/pkg/rpc/proto/als/v1/mcp_log.proto)
 
 生产端和磁盘回放共用同一个分区键及分区器。Topic v1 的分区数在使用期间固定，扩分区先规划 Topic 切换并排空旧链路，避免同一键在切换期间落入两个分区。同一分区按位点处理，两类事件的关联仍允许乱序到达。Topic 采用 `cleanup.policy=delete`，因为共享分区键下允许保留两条不同事件，生产部署预建 Topic，并用 TLS、SASL 和独立账号限制访问。 [Kafka 分区与顺序](https://kafka.apache.org/intro) · [OpenMeter 分区策略](https://openmeter.io/blog/consistent-kafka-consumer#idempotent-processing)
 

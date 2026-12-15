@@ -5,17 +5,16 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"runtime/debug"
 
 	envoyalsv3 "github.com/envoyproxy/go-control-plane/envoy/service/accesslog/v3"
-	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/recovery"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
+	alsv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/als/v1"
+	pkgserver "github.com/lgc202/ingate/internal/pkg/server"
 )
 
 type receiver struct {
@@ -27,27 +26,23 @@ type receiver struct {
 	logger *slog.Logger
 }
 
-func newServer(buffer *memoryBuffer, logger *slog.Logger) *grpc.Server {
-	server := grpc.NewServer(serverOptions(logger)...)
+func newServer(buffer *memoryBuffer, logger *slog.Logger) *pkgserver.GRPCServer {
 	handler := &receiver{buffer: buffer, logger: logger}
-	envoyalsv3.RegisterAccessLogServiceServer(server, handler)
-	alsv1.RegisterModelLogServiceServer(server, handler)
-	alsv1.RegisterMCPLogServiceServer(server, handler)
 
-	return server
+	return pkgserver.NewGRPCServer(pkgserver.GRPCConfig{
+		Name:            "ALS gRPC server",
+		ShutdownTimeout: serverShutdownTimeout,
+		Logger:          logger,
+		Options:         serverOptions(logger),
+	}, func(registrar grpc.ServiceRegistrar) {
+		envoyalsv3.RegisterAccessLogServiceServer(registrar, handler)
+		alsv1.RegisterModelLogServiceServer(registrar, handler)
+		alsv1.RegisterMCPLogServiceServer(registrar, handler)
+	})
 }
 
 func serverOptions(logger *slog.Logger) []grpc.ServerOption {
-	recoverPanic := recovery.WithRecoveryHandlerContext(func(ctx context.Context, value any) error {
-		logger.ErrorContext(ctx, "ALS handler panicked", "panic", value, "stack", string(debug.Stack()))
-
-		return status.Error(codes.Internal, "access log service internal error")
-	})
-
-	return []grpc.ServerOption{
-		grpc.UnaryInterceptor(recovery.UnaryServerInterceptor(recoverPanic)),
-		grpc.StreamInterceptor(recovery.StreamServerInterceptor(recoverPanic)),
-	}
+	return pkgserver.GRPCRecoveryOptions(logger, "access log service internal error")
 }
 
 // StreamAccessLogs 接收公网 Envoy 上报。协议没有逐批持久化应答。

@@ -45,13 +45,11 @@ import (
 	"github.com/lgc202/ingate/internal/aiproxy/ratelimit"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
+	pkgserver "github.com/lgc202/ingate/internal/pkg/server"
 	"github.com/lgc202/ingate/internal/pkg/unixsocket"
 )
 
-const (
-	componentName     = "ingate-ai-proxy"
-	readHeaderTimeout = 10 * time.Second
-)
+const componentName = "ingate-ai-proxy"
 
 type serverOptions struct {
 	xds                 *xds.Client
@@ -149,7 +147,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 	})
 	defer closeIdle()
 
-	if err := runServer(ctx, listener, handler, config.GetServer().GetShutdownTimeout().AsDuration(), xdsClient); err != nil {
+	if err := runServer(ctx, listener, handler, config.GetServer().GetShutdownTimeout().AsDuration(), xdsClient, logger); err != nil {
 		return fmt.Errorf("run AI Proxy: %w", err)
 	}
 
@@ -186,73 +184,36 @@ func runServer(
 	handler http.Handler,
 	shutdownTimeout time.Duration,
 	xdsClient *xds.Client,
+	logger *slog.Logger,
 ) error {
-	connCtx, cancelConns := context.WithCancel(context.Background())
-	defer cancelConns()
-
 	// 普通 Web 的整次请求超时不适用于流式 SSE；仅限制请求头读取超时。
-	httpServer := &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: readHeaderTimeout,
-		BaseContext:       func(net.Listener) context.Context { return connCtx },
-	}
+	httpServer := pkgserver.NewHTTPServer(pkgserver.HTTPConfig{
+		Name:            "AI Proxy HTTP server",
+		ShutdownTimeout: shutdownTimeout,
+		Logger:          logger,
+	}, handler)
 
 	// 正常信号退出时，ADS 订阅活到 HTTP 排空结束；其生命周期仍由本次运行拥有。
 	// WithoutCancel 只解除父取消，下面的显式取消与等待覆盖正常和失败返回。
 	watchCtx, cancelWatch := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelWatch()
 
+	httpCtx, cancelHTTP := context.WithCancel(ctx)
+	defer cancelHTTP()
+
 	xdsDone := make(chan error, 1)
 	go func() {
 		xdsDone <- xdsClient.Run(watchCtx)
+		cancelHTTP()
 	}()
 
-	serveDone := make(chan error, 1)
-	go func() {
-		err := httpServer.Serve(listener)
-		if errors.Is(err, http.ErrServerClosed) {
-			err = nil
-		}
-
-		serveDone <- err
-	}()
-
-	var serveErr, xdsErr error
-	var serveExited, xdsExited bool
-	select {
-	case <-ctx.Done():
-	case serveErr = <-serveDone:
-		serveExited = true
-	case xdsErr = <-xdsDone:
-		xdsExited = true
-	}
-
-	shutdownErr := shutdownHTTPServer(httpServer, cancelConns, shutdownTimeout)
-	if !serveExited {
-		serveErr = <-serveDone
-	}
+	serveErr := httpServer.Serve(httpCtx, listener)
 
 	cancelWatch()
-	if !xdsExited {
-		xdsErr = <-xdsDone
-	}
-
+	xdsErr := <-xdsDone
 	if errors.Is(xdsErr, context.Canceled) {
 		xdsErr = nil
 	}
 
-	return errors.Join(serveErr, shutdownErr, xdsErr)
-}
-
-func shutdownHTTPServer(server *http.Server, cancelConns context.CancelFunc, timeout time.Duration) error {
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-
-	err := server.Shutdown(shutdownCtx)
-	if errors.Is(err, context.DeadlineExceeded) {
-		cancelConns()
-		return server.Close()
-	}
-
-	return err
+	return errors.Join(serveErr, xdsErr)
 }

@@ -2,175 +2,98 @@ package handler
 
 import (
 	"context"
-	"slices"
 
-	"google.golang.org/protobuf/types/known/timestamppb"
+	"github.com/gin-gonic/gin"
 
-	adminv1 "github.com/lgc202/ingate/api/admin/v1"
-	"github.com/lgc202/ingate/internal/adminapi/errno"
+	"github.com/lgc202/ingate/internal/adminapi/api"
 	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/types"
+	"github.com/lgc202/ingate/internal/pkg/ginx/core"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-type mcpRouteHandler struct {
-	adminv1.UnimplementedMCPRouteServiceServer
-	service *service.CRUD[gatewayv1alpha1.MCPRouteSpec, types.RouteListParams]
+// MCPRouteHandler 处理 MCPRoute 资源的增删改查。
+type MCPRouteHandler struct {
+	svc *service.CRUD[gatewayv1alpha1.MCPRouteSpec, types.RouteListParams]
 }
 
-func (h *mcpRouteHandler) CreateMCPRoute(
-	ctx context.Context,
-	req *adminv1.CreateMCPRouteRequest,
-) (*adminv1.CreateMCPRouteReply, error) {
-	created, err := h.service.Create(ctx, req.GetNamespace(), gatewayv1alpha1.MCPRouteSpec{
-		DisplayName:    req.GetDisplayName(),
-		ParentRefs:     parentRefsFromProto(req.GetParentRefs()),
-		Path:           req.Path,
-		BackendRefs:    mcpRouteBackendRefsFromProto(req.GetBackendRefs()),
-		Authentication: mcpRouteAuthenticationFromProto(req.GetAuthentication()),
-		RateLimit:      rateLimitFromProto(req.GetRateLimit()),
+// NewMCPRoute 创建 MCPRoute 处理器。
+func NewMCPRoute(svc *service.CRUD[gatewayv1alpha1.MCPRouteSpec, types.RouteListParams]) *MCPRouteHandler {
+	return &MCPRouteHandler{svc: svc}
+}
+
+// RegisterRoutes 注册 MCPRoute CRUD 路由。
+func (h *MCPRouteHandler) RegisterRoutes(rg *gin.RouterGroup) {
+	routes := rg.Group("/mcp-routes")
+	routes.POST("", h.Create)
+	routes.GET("", h.List)
+	routes.GET("/:name", h.Get)
+	routes.PUT("/:name", h.Update)
+	routes.DELETE("/:name", h.Delete)
+}
+
+// Create 创建 MCPRoute。
+func (h *MCPRouteHandler) Create(c *gin.Context) {
+	core.HandleJSONRequest(c, h.create)
+}
+
+// Get 读取单个 MCPRoute。
+func (h *MCPRouteHandler) Get(c *gin.Context) {
+	ctx := c.Request.Context()
+	item, err := h.svc.Get(ctx, service.NamespaceFromContext(ctx), c.Param("name"))
+	core.WriteResponse(c, &api.MCPRouteResponse{Route: toMCPRoute(item)}, err)
+}
+
+// List 分页列出 MCPRoute。
+func (h *MCPRouteHandler) List(c *gin.Context) {
+	core.HandleQueryRequest(c, h.list)
+}
+
+// Update 按乐观锁版本更新 MCPRoute。
+func (h *MCPRouteHandler) Update(c *gin.Context) {
+	core.HandleJSONRequest(c, func(ctx context.Context, req *api.UpdateMCPRouteRequest) (*api.MCPRouteResponse, error) {
+		updated, err := h.svc.Update(ctx, service.NamespaceFromContext(ctx), c.Param("name"), req.Version, req.MCPRouteSpec)
+
+		return &api.MCPRouteResponse{Route: toMCPRoute(updated)}, err
 	})
+}
+
+// Delete 删除 MCPRoute。
+func (h *MCPRouteHandler) Delete(c *gin.Context) {
+	ctx := c.Request.Context()
+	err := h.svc.Delete(ctx, service.NamespaceFromContext(ctx), c.Param("name"))
+	core.WriteResponse(c, api.EmptyResponse{}, err)
+}
+
+func (h *MCPRouteHandler) create(ctx context.Context, req *api.CreateMCPRouteRequest) (*api.MCPRouteResponse, error) {
+	created, err := h.svc.Create(ctx, service.NamespaceFromContext(ctx), *req)
+
+	return &api.MCPRouteResponse{Route: toMCPRoute(created)}, err
+}
+
+func (h *MCPRouteHandler) list(ctx context.Context, req *api.ListMCPRoutesRequest) (*api.ListMCPRoutesResponse, error) {
+	page, err := h.svc.List(ctx, toRouteListParams(service.NamespaceFromContext(ctx), *req))
 	if err != nil {
-		return nil, errno.MCPRoute.From(err)
+		return nil, err
 	}
 
-	return &adminv1.CreateMCPRouteReply{Route: mcpRouteToProto(created)}, nil
+	items := make([]api.MCPRoute, len(page.Items))
+	for i, item := range page.Items {
+		items[i] = toMCPRoute(item)
+	}
+
+	return &api.ListMCPRoutesResponse{
+		Routes:     items,
+		TotalCount: page.TotalCount,
+	}, nil
 }
 
-func (h *mcpRouteHandler) GetMCPRoute(
-	ctx context.Context,
-	req *adminv1.GetMCPRouteRequest,
-) (*adminv1.GetMCPRouteReply, error) {
-	route, err := h.service.Get(ctx, req.GetNamespace(), req.GetName())
-	if err != nil {
-		return nil, errno.MCPRoute.From(err)
+func toMCPRoute(item types.Resource[gatewayv1alpha1.MCPRouteSpec]) api.MCPRoute {
+	return api.MCPRoute{
+		Name:         item.Name,
+		Namespace:    item.Namespace,
+		CreateTime:   timePtr(item.CreateTime),
+		Version:      item.Version,
+		MCPRouteSpec: item.Spec,
 	}
-
-	return &adminv1.GetMCPRouteReply{Route: mcpRouteToProto(route)}, nil
-}
-
-func (h *mcpRouteHandler) ListMCPRoutes(
-	ctx context.Context,
-	req *adminv1.ListMCPRoutesRequest,
-) (*adminv1.ListMCPRoutesReply, error) {
-	page, err := h.service.List(ctx, types.RouteListParams{
-		Namespace:   req.GetNamespace(),
-		PageSize:    req.GetPageSize(),
-		PageNum:     req.GetPageNum(),
-		DisplayName: req.GetDisplayName(),
-		GatewayName: req.GetGatewayName(),
-		BackendName: req.GetBackendName(),
-	})
-	if err != nil {
-		return nil, errno.MCPRoute.From(err)
-	}
-
-	routes := make([]*adminv1.MCPRoute, len(page.Items))
-	for i, route := range page.Items {
-		routes[i] = mcpRouteToProto(route)
-	}
-
-	return &adminv1.ListMCPRoutesReply{Routes: routes, TotalCount: page.TotalCount}, nil
-}
-
-func (h *mcpRouteHandler) UpdateMCPRoute(
-	ctx context.Context,
-	req *adminv1.UpdateMCPRouteRequest,
-) (*adminv1.UpdateMCPRouteReply, error) {
-	updated, err := h.service.Update(ctx, req.GetNamespace(), req.GetName(), req.GetVersion(), gatewayv1alpha1.MCPRouteSpec{
-		DisplayName:    req.GetDisplayName(),
-		ParentRefs:     parentRefsFromProto(req.GetParentRefs()),
-		Path:           req.Path,
-		BackendRefs:    mcpRouteBackendRefsFromProto(req.GetBackendRefs()),
-		Authentication: mcpRouteAuthenticationFromProto(req.GetAuthentication()),
-		RateLimit:      rateLimitFromProto(req.GetRateLimit()),
-	})
-	if err != nil {
-		return nil, errno.MCPRoute.From(err)
-	}
-
-	return &adminv1.UpdateMCPRouteReply{Route: mcpRouteToProto(updated)}, nil
-}
-
-func (h *mcpRouteHandler) DeleteMCPRoute(
-	ctx context.Context,
-	req *adminv1.DeleteMCPRouteRequest,
-) (*adminv1.DeleteMCPRouteReply, error) {
-	if err := h.service.Delete(ctx, req.GetNamespace(), req.GetName()); err != nil {
-		return nil, errno.MCPRoute.From(err)
-	}
-
-	return &adminv1.DeleteMCPRouteReply{}, nil
-}
-
-func mcpRouteBackendRefsFromProto(refs []*adminv1.MCPBackendReference) []gatewayv1alpha1.MCPBackendReference {
-	result := make([]gatewayv1alpha1.MCPBackendReference, len(refs))
-	for i, ref := range refs {
-		result[i] = gatewayv1alpha1.MCPBackendReference{
-			Name:       ref.GetName(),
-			ToolPrefix: ref.GetToolPrefix(),
-			Tools:      slices.Clone(ref.GetTools()),
-		}
-	}
-
-	return result
-}
-
-func mcpRouteAuthenticationFromProto(auth *adminv1.MCPRouteAuthentication) *gatewayv1alpha1.MCPRouteAuthentication {
-	if auth == nil {
-		return nil
-	}
-
-	result := &gatewayv1alpha1.MCPRouteAuthentication{Mode: clientAuthModeFromProto(auth.GetMode())}
-	for _, grant := range auth.GetGrants() {
-		result.Grants = append(result.Grants, gatewayv1alpha1.MCPRouteGrant{
-			ConsumerName: grant.GetConsumerName(),
-			Tools:        slices.Clone(grant.GetTools()),
-		})
-	}
-
-	return result
-}
-
-func mcpRouteAuthenticationToProto(auth *gatewayv1alpha1.MCPRouteAuthentication) *adminv1.MCPRouteAuthentication {
-	if auth == nil {
-		return nil
-	}
-
-	result := &adminv1.MCPRouteAuthentication{Mode: clientAuthModeToProto(auth.Mode)}
-	for _, grant := range auth.Grants {
-		result.Grants = append(result.Grants, &adminv1.MCPRouteGrant{
-			ConsumerName: grant.ConsumerName,
-			Tools:        slices.Clone(grant.Tools),
-		})
-	}
-
-	return result
-}
-
-func mcpRouteToProto(route types.Resource[gatewayv1alpha1.MCPRouteSpec]) *adminv1.MCPRoute {
-	result := &adminv1.MCPRoute{
-		Namespace:      route.Namespace,
-		Name:           route.Name,
-		DisplayName:    route.Spec.DisplayName,
-		Path:           route.Spec.Path,
-		CreateTime:     timestamppb.New(route.CreateTime),
-		Version:        route.Version,
-		Authentication: mcpRouteAuthenticationToProto(route.Spec.Authentication),
-		RateLimit:      rateLimitToProto(route.Spec.RateLimit),
-	}
-
-	for _, ref := range route.Spec.ParentRefs {
-		result.ParentRefs = append(result.ParentRefs, &adminv1.ParentReference{Name: ref.Name, SectionName: ref.SectionName})
-	}
-
-	for _, ref := range route.Spec.BackendRefs {
-		result.BackendRefs = append(result.BackendRefs, &adminv1.MCPBackendReference{
-			Name:       ref.Name,
-			ToolPrefix: ref.ToolPrefix,
-			Tools:      slices.Clone(ref.Tools),
-		})
-	}
-
-	return result
 }

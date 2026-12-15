@@ -1,11 +1,20 @@
 import { APIError, request } from './client';
-import type {
-  CreateNamespaceReplyJson,
-  ListNamespacesReplyJson,
-  NamespaceJson,
-} from './generated/admin/v1/namespace_pb';
 
-export type NamespaceItem = NamespaceJson & { name: string };
+export interface NamespaceItem {
+  name: string;
+  phase?: string;
+  createTime?: string;
+  version?: string;
+}
+
+interface ListNamespacesReply {
+  namespaces?: Partial<NamespaceItem>[];
+  nextPageToken?: string;
+}
+
+interface CreateNamespaceReply {
+  namespace?: Partial<NamespaceItem>;
+}
 
 interface NamespacePage {
   items: NamespaceItem[];
@@ -20,7 +29,7 @@ export async function listNamespaces(
   const params = new URLSearchParams({ pageSize: String(pageSize) });
   if (pageToken) params.set('pageToken', pageToken);
 
-  const reply = await request<ListNamespacesReplyJson>(`/namespaces?${params}`, { signal });
+  const reply = await request<ListNamespacesReply>(`/namespaces?${params}`, { signal });
   const items = (reply.namespaces ?? []).filter((item): item is NamespaceItem =>
     Boolean(item.name),
   );
@@ -46,7 +55,7 @@ export async function createNamespace(name: string): Promise<NamespaceItem> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('请输入命名空间名称。');
 
-  const reply = await request<CreateNamespaceReplyJson>('/namespaces', {
+  const reply = await request<CreateNamespaceReply>('/namespaces', {
     method: 'POST',
     body: JSON.stringify({ name: trimmed }),
   });

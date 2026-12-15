@@ -8,6 +8,7 @@ import (
 	"k8s.io/utils/ptr"
 
 	"github.com/lgc202/ingate/internal/adminapi/discovery"
+	"github.com/lgc202/ingate/internal/adminapi/errno"
 	"github.com/lgc202/ingate/internal/adminapi/store"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
@@ -27,7 +28,7 @@ type MCPBackend struct {
 
 // NewMCPBackend 创建 MCP 服务业务对象。
 func NewMCPBackend(mcpBackends *store.MCPBackend, backends *store.Backend, credentials *store.Credential) *MCPBackend {
-	crud := NewCRUD[gatewayv1alpha1.MCPBackendSpec](mcpBackends, "mcpbackend")
+	crud := NewCRUD[gatewayv1alpha1.MCPBackendSpec](mcpBackends, "mcpbackend", errno.MCPBackend)
 
 	return &MCPBackend{
 		CRUD: crud,
@@ -68,36 +69,49 @@ func (s *MCPBackend) List(
 func (s *MCPBackend) DiscoverTools(ctx context.Context, namespace, name string) ([]string, error) {
 	item, err := s.mcpBackends.GetFromAPI(ctx, namespace, name)
 	if err != nil {
-		return nil, err
+		return nil, errno.MCPBackend.From(err)
 	}
 
 	if !item.DeletionTimestamp.IsZero() {
-		return nil, ErrDiscoveryUnavailable
+		return nil, errno.MCPBackendDiscoveryUnavailable.WithCause(ErrDiscoveryUnavailable)
 	}
 
 	backend, err := loadDiscoverableBackend(ctx, s.backends, namespace, item.Spec.BackendRef.Name)
 	if err != nil {
-		return nil, err
+		return nil, mapMCPBackendDiscoveryError(err)
 	}
 
 	auth, err := resolveUpstreamAuth(ctx, s.credentials, namespace, item.Spec.SecurityPolicy)
 	if errors.Is(err, errCredentialUnavailable) {
-		return nil, fmt.Errorf("%w: %w", ErrDiscoveryCredentialUnavailable, err)
+		return nil, errno.MCPBackendDiscoveryCredentialUnavailable.WithCause(fmt.Errorf("%w: %w", ErrDiscoveryCredentialUnavailable, err))
 	}
 
 	if err != nil {
-		return nil, err
+		return nil, mapMCPBackendDiscoveryError(err)
 	}
 
 	path := ptr.Deref(item.Spec.Path, "/mcp")
 	names, err := discovery.DiscoverMCPTools(ctx, backend.Spec, path, auth.header, auth.value)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, err
+			return nil, errno.Fallback(err)
 		}
 
-		return nil, fmt.Errorf("%w: %w", ErrDiscoveryFailed, err)
+		return nil, errno.MCPBackendDiscoveryFailed.WithCause(fmt.Errorf("%w: %w", ErrDiscoveryFailed, err))
 	}
 
 	return names, nil
+}
+
+func mapMCPBackendDiscoveryError(err error) error {
+	switch {
+	case errors.Is(err, ErrDiscoveryUnavailable):
+		return errno.MCPBackendDiscoveryUnavailable.WithCause(err)
+	case errors.Is(err, ErrDiscoveryCredentialUnavailable):
+		return errno.MCPBackendDiscoveryCredentialUnavailable.WithCause(err)
+	case errors.Is(err, ErrDiscoveryFailed):
+		return errno.MCPBackendDiscoveryFailed.WithCause(err)
+	default:
+		return errno.MCPBackend.From(err)
+	}
 }

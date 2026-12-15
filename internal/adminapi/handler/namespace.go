@@ -3,56 +3,69 @@ package handler
 import (
 	"context"
 
-	"google.golang.org/protobuf/types/known/timestamppb"
+	"github.com/gin-gonic/gin"
 
-	adminv1 "github.com/lgc202/ingate/api/admin/v1"
-	"github.com/lgc202/ingate/internal/adminapi/errno"
+	"github.com/lgc202/ingate/internal/adminapi/api"
 	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/types"
+	"github.com/lgc202/ingate/internal/pkg/ginx/core"
 )
 
-type namespaceHandler struct {
-	adminv1.UnimplementedNamespaceServiceServer
-	service *service.Namespace
+// NamespaceHandler 处理命名空间创建与游标分页查询。
+type NamespaceHandler struct {
+	svc *service.Namespace
 }
 
-func (h *namespaceHandler) CreateNamespace(
-	ctx context.Context,
-	req *adminv1.CreateNamespaceRequest,
-) (*adminv1.CreateNamespaceReply, error) {
-	created, err := h.service.Create(ctx, req.GetName())
-	if err != nil {
-		return nil, errno.Namespace.From(err)
-	}
-
-	return &adminv1.CreateNamespaceReply{Namespace: namespaceToProto(created)}, nil
+// NewNamespace 创建命名空间处理器。
+func NewNamespace(svc *service.Namespace) *NamespaceHandler {
+	return &NamespaceHandler{svc: svc}
 }
 
-func (h *namespaceHandler) ListNamespaces(
-	ctx context.Context,
-	req *adminv1.ListNamespacesRequest,
-) (*adminv1.ListNamespacesReply, error) {
-	page, err := h.service.List(ctx, types.CursorParams{
-		PageSize:  req.GetPageSize(),
-		PageToken: req.GetPageToken(),
-	})
+// RegisterRoutes 注册 Namespace 路由。
+func (h *NamespaceHandler) RegisterRoutes(rg *gin.RouterGroup) {
+	namespaces := rg.Group("/namespaces")
+	namespaces.POST("", h.Create)
+	namespaces.GET("", h.List)
+}
+
+// Create 创建命名空间。
+func (h *NamespaceHandler) Create(c *gin.Context) {
+	core.HandleJSONRequest(c, h.create)
+}
+
+// List 游标分页列出命名空间。
+func (h *NamespaceHandler) List(c *gin.Context) {
+	core.HandleQueryRequest(c, h.list)
+}
+
+func (h *NamespaceHandler) create(ctx context.Context, req *api.CreateNamespaceRequest) (*api.NamespaceResponse, error) {
+	created, err := h.svc.Create(ctx, req.Name)
+
+	return &api.NamespaceResponse{Namespace: toNamespace(created)}, err
+}
+
+func (h *NamespaceHandler) list(ctx context.Context, req *api.ListNamespacesRequest) (*api.ListNamespacesResponse, error) {
+	page, err := h.svc.List(ctx, toCursorParams("", *req))
 	if err != nil {
-		return nil, errno.Namespace.From(err)
+		return nil, err
 	}
 
-	namespaces := make([]*adminv1.Namespace, len(page.Items))
+	items := make([]api.Namespace, len(page.Items))
 	for i, item := range page.Items {
-		namespaces[i] = namespaceToProto(item)
+		items[i] = toNamespace(item)
 	}
 
-	return &adminv1.ListNamespacesReply{Namespaces: namespaces, NextPageToken: page.NextPageToken}, nil
+	return &api.ListNamespacesResponse{
+		Namespaces:    items,
+		NextPageToken: page.NextPageToken,
+	}, nil
 }
 
-func namespaceToProto(namespace types.Namespace) *adminv1.Namespace {
-	return &adminv1.Namespace{
-		Name:       namespace.Name,
-		Phase:      namespace.Phase,
-		CreateTime: timestamppb.New(namespace.CreateTime),
-		Version:    namespace.Version,
+func toNamespace(item types.Namespace) api.Namespace {
+	return api.Namespace{
+		Name:       item.Name,
+		Phase:      item.Phase,
+		CreateTime: timePtr(item.CreateTime),
+		Version:    item.Version,
 	}
 }

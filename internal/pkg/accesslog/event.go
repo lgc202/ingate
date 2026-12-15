@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	alsv1 "github.com/lgc202/ingate/api/als/v1"
+	alsv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/als/v1"
 )
 
 const (

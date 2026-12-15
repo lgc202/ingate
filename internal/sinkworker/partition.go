@@ -9,9 +9,9 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kgo"
 
-	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/db/clickhouse"
+	alsv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/als/v1"
 )
 
 const (

@@ -23,14 +23,14 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/protobuf/proto"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
-	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/mcp"
 	"github.com/lgc202/ingate/internal/aiproxy/model"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
 	"github.com/lgc202/ingate/internal/aiproxy/xds/xdstest"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
+	aidataplanev1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/aidataplane/v1"
+	alsv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/als/v1"
 	"github.com/lgc202/ingate/internal/pkg/version"
 )
 

@@ -37,7 +37,7 @@ export function GatewayFields({
                 ...listeners,
                 {
                   name: '',
-                  protocol: 'LISTENER_PROTOCOL_HTTP',
+                  protocol: 'HTTP',
                   port: 8080,
                   hostname: '',
                 },
@@ -90,12 +90,12 @@ export function GatewayFields({
                   const protocol = event.target.value as Listener['protocol'];
                   update(index, {
                     protocol,
-                    tls: protocol === 'LISTENER_PROTOCOL_HTTP' ? undefined : listener.tls,
+                    tls: protocol === 'HTTP' ? undefined : listener.tls,
                   });
                 }}
               >
-                <option value="LISTENER_PROTOCOL_HTTP">HTTP</option>
-                <option value="LISTENER_PROTOCOL_HTTPS">HTTPS</option>
+                <option value="HTTP">HTTP</option>
+                <option value="HTTPS">HTTPS</option>
               </select>
             </Field>
             <Field
@@ -120,13 +120,13 @@ export function GatewayFields({
             <input
               aria-label={`主机名 ${index + 1}`}
               maxLength={253}
-              required={listener.protocol === 'LISTENER_PROTOCOL_HTTPS'}
+              required={listener.protocol === 'HTTPS'}
               placeholder="api.example.com"
               value={listener.hostname ?? ''}
               onChange={(event) => update(index, { hostname: event.target.value })}
             />
           </Field>
-          {listener.protocol === 'LISTENER_PROTOCOL_HTTPS' && (
+          {listener.protocol === 'HTTPS' && (
             <Field
               label="TLS 证书"
               help="使用当前命名空间的证书。可在「凭据 → TLS 证书」中导入或轮换。"

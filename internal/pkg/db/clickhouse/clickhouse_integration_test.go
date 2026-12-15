@@ -10,9 +10,9 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
+	alsv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/als/v1"
 )
 
 func TestClickHouseWriteAndReadRoundTrip(t *testing.T) {

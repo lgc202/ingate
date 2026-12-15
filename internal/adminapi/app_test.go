@@ -2,22 +2,22 @@ package adminapi
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/lgc202/ingate/internal/adminapi/server"
 	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/store"
-	"github.com/lgc202/ingate/internal/pkg/version"
 )
 
-func TestNewAppUsesVersionAndConfiguredLogger(t *testing.T) {
-	previous := slog.Default()
-	t.Cleanup(func() { slog.SetDefault(previous) })
+func TestNewHTTPServerAssemblesHandlerAndAddress(t *testing.T) {
 	config, err := loadConfig("../../configs/admin-api.yaml")
 	if err != nil {
 		t.Fatalf("loadConfig(example) error = %v, want nil", err)
@@ -28,30 +28,21 @@ func TestNewAppUsesVersionAndConfiguredLogger(t *testing.T) {
 		t.Fatalf("store.NewAPIServer(test kubeconfig) error = %v, want nil", err)
 	}
 
-	var output bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&output, nil)).With("service", componentName)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil)).With("service", componentName)
 	services := service.NewSet(store.NewSet(store.SetDeps{
 		Gateway:  apiServer.Gateway(),
 		Core:     apiServer.Core(),
 		Metadata: apiServer.Metadata(),
 	}))
-	app := newApp(t.Context(), config, services, logger)
-	if got, want := app.Version(), version.Get().String(); got != want {
-		t.Errorf("newApp().Version() = %q, want %q", got, want)
+	srv := server.NewHTTPServer(config.GetServer().GetHttp(), services, logger)
+	if got, want := srv.Addr(), config.GetServer().GetHttp().GetAddr(); got != want {
+		t.Errorf("server.NewHTTPServer().Addr() = %q, want %q", got, want)
 	}
 
-	if slog.Default() != logger {
-		t.Error("newApp() default Logger differs from injected Logger")
-	}
-
-	slog.Info("test assembly")
-	var record map[string]any
-	if err := json.Unmarshal(output.Bytes(), &record); err != nil {
-		t.Fatalf("assembled logger output = %q, error = %v, want JSON", output.String(), err)
-	}
-
-	if record["service"] != componentName || record["msg"] != "test assembly" {
-		t.Errorf("assembled logger record = %v, want component service and test assembly message", record)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/admin/v1/accounts/me", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("unauthenticated /accounts/me status = %d, want 401", rec.Code)
 	}
 }
 

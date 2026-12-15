@@ -1,27 +1,98 @@
 import { request } from './client';
 
-import type {
-  AccessLogJson,
-  AccessLogStatsJson,
-  GetAccessLogStatsReplyJson,
-  GetMCPUsageStatsReplyJson,
-  ListAccessLogsReplyJson,
-  ListAccessLogsRequestJson,
-  ListMCPUsageReplyJson,
-  ListModelUsageReplyJson,
-  MCPUsageGroupJson,
-  MCPUsageStatsJson,
-  ModelUsageGroupJson,
-} from './generated/admin/v1/accesslog_pb';
+export interface ModelAccessDetail {
+  routeName?: string;
+  consumerName?: string;
+  backendName?: string;
+  requestedModel?: string;
+  upstreamModel?: string;
+  inputTokens?: string;
+  outputTokens?: string;
+  interrupted?: boolean;
+  reason?: string;
+  fallback?: boolean;
+  attemptCount?: number;
+}
 
-export type AccessLog = AccessLogJson;
-export type AccessLogPage = ListAccessLogsReplyJson;
-export type AccessLogFilter = Exclude<
-  keyof ListAccessLogsRequestJson,
-  'namespace' | 'pageSize' | 'pageToken'
->;
-export type Stats = AccessLogStatsJson & MCPUsageStatsJson;
-export type UsageGroup = ModelUsageGroupJson & MCPUsageGroupJson;
+export interface MCPAccessDetail {
+  routeName?: string;
+  consumerName?: string;
+  backendName?: string;
+  mcpMethod?: string;
+  mcpName?: string;
+  interrupted?: boolean;
+  reason?: string;
+}
+
+export interface AccessLog {
+  requestId?: string;
+  startTime?: string;
+  durationMs?: string;
+  method?: string;
+  path?: string;
+  routeName?: string;
+  upstreamCluster?: string;
+  statusCode?: number;
+  responseDetail?: string;
+  rateLimitRule?: string;
+  model?: ModelAccessDetail | null;
+  mcp?: MCPAccessDetail | null;
+}
+
+export interface AccessLogPage {
+  accessLogs?: AccessLog[];
+  nextPageToken?: string;
+}
+
+export type AccessLogFilter =
+  | 'startTime'
+  | 'endTime'
+  | 'requestId'
+  | 'consumerName'
+  | 'statusCode'
+  | 'requestedModel'
+  | 'upstreamModel'
+  | 'modelOnly'
+  | 'mcpOnly'
+  | 'mcpMethod'
+  | 'mcpName';
+
+export interface Stats {
+  requestCount?: string;
+  response4xxCount?: string;
+  response5xxCount?: string;
+  averageDurationMs?: number;
+  response4xxRate?: number;
+  response5xxRate?: number;
+  inputTokens?: string;
+  outputTokens?: string;
+  errorCount?: string;
+  interruptedCount?: string;
+  errorRate?: number;
+}
+
+export interface StatsBucket {
+  startTime?: string;
+  stats?: Stats;
+}
+
+export interface StatsReply {
+  totals?: Stats;
+  buckets?: StatsBucket[];
+}
+
+export interface UsageGroup {
+  key?: string;
+  inputTokens?: string;
+  outputTokens?: string;
+  requestCount?: string;
+  errorCount?: string;
+  interruptedCount?: string;
+}
+
+interface UsageGroupsReply {
+  groups?: UsageGroup[];
+}
 
 function queryObservability<T>(
   namespace: string,
@@ -42,7 +113,7 @@ export function getObservabilityStats(
   query: URLSearchParams,
   signal: AbortSignal,
 ) {
-  return queryObservability<GetAccessLogStatsReplyJson | GetMCPUsageStatsReplyJson>(
+  return queryObservability<StatsReply>(
     namespace,
     mcp ? 'mcp-usage-stats' : 'access-log-stats',
     query,
@@ -56,7 +127,7 @@ export async function listUsageGroups(
   query: URLSearchParams,
   signal: AbortSignal,
 ): Promise<UsageGroup[]> {
-  const reply = await queryObservability<ListModelUsageReplyJson | ListMCPUsageReplyJson>(
+  const reply = await queryObservability<UsageGroupsReply>(
     namespace,
     `${mode}-usage`,
     query,

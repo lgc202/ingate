@@ -14,8 +14,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	alsv1 "github.com/lgc202/ingate/api/als/v1"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
+	alsv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/als/v1"
 )
 
 func TestRejectedEventsKeepSourceCoordinates(t *testing.T) {

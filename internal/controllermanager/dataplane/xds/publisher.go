@@ -12,13 +12,12 @@ import (
 	cachev3 "github.com/envoyproxy/go-control-plane/pkg/cache/v3"
 	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/envoy"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
-const sharedDataPlaneCluster = aidataplanev1.SharedDataPlaneCluster
+const sharedDataPlaneCluster = aidataplane.SharedDataPlaneCluster
 
 // Publisher 将同一次拓扑编译的 Envoy 与 AI Proxy 输出分别安装到原生 SnapshotCache 和 LinearCache。
 // 缓存安装不是跨代理事务，也不表示客户端已经 ACK 或后端已可用。
@@ -151,7 +150,7 @@ func (p *Publisher) classify(typeURL, cluster string) string {
 		return ""
 	}
 
-	if typeURL == aidataplanev1.ResourceType {
+	if typeURL == aidataplane.ResourceType {
 		if !p.aiResources.initialized.Load() {
 			return ""
 		}

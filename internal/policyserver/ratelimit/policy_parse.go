@@ -6,7 +6,7 @@ import (
 	"math"
 	"time"
 
-	policyv1 "github.com/lgc202/ingate/api/policy/v1"
+	policyv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/policy/v1"
 )
 
 const (

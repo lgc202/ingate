@@ -8,7 +8,7 @@ import {
   type RateLimitWindow,
 } from '../../domain/resources';
 
-const failOpen: RateLimitFailureMode = 'RATE_LIMIT_FAILURE_MODE_FAIL_OPEN';
+const failOpen: RateLimitFailureMode = 'FailOpen';
 const maxLimit = 1_000_000_000_000;
 
 interface LimitSlot {
@@ -23,15 +23,15 @@ const requestSlots: LimitSlot[] = [
   {
     defaultName: 'rps',
     label: '每秒请求数（RPS）',
-    metric: 'RATE_LIMIT_METRIC_REQUESTS',
-    window: 'RATE_LIMIT_WINDOW_SECOND',
+    metric: 'Requests',
+    window: 'Second',
     placeholder: '不限制',
   },
   {
     defaultName: 'rpm',
     label: '每分钟请求数（RPM）',
-    metric: 'RATE_LIMIT_METRIC_REQUESTS',
-    window: 'RATE_LIMIT_WINDOW_MINUTE',
+    metric: 'Requests',
+    window: 'Minute',
     placeholder: '不限制',
   },
 ];
@@ -40,15 +40,15 @@ const tokenSlots: LimitSlot[] = [
   {
     defaultName: 'tpm',
     label: '每分钟 Token 数（TPM）',
-    metric: 'RATE_LIMIT_METRIC_TOKENS',
-    window: 'RATE_LIMIT_WINDOW_MINUTE',
+    metric: 'Tokens',
+    window: 'Minute',
     placeholder: '不限制',
   },
   {
     defaultName: 'tpd',
     label: '每日 Token 数（TPD）',
-    metric: 'RATE_LIMIT_METRIC_TOKENS',
-    window: 'RATE_LIMIT_WINDOW_DAY',
+    metric: 'Tokens',
+    window: 'Day',
     placeholder: '不限制',
   },
 ];
@@ -63,9 +63,9 @@ function defaultEnabledConfig(): RateLimitConfig {
     rules: [
       {
         name: 'rpm',
-        metric: 'RATE_LIMIT_METRIC_REQUESTS',
-        window: 'RATE_LIMIT_WINDOW_MINUTE',
-        limit: '60',
+        metric: 'Requests',
+        window: 'Minute',
+        limit: 60,
       },
     ],
   };
@@ -85,8 +85,7 @@ export function RateLimitFields({
   const activeSlots = allowTokens ? [...requestSlots, ...tokenSlots] : requestSlots;
   const emptyRules = Boolean(rateLimit) && rules.length === 0;
 
-  const updateSlot = (slot: LimitSlot, rawValue: string) => {
-    const trimmed = rawValue.trim();
+  const updateSlot = (slot: LimitSlot, nextValue?: number) => {
     const existingByKey = new Map(
       rules.map((rule) => [`${rule.metric}:${rule.window}`, rule] as const),
     );
@@ -94,12 +93,12 @@ export function RateLimitFields({
     for (const candidate of activeSlots) {
       const current = existingByKey.get(`${candidate.metric}:${candidate.window}`);
       if (candidate === slot) {
-        if (trimmed) {
+        if (nextValue !== undefined && Number.isFinite(nextValue)) {
           nextRules.push({
             name: current?.name || candidate.defaultName,
             metric: candidate.metric,
             window: candidate.window,
-            limit: trimmed,
+            limit: nextValue,
           });
         }
       } else if (current) {
@@ -124,13 +123,13 @@ export function RateLimitFields({
           placeholder={slot.placeholder}
           value={rule?.limit ?? ''}
           onChange={(event) => {
-            const raw = event.target.value;
-            if (!raw.trim()) {
-              updateSlot(slot, '');
+            const raw = event.target.value.trim();
+            if (!raw) {
+              updateSlot(slot, undefined);
               return;
             }
             const value = event.target.valueAsNumber;
-            updateSlot(slot, Number.isNaN(value) ? raw : String(value));
+            updateSlot(slot, Number.isNaN(value) ? Number(raw) : value);
           }}
         />
       </Field>

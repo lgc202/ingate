@@ -47,7 +47,7 @@ type MCPBackendReference struct {
 
 ## 二、控制面编译与 Delta ADS 契约
 
-### 1. Data Plane Protobuf（`api/aidataplane/v1/resource.proto`）
+### 1. Data Plane Protobuf（`internal/pkg/rpc/proto/aidataplane/v1/resource.proto`）
 
 扩展 `MCPRoute` 与 `MCPTarget`（保持单一 `Resource` 资源粒度 `mcp/<ns>/<name>`）：
 

@@ -53,26 +53,31 @@ func NewCredential(credentials *store.Credential) *Credential {
 func (s *Credential) Create(ctx context.Context, params CredentialCreateParams) (types.Credential, error) {
 	write, err := prepareCredentialWrite(params.APIKey, params.TLS)
 	if err != nil {
-		return types.Credential{}, err
+		return types.Credential{}, errno.Credential.From(err)
 	}
 
 	write.Namespace = params.Namespace
 	write.Name = "credential-" + strings.ToLower(rand.Text())
 	write.DisplayName = params.DisplayName
 
-	return s.credentials.Create(ctx, write)
+	item, err := s.credentials.Create(ctx, write)
+
+	return item, errno.Credential.From(err)
 }
 
 // Get 返回指定凭据的元数据。
 func (s *Credential) Get(ctx context.Context, namespace, name string) (types.Credential, error) {
-	return s.credentials.Get(ctx, namespace, name)
+	item, err := s.credentials.Get(ctx, namespace, name)
+
+	return item, errno.Credential.From(err)
 }
 
 // List 返回当前游标页及下一页游标。
 func (s *Credential) List(ctx context.Context, params types.CredentialListParams) (types.Page[types.Credential], error) {
 	params.PageSize = cmp.Or(params.PageSize, defaultCursorPageSize)
+	page, err := s.credentials.List(ctx, params)
 
-	return s.credentials.List(ctx, params)
+	return page, errno.Credential.From(err)
 }
 
 // Update 修改展示名称，并在提交新材料时轮换同类型凭据。
@@ -84,7 +89,7 @@ func (s *Credential) Update(ctx context.Context, params CredentialUpdateParams) 
 
 	write, err := prepareCredentialWrite(apiKey, params.TLS)
 	if err != nil {
-		return types.Credential{}, err
+		return types.Credential{}, errno.Credential.From(err)
 	}
 
 	write.Namespace = params.Namespace
@@ -92,12 +97,14 @@ func (s *Credential) Update(ctx context.Context, params CredentialUpdateParams) 
 	write.Version = params.Version
 	write.DisplayName = params.DisplayName
 
-	return s.credentials.Update(ctx, write)
+	item, err := s.credentials.Update(ctx, write)
+
+	return item, errno.Credential.From(err)
 }
 
 // Delete 删除指定凭据。
 func (s *Credential) Delete(ctx context.Context, namespace, name string) error {
-	return s.credentials.Delete(ctx, namespace, name)
+	return errno.Credential.From(s.credentials.Delete(ctx, namespace, name))
 }
 
 func prepareCredentialWrite(apiKey string, certificate *TLSCertificate) (store.CredentialWrite, error) {

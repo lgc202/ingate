@@ -20,7 +20,7 @@ openapi_output="${repository_root}/pkg/generated/openapi"
 openapi_package="github.com/lgc202/ingate/pkg/generated/openapi"
 clientset_output="${repository_root}/pkg/generated/clientset"
 clientset_package="github.com/lgc202/ingate/pkg/generated/clientset"
-openapi_violations="${repository_root}/api/api-rules/violation_exceptions.list"
+openapi_violations="${repository_root}/scripts/api-rules/violation_exceptions.list"
 openapi_report="$(mktemp "${TMPDIR:-/tmp}/ingate-openapi-violations.XXXXXX")"
 trap 'rm -f "${openapi_report}"' EXIT
 

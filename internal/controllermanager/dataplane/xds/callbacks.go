@@ -9,7 +9,7 @@ import (
 	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
 	"github.com/go-logr/logr"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
 // callbacks 持有 Delta ADS 的流身份与 ACK/NACK 关联状态。
@@ -158,7 +158,7 @@ func (c *callbacks) responseForRequest(
 func supportedResourceType(typeURL string) bool {
 	switch typeURL {
 	case resourcev3.ListenerType, resourcev3.RouteType, resourcev3.ClusterType, resourcev3.EndpointType,
-		resourcev3.SecretType, aidataplanev1.ResourceType:
+		resourcev3.SecretType, aidataplane.ResourceType:
 		return true
 	default:
 		return false

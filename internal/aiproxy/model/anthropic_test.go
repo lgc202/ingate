@@ -16,13 +16,13 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
-	policyv1 "github.com/lgc202/ingate/api/policy/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/model/schema/anthropic"
 	"github.com/lgc202/ingate/internal/aiproxy/model/schema/openai"
 	"github.com/lgc202/ingate/internal/aiproxy/ratelimit"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
+	aidataplanev1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/aidataplane/v1"
+	policyv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/policy/v1"
 )
 
 func TestProxyAnthropicNativeMessagesAndUsage(t *testing.T) {

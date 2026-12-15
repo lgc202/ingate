@@ -15,6 +15,22 @@ linters:
   settings:
     depguard:
       rules:
+        adminapi-api-leaf:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/adminapi/api/**"
+            - "!$test"
+          deny:
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/"
+              desc: api 必须保持纯 HTTP 契约叶子包，不得依赖业务、存储或处理器包
+            - pkg: "github.com/gin-gonic/"
+              desc: api 不得依赖 HTTP 传输框架
+            - pkg: "github.com/lgc202/ingate/internal/pkg/ginx"
+              desc: api 不得依赖 HTTP 传输框架
+            - pkg: "github.com/jackc/pgx/"
+              desc: api 不得依赖数据库驱动
+            - pkg: "github.com/redis/"
+              desc: api 不得依赖 Redis 客户端
         adminapi-types-leaf:
           list-mode: lax
           files:
@@ -23,8 +39,10 @@ linters:
           deny:
             - pkg: "github.com/lgc202/ingate/internal/adminapi/"
               desc: types 必须保持零内部依赖的纯数据结构与分页参数叶子包
-            - pkg: "github.com/go-kratos/"
-              desc: types 不得依赖传输框架
+            - pkg: "github.com/gin-gonic/"
+              desc: types 不得依赖 HTTP 传输框架
+            - pkg: "github.com/lgc202/ingate/internal/pkg/ginx"
+              desc: types 不得依赖 HTTP 传输框架
             - pkg: "github.com/jackc/pgx/"
               desc: types 不得依赖数据库驱动
             - pkg: "k8s.io/"
@@ -39,6 +57,10 @@ linters:
           deny:
             - pkg: "github.com/lgc202/ingate/internal/adminapi/"
               desc: errno 必须保持零内部依赖的统一错误叶子包
+            - pkg: "github.com/gin-gonic/"
+              desc: errno 不得依赖 HTTP 传输框架
+            - pkg: "github.com/lgc202/ingate/internal/pkg/ginx"
+              desc: errno 不得依赖 HTTP 传输框架
             - pkg: "github.com/jackc/pgx/"
               desc: errno 不得依赖数据库驱动
             - pkg: "k8s.io/"
@@ -71,6 +93,36 @@ linters:
               desc: 传输层不得直接访问存储实现
             - pkg: "github.com/lgc202/ingate/pkg/generated/clientset/"
               desc: 传输层不得直接访问 Kubernetes 客户端
+        adminapi-middleware-boundary:
+          list-mode: lax
+          files:
+            - "${base-path}/internal/adminapi/middleware/**"
+            - "!$test"
+          deny:
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/server$"
+              desc: middleware 不得反向依赖 server 路由装配
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/handler$"
+              desc: middleware 不得依赖 handler 业务处理器
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/store$"
+              desc: middleware 只能通过 service 访问业务，不得直接依赖 store
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/discovery$"
+              desc: middleware 不得依赖 discovery
+            - pkg: "database/sql$"
+              desc: middleware 不得直接访问存储驱动
+            - pkg: "github.com/jackc/pgx/"
+              desc: middleware 不得直接访问存储驱动
+            - pkg: "github.com/redis/go-redis/"
+              desc: middleware 不得直接访问存储驱动
+            - pkg: "github.com/ClickHouse/clickhouse-go/"
+              desc: middleware 不得直接访问存储驱动
+            - pkg: "github.com/lgc202/ingate/internal/pkg/db/"
+              desc: middleware 不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/internal/pkg/redis$"
+              desc: middleware 不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/internal/pkg/kafka$"
+              desc: middleware 不得直接访问存储实现
+            - pkg: "github.com/lgc202/ingate/pkg/generated/clientset/"
+              desc: middleware 不得直接访问 Kubernetes 客户端
         adminapi-handler-boundary:
           list-mode: lax
           files:
@@ -79,6 +131,8 @@ linters:
           deny:
             - pkg: "github.com/lgc202/ingate/internal/adminapi/server$"
               desc: handler 不得反向依赖 server 传输基础设施
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/middleware$"
+              desc: handler 不得反向依赖 middleware 横切中间件
             - pkg: "github.com/lgc202/ingate/internal/adminapi/store$"
               desc: handler 只能通过 service 访问业务，不得直接依赖 store
             - pkg: "github.com/lgc202/ingate/internal/adminapi/discovery$"
@@ -107,12 +161,16 @@ linters:
           deny:
             - pkg: "github.com/lgc202/ingate/internal/adminapi/server$"
               desc: 业务层不得反向依赖传输层 server
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/middleware$"
+              desc: 业务层不得反向依赖传输层 middleware
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/api$"
+              desc: 业务层不得依赖 HTTP 契约 DTO 包 api
             - pkg: "github.com/lgc202/ingate/internal/adminapi/handler$"
               desc: 业务层不得反向依赖接口层 handler
-            - pkg: "github.com/go-kratos/kratos/"
-              desc: 业务层不得依赖 Kratos 传输框架
-            - pkg: "github.com/lgc202/ingate/api/admin/"
-              desc: 业务层不得依赖 Admin API Protobuf 传输对象
+            - pkg: "github.com/gin-gonic/"
+              desc: 业务层不得依赖 Gin 传输框架
+            - pkg: "github.com/lgc202/ingate/internal/pkg/ginx"
+              desc: 业务层不得依赖 Gin 传输框架
             - pkg: "database/sql$"
               desc: 业务层通过 store 门面访问存储
             - pkg: "github.com/jackc/pgx/"
@@ -153,16 +211,20 @@ linters:
           deny:
             - pkg: "github.com/lgc202/ingate/internal/adminapi/server$"
               desc: 存储层不得反向依赖传输层
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/middleware$"
+              desc: 存储层不得反向依赖中间件层
+            - pkg: "github.com/lgc202/ingate/internal/adminapi/api$"
+              desc: 存储层不得依赖 HTTP 契约 DTO 包 api
             - pkg: "github.com/lgc202/ingate/internal/adminapi/handler$"
               desc: 存储层不得反向依赖接口层
             - pkg: "github.com/lgc202/ingate/internal/adminapi/service$"
               desc: 存储层不得反向依赖业务层
             - pkg: "github.com/lgc202/ingate/internal/adminapi/discovery$"
               desc: 存储层不得依赖上游发现包
-            - pkg: "github.com/go-kratos/kratos/"
-              desc: 存储层不得依赖 Kratos 传输框架
-            - pkg: "github.com/lgc202/ingate/api/admin/"
-              desc: 存储层不得依赖 Admin API Protobuf 传输对象
+            - pkg: "github.com/gin-gonic/"
+              desc: 存储层不得依赖 Gin 传输框架
+            - pkg: "github.com/lgc202/ingate/internal/pkg/ginx"
+              desc: 存储层不得依赖 Gin 传输框架
             - pkg: "net/http$"
               desc: 出站 HTTP 探测归属 internal/adminapi/discovery，不得混入 store
         isolate-adminapi:

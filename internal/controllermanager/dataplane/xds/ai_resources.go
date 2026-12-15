@@ -8,8 +8,8 @@ import (
 	"github.com/envoyproxy/go-control-plane/pkg/cache/types"
 	cachev3 "github.com/envoyproxy/go-control-plane/pkg/cache/v3"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
 // aiResourceCache 将独立的 AI IR 键编译到 LinearCache。
@@ -22,7 +22,7 @@ type aiResourceCache struct {
 }
 
 func newAIResourceCache() *aiResourceCache {
-	return &aiResourceCache{cache: cachev3.NewLinearCache(aidataplanev1.ResourceType)}
+	return &aiResourceCache{cache: cachev3.NewLinearCache(aidataplane.ResourceType)}
 }
 
 func (c *aiResourceCache) apply(

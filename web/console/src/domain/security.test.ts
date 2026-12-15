@@ -58,7 +58,7 @@ const route: ModelRoute = {
   version: '1',
   displayName: '研发模型',
   authentication: {
-    mode: 'CLIENT_AUTH_MODE_REQUIRED',
+    mode: 'Required',
     grants: [{ consumerName: 'client-a', models: ['coding'] }],
   },
   rules: [
@@ -80,7 +80,7 @@ test('授权按调用方和显式路由配置显示，同名模型不会自动�
     consumerHasRouteGrant(consumer, {
       ...route,
       name: 'same-model',
-      authentication: { mode: 'CLIENT_AUTH_MODE_REQUIRED' },
+      authentication: { mode: 'Required' },
     }),
     false,
   );
@@ -95,7 +95,7 @@ test('MCP 路由授权按调用方、命名空间和鉴权模式匹配', () => {
     displayName: '文档搜索',
     backendRefs: [{ name: 'docs', toolPrefix: 'docs' }],
     authentication: {
-      mode: 'CLIENT_AUTH_MODE_REQUIRED',
+      mode: 'Required',
       grants: [{ consumerName: 'client-a', tools: ['docs__search_docs'] }],
     },
   };
@@ -105,7 +105,7 @@ test('MCP 路由授权按调用方、命名空间和鉴权模式匹配', () => {
   assert.equal(
     consumerHasRouteGrant(consumer, {
       ...mcpRoute,
-      authentication: { mode: 'CLIENT_AUTH_MODE_NONE', grants: [] },
+      authentication: { mode: 'None', grants: [] },
     }),
     false,
   );

@@ -112,18 +112,13 @@ for (const kind of ['ai-backends', 'mcp-backends'] as const) {
         assert.equal(url, path);
         assert.deepEqual(JSON.parse(options.body as string), {
           ...configuration,
-          namespace: 'team-a',
-          name: 'upstream-1',
           version: '3',
         });
         return Response.json({ backend });
       }
       if (options.method === 'POST') {
         assert.equal(url, collection);
-        assert.deepEqual(JSON.parse(options.body as string), {
-          ...configuration,
-          namespace: 'team-a',
-        });
+        assert.deepEqual(JSON.parse(options.body as string), configuration);
         return Response.json({ backend });
       }
       if (url === path + '?includeSummary=true') return Response.json({ backend });
@@ -190,9 +185,9 @@ test('更新使用字符串版本，创建不自己生成 name', async () => {
   });
 
   assert.equal(bodies[0].version, '9007199254740993');
-  assert.equal(bodies[0].name, 'edge');
+  assert.equal(bodies[0].name, undefined);
   assert.equal(bodies[1].name, undefined);
-  assert.equal(bodies[1].namespace, 'team-a');
+  assert.equal(bodies[1].namespace, undefined);
 });
 
 test('MCP 路由整条路由授权提交省略 tools，指定工具授权保留 tools', async () => {
@@ -203,7 +198,7 @@ test('MCP 路由整条路由授权提交省略 tools，指定工具授权保留 
     version: '7',
     backendRefs: [{ name: 'docs', toolPrefix: 'docs' }],
     authentication: {
-      mode: 'CLIENT_AUTH_MODE_REQUIRED',
+      mode: 'Required',
       grants: [
         { consumerName: 'whole-route-caller', tools: [] },
         { consumerName: 'scoped-caller', tools: ['docs__search'] },
@@ -220,7 +215,7 @@ test('MCP 路由整条路由授权提交省略 tools，指定工具授权保留 
 
   assert.deepEqual(payloads, [
     {
-      mode: 'CLIENT_AUTH_MODE_REQUIRED',
+      mode: 'Required',
       grants: [
         { consumerName: 'whole-route-caller' },
         { consumerName: 'scoped-caller', tools: ['docs__search'] },
@@ -237,7 +232,7 @@ test('MCP 路由仅在提交公开访问时清空授权名单', async () => {
     version: '7',
     backendRefs: [{ name: 'docs', toolPrefix: 'docs' }],
     authentication: {
-      mode: 'CLIENT_AUTH_MODE_REQUIRED',
+      mode: 'Required',
       grants: [{ consumerName: 'caller', tools: ['docs__search'] }],
     },
   };
@@ -250,10 +245,10 @@ test('MCP 路由仅在提交公开访问时清空授权名单', async () => {
 
   assert.ok(draft.authentication);
   await saveResource('team-a', 'mcp-routes', draft, route);
-  draft.authentication.mode = 'CLIENT_AUTH_MODE_NONE';
+  draft.authentication.mode = 'None';
   await saveResource('team-a', 'mcp-routes', draft, route);
 
-  assert.deepEqual(payloads, [route.authentication, { mode: 'CLIENT_AUTH_MODE_NONE', grants: [] }]);
+  assert.deepEqual(payloads, [route.authentication, { mode: 'None', grants: [] }]);
   assert.deepEqual(draft.authentication.grants, [
     { consumerName: 'caller', tools: ['docs__search'] },
   ]);
@@ -347,7 +342,7 @@ test('传输中断不重试写入，并提示先确认结果', async () => {
 
 test('discoverAIBackendModels 调用自定义探测端点并过滤有效模型项', async () => {
   mockFetch(async (url: string, options: RequestInit) => {
-    assert.equal(url, '/api/admin/v1/namespaces/team-a/ai-backends/ai-deepseek:discoverModels');
+    assert.equal(url, '/api/admin/v1/namespaces/team-a/ai-backends/ai-deepseek/discover-models');
     assert.equal(options.method, 'POST');
     assert.equal(new Headers(options.headers).get('X-Ingate-Browser'), '1');
     return Response.json({
@@ -396,7 +391,7 @@ test('listMCPRoutes 跨页读取命名空间内全部 MCP 路由', async () => {
 
 test('MCP 工具发现提交空请求体，由服务配置决定上游连接', async () => {
   mockFetch(async (url: string, options: RequestInit) => {
-    assert.equal(url, '/api/admin/v1/namespaces/team-a/mcp-backends/docs:discoverTools');
+    assert.equal(url, '/api/admin/v1/namespaces/team-a/mcp-backends/docs/discover-tools');
     assert.equal(options.method, 'POST');
     assert.equal(options.body, '{}');
     assert.equal(new Headers(options.headers).get('Authorization'), null);
@@ -420,19 +415,19 @@ test('HTTPRoute PUT preserves ordered limits and omits a disabled configuration'
   const route: HTTPRoute = {
     ...gateway,
     rateLimit: {
-      failureMode: 'RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED',
+      failureMode: 'FailClosed',
       rules: [
         {
           name: 'minute',
-          metric: 'RATE_LIMIT_METRIC_REQUESTS',
-          window: 'RATE_LIMIT_WINDOW_MINUTE',
-          limit: '600',
+          metric: 'Requests',
+          window: 'Minute',
+          limit: 600,
         },
         {
           name: 'burst',
-          metric: 'RATE_LIMIT_METRIC_REQUESTS',
-          window: 'RATE_LIMIT_WINDOW_SECOND',
-          limit: '25',
+          metric: 'Requests',
+          window: 'Second',
+          limit: 25,
         },
       ],
     },
@@ -453,13 +448,13 @@ test('HTTPRoute PUT preserves ordered limits and omits a disabled configuration'
 
 test('ModelRoute 与 MCPRoute PUT 保留限流配置并在禁用时省略字段', async () => {
   const rateLimit = {
-    failureMode: 'RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED' as const,
+    failureMode: 'FailClosed' as const,
     rules: [
       {
         name: 'rpm',
-        metric: 'RATE_LIMIT_METRIC_REQUESTS' as const,
-        window: 'RATE_LIMIT_WINDOW_MINUTE' as const,
-        limit: '60',
+        metric: 'Requests' as const,
+        window: 'Minute' as const,
+        limit: 60,
       },
     ],
   };

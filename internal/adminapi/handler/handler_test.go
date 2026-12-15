@@ -1,20 +1,103 @@
 package handler
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/go-cmp/cmp"
 	"k8s.io/utils/ptr"
 
-	adminv1 "github.com/lgc202/ingate/api/admin/v1"
+	"github.com/lgc202/ingate/internal/adminapi/api"
+	"github.com/lgc202/ingate/internal/adminapi/errno"
+	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/types"
 	"github.com/lgc202/ingate/internal/pkg/accesslog"
+	"github.com/lgc202/ingate/internal/pkg/ginx/core"
+	ginxmw "github.com/lgc202/ingate/internal/pkg/ginx/middleware"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-func TestBackendToProtoOrdersEndpointsWithoutMutatingInput(t *testing.T) {
+func TestGatewaySpecJSONBinding(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(ginxmw.MaxBodySize(ginxmw.DefaultMaxBodyBytes), ginxmw.RequireJSON())
+	router.POST("/gateways", func(c *gin.Context) {
+		core.HandleJSONRequest(c, func(_ context.Context, req *api.CreateGatewayRequest) (*api.CreateGatewayRequest, error) {
+			return req, nil
+		})
+	})
+	router.PUT("/gateways/:name", func(c *gin.Context) {
+		core.HandleJSONRequest(c, func(_ context.Context, req *api.UpdateGatewayRequest) (*api.UpdateGatewayRequest, error) {
+			return req, nil
+		})
+	})
+
+	t.Run("malformed JSON returns 400 INVALID_ARGUMENT", func(t *testing.T) {
+		req := httptest.NewRequest(
+			http.MethodPost,
+			"/gateways",
+			strings.NewReader(`{"displayName":`),
+		)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), errno.InvalidArgument.Reason) {
+			t.Errorf("malformed JSON = %d %s, want 400 INVALID_ARGUMENT", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("oversized body returns 413 INVALID_ARGUMENT", func(t *testing.T) {
+		body := `{"displayName":"` + strings.Repeat("x", int(ginxmw.DefaultMaxBodyBytes)) + `"}`
+		req := httptest.NewRequest(http.MethodPost, "/gateways", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), errno.InvalidArgument.Reason) {
+			t.Errorf("oversized body = %d %s, want 413 INVALID_ARGUMENT", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("update requires version", func(t *testing.T) {
+		req := httptest.NewRequest(
+			http.MethodPut,
+			"/gateways/edge",
+			strings.NewReader(`{"displayName":"gw","listeners":[{"name":"http","protocol":"HTTP","port":8080}]}`),
+		)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), errno.InvalidArgument.Reason) {
+			t.Errorf("missing version = %d %s, want 400 INVALID_ARGUMENT", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("valid gateway spec round-trips directly", func(t *testing.T) {
+		req := httptest.NewRequest(
+			http.MethodPost,
+			"/gateways",
+			strings.NewReader(`{"displayName":"gw","listeners":[{"name":"http","protocol":"HTTP","port":8080}]}`),
+		)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"protocol":"HTTP"`) {
+			t.Errorf("valid gateway = %d %s, want 200 with HTTP protocol", rec.Code, rec.Body.String())
+		}
+	})
+}
+
+func TestToBackendOrdersEndpointsWithoutMutatingInput(t *testing.T) {
 	endpoints := []gatewayv1alpha1.Endpoint{
 		{Address: "b.example.com", Port: 8080, Weight: 3},
 		{Address: "a.example.com", Port: 9090, Weight: 2},
@@ -24,67 +107,61 @@ func TestBackendToProtoOrdersEndpointsWithoutMutatingInput(t *testing.T) {
 		Spec: gatewayv1alpha1.BackendSpec{Endpoints: slices.Clone(endpoints)},
 	}
 
-	response := backendToProto(backend)
-	got := make([]gatewayv1alpha1.Endpoint, len(response.GetEndpoints()))
-	for i, endpoint := range response.GetEndpoints() {
-		got[i] = gatewayv1alpha1.Endpoint{
-			Address: endpoint.GetAddress(),
-			Port:    endpoint.GetPort(),
-			Weight:  endpoint.GetWeight(),
-		}
-	}
-
+	response := toBackend(backend)
 	want := []gatewayv1alpha1.Endpoint{
 		{Address: "a.example.com", Port: 8080, Weight: 1},
 		{Address: "a.example.com", Port: 9090, Weight: 2},
 		{Address: "b.example.com", Port: 8080, Weight: 3},
 	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("backendToProto() endpoints mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff(want, response.Endpoints); diff != "" {
+		t.Errorf("toBackend() endpoints mismatch (-want +got):\n%s", diff)
 	}
 
 	if diff := cmp.Diff(endpoints, backend.Spec.Endpoints); diff != "" {
-		t.Errorf("backendToProto() modified input (-want +got):\n%s", diff)
+		t.Errorf("toBackend() modified input (-want +got):\n%s", diff)
 	}
 }
 
-func TestAccessLogToProtoPreservesRateLimitAndFallback(t *testing.T) {
+func TestToMCPBackendDefaultsPath(t *testing.T) {
+	got := toMCPBackend(service.UpstreamInfo[gatewayv1alpha1.MCPBackendSpec]{
+		Resource: types.Resource[gatewayv1alpha1.MCPBackendSpec]{
+			Name:      "tools",
+			Namespace: "default",
+		},
+	})
+	if got.Path == nil || *got.Path != "/mcp" {
+		t.Errorf("toMCPBackend() path = %v, want /mcp", got.Path)
+	}
+}
+
+func TestToAccessLogJSONSerializesUint64AsStrings(t *testing.T) {
 	record := accesslog.Record{
 		Entry: accesslog.Entry{
-			StartTime: time.Unix(1800000000, 0), StatusCode: 200, ResponseDetail: "", RateLimitRule: "burst-rps",
+			StartTime:      time.Unix(1800000000, 0).UTC(),
+			DurationMS:     42,
+			StatusCode:     200,
+			RateLimitRule:  "burst-rps",
+			ResponseDetail: "",
 		},
 		Model: &accesslog.Model{
 			RouteName:      "dev/models",
 			BackendName:    "dev/deepseek",
 			RequestedModel: "coding-best",
 			UpstreamModel:  "deepseek-reasoner",
+			InputTokens:    ptr.To(uint64(120)),
 			Fallback:       true,
 			AttemptCount:   2,
 		},
 	}
 
-	got := accessLogToProto(record)
-	if got.GetRateLimitRule() != "burst-rps" || !got.GetModel().GetFallback() || got.GetModel().GetAttemptCount() != 2 {
-		t.Errorf("accessLogToProto() = %v, want rateLimitRule=burst-rps fallback=true attemptCount=2", got)
+	raw, err := json.Marshal(toAccessLog(record))
+	if err != nil {
+		t.Fatalf("json.Marshal(toAccessLog) error = %v", err)
 	}
-}
 
-func TestModelRouteRulesRoundTripPreservesWeightAndPriority(t *testing.T) {
-	protoRules := []*adminv1.ModelRouteRule{{
-		Name: "coding",
-		BackendRefs: []*adminv1.AIBackendReference{
-			{Name: "anthropic-a", ModelNameOverride: "claude-opus-4-1", Weight: ptr.To(int32(70)), Priority: 0},
-			{Name: "deepseek-b", ModelNameOverride: "deepseek-reasoner", Weight: ptr.To(int32(30)), Priority: 1},
-		},
-	}}
-
-	k8sRules := modelRouteRulesFromProto(protoRules)
-	roundTripped := modelRouteToProto(types.Resource[gatewayv1alpha1.ModelRouteSpec]{
-		Spec: gatewayv1alpha1.ModelRouteSpec{Rules: k8sRules},
-	})
-	refs := roundTripped.GetRules()[0].GetBackendRefs()
-	if len(refs) != 2 || refs[0].GetWeight() != 70 || refs[0].GetPriority() != 0 ||
-		refs[1].GetWeight() != 30 || refs[1].GetPriority() != 1 {
-		t.Errorf("model route refs round-trip = %v, want (70,0) and (30,1)", refs)
+	body := string(raw)
+	if !strings.Contains(body, `"durationMs":"42"`) || !strings.Contains(body, `"inputTokens":"120"`) ||
+		!strings.Contains(body, `"fallback":true`) || !strings.Contains(body, `"attemptCount":2`) {
+		t.Errorf("access log JSON = %s, want stringified uint64 and fallback metadata", body)
 	}
 }

@@ -2,221 +2,98 @@ package handler
 
 import (
 	"context"
-	"slices"
 
-	"google.golang.org/protobuf/types/known/timestamppb"
+	"github.com/gin-gonic/gin"
 
-	adminv1 "github.com/lgc202/ingate/api/admin/v1"
-	"github.com/lgc202/ingate/internal/adminapi/errno"
+	"github.com/lgc202/ingate/internal/adminapi/api"
 	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/types"
+	"github.com/lgc202/ingate/internal/pkg/ginx/core"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-type modelRouteHandler struct {
-	adminv1.UnimplementedModelRouteServiceServer
-	service *service.CRUD[gatewayv1alpha1.ModelRouteSpec, types.RouteListParams]
+// ModelRouteHandler 处理 ModelRoute 资源的增删改查。
+type ModelRouteHandler struct {
+	svc *service.CRUD[gatewayv1alpha1.ModelRouteSpec, types.RouteListParams]
 }
 
-func (h *modelRouteHandler) CreateModelRoute(
-	ctx context.Context,
-	req *adminv1.CreateModelRouteRequest,
-) (*adminv1.CreateModelRouteReply, error) {
-	created, err := h.service.Create(ctx, req.GetNamespace(), gatewayv1alpha1.ModelRouteSpec{
-		DisplayName:    req.GetDisplayName(),
-		Authentication: modelRouteAuthenticationFromProto(req.GetAuthentication()),
-		ParentRefs:     parentRefsFromProto(req.GetParentRefs()),
-		Rules:          modelRouteRulesFromProto(req.GetRules()),
-		RateLimit:      rateLimitFromProto(req.GetRateLimit()),
+// NewModelRoute 创建 ModelRoute 处理器。
+func NewModelRoute(svc *service.CRUD[gatewayv1alpha1.ModelRouteSpec, types.RouteListParams]) *ModelRouteHandler {
+	return &ModelRouteHandler{svc: svc}
+}
+
+// RegisterRoutes 注册 ModelRoute CRUD 路由。
+func (h *ModelRouteHandler) RegisterRoutes(rg *gin.RouterGroup) {
+	routes := rg.Group("/model-routes")
+	routes.POST("", h.Create)
+	routes.GET("", h.List)
+	routes.GET("/:name", h.Get)
+	routes.PUT("/:name", h.Update)
+	routes.DELETE("/:name", h.Delete)
+}
+
+// Create 创建 ModelRoute。
+func (h *ModelRouteHandler) Create(c *gin.Context) {
+	core.HandleJSONRequest(c, h.create)
+}
+
+// Get 读取单个 ModelRoute。
+func (h *ModelRouteHandler) Get(c *gin.Context) {
+	ctx := c.Request.Context()
+	item, err := h.svc.Get(ctx, service.NamespaceFromContext(ctx), c.Param("name"))
+	core.WriteResponse(c, &api.ModelRouteResponse{Route: toModelRoute(item)}, err)
+}
+
+// List 分页列出 ModelRoute。
+func (h *ModelRouteHandler) List(c *gin.Context) {
+	core.HandleQueryRequest(c, h.list)
+}
+
+// Update 按乐观锁版本更新 ModelRoute。
+func (h *ModelRouteHandler) Update(c *gin.Context) {
+	core.HandleJSONRequest(c, func(ctx context.Context, req *api.UpdateModelRouteRequest) (*api.ModelRouteResponse, error) {
+		updated, err := h.svc.Update(ctx, service.NamespaceFromContext(ctx), c.Param("name"), req.Version, req.ModelRouteSpec)
+
+		return &api.ModelRouteResponse{Route: toModelRoute(updated)}, err
 	})
+}
+
+// Delete 删除 ModelRoute。
+func (h *ModelRouteHandler) Delete(c *gin.Context) {
+	ctx := c.Request.Context()
+	err := h.svc.Delete(ctx, service.NamespaceFromContext(ctx), c.Param("name"))
+	core.WriteResponse(c, api.EmptyResponse{}, err)
+}
+
+func (h *ModelRouteHandler) create(ctx context.Context, req *api.CreateModelRouteRequest) (*api.ModelRouteResponse, error) {
+	created, err := h.svc.Create(ctx, service.NamespaceFromContext(ctx), *req)
+
+	return &api.ModelRouteResponse{Route: toModelRoute(created)}, err
+}
+
+func (h *ModelRouteHandler) list(ctx context.Context, req *api.ListModelRoutesRequest) (*api.ListModelRoutesResponse, error) {
+	page, err := h.svc.List(ctx, toRouteListParams(service.NamespaceFromContext(ctx), *req))
 	if err != nil {
-		return nil, errno.ModelRoute.From(err)
+		return nil, err
 	}
 
-	return &adminv1.CreateModelRouteReply{Route: modelRouteToProto(created)}, nil
+	items := make([]api.ModelRoute, len(page.Items))
+	for i, item := range page.Items {
+		items[i] = toModelRoute(item)
+	}
+
+	return &api.ListModelRoutesResponse{
+		Routes:     items,
+		TotalCount: page.TotalCount,
+	}, nil
 }
 
-func (h *modelRouteHandler) GetModelRoute(
-	ctx context.Context,
-	req *adminv1.GetModelRouteRequest,
-) (*adminv1.GetModelRouteReply, error) {
-	route, err := h.service.Get(ctx, req.GetNamespace(), req.GetName())
-	if err != nil {
-		return nil, errno.ModelRoute.From(err)
+func toModelRoute(item types.Resource[gatewayv1alpha1.ModelRouteSpec]) api.ModelRoute {
+	return api.ModelRoute{
+		Name:           item.Name,
+		Namespace:      item.Namespace,
+		CreateTime:     timePtr(item.CreateTime),
+		Version:        item.Version,
+		ModelRouteSpec: item.Spec,
 	}
-
-	return &adminv1.GetModelRouteReply{Route: modelRouteToProto(route)}, nil
-}
-
-func (h *modelRouteHandler) ListModelRoutes(
-	ctx context.Context,
-	req *adminv1.ListModelRoutesRequest,
-) (*adminv1.ListModelRoutesReply, error) {
-	page, err := h.service.List(ctx, types.RouteListParams{
-		Namespace:   req.GetNamespace(),
-		PageSize:    req.GetPageSize(),
-		PageNum:     req.GetPageNum(),
-		DisplayName: req.GetDisplayName(),
-		GatewayName: req.GetGatewayName(),
-		BackendName: req.GetBackendName(),
-	})
-	if err != nil {
-		return nil, errno.ModelRoute.From(err)
-	}
-
-	routes := make([]*adminv1.ModelRoute, len(page.Items))
-	for i, route := range page.Items {
-		routes[i] = modelRouteToProto(route)
-	}
-
-	return &adminv1.ListModelRoutesReply{Routes: routes, TotalCount: page.TotalCount}, nil
-}
-
-func (h *modelRouteHandler) UpdateModelRoute(
-	ctx context.Context,
-	req *adminv1.UpdateModelRouteRequest,
-) (*adminv1.UpdateModelRouteReply, error) {
-	updated, err := h.service.Update(ctx, req.GetNamespace(), req.GetName(), req.GetVersion(), gatewayv1alpha1.ModelRouteSpec{
-		DisplayName:    req.GetDisplayName(),
-		Authentication: modelRouteAuthenticationFromProto(req.GetAuthentication()),
-		ParentRefs:     parentRefsFromProto(req.GetParentRefs()),
-		Rules:          modelRouteRulesFromProto(req.GetRules()),
-		RateLimit:      rateLimitFromProto(req.GetRateLimit()),
-	})
-	if err != nil {
-		return nil, errno.ModelRoute.From(err)
-	}
-
-	return &adminv1.UpdateModelRouteReply{Route: modelRouteToProto(updated)}, nil
-}
-
-func (h *modelRouteHandler) DeleteModelRoute(
-	ctx context.Context,
-	req *adminv1.DeleteModelRouteRequest,
-) (*adminv1.DeleteModelRouteReply, error) {
-	if err := h.service.Delete(ctx, req.GetNamespace(), req.GetName()); err != nil {
-		return nil, errno.ModelRoute.From(err)
-	}
-
-	return &adminv1.DeleteModelRouteReply{}, nil
-}
-
-func modelRouteAuthenticationFromProto(auth *adminv1.ModelRouteAuthentication) *gatewayv1alpha1.ModelRouteAuthentication {
-	if auth == nil {
-		return nil
-	}
-
-	result := &gatewayv1alpha1.ModelRouteAuthentication{Mode: clientAuthModeFromProto(auth.GetMode())}
-	for _, grant := range auth.GetGrants() {
-		result.Grants = append(result.Grants, gatewayv1alpha1.ModelRouteGrant{
-			ConsumerName: grant.GetConsumerName(),
-			Models:       slices.Clone(grant.GetModels()),
-		})
-	}
-
-	return result
-}
-
-func modelRouteAuthenticationToProto(auth *gatewayv1alpha1.ModelRouteAuthentication) *adminv1.ModelRouteAuthentication {
-	if auth == nil {
-		return nil
-	}
-
-	result := &adminv1.ModelRouteAuthentication{Mode: clientAuthModeToProto(auth.Mode)}
-	for _, grant := range auth.Grants {
-		result.Grants = append(result.Grants, &adminv1.ModelRouteGrant{
-			ConsumerName: grant.ConsumerName,
-			Models:       slices.Clone(grant.Models),
-		})
-	}
-
-	return result
-}
-
-func modelRouteRulesFromProto(rules []*adminv1.ModelRouteRule) []gatewayv1alpha1.ModelRouteRule {
-	result := make([]gatewayv1alpha1.ModelRouteRule, len(rules))
-	for i, rule := range rules {
-		target := &result[i]
-		target.Name = rule.GetName()
-		for _, match := range rule.GetMatches() {
-			condition := gatewayv1alpha1.ModelRouteMatch{}
-			for _, header := range match.GetHeaders() {
-				condition.Headers = append(condition.Headers, gatewayv1alpha1.HTTPHeaderMatch{
-					Name:  header.GetName(),
-					Type:  gatewayv1alpha1.HeaderMatchType(header.GetType()),
-					Value: header.GetValue(),
-				})
-			}
-
-			target.Matches = append(target.Matches, condition)
-		}
-
-		for _, ref := range rule.GetBackendRefs() {
-			var weight *int32
-			if ref.Weight != nil {
-				w := ref.GetWeight()
-				weight = &w
-			}
-
-			target.BackendRefs = append(target.BackendRefs, gatewayv1alpha1.AIBackendReference{
-				Name:              ref.GetName(),
-				ModelNameOverride: ref.GetModelNameOverride(),
-				Weight:            weight,
-				Priority:          ref.GetPriority(),
-			})
-		}
-	}
-
-	return result
-}
-
-func modelRouteToProto(route types.Resource[gatewayv1alpha1.ModelRouteSpec]) *adminv1.ModelRoute {
-	result := &adminv1.ModelRoute{
-		Namespace:      route.Namespace,
-		Name:           route.Name,
-		DisplayName:    route.Spec.DisplayName,
-		Authentication: modelRouteAuthenticationToProto(route.Spec.Authentication),
-		RateLimit:      rateLimitToProto(route.Spec.RateLimit),
-		CreateTime:     timestamppb.New(route.CreateTime),
-		Version:        route.Version,
-	}
-
-	for _, ref := range route.Spec.ParentRefs {
-		result.ParentRefs = append(result.ParentRefs, &adminv1.ParentReference{Name: ref.Name, SectionName: ref.SectionName})
-	}
-
-	for _, rule := range route.Spec.Rules {
-		target := &adminv1.ModelRouteRule{Name: rule.Name}
-		for _, match := range rule.Matches {
-			condition := &adminv1.ModelRouteMatch{}
-			for _, header := range match.Headers {
-				condition.Headers = append(condition.Headers, &adminv1.HTTPHeaderMatch{
-					Name:  header.Name,
-					Type:  string(header.Type),
-					Value: header.Value,
-				})
-			}
-
-			target.Matches = append(target.Matches, condition)
-		}
-
-		for _, ref := range rule.BackendRefs {
-			var weight *int32
-			if ref.Weight != nil {
-				w := *ref.Weight
-				weight = &w
-			}
-
-			target.BackendRefs = append(target.BackendRefs, &adminv1.AIBackendReference{
-				Name:              ref.Name,
-				ModelNameOverride: ref.ModelNameOverride,
-				Weight:            weight,
-				Priority:          ref.Priority,
-			})
-		}
-
-		result.Rules = append(result.Rules, target)
-	}
-
-	return result
 }

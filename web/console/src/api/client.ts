@@ -19,7 +19,7 @@ export async function request<T>(
   }: RequestInit & { notifyUnauthorized?: boolean; mutating?: boolean } = {},
 ): Promise<T> {
   const headers = new Headers(options.headers);
-  headers.set('Accept', 'application/protojson');
+  headers.set('Accept', 'application/json');
   headers.set('X-Ingate-Browser', '1');
   if (options.body) headers.set('Content-Type', 'application/json');
   let response: Response;

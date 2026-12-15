@@ -73,19 +73,19 @@ func (s *ConsumerKey) Create(ctx context.Context, params ConsumerKeyCreateParams
 	consumer, err := s.consumers.Get(ctx, params.Namespace, params.ConsumerName)
 	if err != nil {
 		if errors.Is(err, errno.ErrNotFound) {
-			return ConsumerKeyCreateResult{}, fmt.Errorf("%w: %w", ErrConsumerNotFound, err)
+			return ConsumerKeyCreateResult{}, errno.Consumer.NotFound.WithCause(fmt.Errorf("%w: %w", ErrConsumerNotFound, err))
 		}
 
-		return ConsumerKeyCreateResult{}, err
+		return ConsumerKeyCreateResult{}, errno.ConsumerKey.From(err)
 	}
 
 	if consumer.Terminating {
-		return ConsumerKeyCreateResult{}, ErrConsumerNotFound
+		return ConsumerKeyCreateResult{}, errno.Consumer.NotFound.WithCause(ErrConsumerNotFound)
 	}
 
 	generated, err := generateVirtualKey()
 	if err != nil {
-		return ConsumerKeyCreateResult{}, err
+		return ConsumerKeyCreateResult{}, errno.ConsumerKey.From(err)
 	}
 
 	created, err := s.keys.Create(ctx, store.ConsumerKeyCreate{
@@ -100,7 +100,7 @@ func (s *ConsumerKey) Create(ctx context.Context, params ConsumerKeyCreateParams
 		ExpiresAt:    params.ExpiresAt,
 	})
 	if err != nil {
-		return ConsumerKeyCreateResult{}, err
+		return ConsumerKeyCreateResult{}, errno.ConsumerKey.From(err)
 	}
 
 	return ConsumerKeyCreateResult{ConsumerKey: created, PlaintextKey: generated.plaintext}, nil
@@ -108,7 +108,9 @@ func (s *ConsumerKey) Create(ctx context.Context, params ConsumerKeyCreateParams
 
 // Get 返回指定调用密钥的元数据。
 func (s *ConsumerKey) Get(ctx context.Context, namespace, name string) (types.ConsumerKey, error) {
-	return s.keys.Get(ctx, namespace, name)
+	item, err := s.keys.Get(ctx, namespace, name)
+
+	return item, errno.ConsumerKey.From(err)
 }
 
 // List 返回当前游标页及下一页游标。
@@ -119,21 +121,23 @@ func (s *ConsumerKey) List(ctx context.Context, params types.ConsumerKeyListPara
 		consumer, err := s.consumers.Get(ctx, params.Namespace, params.ConsumerName)
 		if err != nil {
 			if errors.Is(err, errno.ErrNotFound) {
-				return types.Page[types.ConsumerKey]{}, fmt.Errorf("%w: %w", ErrConsumerNotFound, err)
+				return types.Page[types.ConsumerKey]{}, errno.Consumer.NotFound.WithCause(fmt.Errorf("%w: %w", ErrConsumerNotFound, err))
 			}
 
-			return types.Page[types.ConsumerKey]{}, err
+			return types.Page[types.ConsumerKey]{}, errno.ConsumerKey.From(err)
 		}
 
 		query.ConsumerUID = consumer.UID
 	}
 
-	return s.keys.List(ctx, query)
+	page, err := s.keys.List(ctx, query)
+
+	return page, errno.ConsumerKey.From(err)
 }
 
 // Update 替换展示名、启停状态与过期时间，保留密钥归属和哈希。
 func (s *ConsumerKey) Update(ctx context.Context, params ConsumerKeyUpdateParams) (types.ConsumerKey, error) {
-	return s.keys.Update(ctx, store.ConsumerKeyUpdate{
+	item, err := s.keys.Update(ctx, store.ConsumerKeyUpdate{
 		Namespace:   params.Namespace,
 		Name:        params.Name,
 		Version:     params.Version,
@@ -141,11 +145,13 @@ func (s *ConsumerKey) Update(ctx context.Context, params ConsumerKeyUpdateParams
 		Disabled:    params.Disabled,
 		ExpiresAt:   params.ExpiresAt,
 	})
+
+	return item, errno.ConsumerKey.From(err)
 }
 
 // Delete 删除指定调用密钥。
 func (s *ConsumerKey) Delete(ctx context.Context, namespace, name string) error {
-	return s.keys.Delete(ctx, namespace, name)
+	return errno.ConsumerKey.From(s.keys.Delete(ctx, namespace, name))
 }
 
 func generateVirtualKey() (virtualKey, error) {

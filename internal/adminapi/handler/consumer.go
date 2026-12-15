@@ -3,101 +3,97 @@ package handler
 import (
 	"context"
 
-	"google.golang.org/protobuf/types/known/timestamppb"
+	"github.com/gin-gonic/gin"
 
-	adminv1 "github.com/lgc202/ingate/api/admin/v1"
-	"github.com/lgc202/ingate/internal/adminapi/errno"
+	"github.com/lgc202/ingate/internal/adminapi/api"
 	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/types"
+	"github.com/lgc202/ingate/internal/pkg/ginx/core"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
 
-type consumerHandler struct {
-	adminv1.UnimplementedConsumerServiceServer
-	service *service.CRUD[gatewayv1alpha1.ConsumerSpec, types.CursorParams]
+// ConsumerHandler 处理调用方资源的增删改查。
+type ConsumerHandler struct {
+	svc *service.CRUD[gatewayv1alpha1.ConsumerSpec, types.CursorParams]
 }
 
-func (h *consumerHandler) CreateConsumer(
-	ctx context.Context,
-	req *adminv1.CreateConsumerRequest,
-) (*adminv1.CreateConsumerReply, error) {
-	created, err := h.service.Create(ctx, req.GetNamespace(), gatewayv1alpha1.ConsumerSpec{
-		DisplayName: req.GetDisplayName(),
-		RateLimit:   rateLimitFromProto(req.GetRateLimit()),
+// NewConsumer 创建调用方处理器。
+func NewConsumer(svc *service.CRUD[gatewayv1alpha1.ConsumerSpec, types.CursorParams]) *ConsumerHandler {
+	return &ConsumerHandler{svc: svc}
+}
+
+// RegisterRoutes 注册 Consumer CRUD 路由。
+func (h *ConsumerHandler) RegisterRoutes(rg *gin.RouterGroup) {
+	consumers := rg.Group("/consumers")
+	consumers.POST("", h.Create)
+	consumers.GET("", h.List)
+	consumers.GET("/:name", h.Get)
+	consumers.PUT("/:name", h.Update)
+	consumers.DELETE("/:name", h.Delete)
+}
+
+// Create 创建调用方。
+func (h *ConsumerHandler) Create(c *gin.Context) {
+	core.HandleJSONRequest(c, h.create)
+}
+
+// Get 读取单个调用方。
+func (h *ConsumerHandler) Get(c *gin.Context) {
+	ctx := c.Request.Context()
+	item, err := h.svc.Get(ctx, service.NamespaceFromContext(ctx), c.Param("name"))
+	core.WriteResponse(c, &api.ConsumerResponse{Consumer: toConsumer(item)}, err)
+}
+
+// List 游标分页列出调用方。
+func (h *ConsumerHandler) List(c *gin.Context) {
+	core.HandleQueryRequest(c, h.list)
+}
+
+// Update 按乐观锁版本更新调用方。
+func (h *ConsumerHandler) Update(c *gin.Context) {
+	core.HandleJSONRequest(c, func(ctx context.Context, req *api.UpdateConsumerRequest) (*api.ConsumerResponse, error) {
+		updated, err := h.svc.Update(ctx, service.NamespaceFromContext(ctx), c.Param("name"), req.Version, req.ConsumerSpec)
+
+		return &api.ConsumerResponse{Consumer: toConsumer(updated)}, err
 	})
+}
+
+// Delete 删除调用方。
+func (h *ConsumerHandler) Delete(c *gin.Context) {
+	ctx := c.Request.Context()
+	err := h.svc.Delete(ctx, service.NamespaceFromContext(ctx), c.Param("name"))
+	core.WriteResponse(c, api.EmptyResponse{}, err)
+}
+
+func (h *ConsumerHandler) create(ctx context.Context, req *api.CreateConsumerRequest) (*api.ConsumerResponse, error) {
+	created, err := h.svc.Create(ctx, service.NamespaceFromContext(ctx), *req)
+
+	return &api.ConsumerResponse{Consumer: toConsumer(created)}, err
+}
+
+func (h *ConsumerHandler) list(ctx context.Context, req *api.ListConsumersRequest) (*api.ListConsumersResponse, error) {
+	page, err := h.svc.List(ctx, toCursorParams(service.NamespaceFromContext(ctx), *req))
 	if err != nil {
-		return nil, errno.Consumer.From(err)
+		return nil, err
 	}
 
-	return &adminv1.CreateConsumerReply{Consumer: consumerToProto(created)}, nil
+	items := make([]api.Consumer, len(page.Items))
+	for i, item := range page.Items {
+		items[i] = toConsumer(item)
+	}
+
+	return &api.ListConsumersResponse{
+		Consumers:     items,
+		NextPageToken: page.NextPageToken,
+	}, nil
 }
 
-func (h *consumerHandler) GetConsumer(
-	ctx context.Context,
-	req *adminv1.GetConsumerRequest,
-) (*adminv1.GetConsumerReply, error) {
-	consumer, err := h.service.Get(ctx, req.GetNamespace(), req.GetName())
-	if err != nil {
-		return nil, errno.Consumer.From(err)
-	}
-
-	return &adminv1.GetConsumerReply{Consumer: consumerToProto(consumer)}, nil
-}
-
-func (h *consumerHandler) ListConsumers(
-	ctx context.Context,
-	req *adminv1.ListConsumersRequest,
-) (*adminv1.ListConsumersReply, error) {
-	page, err := h.service.List(ctx, types.CursorParams{
-		Namespace: req.GetNamespace(),
-		PageSize:  req.GetPageSize(),
-		PageToken: req.GetPageToken(),
-	})
-	if err != nil {
-		return nil, errno.Consumer.From(err)
-	}
-
-	consumers := make([]*adminv1.Consumer, len(page.Items))
-	for i, consumer := range page.Items {
-		consumers[i] = consumerToProto(consumer)
-	}
-
-	return &adminv1.ListConsumersReply{Consumers: consumers, NextPageToken: page.NextPageToken}, nil
-}
-
-func (h *consumerHandler) UpdateConsumer(
-	ctx context.Context,
-	req *adminv1.UpdateConsumerRequest,
-) (*adminv1.UpdateConsumerReply, error) {
-	updated, err := h.service.Update(ctx, req.GetNamespace(), req.GetName(), req.GetVersion(), gatewayv1alpha1.ConsumerSpec{
-		DisplayName: req.GetDisplayName(),
-		RateLimit:   rateLimitFromProto(req.GetRateLimit()),
-	})
-	if err != nil {
-		return nil, errno.Consumer.From(err)
-	}
-
-	return &adminv1.UpdateConsumerReply{Consumer: consumerToProto(updated)}, nil
-}
-
-func (h *consumerHandler) DeleteConsumer(
-	ctx context.Context,
-	req *adminv1.DeleteConsumerRequest,
-) (*adminv1.DeleteConsumerReply, error) {
-	if err := h.service.Delete(ctx, req.GetNamespace(), req.GetName()); err != nil {
-		return nil, errno.Consumer.From(err)
-	}
-
-	return &adminv1.DeleteConsumerReply{}, nil
-}
-
-func consumerToProto(consumer types.Resource[gatewayv1alpha1.ConsumerSpec]) *adminv1.Consumer {
-	return &adminv1.Consumer{
-		Namespace:   consumer.Namespace,
-		Name:        consumer.Name,
-		DisplayName: consumer.Spec.DisplayName,
-		CreateTime:  timestamppb.New(consumer.CreateTime),
-		Version:     consumer.Version,
-		RateLimit:   rateLimitToProto(consumer.Spec.RateLimit),
+func toConsumer(item types.Resource[gatewayv1alpha1.ConsumerSpec]) api.Consumer {
+	return api.Consumer{
+		Namespace:    item.Namespace,
+		Name:         item.Name,
+		CreateTime:   timePtr(item.CreateTime),
+		Version:      item.Version,
+		ConsumerSpec: item.Spec,
 	}
 }

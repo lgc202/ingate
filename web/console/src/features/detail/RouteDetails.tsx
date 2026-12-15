@@ -62,9 +62,7 @@ export function RateLimitDetailSection({
           })}
           <div className="kv-row">
             <span>限流服务不可用时</span>
-            <strong>
-              {rateLimitFailureModes[rateLimit.failureMode ?? 'RATE_LIMIT_FAILURE_MODE_FAIL_OPEN']}
-            </strong>
+            <strong>{rateLimitFailureModes[rateLimit.failureMode ?? 'FailOpen']}</strong>
           </div>
         </div>
       ) : (
@@ -143,7 +141,7 @@ export function HTTPRouteDrawerBody({ namespace, route }: { namespace: string; r
                   ? rule.matches
                       .map(
                         (m) =>
-                          `${m.path?.type === 'PATH_MATCH_TYPE_EXACT' ? '精确' : '前缀'} ${m.path?.value || '/'}`,
+                          `${m.path?.type === 'Exact' ? '精确' : '前缀'} ${m.path?.value || '/'}`,
                       )
                       .join(' / ')
                   : '前缀 /'}

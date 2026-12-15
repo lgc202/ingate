@@ -22,7 +22,7 @@ Envoy 管理入口、出口和网络连接；AI Proxy 只接收已经解析的�
 
 ## 资源结构
 
-可生成的协议源为 [resource.proto](../../api/aidataplane/v1/resource.proto)。
+可生成的协议源为 [resource.proto](../../internal/pkg/rpc/proto/aidataplane/v1/resource.proto)。
 统一 type URL 对应 `aidataplane.v1.Resource`，外层 `name` 必须与 xDS Resource.name 一致；
 payload 使用 oneof，必须且只能包含以下一种内容。
 

@@ -20,8 +20,9 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
+	aidataplanev1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/aidataplane/v1"
 )
 
 func TestAIProxyDeltaADSUpdatesDeletesAndResumes(t *testing.T) {
@@ -41,11 +42,11 @@ func TestAIProxyDeltaADSUpdatesDeletesAndResumes(t *testing.T) {
 
 	sendTestDelta(t, stream, &discoveryv3.DeltaDiscoveryRequest{
 		Node:    &corev3.Node{Id: "aiproxy-1", Cluster: sharedDataPlaneCluster},
-		TypeUrl: aidataplanev1.ResourceType, ResourceNamesSubscribe: []string{"*"},
+		TypeUrl: aidataplane.ResourceType, ResourceNamesSubscribe: []string{"*"},
 	})
 	first := receiveTestDelta(t, stream)
 	versions := make(map[string]string)
-	if first.TypeUrl != aidataplanev1.ResourceType || len(first.Resources) != 3 || len(first.RemovedResources) != 0 {
+	if first.TypeUrl != aidataplane.ResourceType || len(first.Resources) != 3 || len(first.RemovedResources) != 0 {
 		t.Fatalf("Delta ADS(AI Proxy initial) = %v, want three AI Proxy resources without removals", first)
 	}
 
@@ -67,7 +68,7 @@ func TestAIProxyDeltaADSUpdatesDeletesAndResumes(t *testing.T) {
 		versions[resource.Name] = resource.Version
 	}
 
-	sendTestDelta(t, stream, &discoveryv3.DeltaDiscoveryRequest{TypeUrl: aidataplanev1.ResourceType, ResponseNonce: first.Nonce})
+	sendTestDelta(t, stream, &discoveryv3.DeltaDiscoveryRequest{TypeUrl: aidataplane.ResourceType, ResponseNonce: first.Nonce})
 	// 相等发布不能产生多余响应；下一次变化只能返回 rule/a。
 	publishTestAIResources(t, publisher, resources)
 	resources[1].GetModelRule().Matches[0].Condition = &aidataplanev1.ModelMatch_Exact{Exact: "changed-a"}
@@ -83,7 +84,7 @@ func TestAIProxyDeltaADSUpdatesDeletesAndResumes(t *testing.T) {
 	}
 
 	versions[update.Resources[0].Name] = update.Resources[0].Version
-	sendTestDelta(t, stream, &discoveryv3.DeltaDiscoveryRequest{TypeUrl: aidataplanev1.ResourceType, ResponseNonce: update.Nonce})
+	sendTestDelta(t, stream, &discoveryv3.DeltaDiscoveryRequest{TypeUrl: aidataplane.ResourceType, ResponseNonce: update.Nonce})
 	closeFirst()
 	resources = []*aidataplanev1.Resource{resources[0], resources[2]}
 	resources[1].GetModelRule().Matches[0].Condition = &aidataplanev1.ModelMatch_Exact{Exact: "changed-b"}
@@ -95,7 +96,7 @@ func TestAIProxyDeltaADSUpdatesDeletesAndResumes(t *testing.T) {
 
 	sendTestDelta(t, resumed, &discoveryv3.DeltaDiscoveryRequest{
 		Node:    &corev3.Node{Id: "aiproxy-1", Cluster: sharedDataPlaneCluster},
-		TypeUrl: aidataplanev1.ResourceType, ResourceNamesSubscribe: []string{"*"}, InitialResourceVersions: versions,
+		TypeUrl: aidataplane.ResourceType, ResourceNamesSubscribe: []string{"*"}, InitialResourceVersions: versions,
 	})
 	catchup := receiveTestDelta(t, resumed)
 	if len(catchup.Resources) != 1 || catchup.Resources[0].Name != "model/team-a/b/rule/0" ||
@@ -105,7 +106,7 @@ func TestAIProxyDeltaADSUpdatesDeletesAndResumes(t *testing.T) {
 
 	delete(versions, "model/team-a/a/rule/0")
 	versions[catchup.Resources[0].Name] = catchup.Resources[0].Version
-	sendTestDelta(t, resumed, &discoveryv3.DeltaDiscoveryRequest{TypeUrl: aidataplanev1.ResourceType, ResponseNonce: catchup.Nonce})
+	sendTestDelta(t, resumed, &discoveryv3.DeltaDiscoveryRequest{TypeUrl: aidataplane.ResourceType, ResponseNonce: catchup.Nonce})
 
 	// 使用全新缓存模拟控制面重建，不能因为安装顺序或本地计数变化重发相同资源。
 	rebuilt := NewPublisher("", "", nil)
@@ -119,7 +120,7 @@ func TestAIProxyDeltaADSUpdatesDeletesAndResumes(t *testing.T) {
 
 	sendTestDelta(t, rebuiltStream, &discoveryv3.DeltaDiscoveryRequest{
 		Node:    &corev3.Node{Id: "aiproxy-1", Cluster: sharedDataPlaneCluster},
-		TypeUrl: aidataplanev1.ResourceType, ResourceNamesSubscribe: []string{"*"}, InitialResourceVersions: versions,
+		TypeUrl: aidataplane.ResourceType, ResourceNamesSubscribe: []string{"*"}, InitialResourceVersions: versions,
 	})
 	known := receiveTestDelta(t, rebuiltStream)
 	if len(known.Resources) != 0 || len(known.RemovedResources) != 0 {
@@ -166,7 +167,7 @@ func TestADSMuxSeparatesTypesAndRejectsOtherGroups(t *testing.T) {
 		typeURL string
 		cluster string
 	}{
-		{typeURL: aidataplanev1.ResourceType, cluster: "other-group"},
+		{typeURL: aidataplane.ResourceType, cluster: "other-group"},
 		{typeURL: resourcev3.RouteType, cluster: "other-group"},
 		{typeURL: "unsupported", cluster: sharedDataPlaneCluster},
 	} {
@@ -198,7 +199,7 @@ func TestAIProxyADSRejectsUninitializedAndAcceptsValidEmpty(t *testing.T) {
 
 	sendTestDelta(t, stream, &discoveryv3.DeltaDiscoveryRequest{
 		Node:    &corev3.Node{Id: "aiproxy-1", Cluster: sharedDataPlaneCluster},
-		TypeUrl: aidataplanev1.ResourceType, ResourceNamesSubscribe: []string{"*"},
+		TypeUrl: aidataplane.ResourceType, ResourceNamesSubscribe: []string{"*"},
 	})
 	if response, err := stream.Recv(); err == nil || status.Code(err) == codes.DeadlineExceeded {
 		t.Fatalf("Delta ADS(uninitialized AI Proxy) = %v, %v, want rejection rather than empty configuration", response, err)
@@ -212,7 +213,7 @@ func TestAIProxyADSRejectsUninitializedAndAcceptsValidEmpty(t *testing.T) {
 
 	sendTestDelta(t, ready, &discoveryv3.DeltaDiscoveryRequest{
 		Node:    &corev3.Node{Id: "aiproxy-1", Cluster: sharedDataPlaneCluster},
-		TypeUrl: aidataplanev1.ResourceType, ResourceNamesSubscribe: []string{"*"},
+		TypeUrl: aidataplane.ResourceType, ResourceNamesSubscribe: []string{"*"},
 	})
 	response := receiveTestDelta(t, ready)
 	if len(response.Resources) != 0 || len(response.RemovedResources) != 0 {
@@ -350,7 +351,7 @@ func TestAIProxyDeltaADSPublishesOrderedMCPTargets(t *testing.T) {
 
 	sendTestDelta(t, stream, &discoveryv3.DeltaDiscoveryRequest{
 		Node:    &corev3.Node{Id: "aiproxy-1", Cluster: sharedDataPlaneCluster},
-		TypeUrl: aidataplanev1.ResourceType, ResourceNamesSubscribe: []string{"*"},
+		TypeUrl: aidataplane.ResourceType, ResourceNamesSubscribe: []string{"*"},
 	})
 	assertRoute := func(resource *discoveryv3.Resource, expected *aidataplanev1.MCPRoute) {
 		t.Helper()
@@ -370,7 +371,7 @@ func TestAIProxyDeltaADSPublishesOrderedMCPTargets(t *testing.T) {
 	}
 
 	assertRoute(initial.Resources[index], route)
-	sendTestDelta(t, stream, &discoveryv3.DeltaDiscoveryRequest{TypeUrl: aidataplanev1.ResourceType, ResponseNonce: initial.Nonce})
+	sendTestDelta(t, stream, &discoveryv3.DeltaDiscoveryRequest{TypeUrl: aidataplane.ResourceType, ResponseNonce: initial.Nonce})
 
 	route.Targets[1].Resolution = &aidataplanev1.MCPTarget_Unavailable{Unavailable: &emptypb.Empty{}}
 	publishTestAIResources(t, publisher, resources)

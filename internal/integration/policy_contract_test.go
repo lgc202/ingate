@@ -15,9 +15,9 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/redis/go-redis/v9"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/envoy"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	"github.com/lgc202/ingate/internal/policyserver/ratelimit"
 	"github.com/lgc202/ingate/pkg/apis/gateway"
 )
@@ -51,7 +51,7 @@ func TestPolicyRLSDescriptorContract(t *testing.T) {
 	}
 
 	cache := publisher.DiscoveryCache().(cachev3.SnapshotCache)
-	snapshot, err := cache.GetSnapshot(aidataplanev1.SharedDataPlaneCluster)
+	snapshot, err := cache.GetSnapshot(aidataplane.SharedDataPlaneCluster)
 	if err != nil {
 		t.Fatal(err)
 	}

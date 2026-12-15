@@ -197,13 +197,13 @@ test('调用方支持独立创建，密钥列表只传调用方和分页条件',
 
 test('调用方保存携带限流配置并在关闭时省略字段', async () => {
   const rateLimit = {
-    failureMode: 'RATE_LIMIT_FAILURE_MODE_FAIL_CLOSED' as const,
+    failureMode: 'FailClosed' as const,
     rules: [
       {
         name: 'rpm',
-        metric: 'RATE_LIMIT_METRIC_REQUESTS' as const,
-        window: 'RATE_LIMIT_WINDOW_MINUTE' as const,
-        limit: '120',
+        metric: 'Requests' as const,
+        window: 'Minute' as const,
+        limit: 120,
       },
     ],
   };

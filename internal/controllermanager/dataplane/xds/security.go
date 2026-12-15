@@ -19,7 +19,7 @@ import (
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 )
 
 // SecurityConfig 保存已通过启动契约校验的 ADS 证书路径与客户端授权名单。
@@ -199,8 +199,8 @@ func (c *callbacks) authorizeRequest(streamID int64, request *discoveryv3.DeltaD
 		return status.Error(codes.PermissionDenied, "discovery data plane group is not permitted")
 	}
 
-	allowed := roles["envoy"] && supportedResourceType(request.TypeUrl) && request.TypeUrl != aidataplanev1.ResourceType
-	if request.TypeUrl == aidataplanev1.ResourceType {
+	allowed := roles["envoy"] && supportedResourceType(request.TypeUrl) && request.TypeUrl != aidataplane.ResourceType
+	if request.TypeUrl == aidataplane.ResourceType {
 		allowed = roles["ai-proxy"]
 	}
 

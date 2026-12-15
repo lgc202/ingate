@@ -1,18 +1,23 @@
 import { APIError, request } from './client';
 
-import type {
-  ChangePasswordReplyJson,
-  ChangePasswordRequestJson,
-  GetCurrentAccountReplyJson,
-  LoginReplyJson,
-  LoginRequestJson,
-  LogoutReplyJson,
-  LogoutRequestJson,
-} from './generated/admin/v1/account_pb';
+interface Account {
+  id?: string;
+  username?: string;
+}
+
+interface LoginReply {
+  sessionToken?: string;
+  expireTime?: string;
+  account?: Account;
+}
+
+interface CurrentAccountReply {
+  account?: Account;
+}
 
 export async function currentUsername(signal: AbortSignal): Promise<string> {
   try {
-    const reply = await request<GetCurrentAccountReplyJson>('/accounts/me', {
+    const reply = await request<CurrentAccountReply>('/accounts/me', {
       signal,
       notifyUnauthorized: false,
     });
@@ -26,9 +31,9 @@ export async function currentUsername(signal: AbortSignal): Promise<string> {
 }
 
 export async function login(username: string, password: string): Promise<string> {
-  const reply = await request<LoginReplyJson>('/auth/login', {
+  const reply = await request<LoginReply>('/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ username, password } satisfies Required<LoginRequestJson>),
+    body: JSON.stringify({ username, password }),
     notifyUnauthorized: false,
     mutating: false,
   });
@@ -39,9 +44,9 @@ export async function login(username: string, password: string): Promise<string>
 
 export async function logout(): Promise<void> {
   try {
-    await request<LogoutReplyJson>('/auth/logout', {
+    await request<Record<string, never>>('/auth/logout', {
       method: 'POST',
-      body: JSON.stringify({} satisfies LogoutRequestJson),
+      body: JSON.stringify({}),
       notifyUnauthorized: false,
       mutating: false,
     });
@@ -51,11 +56,11 @@ export async function logout(): Promise<void> {
 }
 
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
-  await request<ChangePasswordReplyJson>('/accounts/me:changePassword', {
+  await request<Record<string, never>>('/accounts/me:changePassword', {
     method: 'POST',
     body: JSON.stringify({
       currentPassword,
       newPassword,
-    } satisfies Required<ChangePasswordRequestJson>),
+    }),
   });
 }

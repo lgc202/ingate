@@ -23,7 +23,6 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/conf"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
 	"github.com/lgc202/ingate/internal/pkg/testcert"
@@ -268,7 +267,7 @@ func TestDeltaStreamAppliesBeforeACKAndNACKKeepsAcceptedVersions(t *testing.T) {
 			return err
 		}
 
-		if request.TypeUrl != aidataplanev1.ResourceType || request.GetNode().GetCluster() != aidataplanev1.SharedDataPlaneCluster ||
+		if request.TypeUrl != aidataplane.ResourceType || request.GetNode().GetCluster() != aidataplane.SharedDataPlaneCluster ||
 			request.GetNode().GetId() != "test-node" || len(request.ResourceNamesSubscribe) != 1 || request.ResourceNamesSubscribe[0] != "*" || request.ResponseNonce != "" {
 			t.Errorf("initial Delta request = %v, want scoped wildcard subscription with node and no inherited nonce", request)
 		}

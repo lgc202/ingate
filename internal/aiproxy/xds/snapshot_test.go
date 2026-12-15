@@ -22,8 +22,8 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/pkg/aidataplane"
+	aidataplanev1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/aidataplane/v1"
 )
 
 func TestResourceBatchUpdatesOnlyAffectedEntry(t *testing.T) {
@@ -141,7 +141,7 @@ func TestResourceBatchRebindsAndDeletesTogether(t *testing.T) {
 	}
 
 	if err := client.apply(&discoveryv3.DeltaDiscoveryResponse{
-		TypeUrl: aidataplanev1.ResourceType, Nonce: "empty", RemovedResources: []string{"new-entry", "rule"},
+		TypeUrl: aidataplane.ResourceType, Nonce: "empty", RemovedResources: []string{"new-entry", "rule"},
 	}); err != nil {
 		t.Fatalf("apply(remove all) error = %v", err)
 	}
@@ -876,7 +876,7 @@ func testResources() (*aidataplanev1.Resource, *aidataplanev1.Resource) {
 
 func testBatch(t *testing.T, resources ...*aidataplanev1.Resource) *discoveryv3.DeltaDiscoveryResponse {
 	t.Helper()
-	response := &discoveryv3.DeltaDiscoveryResponse{TypeUrl: aidataplanev1.ResourceType, Nonce: "nonce"}
+	response := &discoveryv3.DeltaDiscoveryResponse{TypeUrl: aidataplane.ResourceType, Nonce: "nonce"}
 	for _, resource := range resources {
 		encoded, err := anypb.New(resource)
 		if err != nil {

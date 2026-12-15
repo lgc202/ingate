@@ -24,8 +24,9 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
-	aidataplanev1 "github.com/lgc202/ingate/api/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane"
+	"github.com/lgc202/ingate/internal/pkg/aidataplane"
+	aidataplanev1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/aidataplane/v1"
 	"github.com/lgc202/ingate/internal/pkg/testcert"
 )
 
@@ -70,15 +71,15 @@ func TestServerMutualTLSAuthorization(t *testing.T) {
 		{name: "Envoy native resources", dnsName: "envoy.ingate.internal", typeURL: resourcev3.ClusterType, want: codes.OK},
 		{name: "Envoy certificates", dnsName: "envoy.ingate.internal", typeURL: resourcev3.SecretType, want: codes.OK},
 		{name: "AI Proxy cannot read certificates", dnsName: "ai-proxy.ingate.internal", typeURL: resourcev3.SecretType, want: codes.PermissionDenied},
-		{name: "AI Proxy resources", dnsName: "ai-proxy.ingate.internal", typeURL: aidataplanev1.ResourceType, want: codes.OK},
+		{name: "AI Proxy resources", dnsName: "ai-proxy.ingate.internal", typeURL: aidataplane.ResourceType, want: codes.OK},
 		{name: "AI Proxy cannot claim Envoy", dnsName: "ai-proxy.ingate.internal", typeURL: resourcev3.ClusterType, want: codes.PermissionDenied},
-		{name: "Envoy cannot read AI resources", dnsName: "envoy.ingate.internal", typeURL: aidataplanev1.ResourceType, want: codes.PermissionDenied},
-		{name: "unknown identity", dnsName: "unknown.ingate.internal", typeURL: aidataplanev1.ResourceType, want: codes.PermissionDenied},
-		{name: "Common Name grants no role", commonName: "cn-only", typeURL: aidataplanev1.ResourceType, want: codes.PermissionDenied},
-		{name: "wildcard SAN grants no role", dnsName: "*.ingate.internal", typeURL: aidataplanev1.ResourceType, want: codes.PermissionDenied},
-		{name: "wrong data plane group", dnsName: "ai-proxy.ingate.internal", typeURL: aidataplanev1.ResourceType, cluster: "other-group", want: codes.PermissionDenied},
+		{name: "Envoy cannot read AI resources", dnsName: "envoy.ingate.internal", typeURL: aidataplane.ResourceType, want: codes.PermissionDenied},
+		{name: "unknown identity", dnsName: "unknown.ingate.internal", typeURL: aidataplane.ResourceType, want: codes.PermissionDenied},
+		{name: "Common Name grants no role", commonName: "cn-only", typeURL: aidataplane.ResourceType, want: codes.PermissionDenied},
+		{name: "wildcard SAN grants no role", dnsName: "*.ingate.internal", typeURL: aidataplane.ResourceType, want: codes.PermissionDenied},
+		{name: "wrong data plane group", dnsName: "ai-proxy.ingate.internal", typeURL: aidataplane.ResourceType, cluster: "other-group", want: codes.PermissionDenied},
 		{name: "unknown resource type", dnsName: "envoy.ingate.internal", typeURL: "type.googleapis.com/unknown.Resource", want: codes.PermissionDenied},
-		{name: "untrusted issuer", dnsName: "ai-proxy.ingate.internal", typeURL: aidataplanev1.ResourceType, issuer: otherCA, want: codes.Unavailable},
+		{name: "untrusted issuer", dnsName: "ai-proxy.ingate.internal", typeURL: aidataplane.ResourceType, issuer: otherCA, want: codes.Unavailable},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			issuer := tt.issuer
@@ -144,7 +145,7 @@ func TestServerMutualTLSAuthorization(t *testing.T) {
 				}
 			}
 
-			if tt.want == codes.OK && tt.typeURL == aidataplanev1.ResourceType {
+			if tt.want == codes.OK && tt.typeURL == aidataplane.ResourceType {
 				found := false
 				for _, resource := range response.Resources {
 					message := new(aidataplanev1.Resource)
@@ -192,7 +193,7 @@ func TestServerMutualTLSAuthorization(t *testing.T) {
 
 			_, err := secureTestRequest(t, listener, transport, &discoveryv3.DeltaDiscoveryRequest{
 				Node:    &corev3.Node{Id: "untrusted", Cluster: sharedDataPlaneCluster},
-				TypeUrl: aidataplanev1.ResourceType,
+				TypeUrl: aidataplane.ResourceType,
 			})
 
 			if got := status.Code(err); got != codes.Unavailable {
@@ -210,7 +211,7 @@ func TestServerMutualTLSAuthorization(t *testing.T) {
 			name: "later group switch",
 			request: &discoveryv3.DeltaDiscoveryRequest{
 				Node:    &corev3.Node{Id: "claimed-envoy", Cluster: "other-group"},
-				TypeUrl: aidataplanev1.ResourceType,
+				TypeUrl: aidataplane.ResourceType,
 			},
 		},
 	} {
@@ -228,7 +229,7 @@ func TestServerMutualTLSAuthorization(t *testing.T) {
 
 			sendTestDelta(t, stream, &discoveryv3.DeltaDiscoveryRequest{
 				Node:    &corev3.Node{Id: "claimed-envoy", Cluster: sharedDataPlaneCluster},
-				TypeUrl: aidataplanev1.ResourceType,
+				TypeUrl: aidataplane.ResourceType,
 			})
 			first := receiveTestDelta(t, stream)
 			tt.request.ResponseNonce = first.Nonce

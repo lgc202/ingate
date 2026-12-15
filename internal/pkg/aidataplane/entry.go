@@ -6,6 +6,13 @@ import (
 )
 
 const (
+	// ResourceType 是 AI Proxy 配置资源共用的 xDS 类型标识。
+	ResourceType = "type.googleapis.com/aidataplane.v1.Resource"
+	// SharedDataPlaneCluster 标识当前共享 Envoy 与 AI Proxy 所属的数据面组。
+	SharedDataPlaneCluster = "ingate-shared-data-plane"
+)
+
+const (
 	// EntryProtocolHeader 标识 Envoy 已选择的模型或 MCP 入口，必须覆盖客户端值。
 	EntryProtocolHeader = "x-ingate-ai-entry-protocol"
 	// ListenerPortHeader 标识 Envoy 已匹配的公共 Listener 端口。

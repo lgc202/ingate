@@ -13,8 +13,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	policyv1 "github.com/lgc202/ingate/api/policy/v1"
 	"github.com/lgc202/ingate/internal/aiproxy/xds"
+	policyv1 "github.com/lgc202/ingate/internal/pkg/rpc/gen/policy/v1"
 )
 
 const (
