@@ -223,11 +223,11 @@ func applyScopeFilters(sb *sqlbuilder.SelectBuilder, query accesslog.Query) {
 		"start_time >= subtractDays(toStartOfDay(now('UTC')), "+sb.Var(uint8(accesslog.DetailRetentionDays-1))+")",
 	)
 	if !query.StartTime.IsZero() {
-		sb.Where(sb.GreaterEqualThan("start_time", ceilMillisecond(query.StartTime).UTC()))
+		sb.Where("start_time >= " + utcMillisExpr(sb, ceilMillisecond(query.StartTime)))
 	}
 
 	if !query.EndTime.IsZero() {
-		sb.Where(sb.LessThan("start_time", ceilMillisecond(query.EndTime).UTC()))
+		sb.Where("start_time < " + utcMillisExpr(sb, ceilMillisecond(query.EndTime)))
 	}
 
 	if query.RequestID != "" {
@@ -235,7 +235,7 @@ func applyScopeFilters(sb *sqlbuilder.SelectBuilder, query accesslog.Query) {
 	}
 
 	if !query.BeforeTime.IsZero() {
-		sb.Where("(start_time, request_id) < (" + sb.Var(query.BeforeTime.UTC()) + ", " + sb.Var(query.BeforeRequestID) + ")")
+		sb.Where("(start_time, request_id) < (" + utcMillisExpr(sb, query.BeforeTime) + ", " + sb.Var(query.BeforeRequestID) + ")")
 	}
 }
 
@@ -294,6 +294,11 @@ func hasModelFilter(query accesslog.Query) bool {
 
 func hasMCPFilter(query accesslog.Query) bool {
 	return query.MCPOnly || query.MCPMethod != "" || query.MCPName != ""
+}
+
+// utcMillisExpr 将 Go 时间显式编码为 DateTime64(3, 'UTC')，避免 clickhouse-go 位置参数把 time.Time 截断到秒。
+func utcMillisExpr(sb *sqlbuilder.SelectBuilder, t time.Time) string {
+	return "fromUnixTimestamp64Milli(" + sb.Var(t.UTC().UnixMilli()) + ", 'UTC')"
 }
 
 // ceilMillisecond 保持两侧半开区间语义，因为库中的开始时间只到毫秒。

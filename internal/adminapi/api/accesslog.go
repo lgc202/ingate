@@ -135,7 +135,7 @@ type AccessLogStatsResponse struct {
 type ModelUsageRequest struct {
 	StartTime time.Time `form:"startTime" binding:"required" time_format:"2006-01-02T15:04:05.999999999Z07:00"`
 	EndTime   time.Time `form:"endTime" binding:"required" time_format:"2006-01-02T15:04:05.999999999Z07:00"`
-	GroupBy   string    `form:"groupBy" binding:"required,oneof=model consumer backend"`
+	GroupBy   string    `form:"groupBy" binding:"required,oneof=requested_model upstream_model consumer_name"`
 }
 
 // ModelUsageResponse 定义模型 Token 用量分组响应体。
@@ -156,7 +156,7 @@ type MCPUsageStatsResponse struct {
 type MCPUsageRequest struct {
 	StartTime time.Time `form:"startTime" binding:"required" time_format:"2006-01-02T15:04:05.999999999Z07:00"`
 	EndTime   time.Time `form:"endTime" binding:"required" time_format:"2006-01-02T15:04:05.999999999Z07:00"`
-	GroupBy   string    `form:"groupBy" binding:"required,oneof=tool consumer backend"`
+	GroupBy   string    `form:"groupBy" binding:"required,oneof=mcp_method mcp_name consumer_name"`
 }
 
 // MCPUsageResponse 定义 MCP 调用分组响应体。

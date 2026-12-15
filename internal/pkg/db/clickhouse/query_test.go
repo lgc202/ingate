@@ -96,6 +96,21 @@ func TestBuildStatsQueryDefaultsDayTimeZone(t *testing.T) {
 	if len(args) < 2 || args[0] != "Asia/Shanghai" || args[1] != "Asia/Shanghai" {
 		t.Errorf("buildStatsQuery(Asia/Shanghai) args = %#v, want leading Asia/Shanghai timezone args", args)
 	}
+
+	base.Granularity = ""
+	stmt, _, err := buildStatsQuery(base)
+	if err != nil {
+		t.Fatalf("buildStatsQuery(default granularity) error = %v", err)
+	}
+
+	if !strings.Contains(stmt, "minute_start AS bucket_start") {
+		t.Errorf("buildStatsQuery(default granularity) sql = %q, want minute_start bucket", stmt)
+	}
+
+	base.Granularity = "week"
+	if _, _, err := buildStatsQuery(base); err == nil {
+		t.Error("buildStatsQuery(week) error = nil, want unsupported granularity error")
+	}
 }
 
 func TestBuildUsageQueriesRejectUnsupportedGroupBy(t *testing.T) {
@@ -105,6 +120,45 @@ func TestBuildUsageQueriesRejectUnsupportedGroupBy(t *testing.T) {
 
 	if _, _, err := buildMCPUsageQuery(accesslog.MCPUsageQuery{GroupBy: "bad; DROP TABLE"}); err == nil {
 		t.Error("buildMCPUsageQuery(invalid group) error = nil, want error")
+	}
+}
+
+func TestBuildListQueryPreservesMillisecondBounds(t *testing.T) {
+	start := time.Date(2026, 12, 15, 0, 0, 0, int(time.Millisecond+time.Nanosecond), time.UTC)
+	end := time.Date(2026, 12, 15, 0, 0, 0, int(3*time.Millisecond), time.UTC)
+	before := time.Date(2026, 12, 15, 0, 0, 0, int(1500*time.Microsecond), time.UTC)
+
+	stmt, args := buildListQuery(accesslog.Query{
+		Namespace:       "team-a",
+		StartTime:       start,
+		EndTime:         end,
+		BeforeTime:      before,
+		BeforeRequestID: "12345678-1234-1234-1234-1234567890ab",
+		Limit:           10,
+	})
+	if !strings.Contains(stmt, "fromUnixTimestamp64Milli(?, 'UTC')") {
+		t.Errorf("buildListQuery() sql missing millisecond conversion: %s", stmt)
+	}
+
+	wantStartMS := ceilMillisecond(start).UnixMilli()
+	wantEndMS := ceilMillisecond(end).UnixMilli()
+	wantBeforeMS := before.UnixMilli()
+	var sawStart, sawEnd, sawBefore bool
+	for _, arg := range args {
+		if v, ok := arg.(int64); ok {
+			switch v {
+			case wantStartMS:
+				sawStart = true
+			case wantEndMS:
+				sawEnd = true
+			case wantBeforeMS:
+				sawBefore = true
+			}
+		}
+	}
+
+	if !sawStart || !sawEnd || !sawBefore {
+		t.Errorf("buildListQuery() args = %#v, want start=%d end=%d before=%d", args, wantStartMS, wantEndMS, wantBeforeMS)
 	}
 }
 

@@ -165,3 +165,44 @@ func TestToAccessLogJSONSerializesUint64AsStrings(t *testing.T) {
 		t.Errorf("access log JSON = %s, want stringified uint64 and fallback metadata", body)
 	}
 }
+
+func TestUsageQueryGroupByBinding(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.GET("/model-usage", func(c *gin.Context) {
+		core.HandleQueryRequest(c, func(_ context.Context, req *api.ModelUsageRequest) (*api.ModelUsageRequest, error) {
+			return req, nil
+		})
+	})
+	router.GET("/mcp-usage", func(c *gin.Context) {
+		core.HandleQueryRequest(c, func(_ context.Context, req *api.MCPUsageRequest) (*api.MCPUsageRequest, error) {
+			return req, nil
+		})
+	})
+
+	window := "startTime=2026-12-15T00:00:00Z&endTime=2026-12-15T01:00:00Z"
+	tests := []struct {
+		name       string
+		path       string
+		wantStatus int
+	}{
+		{name: "model requested_model", path: "/model-usage?" + window + "&groupBy=requested_model", wantStatus: http.StatusOK},
+		{name: "model upstream_model", path: "/model-usage?" + window + "&groupBy=upstream_model", wantStatus: http.StatusOK},
+		{name: "model consumer_name", path: "/model-usage?" + window + "&groupBy=consumer_name", wantStatus: http.StatusOK},
+		{name: "model invalid", path: "/model-usage?" + window + "&groupBy=model", wantStatus: http.StatusBadRequest},
+		{name: "mcp mcp_name", path: "/mcp-usage?" + window + "&groupBy=mcp_name", wantStatus: http.StatusOK},
+		{name: "mcp mcp_method", path: "/mcp-usage?" + window + "&groupBy=mcp_method", wantStatus: http.StatusOK},
+		{name: "mcp consumer_name", path: "/mcp-usage?" + window + "&groupBy=consumer_name", wantStatus: http.StatusOK},
+		{name: "mcp invalid", path: "/mcp-usage?" + window + "&groupBy=tool", wantStatus: http.StatusBadRequest},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.path, nil))
+			if rec.Code != tt.wantStatus {
+				t.Errorf("GET %s = %d %s, want %d", tt.path, rec.Code, rec.Body.String(), tt.wantStatus)
+			}
+		})
+	}
+}

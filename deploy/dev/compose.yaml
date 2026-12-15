@@ -148,7 +148,7 @@ services:
     entrypoint: [/usr/local/bin/ingate-als]
     command: [--conf, /etc/ingate/als.yaml]
     depends_on:
-      kafka-init: {condition: service_completed_successfully}
+      kafka: {condition: service_healthy}
     volumes:
       - ingate-run:/run/ingate
       - als-data:/var/lib/ingate/access-logs

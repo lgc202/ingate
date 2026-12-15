@@ -83,7 +83,7 @@ func buildStatsQuery(query accesslog.StatsQuery) (string, []any, error) {
 
 func statsBucketExpr(sb *sqlbuilder.SelectBuilder, query accesslog.StatsQuery) (string, error) {
 	switch query.Granularity {
-	case "minute":
+	case "", "minute":
 		return "minute_start", nil
 	case "hour":
 		return "toStartOfHour(minute_start)", nil
