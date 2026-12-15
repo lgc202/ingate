@@ -21,6 +21,7 @@ import (
 	"github.com/lgc202/ingate/internal/adminapi/server"
 	"github.com/lgc202/ingate/internal/adminapi/service"
 	"github.com/lgc202/ingate/internal/adminapi/store"
+	"github.com/lgc202/ingate/internal/pkg/apiclient"
 	"github.com/lgc202/ingate/internal/pkg/db/clickhouse"
 	"github.com/lgc202/ingate/internal/pkg/db/postgres"
 	logconfig "github.com/lgc202/ingate/internal/pkg/log"
@@ -53,7 +54,7 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 	logger = logger.With("service", componentName)
 
 	// kubeconfig 的本地错误必须先于建库连接和初始化管理员被发现。
-	apiServer, err := openAPIServer(config.GetApiServer().GetKubeconfig())
+	apiServer, err := apiclient.New(config.GetApiServer().GetKubeconfig(), componentName)
 	if err != nil {
 		return fmt.Errorf("create API server client: %w", err)
 	}
@@ -117,9 +118,9 @@ func Run(ctx context.Context, configFile string) (runErr error) {
 	}
 
 	stores := store.NewSet(store.SetDeps{
-		Gateway:   apiServer.gateway,
-		Core:      apiServer.core,
-		Metadata:  apiServer.metadata,
+		Gateway:   apiServer.Gateway,
+		Core:      apiServer.Core,
+		Metadata:  apiServer.Metadata,
 		DB:        postgres.Pool(pool),
 		Redis:     redisClient,
 		AccessLog: accessLogReader,

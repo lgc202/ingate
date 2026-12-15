@@ -9,13 +9,12 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/clientcmd"
 	ctrl "sigs.k8s.io/controller-runtime"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/lgc202/ingate/internal/controllermanager/conf"
 	"github.com/lgc202/ingate/internal/controllermanager/dataplane/xds"
+	"github.com/lgc202/ingate/internal/pkg/apiclient"
 	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 	gatewayv1alpha1 "github.com/lgc202/ingate/pkg/apis/gateway/v1alpha1"
 )
@@ -66,12 +65,10 @@ func buildConfig(bootstrap *conf.Bootstrap) (*Config, error) {
 	}
 
 	api := bootstrap.GetApiServer()
-	restConfig, err := clientcmd.BuildConfigFromFlags(api.GetMaster(), api.GetKubeconfig())
+	restConfig, err := apiclient.LoadConfig(api.GetMaster(), api.GetKubeconfig(), componentName)
 	if err != nil {
 		return nil, fmt.Errorf("build API server client config: %w", err)
 	}
-
-	restConfig = rest.AddUserAgent(restConfig, componentName)
 
 	scheme := runtime.NewScheme()
 	if err := corev1.AddToScheme(scheme); err != nil {

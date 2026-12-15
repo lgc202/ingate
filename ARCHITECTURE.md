@@ -42,7 +42,7 @@ The seven Go components are `ingate-apiserver`, `ingate-controller-manager`, `in
 | `cmd/` | One executable entry point per Go component. |
 | `pkg/apis/gateway/` | Public gateway resource types, versions, and generated Kubernetes support code. |
 | `internal/<component>/` | Component-owned startup, handlers, services, storage adapters, and runtime logic. |
-| `internal/pkg/` | Shared infrastructure such as PostgreSQL, sqlc `db` migrations & queries, Redis, ClickHouse, Kafka, shared HTTP/gRPC server lifecycle (`server`), structured HTTP errors (`errorsx`), Gin core & middleware (`ginx/{core,middleware}`), access-log, internal RPC protobuf contracts (`internal/pkg/rpc/{proto,gen}`), and data-plane contracts. |
+| `internal/pkg/` | Shared infrastructure such as API Server client (`apiclient`), PostgreSQL, sqlc `db` migrations & queries, Redis, ClickHouse, Kafka, shared HTTP/gRPC server lifecycle (`server`), structured HTTP/gRPC errors (`errorsx`), Gin core & middleware (`ginx/{core,middleware}`), access-log, internal RPC protobuf contracts (`internal/pkg/rpc/{proto,gen}`), and data-plane contracts. |
 | `web/console/src/` | React application, API client, domain types and helpers, and feature modules. |
 
 ## How to extend
