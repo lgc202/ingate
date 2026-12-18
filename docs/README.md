@@ -29,6 +29,7 @@ Envoy 与 AI Proxy 分别确认资源，不提供跨进程原子切换。
 
 ## 后续实现与验证计划
 
+- [产品级 AI + API 网关 V2 架构详细设计](design/product-architecture-v2.md)：2 个 Go 二进制（`control-plane` / `dataplane`）双态弹性架构、PG 唯一配置真源、`edge/ai` 双安全域隔离、两阶段预扣计费、ClickHouse 块级去重与 API/账号安全闭环完整设计（对应 [0024](decisions/0024-product-architecture-v2.md)）。
 - [网关访问日志详细设计](design/access-log.md)涵盖 ALS、Kafka、ClickHouse 明细和分钟统计，以及控制台查询。
 - [上游模型凭据与运行配置](design/ai-credentials-and-runtime-config.md)：早期模型凭据设计记录；资源绑定已演进为下述统一上游服务与认证设计。
 - [统一上游服务抽象与上游认证设计](design/upstream-service-and-authentication.md)：引入 `MCPBackend`、统一 `AIBackend`/`MCPBackend` 内联 `UpstreamSecurityPolicy`、移除独立 `BackendSecurityPolicy` 及全链路契约。
@@ -63,5 +64,8 @@ Envoy 与 AI Proxy 分别确认资源，不提供跨进程原子切换。
 | [0018](decisions/0018-upstream-api-key.md) | 上游 Secret、认证策略与分阶段接入 |
 | [0020](decisions/0020-gateway-https.md) | 网关入口 HTTPS、TLS Secret 与 Envoy SDS 热更新 |
 | [0021](decisions/0021-dataplane-policy-and-rate-limiting.md) | 数据面策略边车 `ingate-policy` 边界与全链路限流配额决策 |
+| [0022](decisions/0022-adminapi-flat-layer-architecture.md) | Admin API 扁平分层架构边界 |
+| [0023](decisions/0023-adminapi-gin-and-internal-rpc-layout.md) | Admin API 迁移至 Gin 与内部 RPC Proto 归位 |
+| [0024](decisions/0024-product-architecture-v2.md) | 产品级 AI + API 网关 V2 双态架构演进（提议） |
 
 开发和代码评审以 [AGENTS.md](../AGENTS.md) 为入口。
