@@ -31,14 +31,20 @@ it('refreshes the collection and invalidates cached names after saving a consume
     },
   });
   let displayName = 'Original';
-  const consumer = () => ({ namespace: 'demo', name: 'caller', version: '1', displayName });
+  const consumer = () => ({
+    namespace: 'demo',
+    name: 'caller',
+    version: 1,
+    displayName,
+    enabled: true,
+  });
   const fetch = mockFetch((url: string, options) => {
     if (options.method === 'PUT') {
       displayName = JSON.parse(String(options.body)).displayName;
-      return Response.json({ consumer: consumer() });
+      return Response.json(consumer());
     }
-    if (url.endsWith('/caller')) return Response.json({ consumer: consumer() });
-    return Response.json({ consumers: [consumer()] });
+    if (url.endsWith('/caller')) return Response.json(consumer());
+    return Response.json({ items: [consumer()], total: 1, page: 1, pageSize: 50 });
   });
   const { queryClient } = renderWithQueries(
     <MemoryRouter initialEntries={['/credentials?namespace=demo&view=consumers']}>

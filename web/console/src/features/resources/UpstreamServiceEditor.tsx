@@ -1,34 +1,33 @@
 import { useState, type FormEvent } from 'react';
+import { errorMessage } from '../../api/client';
+import { saveResource } from '../../api/resources';
 import { FormDrawer } from '../../components/FormDrawer';
-import { ResourcePicker } from '../../components/ResourcePicker';
 import { Field } from '../../components/ui';
 import {
+  aiProviderLabels,
   aiProviderPresets,
-  aiSchemaLabels,
   findAIProviderPreset,
-  normalizeAISchemaName,
-  type AISchemaName,
+  normalizeAIProvider,
+  type AIProvider,
 } from '../../domain/aiProviders';
+import { labels, type AIBackend, type MCPBackend, type Spec } from '../../domain/resources';
 import {
-  labels,
-  newSpec,
-  title,
-  type AIBackend,
-  type Backend,
-  type MCPBackend,
-  type Spec,
-} from '../../domain/resources';
-import {
-  applyBaseURLToBackend,
+  applyBaseURLToNetwork,
+  describeUpstreamTLS,
   formatBaseURL,
   isMCPServicePath,
-  needsAdvancedBackend,
+  needsAdvancedNetwork,
   parseBaseURL,
   parseMCPServiceURL,
+  type NetworkConfig,
 } from '../../domain/url';
 import { BackendAdvancedFields } from '../forms/ServiceFields';
-import { newUpstreamAuthDraft, UpstreamAuthFields } from '../forms/UpstreamAuthFields';
-import { useSaveUpstreamService } from './useSaveUpstreamService';
+import {
+  buildUpstreamAuth,
+  newUpstreamAuthDraft,
+  upstreamAuthError,
+  UpstreamAuthFields,
+} from '../forms/UpstreamAuthFields';
 
 interface UpstreamEditorProps<T extends AIBackend | MCPBackend> {
   namespace: string;
@@ -50,54 +49,62 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
   const defaultPath = isModel ? '/v1' : '/mcp';
   const pathLabel = isModel ? 'API 路径前缀' : '上游 MCP 路径';
   const parseURL = isModel ? parseBaseURL : parseMCPServiceURL;
+
   const [displayName, setDisplayName] = useState(observed?.displayName ?? '');
-  const [schemaName, setSchemaName] = useState<AISchemaName>(() =>
-    normalizeAISchemaName(props.kind === 'ai-backends' ? props.observed?.schema?.name : undefined),
+  const [provider, setProvider] = useState<AIProvider>(() =>
+    normalizeAIProvider(props.kind === 'ai-backends' ? props.observed?.provider : undefined),
   );
   const [preset, setPreset] = useState('custom');
-  const [baseURL, setBaseURL] = useState('');
-  const [path, setPath] = useState(
-    (props.kind === 'ai-backends' ? props.observed?.schema?.prefix : props.observed?.path) ||
-      defaultPath,
+  const initialPath =
+    (props.kind === 'ai-backends' ? props.observed?.basePath : props.observed?.path) || defaultPath;
+  const [path, setPath] = useState(initialPath);
+  const [network, setNetwork] = useState<NetworkConfig>(() =>
+    observed
+      ? {
+          endpoints: observed.endpoints ?? [{ address: '', port: 443, weight: 1 }],
+          tls: observed.tls ?? null,
+        }
+      : {
+          endpoints: [{ address: '', port: 443, weight: 1 }],
+          tls: null,
+        },
   );
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [connection, setConnection] = useState<'new' | 'existing'>(
-    observed?.backendRef?.name ? 'existing' : 'new',
+  const [showAdvanced, setShowAdvanced] = useState(() => needsAdvancedNetwork(observed));
+  const [baseURL, setBaseURL] = useState(() =>
+    observed ? formatBaseURL(observed, initialPath) : '',
   );
-  const [backendName, setBackendName] = useState(observed?.backendRef?.name ?? '');
-  const [backend, setBackend] = useState(newSpec('backends') as Spec<Backend>);
-  const [auth, setAuth] = useState(() => newUpstreamAuthDraft(observed?.securityPolicy));
-  const { savedBackend, savedCredential, busy, error, unconfirmed, save } = useSaveUpstreamService(
-    namespace,
-    props,
-  );
+  const [auth, setAuth] = useState(() => newUpstreamAuthDraft(observed?.auth));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
   const parsed = parseURL(baseURL);
+  const allowInline = !observed;
 
   function changeURL(value: string) {
     setBaseURL(value);
     const result = parseURL(value);
     if (result.ok) {
       setPath(result.prefix);
-      setBackend((current) => applyBaseURLToBackend(result, current));
+      setNetwork((current) => applyBaseURLToNetwork(result, current));
     }
   }
 
   function changePath(value: string) {
     setPath(value);
     if (!isModel && !showAdvanced && parsed.ok && isMCPServicePath(value)) {
-      setBaseURL(formatBaseURL(backend) + value);
+      setBaseURL(formatBaseURL(network) + value);
     }
   }
 
-  function changeSchema(next: AISchemaName) {
-    setSchemaName(next);
+  function changeProvider(next: AIProvider) {
+    setProvider(next);
     setAuth((current) => {
-      if (next === 'Anthropic' && current.injection === 'bearer') {
+      if (next === 'anthropic' && current.injection === 'bearer') {
         return { ...current, injection: 'custom', header: 'x-api-key', prefix: '' };
       }
 
       if (
-        next === 'OpenAI' &&
+        next === 'openai' &&
         current.injection === 'custom' &&
         current.header.toLowerCase() === 'x-api-key' &&
         current.prefix === ''
@@ -114,64 +121,83 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
     const item = findAIProviderPreset(value);
     if (!item) return;
 
-    setSchemaName(item.schema);
+    setProvider(item.provider);
     setShowAdvanced(false);
-    setConnection('new');
     changeURL(item.baseURL);
     setAuth((current) => ({
       ...current,
-      mode: current.mode === 'none' ? 'new' : current.mode,
+      mode: current.mode === 'none' && allowInline ? 'inline' : current.mode,
       injection: item.authHeader ? 'custom' : 'bearer',
       header: item.authHeader ?? '',
       prefix: item.authPrefix ?? '',
     }));
   }
 
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
-    void save({
-      displayName,
-      schemaName,
-      connection,
-      showAdvanced,
-      baseURL,
-      path,
-      backendName,
-      backend,
-      auth,
-      onClearAPIKey: () => setAuth((current) => ({ ...current, apiKey: '' })),
-    });
+    if (busy) return;
+
+    let finalNetwork = network;
+    let finalPath = path.trim();
+    if (!showAdvanced) {
+      const result = parseURL(baseURL);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+
+      finalNetwork = applyBaseURLToNetwork(result, network);
+      finalPath = result.prefix;
+    }
+
+    const authErr = upstreamAuthError(auth, allowInline);
+    if (authErr) {
+      setError(authErr);
+      return;
+    }
+
+    setBusy(true);
+    setError('');
+    try {
+      const builtAuth = buildUpstreamAuth(auth, allowInline);
+      if (props.kind === 'ai-backends') {
+        const spec: Spec<AIBackend> = {
+          displayName: displayName.trim(),
+          provider,
+          basePath: finalPath,
+          endpoints: finalNetwork.endpoints ?? [],
+          tls: finalNetwork.tls ?? null,
+          auth: builtAuth,
+        };
+        const saved = await saveResource(namespace, 'ai-backends', spec, props.observed);
+        setAuth((current) => ({ ...current, inlineApiKey: '' }));
+        props.onSaved(saved);
+      } else {
+        const spec: Spec<MCPBackend> = {
+          displayName: displayName.trim(),
+          path: finalPath || '/mcp',
+          endpoints: finalNetwork.endpoints ?? [],
+          tls: finalNetwork.tls ?? null,
+          auth: builtAuth,
+        };
+        const saved = await saveResource(namespace, 'mcp-backends', spec, props.observed);
+        setAuth((current) => ({ ...current, inlineApiKey: '' }));
+        props.onSaved(saved);
+      }
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
   }
 
   const submitLabel = busy
     ? '保存中…'
-    : savedBackend || savedCredential
-      ? '继续保存'
-      : observed
-        ? '保存修改'
-        : returnLabel
-          ? '保存并继续'
-          : '创建' + label;
-
-  const banner =
-    savedBackend || savedCredential || unconfirmed ? (
-      <>
-        {(savedBackend || savedCredential) && (
-          <div className="saved-resources" role="status">
-            <p>再次保存时会复用已创建的资源。</p>
-            <ul>
-              {savedBackend && <li>后端服务 · {title(savedBackend)}</li>}
-              {savedCredential && <li>服务凭据 · {title(savedCredential)}</li>}
-            </ul>
-          </div>
-        )}
-        {unconfirmed && (
-          <p className="notice warning" role="status">
-            请刷新相应列表，核对写入结果。
-          </p>
-        )}
-      </>
-    ) : undefined;
+    : observed
+      ? '保存修改'
+      : returnLabel
+        ? '保存并继续'
+        : '创建' + label;
 
   return (
     <FormDrawer
@@ -183,12 +209,10 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
       autoComplete="off"
       cancelLabel={returnLabel || '取消'}
       submitLabel={submitLabel}
-      submitDisabled={unconfirmed}
-      banner={banner}
       onClose={onClose}
-      onSubmit={submit}
+      onSubmit={(event) => void submit(event)}
     >
-      <fieldset className="editor-fields" disabled={unconfirmed}>
+      <fieldset className="editor-fields">
         <Field label="服务名称">
           <input
             aria-label="资源名称"
@@ -197,7 +221,7 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
             placeholder={isModel ? '例如：DeepSeek 官方' : '例如：文档搜索'}
           />
         </Field>
-        {isModel && !observed && !savedBackend && !savedCredential && (
+        {isModel && !observed && (
           <Field label="厂商预设">
             <select
               value={preset}
@@ -216,54 +240,28 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
         {isModel && (
           <Field label="接口协议">
             <select
-              value={schemaName}
+              value={provider}
               aria-label="接口协议"
-              onChange={(event) => changeSchema(event.target.value as AISchemaName)}
+              onChange={(event) => changeProvider(event.target.value as AIProvider)}
             >
-              {(['OpenAI', 'Anthropic'] as const).map((name) => (
+              {(['openai', 'anthropic'] as const).map((name) => (
                 <option key={name} value={name}>
-                  {aiSchemaLabels[name]}
+                  {aiProviderLabels[name]}
                 </option>
               ))}
             </select>
           </Field>
         )}
-        <Field label="连接模式">
-          <select
-            aria-label="连接模式"
-            value={connection}
-            disabled={Boolean(savedBackend)}
-            onChange={(event) => setConnection(event.target.value as 'new' | 'existing')}
-          >
-            <option value="new">新建网络后端</option>
-            <option value="existing">选择已有网络后端</option>
-          </select>
-        </Field>
-        {connection === 'existing' ? (
-          <Field label="后端服务">
-            <ResourcePicker
-              namespace={namespace}
-              kind="backends"
-              label="后端服务"
-              value={backendName}
-              onChange={setBackendName}
-              onCreate={() => setConnection('new')}
-            />
-          </Field>
-        ) : savedBackend ? (
-          <Field label="后端服务">
-            <div className="readonly-control">{title(savedBackend)}</div>
-          </Field>
-        ) : showAdvanced ? (
+        {showAdvanced ? (
           <div className="advanced-panel">
             <div className="advanced-panel-head">
               <strong>高级连接设置</strong>
-              {!needsAdvancedBackend(backend) && (
+              {!needsAdvancedNetwork(network) && (
                 <button
                   type="button"
                   className="text-button"
                   onClick={() => {
-                    const address = formatBaseURL(backend);
+                    const address = formatBaseURL(network);
                     setBaseURL(address ? address + (path.startsWith('/') ? path : '/' + path) : '');
                     setShowAdvanced(false);
                   }}
@@ -272,7 +270,7 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
                 </button>
               )}
             </div>
-            <BackendAdvancedFields value={backend} onChange={setBackend} />
+            <BackendAdvancedFields namespace={namespace} value={network} onChange={setNetwork} />
           </div>
         ) : (
           <div className="field">
@@ -283,7 +281,7 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
                 className="text-button muted"
                 onClick={() => setShowAdvanced(true)}
               >
-                高级连接（多节点 / SNI）
+                高级连接（多节点 / SNI / 自定义 CA）
               </button>
             </div>
             <div className="field-control">
@@ -294,7 +292,7 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
                 value={baseURL}
                 placeholder={
                   isModel
-                    ? schemaName === 'Anthropic'
+                    ? provider === 'anthropic'
                       ? 'https://api.anthropic.com/v1'
                       : 'https://api.openai.com/v1'
                     : 'https://mcp.example.com/mcp'
@@ -305,7 +303,7 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
                 <div className={'url-preview' + (parsed.ok ? '' : ' invalid')}>
                   {parsed.ok ? (
                     <>
-                      <span>{parsed.tls ? 'HTTPS · 系统 CA' : 'HTTP'}</span>
+                      <span>{describeUpstreamTLS(parsed.tls ? { sni: parsed.sni } : null)}</span>
                       <span className="mono">
                         {parsed.address}:{parsed.port}
                       </span>
@@ -319,7 +317,7 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
             </div>
           </div>
         )}
-        {(!isModel || connection === 'existing' || showAdvanced || savedBackend) && (
+        {(!isModel || showAdvanced) && (
           <Field label={pathLabel}>
             <input
               aria-label={pathLabel}
@@ -334,7 +332,7 @@ export function UpstreamServiceEditor(props: ServiceEditorProps) {
         <UpstreamAuthFields
           namespace={namespace}
           value={auth}
-          savedCredential={savedCredential}
+          allowInline={allowInline}
           onChange={setAuth}
         />
       </fieldset>

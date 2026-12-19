@@ -37,7 +37,7 @@ export function GatewayFields({
                 ...listeners,
                 {
                   name: '',
-                  protocol: 'HTTP',
+                  protocol: 'http',
                   port: 8080,
                   hostname: '',
                 },
@@ -90,17 +90,17 @@ export function GatewayFields({
                   const protocol = event.target.value as Listener['protocol'];
                   update(index, {
                     protocol,
-                    tls: protocol === 'HTTP' ? undefined : listener.tls,
+                    tls: protocol === 'http' ? undefined : listener.tls,
                   });
                 }}
               >
-                <option value="HTTP">HTTP</option>
-                <option value="HTTPS">HTTPS</option>
+                <option value="http">HTTP</option>
+                <option value="https">HTTPS</option>
               </select>
             </Field>
             <Field
               label="端口"
-              help="客户端连接的数据面监听端口。不同精确主机名可以共用端口；同端口的空主机名与其他入口冲突。"
+              help="客户端连接的数据面监听端口。同一端口不能混用 HTTP 与 HTTPS，且主机名不能重复。"
             >
               <input
                 aria-label={`监听端口 ${index + 1}`}
@@ -115,27 +115,26 @@ export function GatewayFields({
           </div>
           <Field
             label="主机名"
-            help="每个入口填一个精确主机名；留空匹配全部主机名。多个主机名请添加多个入口，可使用相同端口。当前不支持通配符或逗号分隔。"
+            help="支持精确域名（如 api.example.com）或单层通配符（如 *.example.com）；留空匹配全部域名。多域名请添加多个入口，不支持逗号分隔。"
           >
             <input
               aria-label={`主机名 ${index + 1}`}
               maxLength={253}
-              required={listener.protocol === 'HTTPS'}
-              placeholder="api.example.com"
+              placeholder="api.example.com 或 *.example.com（可留空）"
               value={listener.hostname ?? ''}
               onChange={(event) => update(index, { hostname: event.target.value })}
             />
           </Field>
-          {listener.protocol === 'HTTPS' && (
+          {listener.protocol === 'https' && (
             <Field
               label="TLS 证书"
-              help="使用当前命名空间的证书。可在「凭据 → TLS 证书」中导入或轮换。"
+              help="使用当前命名空间的 TLS 证书。可在「凭据 → TLS 证书」中导入或轮换。"
             >
               <CredentialPicker
                 namespace={namespace}
-                credentialType="CREDENTIAL_TYPE_TLS_CERTIFICATE"
-                value={listener.tls?.certificateRefs[0]?.name ?? ''}
-                onChange={(name) => update(index, { tls: { certificateRefs: [{ name }] } })}
+                credentialType="tls"
+                value={listener.tls?.credential ?? ''}
+                onChange={(credential) => update(index, { tls: { credential } })}
               />
             </Field>
           )}

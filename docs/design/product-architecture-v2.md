@@ -32,7 +32,7 @@
 1. **依然是纯正的声明式 API 架构**：声明式范式的本质是“期望终态（`Spec`）与实际终态（`Status`）分离 + 水平触发调谐循环（Reconciler）”，与是否使用 `etcd` / `k8s.io/apiserver` 无关。PostgreSQL 直接承接声明式 `Spec`/`Status` 与版本调谐。
 2. **模块化单体（2 个 Go 二进制 + `--role` 弹性拆合）**：既不退回 7 个碎二进制，也不把生产数据面硬揉进 1 个不安全的巨石进程。单机通过 `--role=all` 合体极简启动；生产同镜像按 `--role` 物理分域隔离与独立扩缩。
 3. **保留官方未魔改 Envoy + 统一 Egress**：普通 L4/L7 流量、TLS/mTLS、连接池、熔断、异常点驱逐与上游出向治理全部复用官方标准 Envoy，避免在 Go 中重造第二套行为分裂的网络栈。
-4. **单机零负担、集群不妥协**：只在真正随单机/集群变化的 **4 个单职责接缝**（`notifier`、`ratelimit`、`kv`、`accesslog`）放极简 Go 接口，业务代码零 `if standalone` 分支，所有装配与降级收口在组合根并通过统一契约测试（Contract Test）验证等价性。
+4. **单机零负担、集群不妥协**：只在真正随单机/集群变化的 **3 个一期单职责接缝**（`notifier`、`ratelimit`、`accesslog`）放极简 Go 接口（二期新增不透明登录会话映射时按业务语义建专用包，不建泛化的 `kv` 万金油包），业务代码零 `if standalone` 分支，所有装配与降级收口在组合根并通过统一契约测试（Contract Test）验证等价性。
 
 ---
 
@@ -66,7 +66,7 @@ flowchart LR
     AI -->|egress.sock 禁ALS| Envoy
     AI -->|bridge UDS/bufconn gRPC| Edge
 
-    Edge <--> State[ratelimit & kv<br/>单机: memory / 集群: redis<br/>限流按LKG limit÷N / KV显式fail-open或close]
+    Edge <--> State[ratelimit<br/>单机: memory / 集群: redis<br/>限流按LKG limit÷N降级]
     Edge -->|WriteBatch batchID + WAL| Sink[accesslog Sink<br/>单机: stdout/CH / 大集群: 可选Kafka]
     Sink --> CH
     Sink -.->|Pod>6 或 >15k eps 或 >3 INSERT/s| Kafka[(Kafka)]
@@ -82,7 +82,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | **敏感凭据** | **零上游明文 API Key**（仅持 Consumer Key Hash；`discovery` 仅按单次探测透传临时凭据，用完即焚） | 唯一持有上游 LLM/MCP 明文 API Key | 满足最小权限原则。`edge` 直面全站外部流量且含主动外拨探测，即便遭遇解析漏洞或 SSRF，攻击者也无法窃取全站上游密钥池 |
 | **流量特征与 SLA** | 高 QPS、小报文、要求亚毫秒级尾延迟 | 低/中 QPS、大 Prompt JSON（百 KB~数 MB）、30s+ 长 SSE 流 | 故障爆炸半径隔离。`ai` 大报文引发 Go GC STW 甚至 OOM 重启时，全站普通 HTTP API 路由 0 感知 |
-| **外部存储依赖** | 连 Redis（`ratelimit`/`kv`）与 ClickHouse/Kafka（`accesslog`） | **零 Redis、零 ClickHouse、零 Kafka、零 PG** | 切断存储凭据扩散，控制 `ai` 攻击面与依赖树 |
+| **依赖** | 连 Redis（`ratelimit`）与 ClickHouse/Kafka（`accesslog`） | **零 Redis、零 ClickHouse、零 Kafka、零 PG** | 切断存储凭据扩散，控制 `ai` 攻击面与依赖树 |
 | **协议形态** | 纯 Envoy gRPC 回调与控制通道 | HTTP/SSE 反向代理（H2C over UDS 走 Envoy Egress） | 监听协议、缓冲模型与排空周期天然一致 |
 
 ### 2.3 `--role` 端口、Socket 与单机/生产部署矩阵
@@ -271,30 +271,29 @@ flowchart LR
     B --> C[3. 识别疑似登录/认证 API<br/>仅对1~3条登录路由下发低频采样]
     C --> D[4. 登录采样安全提取<br/>剥离Accept-Encoding + ≤64KB + 并发信号量]
     D --> E[5. 确认账号规则落 configstore<br/>xDS 下发 Envoy ext_proc]
-    E --> F[6. 实时识别写入 Dynamic Metadata<br/>不透明Session同步短超时写kv]
+    E --> F[6. 实时识别写入 Dynamic Metadata<br/>不透明Session同步短超时写会话表]
     F --> G[7. 实时按账号限流/封禁<br/>+ 新日志自动带 Principal 打标]
     G -.->|反哺账号画像与异常告警| B
 ```
 
 关键工程约束：
 1. **压缩体与抗慢速 Body DoS**：仅对命中的 1~3 条登录/采样路由在 `ext_proc` 请求头阶段改写 `Accept-Encoding: identity`（若上游强返 `gzip/br` 则走 ≤64KB 受限解压防 Zip Bomb）；Body 超 64KB 直接放行不返回 500；配独立读超时与并发信号量，超载即降级跳过采样，绝不拖垮 `edge-sync.sock`。
-2. **消灭写 Redis 竞态与显式降级语义**：不透明 Session（如 `JSESSIONID` / 随机 Token）在登录响应阶段**必须同步短超时写入 `kv`（5~20ms 硬超时，失败不阻断登录仅打点）**后再向 Envoy 返回 `Continue`，消灭前端瞬间并发请求的匿名穿透。当 Redis 抖动时，身份 `kv` 绝不伪装 `limit ÷ N`，节点保留短 TTL 只读热缓存，未命中按路由策略显式 `FailOpen`（打 `session_degraded` 标）或高敏路由 `503 FailClosed`。
+2. **消灭写 Redis 竞态与显式降级语义**：不透明 Session（如 `JSESSIONID` / 随机 Token）在登录响应阶段**必须同步短超时写入专用会话映射存储（5~20ms 硬超时，失败不阻断登录仅打点）**后再向 Envoy 返回 `Continue`，消灭前端瞬间并发请求的匿名穿透。当 Redis 抖动时，会话存储绝不伪装 `limit ÷ N`，节点保留短 TTL 只读热缓存，未命中按路由策略显式 `FailOpen`（打 `session_degraded` 标）或高敏路由 `503 FailClosed`。
 3. **有界内存分析**：`analyzer` 禁止全量扫明细，采用微批 + 固定上限 LRU 路径归一化表（5 万槽位淘汰低频长尾）；单机 `--role=all` 默认关闭重聚类，生产独立部署 `--role=analyzer` Pod 限资源，单机消费 ClickHouse 游标，大集群消费 Kafka Consumer Group（按 `host`/`principal` 分区）。
 4. **统一 `Plugin` 编排契约**：`internal/pkg/spec` 预留统一 `Plugin` 配置位，安全分级执行——官方签名内建支持 `ext_proc` / 未来 Dynamic Modules（防第三方崩溃引发 Envoy `SIGSEGV`）；第三方自定义插件仅开放带内存/CPU 配额沙箱的 Envoy **Wasm (ECDS)** 或外部 `ext_proc`。
 
 ---
 
-## 6. 代码架构、4 个极简接缝、包树与 `depguard` 门禁
+## 6. 代码架构、3 个一期极简接缝、包树与 `depguard` 门禁
 
-### 6.1 为什么干掉顶层 `pkg/` 并只留 4 个极简接缝？
+### 6.1 为什么干掉顶层 `pkg/` 并只留 3 个一期极简接缝？
 
 1. **移除顶层 `pkg/`**：Ingate 是单仓自包含产品，前端是 TypeScript、Envoy 走 Protobuf xDS，无外部 Go 仓库直接导入内部资源结构；将跨面纯模型收进 `internal/pkg/spec` 可彻底消除过早的公开 SemVer 负担（未来若发布 Go SDK 再独立暴露稳定模块）。
-2. **4 个单职责接缝 + 业务接口不暴露 `Close()`**：
+2. **3 个一期单职责接缝 + 业务接口不暴露 `Close()`**（不预建泛化的 `kv` 等推测性包；二期落地登录会话映射时按真实业务语义独立建 `session` 包）：
    - `internal/pkg/notifier`：配置变更唤醒（顶层接口+内存实现；重驱动放 `notifier/{pg,redis}`）。
    - `internal/pkg/ratelimit`：两阶段原子限流与 Token 配额（顶层接口 `Allow`/`Reconcile` + 内存实现；重驱动放 `ratelimit/redis`）。
-   - `internal/pkg/kv`：精确 TTL 键值映射，服务不透明 Session 等（顶层接口+内存实现；重驱动放 `kv/{pg,redis}`）。
    - `internal/pkg/accesslog`：`AccessEvent` 契约 + 批写入 `Sink.WriteBatch(ctx, batchID, events)` + `stdout`/`noop`/`multi`（重驱动放 `accesslog/{clickhouse,kafka}`）。
-   - **生命周期统一交由 `internal/pkg/serve.Runner`（`Run(ctx) error`）**：主动循环（订阅器、异步 WAL 刷盘器）实现 `Runner`（退出时 `context.WithoutCancel` 有界末批 Flush）；被动句柄（连接池、`kv`、`ratelimit`）由组合根 `defer + errors.Join` 逆序关闭，业务接口绝不污染 `Close()`。
+   - **生命周期统一交由 `internal/pkg/serve.Runner`（`Run(ctx) error`）**：主动循环（订阅器、异步 WAL 刷盘器）实现 `Runner`（退出时 `context.WithoutCancel` 有界末批 Flush）；被动句柄（连接池、`ratelimit`）由组合根 `defer + errors.Join` 逆序关闭，业务接口绝不污染 `Close()`。
    - **消除 `--role` 装配意大利面条**：`app.go` 将 `--role` 解析为 `roleMask`，每个角色独立 `wireAPI` / `wireXDS` / `wireAnalyzer` / `wireEdge` / `wireAI` 返回 `[]serve.Runner`，最终单行 `serve.Run(ctx, runners...)` 编排。
    - **统一契约测试（Contract Test）**：每个接缝编写一套公共行为测试函数，同时灌入内存实现与 Redis/PG/CH 实现运行，从 CI 层锁死单机与集群语义等价。
 
@@ -339,8 +338,7 @@ internal/
     ├── spec/                     # 跨面纯值模型（含 cluster 与 Plugin 编排位）+ 无 IO 结构校验
     ├── notifier/                 # 接缝 1：接口+内存实现；子包 notifier/{pg,redis}
     ├── ratelimit/                # 接缝 2：Allow/Reconcile 接口+内存实现；子包 ratelimit/redis
-    ├── kv/                       # 接缝 3：TTL KV 接口+内存实现；子包 kv/{pg,redis}
-    ├── accesslog/                # 接缝 4：AccessEvent + WriteBatch(batchID)；子包 accesslog/{clickhouse,kafka}
+    ├── accesslog/                # 接缝 3：AccessEvent + WriteBatch(batchID)；子包 accesslog/{clickhouse,kafka}
     ├── crypto/                   # 带 key_id 信封头的 AES-256-GCM 加密（PG 密钥 + 可选快照落盘）
     ├── db/{postgres,clickhouse}/ # 关系/列存驱动与迁移（隔离于 redis）
     ├── redis/                    # 独立 Redis 客户端（区分数据面 ≤20ms 短超时 vs 控制面常规超时）
@@ -359,7 +357,7 @@ internal/
 | `internal/pkg/unixsocket` | 并入 `internal/pkg/serve` | 仅 ~170 行监听辅助，与 `ListenUnix` / `flock` / `SO_PEERCRED` 天然内聚 |
 | `internal/pkg/db/redis` | `internal/pkg/redis` | Redis 非 SQL/列存库，独立成包便于 `depguard` 精准拦截与超时分层 |
 | `internal/pkg/gateway` | `internal/pkg/spec` | 避免与产品名同义沦为大杂烩 `util` 包，严格限定为跨面纯配置/领域模型 |
-| `internal/pkg/quota` | 拆为 `ratelimit` + `kv` | 限流（可 `limit÷N`）与身份 Session KV（精确语义）降级契约冲突，彻底解耦 |
+| `internal/pkg/quota` | 改用 `ratelimit`（二期会话映射按语义另建 `session`） | 限流（可 `limit÷N`）与身份 Session 映射（精确语义）降级契约冲突；不预建泛化 `kv` 推测包 |
 | `dataplane/edge/accesslog` | `dataplane/edge/als` | 消除与 `internal/pkg/accesslog` 同名冲突 |
 | `dataplane/runtime` | `dataplane/snapshot` | 避免遮蔽 Go 标准库 `runtime`，语义直指不可变配置快照；数据面仅引 `discoveryv3` 不撞名 |
 | `internal/analyzer` | `internal/controlplane/analyzer` | `cmd/` 与 `internal/` 严格 1:1 对齐，未来独立拆二进制时再外提 |
@@ -368,7 +366,7 @@ internal/
 
 首日写入 `.golangci.yml` 并随 CI 强制校验：
 1. `internal/dataplane/edge/**` ↔ `internal/dataplane/ai/**` **双向严禁互导**（跨角色通信唯一允许 `internal/pkg/rpc/gen/**`）。
-2. `internal/dataplane/ai/**` **严禁导入** `internal/pkg/db/**`、`internal/pkg/redis/**`、`internal/pkg/ratelimit/**`、`internal/pkg/kv/**`、`internal/pkg/accesslog/clickhouse`、`internal/pkg/accesslog/kafka`。
+2. `internal/dataplane/ai/**` **严禁导入** `internal/pkg/db/**`、`internal/pkg/redis/**`、`internal/pkg/ratelimit/**`、`internal/pkg/accesslog/clickhouse`、`internal/pkg/accesslog/kafka`。
 3. `internal/dataplane/edge/**` **严禁导入** `internal/pkg/db/postgres`。
 4. `internal/controlplane/xds`、`reconciler`、`analyzer` **严禁导入** `controlplane/{api,server,middleware,handler}`；且 `xds`、`reconciler` **严禁导入** `store/opsstore`、`store/obsstore` 及任何 SQL 驱动。
 5. `internal/pkg/spec`、`internal/controlplane/{api,types,errno}` **严禁导入** Web 框架（Gin/HTTP Server）与任何数据库/缓存/MQ 驱动。

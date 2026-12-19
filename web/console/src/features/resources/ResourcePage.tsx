@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { deleteResource, getResource } from '../../api/resources';
+import { resourceKey } from '../../api/resourceQueries';
 import { errorMessage } from '../../api/client';
 import {
-  isUpstreamServiceKind,
   labels,
   namespaceSearch,
   title,
@@ -14,12 +15,12 @@ import {
   type ModelRoute,
 } from '../../domain/resources';
 import { Confirm } from '../../components/ui';
+import { useNotice } from '../../components/useNotice';
 import { ResourceEditor } from './ResourceEditor';
 import { ResourceDetailDrawer, type RouteDetailTab } from '../detail/ResourceDetailDrawer';
 import { ResourceToolbar } from './ResourceToolbar';
 import { ResourceTable } from './ResourceTable';
 import { ResourceHeader } from './ResourceHeader';
-import { useProjectionSync } from './useProjectionSync';
 import { useResourceFilters } from './useResourceFilters';
 
 type Page = 'gateways' | 'routes' | 'services';
@@ -39,6 +40,7 @@ const pageTitles: Record<Page, string> = {
 export function ResourcePage({ namespace, page }: { namespace: string; page: Page }) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const kinds = pageKinds[page];
   const urlKind = params.get('kind') as Kind | null;
   const kind: Kind = urlKind && kinds.includes(urlKind) ? urlKind : kinds[0];
@@ -58,8 +60,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
       params,
       setParams,
     });
-  const projection = useProjectionSync(namespace, kind);
-  const { syncing, notice, clearNotice, showError, syncAfterChange } = projection;
+  const { notice, showSuccess, showError, clear: clearNotice } = useNotice(5000);
 
   const [detail, setDetail] = useState<{ resource: AnyResource; tab: RouteDetailTab }>();
   const [editor, setEditor] = useState<{ observed?: AnyResource; fromDetail?: boolean }>();
@@ -79,7 +80,6 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
 
   const changeKind = (next: Kind) => {
     if (next === kind) return;
-    projection.cancelSync();
     openController.current?.abort();
     setOpening(false);
     setDetail(undefined);
@@ -103,13 +103,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
       setOpening(true);
       clearNotice();
       try {
-        const fresh = await getResource(
-          namespace,
-          kind,
-          name,
-          controller.signal,
-          isUpstreamServiceKind(kind),
-        );
+        const fresh = await getResource(namespace, kind, name, controller.signal);
         if (controller.signal.aborted) return;
         if (action === 'edit') {
           setDetail(undefined);
@@ -147,7 +141,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
   const handleSaved = (resource: AnyResource) => {
     const isCreate = !editor?.observed;
     const protectedRoute =
-      isAIRoute && (resource as ModelRoute | MCPRoute).authentication?.mode === 'Required';
+      isAIRoute && (resource as ModelRoute | MCPRoute).authentication?.mode === 'required';
     setEditor(undefined);
     if (isCreate && protectedRoute) {
       setDetail({ resource, tab: 'access' });
@@ -155,11 +149,9 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
       setDetail({ resource, tab: 'overview' });
     }
 
-    void syncAfterChange(
-      { saved: resource },
-      (isCreate ? '已创建' : '已保存') + labels[kind] + '「' + title(resource) + '」',
-      isCreate ? clearFilters : undefined,
-    );
+    if (isCreate) clearFilters();
+    showSuccess((isCreate ? '已创建' : '已保存') + labels[kind] + '「' + title(resource) + '」');
+    void queryClient.invalidateQueries({ queryKey: resourceKey(namespace, kind) });
   };
 
   const remove = async () => {
@@ -170,9 +162,10 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
     try {
       await deleteResource(namespace, kind, target.name);
       setCandidate(undefined);
-      const lastItemOnPage = (result.data?.items.length ?? 0) <= 1 && query.pageNum > 1;
-      if (lastItemOnPage) setQuery((current) => ({ ...current, pageNum: current.pageNum - 1 }));
-      void syncAfterChange({ deleted: target.name }, '已删除「' + title(target) + '」');
+      const lastItemOnPage = (result.data?.items.length ?? 0) <= 1 && query.page > 1;
+      if (lastItemOnPage) setQuery((current) => ({ ...current, page: current.page - 1 }));
+      showSuccess('已删除「' + title(target) + '」');
+      void queryClient.invalidateQueries({ queryKey: resourceKey(namespace, kind) });
     } catch (cause) {
       setDeleteError(errorMessage(cause));
     } finally {
@@ -182,18 +175,18 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
 
   const goGatewayRoutes = (gateway: Gateway) => {
     setDetail(undefined);
-    navigate('/routes' + namespaceSearch(namespace, { gatewayName: gateway.name }));
+    navigate('/routes' + namespaceSearch(namespace, { gateway: gateway.name }));
   };
 
-  const goServiceRoutes = (backendName: string) => {
+  const goServiceRoutes = (backend: string) => {
     setDetail(undefined);
     const routeKind =
       kind === 'mcp-backends' ? 'mcp-routes' : kind === 'backends' ? 'http-routes' : undefined;
-    navigate('/routes' + namespaceSearch(namespace, { kind: routeKind, backendName }));
+    navigate('/routes' + namespaceSearch(namespace, { kind: routeKind, backend }));
   };
   const label = pageTitles[page];
-  const busy = syncing || opening || deleting;
-  const hasFilters = Boolean(query.displayName || query.gatewayName || query.backendName);
+  const busy = opening || deleting;
+  const hasFilters = Boolean(query.q || query.gateway || query.backend);
   const detailView = detail && (
     <ResourceDetailDrawer
       key={detail.resource.name}
@@ -212,7 +205,8 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
         setDetail((current) =>
           current?.resource.name === resource.name ? { ...current, resource } : current,
         );
-        void syncAfterChange({ saved: resource }, '已保存访问权限');
+        showSuccess('已保存访问权限');
+        void queryClient.invalidateQueries({ queryKey: resourceKey(namespace, kind) });
       }}
       onViewGatewayRoutes={kind === 'gateways' ? goGatewayRoutes : undefined}
       onViewServiceRoutes={goServiceRoutes}
@@ -258,7 +252,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
           }}
           busy={busy}
           fetching={result.isFetching}
-          syncing={syncing}
+          syncing={false}
         />
         <ResourceTable
           kind={kind}
@@ -268,7 +262,7 @@ export function ResourcePage({ namespace, page }: { namespace: string; page: Pag
           query={query}
           hasFilters={hasFilters}
           busy={busy}
-          syncing={syncing}
+          syncing={false}
           onQueryChange={setQuery}
           onOpen={(name, action) => void openResource(name, action)}
           onCreate={() => setEditor({})}

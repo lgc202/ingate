@@ -9,7 +9,7 @@ import {
   ResourcePicker,
   type CreateResource,
 } from '../../components/ResourcePicker';
-import { listenerProtocol, title, type ParentRef, type Gateway } from '../../domain/resources';
+import { listenerProtocol, title, type Gateway, type GatewayRef } from '../../domain/resources';
 
 export function ParentsFields({
   namespace,
@@ -18,8 +18,8 @@ export function ParentsFields({
   onCreate,
 }: {
   namespace: string;
-  parents: ParentRef[];
-  onChange: Dispatch<SetStateAction<ParentRef[]>>;
+  parents: GatewayRef[];
+  onChange: Dispatch<SetStateAction<GatewayRef[]>>;
   onCreate?: CreateResource;
 }) {
   const { keyFor, replace } = useRowKeys();
@@ -27,24 +27,21 @@ export function ParentsFields({
   const [expanded, setExpanded] = useState(false);
 
   const singleParent = parents.length === 1;
-  const targetName = singleParent ? parents[0].name : '';
+  const targetName = singleParent ? parents[0].gateway : '';
 
-  // 新建且当前命名空间只有一个网关时，自动选中并收起为单行摘要。
   const singleGatewayPage = useQuery({
-    ...resourcePageQuery(namespace, 'gateways', { pageNum: 1, pageSize: 2 }),
+    ...resourcePageQuery(namespace, 'gateways', { page: 1, pageSize: 2 }),
     enabled: singleParent && !targetName,
   });
-  // 编辑且仅挂载单个网关时，读取展示名并收起为单行摘要，减少表单噪音。
   const selectedGateway = useQuery(resourceDetailQuery(namespace, 'gateways', targetName));
 
-  // 查询返回时只补齐仍为空的网关引用，使用最新表单的回调保留在途编辑。
   const selectOnlyGateway = useEffectEvent((gateway: Gateway) => {
-    if (parents.length !== 1 || parents[0].name) return;
+    if (parents.length !== 1 || parents[0].gateway) return;
 
     onChange([
       replace(parents[0], {
-        name: gateway.name,
-        sectionName: gateway.listeners?.length === 1 ? gateway.listeners[0].name : '',
+        gateway: gateway.name,
+        listener: gateway.listeners?.length === 1 ? gateway.listeners[0].name : '',
       }),
     ]);
   });
@@ -61,16 +58,16 @@ export function ParentsFields({
     (targetName ? createdGateways.get(targetName) : undefined) ??
     (singleGatewayPage.data?.total === 1 ? singleGatewayPage.data.items[0] : undefined);
 
-  const update = (index: number, parent: ParentRef) =>
+  const update = (index: number, ref: GatewayRef) =>
     onChange((current) =>
-      current.map((item, position) => (position === index ? replace(item, parent) : item)),
+      current.map((item, position) => (position === index ? replace(item, ref) : item)),
     );
 
   const showCompact =
-    !expanded && autoGateway && parents.length === 1 && parents[0].name === autoGateway.name;
+    !expanded && autoGateway && parents.length === 1 && parents[0].gateway === autoGateway.name;
 
   if (showCompact) {
-    const listener = autoGateway.listeners?.find((item) => item.name === parents[0].sectionName);
+    const listener = autoGateway.listeners?.find((item) => item.name === parents[0].listener);
     const portLabel = listener
       ? `${listenerProtocol(listener)} :${listener.port}`
       : autoGateway.listeners?.length
@@ -99,7 +96,7 @@ export function ParentsFields({
           type="button"
           className="button"
           disabled={parents.length >= 16}
-          onClick={() => onChange((current) => [...current, { name: '' }])}
+          onClick={() => onChange((current) => [...current, { gateway: '' }])}
         >
           <Plus />
           添加网关
@@ -124,17 +121,17 @@ export function ParentsFields({
               namespace={namespace}
               kind="gateways"
               label={`入口网关 ${index + 1}`}
-              value={parent.name}
-              onChange={(name) => update(index, { name, sectionName: '' })}
+              value={parent.gateway}
+              onChange={(gateway) => update(index, { gateway, listener: '' })}
             />
           </Field>
           <Field label="监听入口" help="选择该网关的一个入口，或使用它的全部入口。">
             <ListenerPicker
               namespace={namespace}
-              created={createdGateways.get(parent.name)}
-              gatewayName={parent.name}
-              value={parent.sectionName ?? ''}
-              onChange={(sectionName) => update(index, { ...parent, sectionName })}
+              created={createdGateways.get(parent.gateway)}
+              gatewayName={parent.gateway}
+              value={parent.listener ?? ''}
+              onChange={(listener) => update(index, { ...parent, listener })}
             />
           </Field>
           <button

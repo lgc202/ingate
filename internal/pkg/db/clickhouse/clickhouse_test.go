@@ -3,17 +3,15 @@ package clickhouse
 import (
 	"strings"
 	"testing"
-
-	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 )
 
 func TestOpenAcceptsValidConfigWithoutNetworkProbe(t *testing.T) {
-	conn, err := Open(&pkgconf.ClickHouse{
+	conn, err := Open(Config{
 		Addresses: []string{"127.0.0.1:19000"},
 		Database:  "ingate",
 		Username:  "ingate_reader",
 		Password:  "secret",
-		Tls:       true,
+		TLS:       true,
 	})
 	if err != nil {
 		t.Fatalf("Open() error = %v, want nil", err)
@@ -27,32 +25,32 @@ func TestOpenAcceptsValidConfigWithoutNetworkProbe(t *testing.T) {
 func TestOpenRejectsInvalidConfig(t *testing.T) {
 	tests := []struct {
 		name    string
-		config  *pkgconf.ClickHouse
+		config  Config
 		wantErr string
 	}{
 		{
-			name:    "nil config",
-			config:  nil,
+			name:    "empty config",
+			config:  Config{},
 			wantErr: "addresses are required",
 		},
 		{
 			name:    "missing addresses",
-			config:  &pkgconf.ClickHouse{Database: "ingate"},
+			config:  Config{Database: "ingate"},
 			wantErr: "addresses are required",
 		},
 		{
 			name:    "blank address entry",
-			config:  &pkgconf.ClickHouse{Addresses: []string{"127.0.0.1:9000", " "}, Database: "ingate"},
+			config:  Config{Addresses: []string{"127.0.0.1:9000", " "}, Database: "ingate"},
 			wantErr: "address at index 1 is empty",
 		},
 		{
 			name:    "missing database",
-			config:  &pkgconf.ClickHouse{Addresses: []string{"127.0.0.1:9000"}},
+			config:  Config{Addresses: []string{"127.0.0.1:9000"}},
 			wantErr: "database is required",
 		},
 		{
 			name:    "blank database",
-			config:  &pkgconf.ClickHouse{Addresses: []string{"127.0.0.1:9000"}, Database: "  "},
+			config:  Config{Addresses: []string{"127.0.0.1:9000"}, Database: "  "},
 			wantErr: "database is required",
 		},
 	}

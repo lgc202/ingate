@@ -1,55 +1,59 @@
 # Architecture
 
-Ingate manages gateway configuration through a control plane and serves traffic through Envoy with small Go data-plane services. The Admin API writes desired resources to the Ingate API Server. The Controller watches those resources, builds runtime configuration, publishes it over Delta ADS, and maintains the PostgreSQL query projection. The Console calls the Admin API; it does not access storage directly.
+Ingate V2 is a unified **AI + API + MCP + API Security Gateway** designed for both minimal standalone deployments and high-availability multi-node clusters. It consists of **two symmetrical Go binaries** (`ingate-control-plane` and `ingate-dataplane`), official unmodified **Envoy**, and the static **Web Console**.
 
 ```mermaid
 flowchart LR
-    Console[Web Console] -->|HTTP| Admin[ingate-admin-api]
-    Admin -->|resource writes| API[ingate-apiserver]
-    API --> etcd[(etcd)]
-    API -->|List / Watch| Controller[ingate-controller-manager]
-    Controller -->|Delta ADS| Envoy[Envoy]
-    Controller -->|Delta ADS| Proxy[ingate-ai-proxy]
-    Controller -->|query projection| PG[(PostgreSQL)]
-    Admin -->|resource queries| PG
-    Admin -->|access-log queries| CH[(ClickHouse)]
+    Console[Web Console] -->|HTTP Cookie+CSRF / Bearer| CP[ingate-control-plane<br/>all / api / xds / analyzer / migrate]
+    CP <--> PG_CFG[(PostgreSQL configstore)]
+    CP <--> PG_OPS[(PostgreSQL opsstore)]
+    CP -->|Read-only| CH[(ClickHouse obsstore)]
+
+    CP <==>|Delta ADS + Heartbeat| Envoy[Official Envoy]
+    CP <==>|EdgeSnapshot + Heartbeat| Edge[ingate-dataplane edge]
+    CP <==>|AISnapshot| AI[ingate-dataplane ai]
 
     Client[Clients] --> Envoy
-    Envoy -->|HTTP routes| Backend[HTTP backends]
-    Envoy -->|rate limit via UDS| Policy[ingate-policy]
-    Policy --> Redis
-    Envoy -->|model and MCP via UDS| Proxy
-    Proxy -->|egress via UDS| Envoy
-    Proxy -->|access and usage events via UDS| ALS[ingate-als]
-    Envoy -->|access events via UDS| ALS
-    ALS -->|async events| Kafka[(Kafka)]
-    ALS <--> Disk[Local queue]
-    Kafka --> Sink[ingate-sink-worker]
-    Sink --> Redis[(Redis)]
-    Sink --> CH
+    Envoy -->|RoutePolicyIR Tier 1 passthrough| Backend[HTTP Backends]
+    Envoy <-->|Tier 2 ext_proc: edge-sync.sock| Edge
+    Envoy -->|Public ALS: edge-als.sock| Edge
+    Envoy -->|AI & MCP: ai.sock| AI
+    AI -->|H2C: egress.sock / ALS disabled| Envoy
+    AI -->|UDS gRPC bridge: policy & logs| Edge
+
+    Edge <--> RL[ratelimit: memory / Redis]
+    Edge <--> Sess[session: memory / Redis + hot cache]
+    Edge -->|WriteBatch + WAL| Sink[accesslog: stdout / ClickHouse / Kafka]
+    CP -->|analyzer: 50k LRU| PG_OPS
 ```
 
-The seven Go components are `ingate-apiserver`, `ingate-controller-manager`, `ingate-admin-api`, `ingate-ai-proxy`, `ingate-policy`, `ingate-als`, and `ingate-sink-worker`. Envoy handles network routing and egress; the Console is the browser UI. Ordinary HTTP routes go through Envoy to their backend. Model and MCP requests use the AI Proxy for protocol handling. Access events flow through ALS and Kafka to the sink worker; the Admin API reads the PostgreSQL resource projection and ClickHouse observability data.
+## Binaries and Explicit Subcommands
 
-## Dependency boundaries
+Both Go binaries use explicit subcommands (no implicit default role) to prevent accidental misconfiguration in production:
 
-`.golangci.yml` uses `depguard` to keep component packages from importing one another's `internal` implementations. Components may use their own package tree and shared code under `internal/pkg/`. Within Admin API, dependencies flow strictly downward (`server → middleware / handler → service → store / discovery`, with leaf packages `api`, `types`, and `errno`): `api` defines the explicit HTTP Request/Response DTO contracts (embedding `v1alpha1` resource specs directly, with zero framework or storage dependencies); `types` holds pure internal domain structs and query parameters with zero third-party or HTTP tag dependencies; `errno` defines Admin API-specific business error codes (auth, CSRF, observability, upstream discovery) built on `internal/pkg/errorsx`; `store` owns internal storage sentinel errors (`ErrNotFound`, `ErrConflict`, etc.) without importing `errno`; `server` owns Gin HTTP engine assembly and route groups; `middleware` owns Admin API cross-cutting middleware (stdlib CSRF protection, Bearer/Cookie session auth, and namespace guard); `handler` owns modular Gin HTTP handlers (`RegisterRoutes`, typed `ginx/core` generic helpers returning explicit `api.*Response` structs without `gin.H`) without touching `store` or `discovery`; `service` holds all business rules without Gin, `api` DTOs, or database drivers; `store` encapsulates API Server, PostgreSQL, Redis, and ClickHouse persistence; and `discovery` isolates stateless outbound HTTP/OpenAI/MCP discovery. Shared HTTP error primitives live in `internal/pkg/errorsx/`, and shared Gin helpers are split into `internal/pkg/ginx/core/` (`HandleJSONRequest`, `HandleQueryRequest`, `HandleUriRequest`, `HandleEmptyJSONRequest`, `WriteResponse`) and `internal/pkg/ginx/middleware/` (`Logger`, `Recovery`, `Timeout`, `MaxBodySize`, `RequireJSON`). Kubernetes API dependencies belong to the API Server and Controller Manager. The four data-plane binaries (`ingate-ai-proxy`, `ingate-policy`, `ingate-als`, and `ingate-sink-worker`) do not depend on `k8s.io/*` at runtime.
+- **`cmd/ingate-control-plane`**: `all` | `api` | `xds` | `analyzer` | `migrate` (supports `--config-file` DB-less read-only YAML mode).
+- **`cmd/ingate-dataplane`**: `all` (standalone/compact single process) | `edge` (production edge container) | `ai` (production AI/MCP container). Even under `all`, `edge` and `ai` communicate exclusively over local UDS gRPC.
 
-## Package map
+## Dependency Boundaries (`depguard`)
+
+`.golangci.yml` enforces strict compile-time boundaries across the repository:
+
+1. **Zero Kubernetes / etcd dependencies** repo-wide (`k8s.io/**`, `sigs.k8s.io/**`, `go.etcd.io/**` forbidden).
+2. **`internal/dataplane/edge/**` ↔ `internal/dataplane/ai/**`** are mutually forbidden; cross-role traffic only crosses `internal/pkg/rpc/gen/**`.
+3. **`internal/dataplane/ai/**`** cannot import `internal/pkg/db/**`, `internal/pkg/redis`, `internal/pkg/ratelimit`, `internal/pkg/session`, `internal/pkg/accesslog/{stdout,clickhouse,kafka}`, or any storage driver.
+4. **`internal/dataplane/edge/**`** cannot import PostgreSQL (`internal/pkg/db/postgres`, `pgx`).
+5. **Control plane role isolation**: `internal/controlplane/{admin,xds,analyzer}` are mutually forbidden; inside `xds/`, `compiler` is a pure snapshot compiler (zero gRPC/notifier/server), while `reconciler` and `server` depend only on `compiler` (mutually forbidden); `xds` cannot import `opsstore`, `obsstore`, or SQL drivers; `analyzer` cannot import `store/*`; `admin/server/**` cannot import `store/*` or storage drivers; `admin/service/**` cannot import `admin/server`, `admin/api`, or Gin.
+6. **Leaf packages** (`internal/pkg/gateway`, `internal/controlplane/resource`, `internal/controlplane/admin/api`) have zero Web framework or database driver dependencies.
+7. **Seam implementations (`composition-root-only`)**: top-level seam packages (`internal/pkg/{notifier,ratelimit,session,accesslog}`) expose pure contracts only; concrete driver subpackages (`memory`, `stdout`, `redis`, `clickhouse`, `kafka`) are restricted to `app.go` composition roots (and tests).
+
+## Package Map
 
 | Path | Contents |
 | --- | --- |
-| `cmd/` | One executable entry point per Go component. |
-| `pkg/apis/gateway/` | Public gateway resource types, versions, and generated Kubernetes support code. |
-| `internal/<component>/` | Component-owned startup, handlers, services, storage adapters, and runtime logic. |
-| `internal/pkg/` | Shared infrastructure such as API Server client (`apiclient`), PostgreSQL, sqlc `db` migrations & queries, Redis, ClickHouse, Kafka, shared HTTP/gRPC server lifecycle (`server`), structured HTTP/gRPC errors (`errorsx`), Gin core & middleware (`ginx/{core,middleware}`), access-log, internal RPC protobuf contracts (`internal/pkg/rpc/{proto,gen}`), and data-plane contracts. |
-| `web/console/src/` | React application, API client, domain types and helpers, and feature modules. |
-
-## How to extend
-
-| Change | Main files and steps |
-| --- | --- |
-| Add a field to an existing route or backend | Update the matching type in `pkg/apis/gateway/v1alpha1/{httproute,modelroute,mcproute,backend,aibackend,mcpbackend}.go`; update the corresponding Controller path in `internal/controllermanager/controller/gateway/{httproute,modelroute,mcproute,backends,ai_resource_translation}.go` and, for editable fields, `web/console/src/domain/resourceTypes.ts` plus the relevant feature form. Regenerate Kubernetes outputs with `make generate-kubernetes`. Admin API handlers embed `v1alpha1` specs directly and service/store use generic CRUD, so no duplicate resource structs are needed. |
-| Add a gateway resource | Add the API type under `pkg/apis/gateway/v1alpha1/`; register API Server storage in `internal/apiserver/registry/gateway/storage.go` and `resources.go`; register its watch/projection in `internal/controllermanager/controller/gateway/source.go` and add typed compilation where needed; add the typed store and projection mapping in `internal/adminapi/store/`, wire it in `store.NewSet` and `service.NewSet` with a `service.Resource` constant, and add/register its Gin handler in `internal/adminapi/handler/`; add the Console API and feature module. Regenerate Kubernetes code. |
-| Add an AI model protocol | Add a provider file or package under `internal/aiproxy/model/` (alongside `openai.go` and `usage.go`), following the request/response and streaming boundaries in `internal/aiproxy/model/proxy.go`; wire it to `model.Proxy` and add protocol-focused coverage. |
-| Add a Console feature | Add the module under `web/console/src/features/<domain>/`, using one of `auth/`, `resources/`, `forms/`, `detail/`, `security/`, or `observability/`; keep API adapters in `src/api/` and domain types/behavior in `src/domain/`. |
+| `cmd/ingate-control-plane/` | Control plane CLI (`all`, `api`, `xds`, `analyzer`, `migrate`). |
+| `cmd/ingate-dataplane/` | Data plane CLI (`all`, `edge`, `ai`). |
+| `internal/controlplane/` | Composition root (`app.go`, `config.go`, `{admin,xds,analyzer}.go`), shared `resource` (pure declarative models) & `store/{configstore,opsstore,obsstore}`, and 3 isolated role domains: `admin/{api,service,server/{middleware,handler}}`, `xds/{compiler,reconciler,server}` (pure compiler, level-triggered reconciler + DB-less YAML source, multi-`instance_group` Delta ADS + heartbeat gRPC server), `analyzer` (50k-slot LRU API/account clustering). |
+| `internal/dataplane/` | `snapshot` (Delta ADS client + optional KEK-encrypted cache), `edge/{policy (FinOps budget + ratelimit),extproc (account recognition + login sampling + built-in plugins),als,discovery}`, `ai/{model,mcp,egress (egress.sock + opt-in direct pool),bridge}`. |
+| `internal/pkg/` | Thin cross-plane `gateway` contract, 4 pure-contract storage seams (`notifier`, `ratelimit`, `session`, `accesslog`) with flat driver subpackages, `crypto` (AES-256-GCM + `KeySetReloader`), `db/{postgres,clickhouse}`, `redis`, `errorsx`, `ginx`, `rpc/{proto,gen}`, `serve`, `log`, `tlscert`, `version`. |
+| `deploy/` | `standalone/` (4-container Docker Compose + optional `clickhouse`/`ha`/`kafka` profiles + sample YAMLs + Envoy bootstrap) and `cluster/` (3-container Pod security baseline). |
+| `web/console/src/` | React + TypeScript management console. |

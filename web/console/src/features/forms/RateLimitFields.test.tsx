@@ -36,12 +36,12 @@ it('支持在 AI 模式下同时配置 RPS/RPM 与 TPM/TPD 并保留已有规则
     <Harness
       allowTokens
       initial={{
-        failureMode: 'FailOpen',
+        failureMode: 'fail_open',
         rules: [
           {
             name: 'custom-rpm',
-            metric: 'Requests',
-            window: 'Minute',
+            metric: 'requests',
+            window: 'minute',
             limit: 30,
           },
         ],
@@ -58,24 +58,24 @@ it('支持在 AI 模式下同时配置 RPS/RPM 与 TPM/TPD 并保留已有规则
   });
 
   expect(onChange.mock.lastCall?.[0]).toEqual({
-    failureMode: 'FailOpen',
+    failureMode: 'fail_open',
     rules: [
       {
         name: 'custom-rpm',
-        metric: 'Requests',
-        window: 'Minute',
+        metric: 'requests',
+        window: 'minute',
         limit: 30,
       },
       {
         name: 'tpm',
-        metric: 'Tokens',
-        window: 'Minute',
+        metric: 'tokens',
+        window: 'minute',
         limit: 100000,
       },
       {
         name: 'tpd',
-        metric: 'Tokens',
-        window: 'Day',
+        metric: 'tokens',
+        window: 'day',
         limit: 1000000,
       },
     ],
@@ -86,12 +86,12 @@ it('未启用 allowTokens 时不展示 Token 配额输入框', () => {
   render(
     <Harness
       initial={{
-        failureMode: 'FailOpen',
+        failureMode: 'fail_open',
         rules: [
           {
             name: 'rpm',
-            metric: 'Requests',
-            window: 'Minute',
+            metric: 'requests',
+            window: 'minute',
             limit: 60,
           },
         ],

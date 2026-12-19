@@ -6,6 +6,7 @@ import {
   type Consumer,
   type ConsumerKey,
   type Credential,
+  type CredentialType,
   type SecurityKind,
   type SecurityResource,
 } from '../../domain/security';
@@ -13,19 +14,17 @@ import { title } from '../../domain/resources';
 import { ConsumerEditor } from './ConsumerEditor';
 import { ConsumerKeyEditor, ConsumerKeySecretModal } from './ConsumerKeyEditor';
 import { CredentialEditor } from './CredentialEditor';
-import { SecurityDetail, type UpstreamServiceRef } from './SecurityDetail';
+import { SecurityDetail } from './SecurityDetail';
 
 export function CredentialOverlays({
   namespace,
   kind,
-  certificateView,
+  credentialType,
   label,
   editor,
   consumer,
   createdSecret,
   detail,
-  services,
-  servicesError,
   candidate,
   deleting,
   deleteError,
@@ -41,14 +40,12 @@ export function CredentialOverlays({
 }: {
   namespace: string;
   kind: SecurityKind;
-  certificateView: boolean;
+  credentialType: CredentialType;
   label: string;
   editor?: { resource?: SecurityResource };
   consumer?: Consumer;
   createdSecret?: CreatedConsumerKey;
   detail?: SecurityResource;
-  services?: ReadonlyMap<string, UpstreamServiceRef[]>;
-  servicesError: boolean;
   candidate?: SecurityResource;
   deleting: boolean;
   deleteError: string;
@@ -67,7 +64,7 @@ export function CredentialOverlays({
       {editor &&
         (kind === 'credentials' ? (
           <CredentialEditor
-            tls={certificateView}
+            credentialType={credentialType}
             namespace={namespace}
             observed={editor.resource as Credential | undefined}
             onClose={onCloseEditor}
@@ -99,8 +96,6 @@ export function CredentialOverlays({
           namespace={namespace}
           kind={kind}
           resource={detail}
-          relatedServices={services ? (services.get(detail.name) ?? []) : undefined}
-          servicesError={servicesError}
           consumer={consumer}
           onOpenKeys={onOpenKeys}
           onClose={onCloseDetail}
@@ -128,9 +123,7 @@ export function CredentialOverlays({
           </p>
           <p className="muted">
             {kind === 'credentials'
-              ? certificateView
-                ? '引用此证书的 HTTPS 入口将停止接收新连接。'
-                : '删除此凭据后，引用它的模型服务和 MCP 服务将无法访问上游。'
+              ? '若该凭据正被网关或上游服务引用，服务端将拒绝删除并提示引用方。'
               : kind === 'consumer-keys'
                 ? '删除后该密钥将失效。'
                 : '删除后，该调用方的所有密钥将失效。'}

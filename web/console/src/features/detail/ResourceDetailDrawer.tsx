@@ -98,7 +98,7 @@ export function ResourceDetailDrawer({
           </div>
           <div className="kv-row">
             <span>创建时间</span>
-            <strong className="mono">{timestamp(resource.createTime)}</strong>
+            <strong className="mono">{timestamp(resource.createdAt)}</strong>
           </div>
         </div>
         {kind === 'gateways' && (
@@ -219,7 +219,7 @@ function TechnicalDetails({
         {showCreationTime && (
           <>
             <dt>创建时间</dt>
-            <dd>{timestamp(resource.createTime)}</dd>
+            <dd>{timestamp(resource.createdAt)}</dd>
           </>
         )}
       </dl>

@@ -78,6 +78,45 @@ func Parse(certificate, key []byte) (Chain, error) {
 	return chain, nil
 }
 
+// ParseCABundle 校验并规范化一个或多个用于上游 TLS 验证的 PEM 根/中间 CA 证书。
+func ParseCABundle(bundle []byte) (Chain, error) {
+	var chain Chain
+	for len(bytes.TrimSpace(bundle)) != 0 {
+		block, rest := decodePEM(bundle)
+		if block == nil || block.Type != "CERTIFICATE" {
+			return Chain{}, errors.New("expected a CERTIFICATE PEM block")
+		}
+
+		parsed, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return Chain{}, fmt.Errorf("parse ca certificate: %w", err)
+		}
+
+		if chain.Leaf == nil {
+			chain.Leaf = parsed
+			chain.NotBefore = parsed.NotBefore
+			chain.NotAfter = parsed.NotAfter
+		}
+
+		if parsed.NotBefore.After(chain.NotBefore) {
+			chain.NotBefore = parsed.NotBefore
+		}
+
+		if parsed.NotAfter.Before(chain.NotAfter) {
+			chain.NotAfter = parsed.NotAfter
+		}
+
+		chain.PEM = append(chain.PEM, pem.EncodeToMemory(&pem.Block{Type: block.Type, Bytes: block.Bytes})...)
+		bundle = rest
+	}
+
+	if chain.Leaf == nil {
+		return Chain{}, errors.New("expected at least one CA certificate")
+	}
+
+	return chain, nil
+}
+
 func parsePrivateKey(block *pem.Block) (crypto.Signer, error) {
 	switch block.Type {
 	case "RSA PRIVATE KEY":

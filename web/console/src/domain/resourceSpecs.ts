@@ -5,9 +5,9 @@ import type {
   HTTPRoute,
   Kind,
   MCPBackend,
-  MCPBackendReference,
   MCPRoute,
   MCPRouteAuthentication,
+  MCPTarget,
   ModelRoute,
   RateLimitConfig,
   ResourceSpec,
@@ -18,14 +18,14 @@ import type {
 export function rateLimitSpec(rateLimit?: RateLimitConfig | null): RateLimitConfig | undefined {
   if (!rateLimit) return undefined;
   return {
-    failureMode: rateLimit.failureMode || 'FailOpen',
+    failureMode: rateLimit.failureMode || 'fail_open',
     rules: rateLimit.rules,
   };
 }
 
-export function mcpBackendRefsSpec(refs: MCPBackendReference[] = []): MCPBackendReference[] {
-  return refs.map(({ name, toolPrefix, tools }) => ({
-    name,
+export function mcpTargetsSpec(targets: MCPTarget[] = []): MCPTarget[] {
+  return targets.map(({ backend, toolPrefix, tools }) => ({
+    backend,
     toolPrefix: toolPrefix ?? '',
     ...(tools?.length ? { tools: [...tools] } : {}),
   }));
@@ -34,28 +34,31 @@ export function mcpBackendRefsSpec(refs: MCPBackendReference[] = []): MCPBackend
 export function mcpRouteAuthenticationSpec(
   route: Pick<MCPRoute, 'authentication'>,
 ): MCPRouteAuthentication {
-  const required = route.authentication?.mode === 'Required';
+  const required = route.authentication?.mode === 'required';
   return {
-    mode: required ? 'Required' : 'None',
+    mode: required ? 'required' : 'none',
     grants: required
-      ? (route.authentication?.grants ?? []).map(({ consumerName, tools }) =>
-          tools?.length ? { consumerName, tools } : { consumerName },
+      ? (route.authentication?.grants ?? []).map(({ consumer, tools }) =>
+          tools?.length ? { consumer, tools } : { consumer },
         )
       : [],
   };
 }
 
-// 完整 PUT 只提交协议允许的配置，保留所有规则、匹配及引用，绝不降为列表摘要。
+// 完整 PUT 只提交协议允许的配置，保留所有规则、匹配、插件及引用。
 export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): Spec<Resources[K]> {
   const displayName = resource.displayName;
   let result: object;
   switch (kind) {
-    case 'gateways':
+    case 'gateways': {
+      const gateway = resource as Gateway;
       result = {
         displayName,
-        listeners: (resource as Gateway).listeners ?? [],
+        listeners: gateway.listeners ?? [],
+        ...(gateway.plugins?.length ? { plugins: gateway.plugins } : {}),
       };
       break;
+    }
     case 'backends': {
       const backend = resource as Backend;
       result = {
@@ -69,9 +72,11 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
       const backend = resource as AIBackend;
       result = {
         displayName,
-        backendRef: backend.backendRef,
-        schema: backend.schema,
-        securityPolicy: backend.securityPolicy ?? undefined,
+        provider: backend.provider || 'openai',
+        basePath: backend.basePath ?? '',
+        endpoints: backend.endpoints ?? [],
+        tls: backend.tls ?? null,
+        auth: backend.auth ?? undefined,
       };
       break;
     }
@@ -79,9 +84,10 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
       const backend = resource as MCPBackend;
       result = {
         displayName,
-        backendRef: backend.backendRef,
         path: backend.path ?? '/mcp',
-        securityPolicy: backend.securityPolicy ?? undefined,
+        endpoints: backend.endpoints ?? [],
+        tls: backend.tls ?? null,
+        auth: backend.auth ?? undefined,
       };
       break;
     }
@@ -89,9 +95,10 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
       const route = resource as HTTPRoute;
       result = {
         displayName,
-        parentRefs: route.parentRefs ?? [],
+        gatewayRefs: route.gatewayRefs ?? [],
         rules: route.rules ?? [],
         rateLimit: rateLimitSpec(route.rateLimit),
+        ...(route.plugins?.length ? { plugins: route.plugins } : {}),
       };
       break;
     }
@@ -99,16 +106,17 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
       const route = resource as ModelRoute;
       result = {
         displayName,
-        parentRefs: route.parentRefs ?? [],
+        gatewayRefs: route.gatewayRefs ?? [],
         rules: route.rules ?? [],
         authentication: {
-          mode: route.authentication?.mode === 'Required' ? 'Required' : 'None',
+          mode: route.authentication?.mode === 'required' ? 'required' : 'none',
           grants: (route.authentication?.grants ?? []).map((grant) => ({
-            consumerName: grant.consumerName,
+            consumer: grant.consumer,
             models: grant.models ?? [],
           })),
         },
         rateLimit: rateLimitSpec(route.rateLimit),
+        ...(route.plugins?.length ? { plugins: route.plugins } : {}),
       };
       break;
     }
@@ -116,11 +124,12 @@ export function resourceSpec<K extends Kind>(kind: K, resource: Resources[K]): S
       const route = resource as MCPRoute;
       result = {
         displayName,
-        parentRefs: route.parentRefs ?? [],
+        gatewayRefs: route.gatewayRefs ?? [],
         path: route.path,
-        backendRefs: mcpBackendRefsSpec(route.backendRefs),
+        targets: mcpTargetsSpec(route.targets),
         authentication: mcpRouteAuthenticationSpec(route),
         rateLimit: rateLimitSpec(route.rateLimit),
+        ...(route.plugins?.length ? { plugins: route.plugins } : {}),
       };
       break;
     }
@@ -138,7 +147,7 @@ export function newSpec(kind: Kind): ResourceSpec {
         listeners: [
           {
             name: 'http',
-            protocol: 'HTTP',
+            protocol: 'http',
             port: 8080,
             hostname: '',
           },
@@ -153,49 +162,48 @@ export function newSpec(kind: Kind): ResourceSpec {
     case 'ai-backends':
       return {
         displayName,
-        backendRef: { name: '' },
-        schema: { name: 'OpenAI', prefix: '/v1' },
+        provider: 'openai',
+        basePath: '/v1',
+        endpoints: [{ address: '', port: 443, weight: 1 }],
+        tls: null,
       } as Spec<AIBackend>;
     case 'mcp-backends':
       return {
         displayName,
-        backendRef: { name: '' },
         path: '/mcp',
+        endpoints: [{ address: '', port: 443, weight: 1 }],
+        tls: null,
       } as Spec<MCPBackend>;
     case 'http-routes':
       return {
         displayName,
-        parentRefs: [{ name: '' }],
+        gatewayRefs: [{ gateway: '' }],
         rules: [
           {
-            matches: [{ path: { type: 'PathPrefix', value: '/' } }],
-            backendRefs: [{ name: '' }],
+            matches: [{ path: { type: 'prefix', value: '/' } }],
+            targets: [{ backend: '', weight: 1 }],
           },
         ],
       } as Spec<HTTPRoute>;
     case 'model-routes':
       return {
         displayName,
-        authentication: { mode: 'None' },
-        parentRefs: [{ name: '' }],
+        authentication: { mode: 'none' },
+        gatewayRefs: [{ gateway: '' }],
         rules: [
           {
-            matches: [
-              {
-                headers: [{ name: 'x-ai-eg-model', type: 'Exact', value: '' }],
-              },
-            ],
-            backendRefs: [{ name: '' }],
+            models: [''],
+            targets: [{ backend: '', weight: 1, priority: 0 }],
           },
         ],
       } as Spec<ModelRoute>;
     case 'mcp-routes':
       return {
         displayName,
-        parentRefs: [{ name: '' }],
+        gatewayRefs: [{ gateway: '' }],
         path: '/mcp',
-        backendRefs: [{ name: '', toolPrefix: '' }],
-        authentication: { mode: 'None', grants: [] },
+        targets: [{ backend: '', toolPrefix: '' }],
+        authentication: { mode: 'none', grants: [] },
       } as Spec<MCPRoute>;
   }
 }

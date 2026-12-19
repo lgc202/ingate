@@ -1,44 +1,21 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { resourceSpec, type MCPRoute, type ModelRoute } from './resources';
-import {
-  consumerHasRouteGrant,
-  consumerKeyState,
-  credentialSummaryState,
-  type ConsumerKey,
-} from './security';
+import { consumerHasRouteGrant, consumerKeyState, type ConsumerKey } from './security';
 
-test('上游凭据摘要区分已解析、引用异常和待协调', () => {
-  assert.deepEqual(credentialSummaryState('RESOLVED'), {
-    label: '引用已解析',
-    shortLabel: '正常',
-    tone: 'success',
-  });
-  assert.deepEqual(credentialSummaryState('INVALID_REF'), {
-    label: '引用异常',
-    shortLabel: '异常',
-    tone: 'error',
-  });
-  assert.deepEqual(credentialSummaryState('PENDING'), {
-    label: '待协调',
-    shortLabel: '待协调',
-    tone: 'warning',
-  });
-  assert.deepEqual(credentialSummaryState(), credentialSummaryState('PENDING'));
-});
-
-test('调用密钥按停用与过期时间区分状态', () => {
+test('调用密钥按正逻辑 enabled 与过期时间区分状态', () => {
   const now = new Date('2026-06-01T12:00:00Z');
   const base: ConsumerKey = {
     namespace: 'team-a',
     name: 'ck-1',
-    consumerName: 'client-a',
+    consumer: 'client-a',
     displayName: '测试密钥',
     keyPrefix: 'sk-ig-123456',
-    version: '1',
+    enabled: true,
+    version: 1,
   };
   assert.deepEqual(consumerKeyState(base, now), { label: '启用中', tone: 'success' });
-  assert.deepEqual(consumerKeyState({ ...base, disabled: true }, now), {
+  assert.deepEqual(consumerKeyState({ ...base, enabled: false }, now), {
     label: '已停用',
     tone: 'warning',
   });
@@ -55,22 +32,22 @@ test('调用密钥按停用与过期时间区分状态', () => {
 const route: ModelRoute = {
   name: 'model-route',
   namespace: 'dev',
-  version: '1',
+  version: 1,
   displayName: '研发模型',
   authentication: {
-    mode: 'Required',
-    grants: [{ consumerName: 'client-a', models: ['coding'] }],
+    mode: 'required',
+    grants: [{ consumer: 'client-a', models: ['coding'] }],
   },
   rules: [
     {
-      matches: [{ headers: [{ name: 'x-ai-eg-model', value: 'coding' }] }],
-      backendRefs: [{ name: 'backend', modelNameOverride: 'upstream-model' }],
+      models: ['coding'],
+      targets: [{ backend: 'backend', modelOverride: 'upstream-model' }],
     },
   ],
 };
 
 test('授权按调用方和显式路由配置显示，同名模型不会自动获得授权', () => {
-  const consumer = { name: 'client-a', namespace: 'dev', version: '1', displayName: '研发客户端' };
+  const consumer = { name: 'client-a', namespace: 'dev', version: 1, displayName: '研发客户端' };
 
   assert.equal(consumerHasRouteGrant(consumer, route), true);
   assert.equal(consumerHasRouteGrant(consumer, { ...route, namespace: 'other' }), false);
@@ -80,23 +57,23 @@ test('授权按调用方和显式路由配置显示，同名模型不会自动�
     consumerHasRouteGrant(consumer, {
       ...route,
       name: 'same-model',
-      authentication: { mode: 'Required' },
+      authentication: { mode: 'required' },
     }),
     false,
   );
 });
 
 test('MCP 路由授权按调用方、命名空间和鉴权模式匹配', () => {
-  const consumer = { name: 'client-a', namespace: 'dev', version: '1', displayName: '研发客户端' };
+  const consumer = { name: 'client-a', namespace: 'dev', version: 1, displayName: '研发客户端' };
   const mcpRoute: MCPRoute = {
     name: 'docs',
     namespace: 'dev',
-    version: '1',
+    version: 1,
     displayName: '文档搜索',
-    backendRefs: [{ name: 'docs', toolPrefix: 'docs' }],
+    targets: [{ backend: 'docs', toolPrefix: 'docs' }],
     authentication: {
-      mode: 'Required',
-      grants: [{ consumerName: 'client-a', tools: ['docs__search_docs'] }],
+      mode: 'required',
+      grants: [{ consumer: 'client-a', tools: ['docs__search_docs'] }],
     },
   };
 
@@ -105,7 +82,7 @@ test('MCP 路由授权按调用方、命名空间和鉴权模式匹配', () => {
   assert.equal(
     consumerHasRouteGrant(consumer, {
       ...mcpRoute,
-      authentication: { mode: 'None', grants: [] },
+      authentication: { mode: 'none', grants: [] },
     }),
     false,
   );
@@ -115,12 +92,12 @@ test('MCP 路由授权按调用方、命名空间和鉴权模式匹配', () => {
 test('编辑模型路由保留已有授权并将省略的模型范围规范为空数组', () => {
   const authentication = {
     ...route.authentication!,
-    grants: [...route.authentication!.grants!, { consumerName: 'client-b' }],
+    grants: [...route.authentication!.grants!, { consumer: 'client-b' }],
   };
   const editable = resourceSpec('model-routes', { ...route, authentication });
 
   assert.deepEqual(editable.authentication?.grants, [
-    { consumerName: 'client-a', models: ['coding'] },
-    { consumerName: 'client-b', models: [] },
+    { consumer: 'client-a', models: ['coding'] },
+    { consumer: 'client-b', models: [] },
   ]);
 });

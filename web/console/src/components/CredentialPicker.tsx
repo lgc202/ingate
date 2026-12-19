@@ -1,8 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { securityDetailQuery, securityKey, securityPageQuery } from '../api/securityQueries';
 import { APIError, errorMessage } from '../api/client';
-import { credentialTitle, type Credential, type CredentialType } from '../domain/security';
+import {
+  credentialTitle,
+  credentialTypeLabels,
+  type Credential,
+  type CredentialType,
+} from '../domain/security';
 import { ResourceSelect } from './ResourceSelect';
 
 export function CredentialPicker({
@@ -11,43 +16,41 @@ export function CredentialPicker({
   onChange,
   onCreate,
   credentialType,
+  required = true,
 }: {
   namespace: string;
   value: string;
   onChange: (value: string) => void;
   onCreate?: (select: (credential: Credential) => void) => void;
   credentialType?: CredentialType;
+  required?: boolean;
 }) {
-  const [tokens, setTokens] = useState(['']);
-  const [pageIndex, setPageIndex] = useState(0);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const queryClient = useQueryClient();
   const [created, setCreated] = useState<Credential>();
 
   useEffect(() => {
-    setTokens(['']);
-    setPageIndex(0);
+    setPage(1);
+    setSearch('');
   }, [namespace, credentialType]);
 
+  const lookup = useCallback((q: string) => {
+    setSearch(q);
+    setPage(1);
+  }, []);
+
   const result = useQuery(
-    securityPageQuery(
-      namespace,
-      'credentials',
-      20,
-      tokens[pageIndex] ?? '',
-      undefined,
-      credentialType,
-    ),
+    securityPageQuery(namespace, 'credentials', page, 20, undefined, credentialType, search),
   );
   const detail = useQuery(securityDetailQuery(namespace, 'credentials', value));
   const selected =
     detail.data ??
     (created?.name === value && created.namespace === namespace ? created : undefined);
-  // 上游服务也可引用未纳入凭据管理的 Secret，保留其引用标识。
   const selectionError =
     detail.error && !(detail.error instanceof APIError && detail.error.status === 404)
       ? errorMessage(detail.error)
       : '';
-  const isTLSFilter = credentialType === 'CREDENTIAL_TYPE_TLS_CERTIFICATE';
   const items = result.data?.items ?? [];
 
   const option = (credential: Credential) => ({
@@ -56,34 +59,39 @@ export function CredentialPicker({
     detail:
       items.filter((item) => credentialTitle(item) === credentialTitle(credential)).length > 1
         ? credential.name
-        : credential.type === 'CREDENTIAL_TYPE_TLS_CERTIFICATE'
-          ? 'TLS 证书'
-          : 'API Key',
+        : (credentialTypeLabels[credential.type] ?? credential.type),
   });
+
+  const label =
+    credentialType === 'tls'
+      ? 'TLS 证书'
+      : credentialType === 'ca_bundle'
+        ? '自定义 CA 证书束'
+        : '服务凭据';
 
   return (
     <ResourceSelect
-      label={isTLSFilter ? 'TLS 证书' : '服务凭据'}
+      label={label}
       value={value}
+      required={required}
       options={items.map(option)}
       selected={selected?.name === value ? option(selected) : undefined}
       loading={result.isFetching}
       error={!result.isError ? selectionError : errorMessage(result.error)}
+      onSearch={lookup}
       onChange={onChange}
       onRetry={() => {
-        setTokens(['']);
-        setPageIndex(0);
+        setPage(1);
         void queryClient.invalidateQueries({ queryKey: securityKey(namespace, 'credentials') });
       }}
-      searchPlaceholder="搜索本页凭据…"
+      searchPlaceholder="搜索凭据…"
       createLabel="新建凭据"
       onCreate={
         onCreate
           ? () =>
               onCreate((credential) => {
                 setCreated(credential);
-                setTokens(['']);
-                setPageIndex(0);
+                setPage(1);
                 void queryClient.invalidateQueries({
                   queryKey: securityKey(namespace, 'credentials'),
                 });
@@ -92,26 +100,20 @@ export function CredentialPicker({
           : undefined
       }
     >
-      {(pageIndex > 0 || result.data?.nextPageToken) && (
+      {(page > 1 || (result.data?.total ?? 0) > 20) && (
         <div className="picker-pages">
           <button
             type="button"
-            disabled={result.isFetching || pageIndex === 0}
-            onClick={() => setPageIndex((index) => index - 1)}
+            disabled={result.isFetching || page <= 1}
+            onClick={() => setPage((current) => current - 1)}
           >
             上一页
           </button>
-          <span>第 {pageIndex + 1} 页</span>
+          <span>第 {page} 页</span>
           <button
             type="button"
-            disabled={result.isFetching || !result.data?.nextPageToken}
-            onClick={() => {
-              setTokens((previous) => [
-                ...previous.slice(0, pageIndex + 1),
-                result.data!.nextPageToken,
-              ]);
-              setPageIndex((index) => index + 1);
-            }}
+            disabled={result.isFetching || page * 20 >= (result.data?.total ?? 0)}
+            onClick={() => setPage((current) => current + 1)}
           >
             下一页
           </button>

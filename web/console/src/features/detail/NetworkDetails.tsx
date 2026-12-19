@@ -1,5 +1,5 @@
-import { listenerProtocol } from '../../domain/resources';
-import { type Backend, type Gateway } from '../../domain/resources';
+import { listenerProtocol, type Backend, type Gateway } from '../../domain/resources';
+import { describeUpstreamTLS } from '../../domain/url';
 
 export function GatewayDrawerBody({
   gateway,
@@ -52,7 +52,7 @@ export function BackendDrawerBody({
       <div className="kv-list">
         <div className="kv-row">
           <span>连接方式</span>
-          <strong>{backend.tls ? 'HTTPS · 系统 CA' : 'HTTP'}</strong>
+          <strong>{describeUpstreamTLS(backend.tls)}</strong>
         </div>
         {backend.tls?.sni && (
           <div className="kv-row">

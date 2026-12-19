@@ -1,0 +1,26 @@
+# ingate-dataplane ai 参考配置（零数据库、零 Redis、零 Kafka 凭证）
+controlPlane:
+  xdsAddress: "control-plane:18000"
+
+sockets:
+  aiSocket: "/run/ingate/ai/ai.sock"
+  aiEgressSocket: "/run/ingate/egress/egress.sock"
+  edgeSyncSocket: "/run/ingate/edge/edge-sync.sock"
+  edgeALSSocket: "/run/ingate/edge/edge-als.sock"
+
+policy:
+  timeout: "50ms"
+
+# 可选：受管公有大模型提供商直连出向池（默认关闭；所有自定义上游与全部 MCP 始终经 egress.sock）
+directEgress:
+  enabled: false
+  allowedHosts:
+    - "api.openai.com"
+    - "api.anthropic.com"
+  maxConnsPerHost: 64
+  failureThreshold: 5
+  circuitCooldown: "30s"
+
+log:
+  level: "info"
+  format: "json"

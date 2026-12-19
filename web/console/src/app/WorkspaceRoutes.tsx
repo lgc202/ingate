@@ -27,6 +27,16 @@ const ObservabilityPage = lazy(() =>
     default: module.ObservabilityPage,
   })),
 );
+const SecurityGovernancePage = lazy(() =>
+  import('../features/governance/SecurityGovernancePage').then((module) => ({
+    default: module.SecurityGovernancePage,
+  })),
+);
+const FinOpsPage = lazy(() =>
+  import('../features/governance/FinOpsPage').then((module) => ({
+    default: module.FinOpsPage,
+  })),
+);
 
 export function WorkspaceRoutes({
   namespace,
@@ -77,6 +87,16 @@ export function WorkspaceRoutes({
         <Route
           path="/credentials"
           element={requireNamespace(<CredentialsPage namespace={namespace} key={namespace} />)}
+        />
+        <Route
+          path="/security"
+          element={requireNamespace(
+            <SecurityGovernancePage namespace={namespace} key={namespace} />,
+          )}
+        />
+        <Route
+          path="/finops"
+          element={requireNamespace(<FinOpsPage namespace={namespace} key={namespace} />)}
         />
         <Route
           path="/observability"

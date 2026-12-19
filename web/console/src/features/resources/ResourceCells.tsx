@@ -1,24 +1,23 @@
 import { formatPriorityLabel, tierWeightPercent } from '../../domain/modelRows';
-import { listenerProtocol } from '../../domain/resources';
-import { ResourceName } from '../../components/ResourceName';
 import {
   isMCPRouteAuthRequired,
   isModelRouteAuthRequired,
   isUpstreamServiceKind,
+  listenerProtocol,
   timestamp,
   title,
-  type AnyResource,
-  type Kind,
-  type Gateway,
-  type Backend,
   type AIBackend,
+  type AnyResource,
+  type Backend,
+  type Gateway,
   type HTTPRoute,
-  type ModelRoute,
+  type Kind,
   type MCPBackend,
   type MCPRoute,
+  type ModelRoute,
 } from '../../domain/resources';
-import { credentialSummaryState } from '../../domain/security';
-import { formatBaseURL } from '../../domain/url';
+import { ResourceName } from '../../components/ResourceName';
+import { describeUpstreamTLS, formatBaseURL } from '../../domain/url';
 
 export function ResourceCells({
   kind,
@@ -42,7 +41,7 @@ export function ResourceCells({
       </button>
     </td>
   );
-  const created = <td className="timestamp">{timestamp(resource.createTime)}</td>;
+  const created = <td className="timestamp">{timestamp(resource.createdAt)}</td>;
 
   if (kind === 'gateways') {
     const gateway = resource as Gateway;
@@ -92,7 +91,7 @@ export function ResourceCells({
           {url || '—'}
           {extra > 0 && <span className="muted"> (+{extra} 节点)</span>}
         </td>
-        <td>{backend.tls ? 'HTTPS · 系统 CA' : 'HTTP'}</td>
+        <td>{describeUpstreamTLS(backend.tls)}</td>
         <td>
           <button
             type="button"
@@ -112,13 +111,11 @@ export function ResourceCells({
     const service = resource as AIBackend | MCPBackend;
     const path =
       kind === 'ai-backends'
-        ? (service as AIBackend).schema?.prefix || '/v1'
+        ? (service as AIBackend).basePath || '/v1'
         : (service as MCPBackend).path || '/mcp';
-    const url = formatBaseURL(service.backend, path);
-    const extra = (service.backend?.endpoints?.length ?? 0) - 1;
-    const summary = service.credentialSummary;
-    const credentialName = summary?.credentialName || service.securityPolicy?.apiKey.secretRef.name;
-    const state = credentialSummaryState(summary?.status);
+    const url = formatBaseURL(service, path);
+    const extra = (service.endpoints?.length ?? 0) - 1;
+    const credentialName = service.auth?.credential;
 
     return (
       <>
@@ -129,18 +126,13 @@ export function ResourceCells({
               {url}
               {extra > 0 && <span className="muted"> (+{extra} 节点)</span>}
             </span>
-          ) : service.backendRef?.name ? (
-            <span className="mono muted">{service.backendRef.name}</span>
           ) : (
             <span className="muted">未配置</span>
           )}
         </td>
         <td>
           {credentialName ? (
-            <div className="cell-auth">
-              <span>{summary?.credentialDisplayName || credentialName}</span>
-              <span className={'status-dot ' + state.tone}>{state.shortLabel}</span>
-            </div>
+            <span className="mono">{credentialName}</span>
           ) : (
             <span className="status-dot muted">未配置</span>
           )}
@@ -163,10 +155,10 @@ export function ResourceCells({
   const route = resource as HTTPRoute | ModelRoute | MCPRoute;
   const parents = (
     <td>
-      {route.parentRefs?.map((parent) => (
-        <div key={parent.name + ':' + (parent.sectionName ?? '')}>
-          <ResourceName namespace={resource.namespace} kind="gateways" name={parent.name} />
-          {parent.sectionName && <span className="muted"> · {parent.sectionName}</span>}
+      {route.gatewayRefs?.map((ref) => (
+        <div key={ref.gateway + ':' + (ref.listener ?? '')}>
+          <ResourceName namespace={resource.namespace} kind="gateways" name={ref.gateway} />
+          {ref.listener && <span className="muted"> · {ref.listener}</span>}
         </div>
       ))}
     </td>
@@ -185,7 +177,7 @@ export function ResourceCells({
                 ? rule.matches
                     .map(
                       (match) =>
-                        `${match.path?.type === 'Exact' ? '精确' : '前缀'} ${match.path?.value || '/'}`,
+                        `${match.path?.type === 'exact' ? '精确' : '前缀'} ${match.path?.value || '/'}`,
                     )
                     .join(' / ')
                 : '前缀 /'}
@@ -195,13 +187,17 @@ export function ResourceCells({
         <td>
           {http.rules?.map((rule, index) => (
             <div key={index}>
-              {rule.backendRefs?.map((ref) => (
-                <ResourceName
-                  key={ref.name}
-                  namespace={resource.namespace}
-                  kind="backends"
-                  name={ref.name}
-                />
+              {rule.targets?.map((target, tIdx) => (
+                <div key={`${target.backend}-${tIdx}`}>
+                  <ResourceName
+                    namespace={resource.namespace}
+                    kind="backends"
+                    name={target.backend}
+                  />
+                  {(rule.targets?.length ?? 0) > 1 && (
+                    <span className="muted"> (权重 {target.weight ?? 1})</span>
+                  )}
+                </div>
               ))}
             </div>
           ))}
@@ -220,20 +216,14 @@ export function ResourceCells({
         <td>
           {model.rules?.map((rule, index) => (
             <div className="mono" key={index}>
-              {rule.matches?.length
-                ? rule.matches
-                    .map((match) =>
-                      match.headers?.length
-                        ? match.headers.map((header) => header.value).join(' & ')
-                        : '所有模型',
-                    )
-                    .join(' / ')
+              {rule.models?.length
+                ? rule.models.map((m) => (m === '*' ? '所有模型' : m)).join(' / ')
                 : '所有模型'}
-              {rule.backendRefs?.some((ref) => ref.modelNameOverride) && (
+              {rule.targets?.some((t) => t.modelOverride) && (
                 <span className="muted">
                   {' → '}
-                  {rule.backendRefs
-                    .map((ref) => ref.modelNameOverride)
+                  {rule.targets
+                    .map((t) => t.modelOverride)
                     .filter(Boolean)
                     .join(', ')}
                 </span>
@@ -244,23 +234,21 @@ export function ResourceCells({
         <td>
           {model.rules?.map((rule, index) => (
             <div key={index}>
-              {rule.backendRefs?.map((ref, refIndex) => {
-                const multi = (rule.backendRefs?.length ?? 0) > 1;
-                const percent = multi
-                  ? tierWeightPercent(rule.backendRefs ?? [], refIndex)
-                  : undefined;
+              {rule.targets?.map((target, refIndex) => {
+                const multi = (rule.targets?.length ?? 0) > 1;
+                const percent = multi ? tierWeightPercent(rule.targets ?? [], refIndex) : undefined;
                 return (
-                  <div key={`${ref.name}-${ref.modelNameOverride ?? ''}-${refIndex}`}>
+                  <div key={`${target.backend}-${target.modelOverride ?? ''}-${refIndex}`}>
                     {multi && (
                       <span className="muted">
-                        [{formatPriorityLabel(ref.priority ?? 0)}
+                        [{formatPriorityLabel(target.priority ?? 0)}
                         {percent !== undefined ? ` ${percent}%` : ''}]{' '}
                       </span>
                     )}
                     <ResourceName
                       namespace={resource.namespace}
                       kind="ai-backends"
-                      name={ref.name}
+                      name={target.backend}
                     />
                   </div>
                 );
@@ -287,10 +275,14 @@ export function ResourceCells({
       {parents}
       <td className="mono">{mcp.path ?? '/mcp'}</td>
       <td>
-        {mcp.backendRefs?.map((ref) => (
-          <div className="mcp-backend-cell" key={ref.name}>
-            <ResourceName namespace={resource.namespace} kind="mcp-backends" name={ref.name} />
-            <code className="muted">{ref.toolPrefix ? `${ref.toolPrefix}__` : '待配置'}</code>
+        {mcp.targets?.map((target) => (
+          <div className="mcp-backend-cell" key={target.backend + ':' + target.toolPrefix}>
+            <ResourceName
+              namespace={resource.namespace}
+              kind="mcp-backends"
+              name={target.backend}
+            />
+            <code className="muted">{target.toolPrefix ? `${target.toolPrefix}__` : '待配置'}</code>
           </div>
         ))}
       </td>

@@ -21,16 +21,16 @@ function LocationProbe() {
 it('clears namespace-scoped filters including access-log params while preserving page tab', async () => {
   mockFetch((url) => {
     const parsed = new URL(url, 'https://example.test');
-    if (parsed.searchParams.get('pageToken') === 'page-2') {
-      return Response.json({ namespaces: [{ name: 'team-b' }] });
+    if (parsed.searchParams.get('page') === '2') {
+      return Response.json({ items: [{ name: 'team-b' }], total: 201, page: 2, pageSize: 200 });
     }
-    return Response.json({ namespaces: [{ name: 'team-a' }], nextPageToken: 'page-2' });
+    return Response.json({ items: [{ name: 'team-a' }], total: 201, page: 1, pageSize: 200 });
   });
 
   renderWithQueries(
     <MemoryRouter
       initialEntries={[
-        '/observability/requests?namespace=team-a&kind=mcp-routes&mcpOnly=true&mcpMethod=tools%2Fcall&mcpName=search&statusCode=500&startTime=2026-01-01T00:00:00Z&consumerName=caller',
+        '/observability/requests?namespace=team-a&kind=mcp-routes&mcpOnly=true&mcpMethod=tools%2Fcall&mcpName=search&statusCode=500&startTime=2026-01-01T00:00:00Z&consumer=caller',
       ]}
     >
       <NamespaceSwitcher namespace="team-a" />
@@ -48,15 +48,22 @@ it('clears namespace-scoped filters including access-log params while preserving
   expect(next.has('mcpName')).toBe(false);
   expect(next.has('statusCode')).toBe(false);
   expect(next.has('startTime')).toBe(false);
-  expect(next.has('consumerName')).toBe(false);
+  expect(next.has('consumer')).toBe(false);
 });
 
 it('resets consumer-keys view back to consumers when switching namespaces', async () => {
-  mockFetch(() => Response.json({ namespaces: [{ name: 'team-a' }, { name: 'team-b' }] }));
+  mockFetch(() =>
+    Response.json({
+      items: [{ name: 'team-a' }, { name: 'team-b' }],
+      total: 2,
+      page: 1,
+      pageSize: 200,
+    }),
+  );
 
   renderWithQueries(
     <MemoryRouter
-      initialEntries={['/credentials?namespace=team-a&view=consumer-keys&consumerName=caller']}
+      initialEntries={['/credentials?namespace=team-a&view=consumer-keys&consumer=caller']}
     >
       <NamespaceSwitcher namespace="team-a" />
       <LocationProbe />
@@ -68,5 +75,5 @@ it('resets consumer-keys view back to consumers when switching namespaces', asyn
   const next = new URLSearchParams(screen.getByTestId('location-search').textContent ?? '');
   expect(next.get('namespace')).toBe('team-b');
   expect(next.get('view')).toBe('consumers');
-  expect(next.has('consumerName')).toBe(false);
+  expect(next.has('consumer')).toBe(false);
 });

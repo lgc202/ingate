@@ -14,7 +14,7 @@ const logTime = new Intl.DateTimeFormat('zh-CN', {
 const number = new Intl.NumberFormat('zh-CN');
 
 export function logConsumerName(log: AccessLog): string {
-  return log.model?.consumerName || log.mcp?.consumerName || '';
+  return log.model?.consumer || log.mcp?.consumer || '';
 }
 
 export function RequestTable({
@@ -44,8 +44,8 @@ export function RequestTable({
   onPrevious: () => void;
   onNext: () => void;
 }) {
-  const logs = page?.accessLogs ?? [];
-  const nextCursor = page?.nextPageToken;
+  const logs = page?.items ?? [];
+  const nextCursor = page?.nextCursor;
   const isModelQuery =
     params.get('modelOnly') === 'true' ||
     params.has('requestedModel') ||
@@ -101,7 +101,7 @@ export function RequestTable({
                       <ResponseStatus log={log} />
                     </td>
                     <td className="request-log-duration">
-                      {number.format(Number(log.durationMs ?? '0'))} ms
+                      {number.format(log.durationMs ?? 0)} ms
                     </td>
                     <td>
                       <span className="request-log-value" title={target}>

@@ -33,12 +33,12 @@ it('直接展示白名单，并发发现其余服务，单个服务失败时仍�
   renderWithQueries(
     <MCPRouteAccess
       namespace="team-a"
-      backendRefs={[
-        { name: 'github', toolPrefix: 'git', tools: ['search'] },
-        { name: 'docs', toolPrefix: 'docs', tools: [] },
-        { name: 'offline', toolPrefix: 'off' },
+      targets={[
+        { backend: 'github', toolPrefix: 'git', tools: ['search'] },
+        { backend: 'docs', toolPrefix: 'docs', tools: [] },
+        { backend: 'offline', toolPrefix: 'off' },
       ]}
-      grants={[{ consumerName: 'caller', tools: ['git__search'] }]}
+      grants={[{ consumer: 'caller', tools: ['git__search'] }]}
       onSave={onSave}
     />,
   );
@@ -65,7 +65,7 @@ it('直接展示白名单，并发发现其余服务，单个服务失败时仍�
   fireEvent.click(documentation);
   fireEvent.click(screen.getByRole('button', { name: '保存授权' }));
   expect(onSave).toHaveBeenCalledWith([
-    { consumerName: 'caller', tools: ['git__search', 'docs__search'] },
+    { consumer: 'caller', tools: ['git__search', 'docs__search'] },
   ]);
   expect(await screen.findByRole('button', { name: '添加授权' })).toBeTruthy();
 });

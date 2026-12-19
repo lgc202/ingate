@@ -10,8 +10,6 @@ import (
 	"slices"
 
 	"gopkg.in/natefinch/lumberjack.v2"
-
-	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 )
 
 const (
@@ -23,32 +21,48 @@ const (
 	outputFile   = "file"
 )
 
+// Config 配置启动时固定的原生 slog 输出，不包含请求日志。
+type Config struct {
+	Level     string      `json:"level,omitempty"`
+	Format    string      `json:"format,omitempty"`
+	Outputs   []string    `json:"outputs,omitempty"`
+	AddSource bool        `json:"addSource,omitempty"`
+	File      *FileConfig `json:"file,omitempty"`
+}
+
+// FileConfig 配置一个进程独占的轮转文件，路径相对进程工作目录解析。
+type FileConfig struct {
+	Path       string `json:"path,omitempty"`
+	MaxSizeMB  int    `json:"maxSizeMB,omitempty"`
+	MaxBackups int    `json:"maxBackups,omitempty"`
+	MaxAgeDays int    `json:"maxAgeDays,omitempty"`
+	Compress   bool   `json:"compress,omitempty"`
+}
+
 // New 创建原生 Logger，不设置进程默认 Logger，并返回文件输出的关闭函数。
 // 文件在首次写入时打开；关闭函数不关闭标准流，也不等待后台压缩和清理完成。
-func New(config *pkgconf.Log) (*slog.Logger, func() error, error) {
+func New(config Config) (*slog.Logger, func() error, error) {
 	return newLogger(config, os.Stdout, os.Stderr)
 }
 
-func newLogger(config *pkgconf.Log, stdout, stderr io.Writer) (*slog.Logger, func() error, error) {
+func newLogger(config Config, stdout, stderr io.Writer) (*slog.Logger, func() error, error) {
 	var level slog.Level
-	if rawLevel := config.GetLevel(); rawLevel != "" {
-		if err := level.UnmarshalText([]byte(rawLevel)); err != nil {
+	if config.Level != "" {
+		if err := level.UnmarshalText([]byte(config.Level)); err != nil {
 			return nil, nil, fmt.Errorf("parse log level: %w", err)
 		}
 	}
 
-	format := config.GetFormat()
-	if format != "" && format != formatJSON && format != formatText {
-		return nil, nil, fmt.Errorf("unsupported log format %q", format)
+	if config.Format != "" && config.Format != formatJSON && config.Format != formatText {
+		return nil, nil, fmt.Errorf("unsupported log format %q", config.Format)
 	}
 
-	outputs := config.GetOutputs()
+	outputs := config.Outputs
 	if len(outputs) == 0 {
 		outputs = []string{outputStdout}
 	}
 
-	fileConfig := config.GetFile()
-	options := &slog.HandlerOptions{Level: level, AddSource: config.GetAddSource()}
+	options := &slog.HandlerOptions{Level: level, AddSource: config.AddSource}
 	handlers := make([]slog.Handler, 0, len(outputs))
 	closeOutput := func() error { return nil }
 	for i, output := range outputs {
@@ -64,40 +78,18 @@ func newLogger(config *pkgconf.Log, stdout, stderr io.Writer) (*slog.Logger, fun
 		case outputStderr:
 			writer = stderr
 		case outputFile:
-			filePath := fileConfig.GetPath()
-			if filePath == "" {
-				return nil, nil, errors.New("log file path is required")
+			file, err := buildFileWriter(config.File)
+			if err != nil {
+				return nil, nil, err
 			}
 
-			if fileConfig.GetMaxSizeMb() < 0 || fileConfig.GetMaxBackups() < 0 || fileConfig.GetMaxAgeDays() < 0 {
-				return nil, nil, errors.New("log file rotation limits must not be negative")
-			}
-
-			// lumberjack 打开已有路径失败后可能轮转，避免把目录等非普通文件移走。
-			info, err := os.Stat(filePath)
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return nil, nil, fmt.Errorf("inspect log file path: %w", err)
-			}
-
-			if err == nil && !info.Mode().IsRegular() {
-				return nil, nil, fmt.Errorf("log file path %q must name a regular file", filePath)
-			}
-
-			// 这里只组装 Writer；后续配置失败时尚未打开文件或启动后台清理。
-			file := &lumberjack.Logger{
-				Filename:   filePath,
-				MaxSize:    int(fileConfig.GetMaxSizeMb()),
-				MaxBackups: int(fileConfig.GetMaxBackups()),
-				MaxAge:     int(fileConfig.GetMaxAgeDays()),
-				Compress:   fileConfig.GetCompress(),
-			}
 			writer = file
 			closeOutput = file.Close
 		default:
 			return nil, nil, fmt.Errorf("unsupported log output %q", output)
 		}
 
-		if format == formatText {
+		if config.Format == formatText {
 			handlers = append(handlers, slog.NewTextHandler(writer, options))
 		} else {
 			handlers = append(handlers, slog.NewJSONHandler(writer, options))
@@ -109,4 +101,32 @@ func newLogger(config *pkgconf.Log, stdout, stderr io.Writer) (*slog.Logger, fun
 	}
 
 	return slog.New(slog.NewMultiHandler(handlers...)), closeOutput, nil
+}
+
+func buildFileWriter(fileConfig *FileConfig) (*lumberjack.Logger, error) {
+	if fileConfig == nil || fileConfig.Path == "" {
+		return nil, errors.New("log file path is required")
+	}
+
+	if fileConfig.MaxSizeMB < 0 || fileConfig.MaxBackups < 0 || fileConfig.MaxAgeDays < 0 {
+		return nil, errors.New("log file rotation limits must not be negative")
+	}
+
+	// lumberjack 打开已有路径失败后可能轮转，避免把目录等非普通文件移走。
+	info, err := os.Stat(fileConfig.Path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("inspect log file path: %w", err)
+	}
+
+	if err == nil && !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("log file path %q must name a regular file", fileConfig.Path)
+	}
+
+	return &lumberjack.Logger{
+		Filename:   fileConfig.Path,
+		MaxSize:    fileConfig.MaxSizeMB,
+		MaxBackups: fileConfig.MaxBackups,
+		MaxAge:     fileConfig.MaxAgeDays,
+		Compress:   fileConfig.Compress,
+	}, nil
 }

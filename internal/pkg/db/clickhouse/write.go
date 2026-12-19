@@ -40,15 +40,31 @@ type eventRow struct {
 }
 
 // WriteEvents 同步写入已校验的事件。物化视图失败时保留原始错误。
-func WriteEvents(ctx context.Context, conn driver.Conn, events []*alsv1.AccessEvent) (writeErr error) {
+func WriteEvents(ctx context.Context, conn driver.Conn, events []*alsv1.AccessEvent) error {
+	return WriteEventsWithToken(ctx, conn, "", events)
+}
+
+// WriteEventsWithToken 同步写入已校验的事件，并在提供 batchID 时透传 ClickHouse 块级去重令牌。
+// 配合单机 non_replicated_deduplication_window 或集群 ReplicatedReplacingMergeTree，在 MV 触发前拦截重放批次。
+func WriteEventsWithToken(
+	ctx context.Context,
+	conn driver.Conn,
+	batchID string,
+	events []*alsv1.AccessEvent,
+) (writeErr error) {
 	if len(events) == 0 {
 		return nil
 	}
 
-	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{
+	settings := clickhouse.Settings{
 		"async_insert":                     0,
 		"materialized_views_ignore_errors": 0,
-	}))
+	}
+	if batchID != "" {
+		settings["insert_deduplication_token"] = batchID
+	}
+
+	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(settings))
 	batch, err := conn.PrepareBatch(ctx, "INSERT INTO access_log_events")
 	if err != nil {
 		return fmt.Errorf("prepare access log insert: %w", err)

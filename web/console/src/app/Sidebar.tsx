@@ -2,6 +2,7 @@ import { NavLink } from 'react-router-dom';
 import {
   Activity,
   ArrowRight,
+  Coins,
   GitBranch,
   KeyRound,
   Layers3,
@@ -9,6 +10,7 @@ import {
   LogOut,
   Moon,
   Server,
+  Shield,
   Sun,
 } from 'lucide-react';
 import { NamespaceSwitcher } from './NamespaceSwitcher';
@@ -18,6 +20,8 @@ const navigation = [
   { path: '/routes', label: '路由', icon: GitBranch },
   { path: '/services', label: '服务', icon: Server },
   { path: '/credentials', label: '凭据', icon: KeyRound },
+  { path: '/security', label: '安全与资产', icon: Shield },
+  { path: '/finops', label: 'FinOps 预算', icon: Coins },
   { path: '/observability', label: '可观测性', icon: Activity },
 ];
 

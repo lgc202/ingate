@@ -2,12 +2,12 @@ import { request } from './client';
 
 export interface ModelAccessDetail {
   routeName?: string;
-  consumerName?: string;
+  consumer?: string;
   backendName?: string;
   requestedModel?: string;
   upstreamModel?: string;
-  inputTokens?: string;
-  outputTokens?: string;
+  inputTokens?: number;
+  outputTokens?: number;
   interrupted?: boolean;
   reason?: string;
   fallback?: boolean;
@@ -16,7 +16,7 @@ export interface ModelAccessDetail {
 
 export interface MCPAccessDetail {
   routeName?: string;
-  consumerName?: string;
+  consumer?: string;
   backendName?: string;
   mcpMethod?: string;
   mcpName?: string;
@@ -27,7 +27,7 @@ export interface MCPAccessDetail {
 export interface AccessLog {
   requestId?: string;
   startTime?: string;
-  durationMs?: string;
+  durationMs?: number;
   method?: string;
   path?: string;
   routeName?: string;
@@ -40,15 +40,15 @@ export interface AccessLog {
 }
 
 export interface AccessLogPage {
-  accessLogs?: AccessLog[];
-  nextPageToken?: string;
+  items?: AccessLog[];
+  nextCursor?: string;
 }
 
 export type AccessLogFilter =
   | 'startTime'
   | 'endTime'
   | 'requestId'
-  | 'consumerName'
+  | 'consumer'
   | 'statusCode'
   | 'requestedModel'
   | 'upstreamModel'
@@ -58,16 +58,16 @@ export type AccessLogFilter =
   | 'mcpName';
 
 export interface Stats {
-  requestCount?: string;
-  response4xxCount?: string;
-  response5xxCount?: string;
+  requestCount?: number;
+  response4xxCount?: number;
+  response5xxCount?: number;
   averageDurationMs?: number;
   response4xxRate?: number;
   response5xxRate?: number;
-  inputTokens?: string;
-  outputTokens?: string;
-  errorCount?: string;
-  interruptedCount?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  errorCount?: number;
+  interruptedCount?: number;
   errorRate?: number;
 }
 
@@ -83,11 +83,11 @@ export interface StatsReply {
 
 export interface UsageGroup {
   key?: string;
-  inputTokens?: string;
-  outputTokens?: string;
-  requestCount?: string;
-  errorCount?: string;
-  interruptedCount?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  requestCount?: number;
+  errorCount?: number;
+  interruptedCount?: number;
 }
 
 interface UsageGroupsReply {

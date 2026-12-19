@@ -1,0 +1,106 @@
+# Ingate V2 生产数据面单 Pod 三容器安全基线（Envoy + ingate-dataplane edge + ingate-dataplane ai）。
+# 核心红线：
+# 1. 独立非 root UID（10001 / 10002 / 10003）+ 共享 fsGroup 10000 + 内存型 emptyDir /run/ingate/{edge,ai,egress}；
+# 2. 逆序优雅停机：Envoy 先排空(25s) -> AI 完成 SSE 流与断连结算(30s) -> Edge 刷完末批日志与限流(15s)；
+# 3. terminationGracePeriodSeconds >= 25 + 30 + 15 + 20 = 90s。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingate-dataplane
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ingate-dataplane
+  template:
+    metadata:
+      labels:
+        app: ingate-dataplane
+    spec:
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 10000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: init-socket-dirs
+          image: busybox:1.37
+          command:
+            - sh
+            - -c
+            - |
+              mkdir -p /run/ingate/edge /run/ingate/ai /run/ingate/egress &&
+              chmod 0770 /run/ingate/edge /run/ingate/ai /run/ingate/egress
+          volumeMounts:
+            - name: ingate-sockets
+              mountPath: /run/ingate
+      containers:
+        - name: envoy
+          image: envoyproxy/envoy:v1.34-latest
+          args:
+            - -c
+            - /etc/envoy/envoy.yaml
+            - --drain-time-s=20
+            - --drain-strategy=gradual
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          volumeMounts:
+            - name: ingate-sockets
+              mountPath: /run/ingate
+
+        - name: edge
+          image: ingate-dataplane:latest
+          args:
+            - edge
+            - --config=/etc/ingate/edge.yaml
+          securityContext:
+            runAsUser: 10002
+            runAsGroup: 10000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          lifecycle:
+            preStop:
+              exec:
+                # 晚于 Envoy 与 AI 停机，保证最后一批日志与 Token 结算不丢失。
+                command: ["sh", "-c", "sleep 55"]
+          volumeMounts:
+            - name: ingate-sockets
+              mountPath: /run/ingate
+
+        - name: ai
+          image: ingate-dataplane:latest
+          args:
+            - ai
+            - --config=/etc/ingate/ai.yaml
+          securityContext:
+            runAsUser: 10003
+            runAsGroup: 10000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          lifecycle:
+            preStop:
+              exec:
+                # 晚于 Envoy 排空开始，确保在途 SSE 流正常结束并完成 Token 结算。
+                command: ["sh", "-c", "sleep 25"]
+          volumeMounts:
+            - name: ingate-sockets
+              mountPath: /run/ingate
+      volumes:
+        - name: ingate-sockets
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi

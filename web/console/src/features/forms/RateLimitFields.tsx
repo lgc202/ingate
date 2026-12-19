@@ -1,14 +1,14 @@
 import { Field, Section } from '../../components/ui';
 import {
   rateLimitFailureModes,
+  type FailureMode,
   type RateLimitConfig,
-  type RateLimitFailureMode,
   type RateLimitMetric,
   type RateLimitRule,
   type RateLimitWindow,
 } from '../../domain/resources';
 
-const failOpen: RateLimitFailureMode = 'FailOpen';
+const failOpen: FailureMode = 'fail_open';
 const maxLimit = 1_000_000_000_000;
 
 interface LimitSlot {
@@ -23,15 +23,15 @@ const requestSlots: LimitSlot[] = [
   {
     defaultName: 'rps',
     label: '每秒请求数（RPS）',
-    metric: 'Requests',
-    window: 'Second',
+    metric: 'requests',
+    window: 'second',
     placeholder: '不限制',
   },
   {
     defaultName: 'rpm',
     label: '每分钟请求数（RPM）',
-    metric: 'Requests',
-    window: 'Minute',
+    metric: 'requests',
+    window: 'minute',
     placeholder: '不限制',
   },
 ];
@@ -40,15 +40,15 @@ const tokenSlots: LimitSlot[] = [
   {
     defaultName: 'tpm',
     label: '每分钟 Token 数（TPM）',
-    metric: 'Tokens',
-    window: 'Minute',
+    metric: 'tokens',
+    window: 'minute',
     placeholder: '不限制',
   },
   {
     defaultName: 'tpd',
     label: '每日 Token 数（TPD）',
-    metric: 'Tokens',
-    window: 'Day',
+    metric: 'tokens',
+    window: 'day',
     placeholder: '不限制',
   },
 ];
@@ -63,8 +63,8 @@ function defaultEnabledConfig(): RateLimitConfig {
     rules: [
       {
         name: 'rpm',
-        metric: 'Requests',
-        window: 'Minute',
+        metric: 'requests',
+        window: 'minute',
         limit: 60,
       },
     ],
@@ -175,7 +175,7 @@ export function RateLimitFields({
                 aria-label="限流服务不可用时"
                 value={failureMode}
                 onChange={(event) =>
-                  onChange({ rules, failureMode: event.target.value as RateLimitFailureMode })
+                  onChange({ rules, failureMode: event.target.value as FailureMode })
                 }
               >
                 {Object.entries(rateLimitFailureModes).map(([value, label]) => (

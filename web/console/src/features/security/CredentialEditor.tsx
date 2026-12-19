@@ -3,25 +3,27 @@ import { saveCredential } from '../../api/security';
 import { errorMessage } from '../../api/client';
 import { FormDrawer } from '../../components/FormDrawer';
 import { Field } from '../../components/ui';
-import type { Credential } from '../../domain/security';
+import { credentialTypeLabels, type Credential, type CredentialType } from '../../domain/security';
 
 export function CredentialEditor({
   namespace,
   observed,
   onClose,
   onSaved,
-  tls = false,
+  credentialType = 'api_key',
 }: {
   namespace: string;
   observed?: Credential;
   onClose: () => void;
   onSaved: (credential: Credential) => void;
-  tls?: boolean;
+  credentialType?: CredentialType;
 }) {
+  const effectiveType = observed?.type ?? credentialType;
   const [displayName, setDisplayName] = useState(observed?.displayName ?? '');
   const [apiKey, setAPIKey] = useState('');
-  const [certificate, setCertificate] = useState('');
-  const [privateKey, setPrivateKey] = useState('');
+  const [certificatePem, setCertificatePem] = useState('');
+  const [privateKeyPem, setPrivateKeyPem] = useState('');
+  const [caBundlePem, setCABundlePem] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -33,15 +35,23 @@ export function CredentialEditor({
     setError('');
 
     try {
-      const material = tls
-        ? certificate || privateKey || !observed
-          ? { certificate, privateKey }
-          : undefined
-        : apiKey || undefined;
-      const credential = await saveCredential(namespace, displayName, material, observed);
+      const credential = await saveCredential(
+        namespace,
+        {
+          displayName,
+          type: effectiveType,
+          ...(effectiveType === 'api_key' && apiKey ? { apiKey } : {}),
+          ...(effectiveType === 'tls' && (certificatePem || privateKeyPem)
+            ? { certificatePem, privateKeyPem }
+            : {}),
+          ...(effectiveType === 'ca_bundle' && caBundlePem ? { caBundlePem } : {}),
+        },
+        observed,
+      );
       setAPIKey('');
-      setCertificate('');
-      setPrivateKey('');
+      setCertificatePem('');
+      setPrivateKeyPem('');
+      setCABundlePem('');
       onSaved(credential);
     } catch (cause) {
       setError(errorMessage(cause));
@@ -54,7 +64,7 @@ export function CredentialEditor({
     <FormDrawer
       size="compact"
       namespace={namespace}
-      title={(observed ? '编辑' : '新建') + (tls ? ' TLS 证书' : '服务凭据')}
+      title={(observed ? '编辑' : '新建') + credentialTypeLabels[effectiveType]}
       busy={busy}
       error={error}
       autoComplete="off"
@@ -71,7 +81,7 @@ export function CredentialEditor({
           onChange={(event) => setDisplayName(event.target.value)}
         />
       </Field>
-      {tls ? (
+      {effectiveType === 'tls' ? (
         <>
           <Field
             label="证书链 PEM"
@@ -79,22 +89,35 @@ export function CredentialEditor({
           >
             <textarea
               aria-label="证书链 PEM"
-              required={!observed || Boolean(privateKey)}
+              required={!observed || Boolean(privateKeyPem)}
               spellCheck={false}
-              value={certificate}
-              onChange={(event) => setCertificate(event.target.value)}
+              value={certificatePem}
+              onChange={(event) => setCertificatePem(event.target.value)}
             />
           </Field>
           <Field label="私钥 PEM">
             <textarea
               aria-label="私钥 PEM"
-              required={!observed || Boolean(certificate)}
+              required={!observed || Boolean(certificatePem)}
               spellCheck={false}
-              value={privateKey}
-              onChange={(event) => setPrivateKey(event.target.value)}
+              value={privateKeyPem}
+              onChange={(event) => setPrivateKeyPem(event.target.value)}
             />
           </Field>
         </>
+      ) : effectiveType === 'ca_bundle' ? (
+        <Field
+          label={observed ? '新的 CA 证书束 PEM（留空保持不变）' : 'CA 证书束 PEM'}
+          help="支持 PEM 格式的一张或多张根/中间 CA 证书，用于校验自签或私网 HTTPS 上游。"
+        >
+          <textarea
+            aria-label="CA 证书束 PEM"
+            required={!observed}
+            spellCheck={false}
+            value={caBundlePem}
+            onChange={(event) => setCABundlePem(event.target.value)}
+          />
+        </Field>
       ) : (
         <Field
           label={observed ? '新的 API Key（留空保持不变）' : 'API Key'}

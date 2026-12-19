@@ -241,6 +241,11 @@ type Resource struct {
 	//	*Resource_ModelRouteAuthorization
 	//	*Resource_ConsumerKey
 	//	*Resource_ConsumerRateLimit
+	//	*Resource_AccountRule
+	//	*Resource_ModelPricing
+	//	*Resource_BudgetPolicy
+	//	*Resource_HttpRoutePolicy
+	//	*Resource_BlockedAccount
 	Payload       isResource_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -353,6 +358,51 @@ func (x *Resource) GetConsumerRateLimit() *ConsumerRateLimit {
 	return nil
 }
 
+func (x *Resource) GetAccountRule() *AccountRule {
+	if x != nil {
+		if x, ok := x.Payload.(*Resource_AccountRule); ok {
+			return x.AccountRule
+		}
+	}
+	return nil
+}
+
+func (x *Resource) GetModelPricing() *ModelPricing {
+	if x != nil {
+		if x, ok := x.Payload.(*Resource_ModelPricing); ok {
+			return x.ModelPricing
+		}
+	}
+	return nil
+}
+
+func (x *Resource) GetBudgetPolicy() *BudgetPolicy {
+	if x != nil {
+		if x, ok := x.Payload.(*Resource_BudgetPolicy); ok {
+			return x.BudgetPolicy
+		}
+	}
+	return nil
+}
+
+func (x *Resource) GetHttpRoutePolicy() *HTTPRoutePolicy {
+	if x != nil {
+		if x, ok := x.Payload.(*Resource_HttpRoutePolicy); ok {
+			return x.HttpRoutePolicy
+		}
+	}
+	return nil
+}
+
+func (x *Resource) GetBlockedAccount() *BlockedAccount {
+	if x != nil {
+		if x, ok := x.Payload.(*Resource_BlockedAccount); ok {
+			return x.BlockedAccount
+		}
+	}
+	return nil
+}
+
 type isResource_Payload interface {
 	isResource_Payload()
 }
@@ -385,6 +435,26 @@ type Resource_ConsumerRateLimit struct {
 	ConsumerRateLimit *ConsumerRateLimit `protobuf:"bytes,9,opt,name=consumer_rate_limit,json=consumerRateLimit,proto3,oneof"`
 }
 
+type Resource_AccountRule struct {
+	AccountRule *AccountRule `protobuf:"bytes,10,opt,name=account_rule,json=accountRule,proto3,oneof"`
+}
+
+type Resource_ModelPricing struct {
+	ModelPricing *ModelPricing `protobuf:"bytes,11,opt,name=model_pricing,json=modelPricing,proto3,oneof"`
+}
+
+type Resource_BudgetPolicy struct {
+	BudgetPolicy *BudgetPolicy `protobuf:"bytes,12,opt,name=budget_policy,json=budgetPolicy,proto3,oneof"`
+}
+
+type Resource_HttpRoutePolicy struct {
+	HttpRoutePolicy *HTTPRoutePolicy `protobuf:"bytes,13,opt,name=http_route_policy,json=httpRoutePolicy,proto3,oneof"`
+}
+
+type Resource_BlockedAccount struct {
+	BlockedAccount *BlockedAccount `protobuf:"bytes,14,opt,name=blocked_account,json=blockedAccount,proto3,oneof"`
+}
+
 func (*Resource_Entry) isResource_Payload() {}
 
 func (*Resource_ModelRule) isResource_Payload() {}
@@ -398,6 +468,16 @@ func (*Resource_ModelRouteAuthorization) isResource_Payload() {}
 func (*Resource_ConsumerKey) isResource_Payload() {}
 
 func (*Resource_ConsumerRateLimit) isResource_Payload() {}
+
+func (*Resource_AccountRule) isResource_Payload() {}
+
+func (*Resource_ModelPricing) isResource_Payload() {}
+
+func (*Resource_BudgetPolicy) isResource_Payload() {}
+
+func (*Resource_HttpRoutePolicy) isResource_Payload() {}
+
+func (*Resource_BlockedAccount) isResource_Payload() {}
 
 // Entry 只描述一个已接纳的模型或 MCP 入口，不包含子路由或网络参数。
 type Entry struct {
@@ -910,7 +990,9 @@ type ModelTarget struct {
 	// weight 是同优先级内的相对分流权重，控制面已默认化，范围 1..1000。
 	Weight uint32 `protobuf:"varint,9,opt,name=weight,proto3" json:"weight,omitempty"`
 	// priority 是故障降级优先级，数字越小越优先，范围 0..10。
-	Priority      uint32 `protobuf:"varint,10,opt,name=priority,proto3" json:"priority,omitempty"`
+	Priority uint32 `protobuf:"varint,10,opt,name=priority,proto3" json:"priority,omitempty"`
+	// direct_host 仅在后端为单节点 HTTPS 受管公有域名时填充，供启用了 DirectPool 的 ai 节点按白名单直连。
+	DirectHost    string `protobuf:"bytes,11,opt,name=direct_host,json=directHost,proto3" json:"direct_host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1015,7 +1097,14 @@ func (x *ModelTarget) GetPriority() uint32 {
 	return 0
 }
 
-// Authentication 独立保存一个 Secret 的 API Key 凭据，只经启用 mTLS 的 ADS 发布给 AI Proxy。
+func (x *ModelTarget) GetDirectHost() string {
+	if x != nil {
+		return x.DirectHost
+	}
+	return ""
+}
+
+// Authentication 独立保存一个 Credential 的 API Key 凭据，只经启用 mTLS 的 ADS 发布给 AI Proxy。
 // api_key 为敏感内容，不能写入日志、公开转储或普通管理查询。
 type Authentication struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1793,11 +1882,484 @@ func (x *MCPTargetEndpoint) GetAuthenticationPrefix() string {
 	return ""
 }
 
+// AccountRule 将账号识别、登录路由定向采样与账号限流规则下发到 EdgeSnapshot。
+type AccountRule struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Namespace         string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Name              string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Host              string                 `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
+	LoginPath         string                 `protobuf:"bytes,4,opt,name=login_path,json=loginPath,proto3" json:"login_path,omitempty"`
+	PrincipalSource   string                 `protobuf:"bytes,5,opt,name=principal_source,json=principalSource,proto3" json:"principal_source,omitempty"`
+	ExtractorKey      string                 `protobuf:"bytes,6,opt,name=extractor_key,json=extractorKey,proto3" json:"extractor_key,omitempty"`
+	LoginAccountField string                 `protobuf:"bytes,7,opt,name=login_account_field,json=loginAccountField,proto3" json:"login_account_field,omitempty"`
+	SessionCookieName string                 `protobuf:"bytes,8,opt,name=session_cookie_name,json=sessionCookieName,proto3" json:"session_cookie_name,omitempty"`
+	SessionHeaderName string                 `protobuf:"bytes,9,opt,name=session_header_name,json=sessionHeaderName,proto3" json:"session_header_name,omitempty"`
+	SessionJsonField  string                 `protobuf:"bytes,10,opt,name=session_json_field,json=sessionJsonField,proto3" json:"session_json_field,omitempty"`
+	SessionTtlSeconds int64                  `protobuf:"varint,11,opt,name=session_ttl_seconds,json=sessionTtlSeconds,proto3" json:"session_ttl_seconds,omitempty"`
+	FailClosed        bool                   `protobuf:"varint,12,opt,name=fail_closed,json=failClosed,proto3" json:"fail_closed,omitempty"`
+	RateLimit         *RateLimitConfig       `protobuf:"bytes,14,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
+	Enabled           bool                   `protobuf:"varint,15,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *AccountRule) Reset() {
+	*x = AccountRule{}
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountRule) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountRule) ProtoMessage() {}
+
+func (x *AccountRule) ProtoReflect() protoreflect.Message {
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountRule.ProtoReflect.Descriptor instead.
+func (*AccountRule) Descriptor() ([]byte, []int) {
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *AccountRule) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *AccountRule) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AccountRule) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *AccountRule) GetLoginPath() string {
+	if x != nil {
+		return x.LoginPath
+	}
+	return ""
+}
+
+func (x *AccountRule) GetPrincipalSource() string {
+	if x != nil {
+		return x.PrincipalSource
+	}
+	return ""
+}
+
+func (x *AccountRule) GetExtractorKey() string {
+	if x != nil {
+		return x.ExtractorKey
+	}
+	return ""
+}
+
+func (x *AccountRule) GetLoginAccountField() string {
+	if x != nil {
+		return x.LoginAccountField
+	}
+	return ""
+}
+
+func (x *AccountRule) GetSessionCookieName() string {
+	if x != nil {
+		return x.SessionCookieName
+	}
+	return ""
+}
+
+func (x *AccountRule) GetSessionHeaderName() string {
+	if x != nil {
+		return x.SessionHeaderName
+	}
+	return ""
+}
+
+func (x *AccountRule) GetSessionJsonField() string {
+	if x != nil {
+		return x.SessionJsonField
+	}
+	return ""
+}
+
+func (x *AccountRule) GetSessionTtlSeconds() int64 {
+	if x != nil {
+		return x.SessionTtlSeconds
+	}
+	return 0
+}
+
+func (x *AccountRule) GetFailClosed() bool {
+	if x != nil {
+		return x.FailClosed
+	}
+	return false
+}
+
+func (x *AccountRule) GetRateLimit() *RateLimitConfig {
+	if x != nil {
+		return x.RateLimit
+	}
+	return nil
+}
+
+func (x *AccountRule) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+// HTTPRoutePolicy 将 HTTPRoute 的请求限流策略下发至 EdgeSnapshot，由 ext_proc 依据可信路由元数据强制执行。
+type HTTPRoutePolicy struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	RouteName     string                 `protobuf:"bytes,2,opt,name=route_name,json=routeName,proto3" json:"route_name,omitempty"`
+	RateLimit     *RateLimitConfig       `protobuf:"bytes,3,opt,name=rate_limit,json=rateLimit,proto3" json:"rate_limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HTTPRoutePolicy) Reset() {
+	*x = HTTPRoutePolicy{}
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HTTPRoutePolicy) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HTTPRoutePolicy) ProtoMessage() {}
+
+func (x *HTTPRoutePolicy) ProtoReflect() protoreflect.Message {
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HTTPRoutePolicy.ProtoReflect.Descriptor instead.
+func (*HTTPRoutePolicy) Descriptor() ([]byte, []int) {
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *HTTPRoutePolicy) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *HTTPRoutePolicy) GetRouteName() string {
+	if x != nil {
+		return x.RouteName
+	}
+	return ""
+}
+
+func (x *HTTPRoutePolicy) GetRateLimit() *RateLimitConfig {
+	if x != nil {
+		return x.RateLimit
+	}
+	return nil
+}
+
+// BlockedAccount 将 configstore 权威封禁名单实时下发至 EdgeSnapshot，由 ext_proc 立即执行 403 拦截。
+type BlockedAccount struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Principal     string                 `protobuf:"bytes,2,opt,name=principal,proto3" json:"principal,omitempty"`
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlockedAccount) Reset() {
+	*x = BlockedAccount{}
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlockedAccount) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlockedAccount) ProtoMessage() {}
+
+func (x *BlockedAccount) ProtoReflect() protoreflect.Message {
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlockedAccount.ProtoReflect.Descriptor instead.
+func (*BlockedAccount) Descriptor() ([]byte, []int) {
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *BlockedAccount) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *BlockedAccount) GetPrincipal() string {
+	if x != nil {
+		return x.Principal
+	}
+	return ""
+}
+
+func (x *BlockedAccount) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *BlockedAccount) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+// ModelPricing 将多租户模型单价表下发至数据面，用于实时 FinOps 预算扣减。
+type ModelPricing struct {
+	state                       protoimpl.MessageState `protogen:"open.v1"`
+	Namespace                   string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Provider                    string                 `protobuf:"bytes,2,opt,name=provider,proto3" json:"provider,omitempty"`
+	Model                       string                 `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
+	InputPerMillionMicros       int64                  `protobuf:"varint,4,opt,name=input_per_million_micros,json=inputPerMillionMicros,proto3" json:"input_per_million_micros,omitempty"`
+	OutputPerMillionMicros      int64                  `protobuf:"varint,5,opt,name=output_per_million_micros,json=outputPerMillionMicros,proto3" json:"output_per_million_micros,omitempty"`
+	Currency                    string                 `protobuf:"bytes,6,opt,name=currency,proto3" json:"currency,omitempty"`
+	CachedInputPerMillionMicros int64                  `protobuf:"varint,7,opt,name=cached_input_per_million_micros,json=cachedInputPerMillionMicros,proto3" json:"cached_input_per_million_micros,omitempty"`
+	unknownFields               protoimpl.UnknownFields
+	sizeCache                   protoimpl.SizeCache
+}
+
+func (x *ModelPricing) Reset() {
+	*x = ModelPricing{}
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ModelPricing) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ModelPricing) ProtoMessage() {}
+
+func (x *ModelPricing) ProtoReflect() protoreflect.Message {
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ModelPricing.ProtoReflect.Descriptor instead.
+func (*ModelPricing) Descriptor() ([]byte, []int) {
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *ModelPricing) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *ModelPricing) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *ModelPricing) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *ModelPricing) GetInputPerMillionMicros() int64 {
+	if x != nil {
+		return x.InputPerMillionMicros
+	}
+	return 0
+}
+
+func (x *ModelPricing) GetOutputPerMillionMicros() int64 {
+	if x != nil {
+		return x.OutputPerMillionMicros
+	}
+	return 0
+}
+
+func (x *ModelPricing) GetCurrency() string {
+	if x != nil {
+		return x.Currency
+	}
+	return ""
+}
+
+func (x *ModelPricing) GetCachedInputPerMillionMicros() int64 {
+	if x != nil {
+		return x.CachedInputPerMillionMicros
+	}
+	return 0
+}
+
+// BudgetPolicy 将调用方 FinOps 月度预算上限下发至数据面。
+type BudgetPolicy struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Namespace          string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Name               string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	ConsumerName       string                 `protobuf:"bytes,3,opt,name=consumer_name,json=consumerName,proto3" json:"consumer_name,omitempty"`
+	ConsumerUid        string                 `protobuf:"bytes,4,opt,name=consumer_uid,json=consumerUid,proto3" json:"consumer_uid,omitempty"`
+	MonthlyLimitMicros int64                  `protobuf:"varint,5,opt,name=monthly_limit_micros,json=monthlyLimitMicros,proto3" json:"monthly_limit_micros,omitempty"`
+	HardLimit          bool                   `protobuf:"varint,6,opt,name=hard_limit,json=hardLimit,proto3" json:"hard_limit,omitempty"`
+	AlertThresholdPct  int32                  `protobuf:"varint,7,opt,name=alert_threshold_pct,json=alertThresholdPct,proto3" json:"alert_threshold_pct,omitempty"`
+	Enabled            bool                   `protobuf:"varint,8,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *BudgetPolicy) Reset() {
+	*x = BudgetPolicy{}
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BudgetPolicy) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BudgetPolicy) ProtoMessage() {}
+
+func (x *BudgetPolicy) ProtoReflect() protoreflect.Message {
+	mi := &file_aidataplane_v1_resource_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BudgetPolicy.ProtoReflect.Descriptor instead.
+func (*BudgetPolicy) Descriptor() ([]byte, []int) {
+	return file_aidataplane_v1_resource_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *BudgetPolicy) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *BudgetPolicy) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *BudgetPolicy) GetConsumerName() string {
+	if x != nil {
+		return x.ConsumerName
+	}
+	return ""
+}
+
+func (x *BudgetPolicy) GetConsumerUid() string {
+	if x != nil {
+		return x.ConsumerUid
+	}
+	return ""
+}
+
+func (x *BudgetPolicy) GetMonthlyLimitMicros() int64 {
+	if x != nil {
+		return x.MonthlyLimitMicros
+	}
+	return 0
+}
+
+func (x *BudgetPolicy) GetHardLimit() bool {
+	if x != nil {
+		return x.HardLimit
+	}
+	return false
+}
+
+func (x *BudgetPolicy) GetAlertThresholdPct() int32 {
+	if x != nil {
+		return x.AlertThresholdPct
+	}
+	return 0
+}
+
+func (x *BudgetPolicy) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
 var File_aidataplane_v1_resource_proto protoreflect.FileDescriptor
 
 const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"\n" +
-	"\x1daidataplane/v1/resource.proto\x12\x0eaidataplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xab\x04\n" +
+	"\x1daidataplane/v1/resource.proto\x12\x0eaidataplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x91\a\n" +
 	"\bResource\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12-\n" +
 	"\x05entry\x18\x02 \x01(\v2\x15.aidataplane.v1.EntryH\x00R\x05entry\x12:\n" +
@@ -1807,7 +2369,13 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"\x0eauthentication\x18\x05 \x01(\v2\x1e.aidataplane.v1.AuthenticationH\x00R\x0eauthentication\x12e\n" +
 	"\x19model_route_authorization\x18\a \x01(\v2'.aidataplane.v1.ModelRouteAuthorizationH\x00R\x17modelRouteAuthorization\x12@\n" +
 	"\fconsumer_key\x18\b \x01(\v2\x1b.aidataplane.v1.ConsumerKeyH\x00R\vconsumerKey\x12S\n" +
-	"\x13consumer_rate_limit\x18\t \x01(\v2!.aidataplane.v1.ConsumerRateLimitH\x00R\x11consumerRateLimitB\x10\n" +
+	"\x13consumer_rate_limit\x18\t \x01(\v2!.aidataplane.v1.ConsumerRateLimitH\x00R\x11consumerRateLimit\x12@\n" +
+	"\faccount_rule\x18\n" +
+	" \x01(\v2\x1b.aidataplane.v1.AccountRuleH\x00R\vaccountRule\x12C\n" +
+	"\rmodel_pricing\x18\v \x01(\v2\x1c.aidataplane.v1.ModelPricingH\x00R\fmodelPricing\x12C\n" +
+	"\rbudget_policy\x18\f \x01(\v2\x1c.aidataplane.v1.BudgetPolicyH\x00R\fbudgetPolicy\x12M\n" +
+	"\x11http_route_policy\x18\r \x01(\v2\x1f.aidataplane.v1.HTTPRoutePolicyH\x00R\x0fhttpRoutePolicy\x12I\n" +
+	"\x0fblocked_account\x18\x0e \x01(\v2\x1e.aidataplane.v1.BlockedAccountH\x00R\x0eblockedAccountB\x10\n" +
 	"\apayload\x12\x05\xbaH\x02\b\x01J\x04\b\x06\x10\a\"j\n" +
 	"\x05Entry\x12\x1f\n" +
 	"\x04port\x18\x01 \x01(\x05B\v\xbaH\b\x1a\x06\x18\xff\xff\x03(\x01R\x04port\x12$\n" +
@@ -1845,7 +2413,7 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"\xbaH\ar\x05\x10\x01:\x01/R\x06prefix\"Q\n" +
 	"\fModelTargets\x12A\n" +
 	"\atargets\x18\x01 \x03(\v2\x1b.aidataplane.v1.ModelTargetB\n" +
-	"\xbaH\a\x92\x01\x04\b\x01\x10\bR\atargets\"\xd8\a\n" +
+	"\xbaH\a\x92\x01\x04\b\x01\x10\bR\atargets\"\x83\b\n" +
 	"\vModelTarget\x12*\n" +
 	"\fbinding_name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\vbindingName\x129\n" +
 	"\x06schema\x18\x02 \x01(\v2\x19.aidataplane.v1.APISchemaB\x06\xbaH\x03\xc8\x01\x01R\x06schema\x12.\n" +
@@ -1860,11 +2428,13 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"\xbaH\a*\x05\x18\xe8\a(\x01R\x06weight\x12#\n" +
 	"\bpriority\x18\n" +
 	" \x01(\rB\a\xbaH\x04*\x02\x18\n" +
-	"R\bpriority:\xd7\x02\xbaH\xd3\x02\x1a\xb4\x01\n" +
+	"R\bpriority\x12)\n" +
+	"\vdirect_host\x18\v \x01(\tB\b\xbaH\x05r\x03\x18\xfd\x01R\n" +
+	"directHost:\xd7\x02\xbaH\xd3\x02\x1a\xb4\x01\n" +
 	"!modeltarget.authentication_header\x12Hauthentication_header must be set exactly when authentication_ref is set\x1aE(this.authentication_ref != '') == (this.authentication_header != '')\x1a\x99\x01\n" +
-	"!modeltarget.authentication_prefix\x121authentication_prefix requires authentication_ref\x1aAthis.authentication_ref != '' || this.authentication_prefix == ''\"J\n" +
-	"\x0eAuthentication\x128\n" +
-	"\aapi_key\x18\x01 \x01(\tB\x1f\xbaH\x1cr\x1a\x10\x012\x16^[A-Za-z0-9._~+/-]+=*$R\x06apiKey\"\xb1\x02\n" +
+	"!modeltarget.authentication_prefix\x121authentication_prefix requires authentication_ref\x1aAthis.authentication_ref != '' || this.authentication_prefix == ''\"B\n" +
+	"\x0eAuthentication\x120\n" +
+	"\aapi_key\x18\x01 \x01(\tB\x17\xbaH\x14r\x12\x10\x012\x0e^[\\x21-\\x7E]+$R\x06apiKey\"\xb1\x02\n" +
 	"\vConsumerKey\x12%\n" +
 	"\tnamespace\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tnamespace\x12\x1b\n" +
 	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x123\n" +
@@ -1935,7 +2505,56 @@ const file_aidataplane_v1_resource_proto_rawDesc = "" +
 	"\x15authentication_header\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\x14authenticationHeader\x12<\n" +
 	"\x15authentication_prefix\x18\x06 \x01(\tB\a\xbaH\x04r\x02\x18@R\x14authenticationPrefix:\xe3\x02\xbaH\xdf\x02\x1a\xba\x01\n" +
 	"'mcptargetendpoint.authentication_header\x12Hauthentication_header must be set exactly when authentication_ref is set\x1aE(this.authentication_ref != '') == (this.authentication_header != '')\x1a\x9f\x01\n" +
-	"'mcptargetendpoint.authentication_prefix\x121authentication_prefix requires authentication_ref\x1aAthis.authentication_ref != '' || this.authentication_prefix == ''*k\n" +
+	"'mcptargetendpoint.authentication_prefix\x121authentication_prefix requires authentication_ref\x1aAthis.authentication_ref != '' || this.authentication_prefix == ''\"\xf2\x04\n" +
+	"\vAccountRule\x12%\n" +
+	"\tnamespace\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tnamespace\x12\x1b\n" +
+	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12\x1b\n" +
+	"\x04host\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04host\x12\x1d\n" +
+	"\n" +
+	"login_path\x18\x04 \x01(\tR\tloginPath\x122\n" +
+	"\x10principal_source\x18\x05 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x0fprincipalSource\x12,\n" +
+	"\rextractor_key\x18\x06 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\fextractorKey\x12.\n" +
+	"\x13login_account_field\x18\a \x01(\tR\x11loginAccountField\x12.\n" +
+	"\x13session_cookie_name\x18\b \x01(\tR\x11sessionCookieName\x12.\n" +
+	"\x13session_header_name\x18\t \x01(\tR\x11sessionHeaderName\x12,\n" +
+	"\x12session_json_field\x18\n" +
+	" \x01(\tR\x10sessionJsonField\x12.\n" +
+	"\x13session_ttl_seconds\x18\v \x01(\x03R\x11sessionTtlSeconds\x12\x1f\n" +
+	"\vfail_closed\x18\f \x01(\bR\n" +
+	"failClosed\x12>\n" +
+	"\n" +
+	"rate_limit\x18\x0e \x01(\v2\x1f.aidataplane.v1.RateLimitConfigR\trateLimit\x12\x18\n" +
+	"\aenabled\x18\x0f \x01(\bR\aenabledJ\x04\b\r\x10\x0eR\x12blocked_principals\"\xa8\x01\n" +
+	"\x0fHTTPRoutePolicy\x12%\n" +
+	"\tnamespace\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tnamespace\x12&\n" +
+	"\n" +
+	"route_name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\trouteName\x12F\n" +
+	"\n" +
+	"rate_limit\x18\x03 \x01(\v2\x1f.aidataplane.v1.RateLimitConfigB\x06\xbaH\x03\xc8\x01\x01R\trateLimit\"\xb1\x01\n" +
+	"\x0eBlockedAccount\x12%\n" +
+	"\tnamespace\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tnamespace\x12%\n" +
+	"\tprincipal\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tprincipal\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x129\n" +
+	"\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\xcf\x02\n" +
+	"\fModelPricing\x12%\n" +
+	"\tnamespace\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tnamespace\x12#\n" +
+	"\bprovider\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\bprovider\x12\x1d\n" +
+	"\x05model\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x05model\x127\n" +
+	"\x18input_per_million_micros\x18\x04 \x01(\x03R\x15inputPerMillionMicros\x129\n" +
+	"\x19output_per_million_micros\x18\x05 \x01(\x03R\x16outputPerMillionMicros\x12\x1a\n" +
+	"\bcurrency\x18\x06 \x01(\tR\bcurrency\x12D\n" +
+	"\x1fcached_input_per_million_micros\x18\a \x01(\x03R\x1bcachedInputPerMillionMicros\"\xbe\x02\n" +
+	"\fBudgetPolicy\x12%\n" +
+	"\tnamespace\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tnamespace\x12\x1b\n" +
+	"\x04name\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12,\n" +
+	"\rconsumer_name\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\fconsumerName\x12!\n" +
+	"\fconsumer_uid\x18\x04 \x01(\tR\vconsumerUid\x120\n" +
+	"\x14monthly_limit_micros\x18\x05 \x01(\x03R\x12monthlyLimitMicros\x12\x1d\n" +
+	"\n" +
+	"hard_limit\x18\x06 \x01(\bR\thardLimit\x12.\n" +
+	"\x13alert_threshold_pct\x18\a \x01(\x05R\x11alertThresholdPct\x12\x18\n" +
+	"\aenabled\x18\b \x01(\bR\aenabled*k\n" +
 	"\rAPISchemaName\x12\x1f\n" +
 	"\x1bAPI_SCHEMA_NAME_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16API_SCHEMA_NAME_OPENAI\x10\x01\x12\x1d\n" +
@@ -1967,7 +2586,7 @@ func file_aidataplane_v1_resource_proto_rawDescGZIP() []byte {
 }
 
 var file_aidataplane_v1_resource_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_aidataplane_v1_resource_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_aidataplane_v1_resource_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_aidataplane_v1_resource_proto_goTypes = []any{
 	(APISchemaName)(0),              // 0: aidataplane.v1.APISchemaName
 	(RateLimitFailureMode)(0),       // 1: aidataplane.v1.RateLimitFailureMode
@@ -1993,8 +2612,13 @@ var file_aidataplane_v1_resource_proto_goTypes = []any{
 	(*MCPRouteGrant)(nil),           // 21: aidataplane.v1.MCPRouteGrant
 	(*MCPTarget)(nil),               // 22: aidataplane.v1.MCPTarget
 	(*MCPTargetEndpoint)(nil),       // 23: aidataplane.v1.MCPTargetEndpoint
-	(*timestamppb.Timestamp)(nil),   // 24: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),           // 25: google.protobuf.Empty
+	(*AccountRule)(nil),             // 24: aidataplane.v1.AccountRule
+	(*HTTPRoutePolicy)(nil),         // 25: aidataplane.v1.HTTPRoutePolicy
+	(*BlockedAccount)(nil),          // 26: aidataplane.v1.BlockedAccount
+	(*ModelPricing)(nil),            // 27: aidataplane.v1.ModelPricing
+	(*BudgetPolicy)(nil),            // 28: aidataplane.v1.BudgetPolicy
+	(*timestamppb.Timestamp)(nil),   // 29: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),           // 30: google.protobuf.Empty
 }
 var file_aidataplane_v1_resource_proto_depIdxs = []int32{
 	5,  // 0: aidataplane.v1.Resource.entry:type_name -> aidataplane.v1.Entry
@@ -2004,36 +2628,44 @@ var file_aidataplane_v1_resource_proto_depIdxs = []int32{
 	18, // 4: aidataplane.v1.Resource.model_route_authorization:type_name -> aidataplane.v1.ModelRouteAuthorization
 	14, // 5: aidataplane.v1.Resource.consumer_key:type_name -> aidataplane.v1.ConsumerKey
 	15, // 6: aidataplane.v1.Resource.consumer_rate_limit:type_name -> aidataplane.v1.ConsumerRateLimit
-	24, // 7: aidataplane.v1.Origin.creation_time:type_name -> google.protobuf.Timestamp
-	6,  // 8: aidataplane.v1.ModelRule.entry_refs:type_name -> aidataplane.v1.EntryReference
-	7,  // 9: aidataplane.v1.ModelRule.origin:type_name -> aidataplane.v1.Origin
-	9,  // 10: aidataplane.v1.ModelRule.matches:type_name -> aidataplane.v1.ModelMatch
-	11, // 11: aidataplane.v1.ModelRule.targets:type_name -> aidataplane.v1.ModelTargets
-	25, // 12: aidataplane.v1.ModelRule.unavailable:type_name -> google.protobuf.Empty
-	16, // 13: aidataplane.v1.ModelRule.rate_limit:type_name -> aidataplane.v1.RateLimitConfig
-	25, // 14: aidataplane.v1.ModelMatch.all:type_name -> google.protobuf.Empty
-	0,  // 15: aidataplane.v1.APISchema.name:type_name -> aidataplane.v1.APISchemaName
-	12, // 16: aidataplane.v1.ModelTargets.targets:type_name -> aidataplane.v1.ModelTarget
-	10, // 17: aidataplane.v1.ModelTarget.schema:type_name -> aidataplane.v1.APISchema
-	24, // 18: aidataplane.v1.ConsumerKey.expires_at:type_name -> google.protobuf.Timestamp
-	16, // 19: aidataplane.v1.ConsumerRateLimit.rate_limit:type_name -> aidataplane.v1.RateLimitConfig
-	1,  // 20: aidataplane.v1.RateLimitConfig.failure_mode:type_name -> aidataplane.v1.RateLimitFailureMode
-	17, // 21: aidataplane.v1.RateLimitConfig.rules:type_name -> aidataplane.v1.RateLimitRule
-	2,  // 22: aidataplane.v1.RateLimitRule.metric:type_name -> aidataplane.v1.RateLimitMetric
-	3,  // 23: aidataplane.v1.RateLimitRule.window:type_name -> aidataplane.v1.RateLimitWindow
-	19, // 24: aidataplane.v1.ModelRouteAuthorization.grants:type_name -> aidataplane.v1.ModelRouteGrant
-	6,  // 25: aidataplane.v1.MCPRoute.entry_refs:type_name -> aidataplane.v1.EntryReference
-	7,  // 26: aidataplane.v1.MCPRoute.origin:type_name -> aidataplane.v1.Origin
-	21, // 27: aidataplane.v1.MCPRoute.grants:type_name -> aidataplane.v1.MCPRouteGrant
-	22, // 28: aidataplane.v1.MCPRoute.targets:type_name -> aidataplane.v1.MCPTarget
-	16, // 29: aidataplane.v1.MCPRoute.rate_limit:type_name -> aidataplane.v1.RateLimitConfig
-	23, // 30: aidataplane.v1.MCPTarget.endpoint:type_name -> aidataplane.v1.MCPTargetEndpoint
-	25, // 31: aidataplane.v1.MCPTarget.unavailable:type_name -> google.protobuf.Empty
-	32, // [32:32] is the sub-list for method output_type
-	32, // [32:32] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	24, // 7: aidataplane.v1.Resource.account_rule:type_name -> aidataplane.v1.AccountRule
+	27, // 8: aidataplane.v1.Resource.model_pricing:type_name -> aidataplane.v1.ModelPricing
+	28, // 9: aidataplane.v1.Resource.budget_policy:type_name -> aidataplane.v1.BudgetPolicy
+	25, // 10: aidataplane.v1.Resource.http_route_policy:type_name -> aidataplane.v1.HTTPRoutePolicy
+	26, // 11: aidataplane.v1.Resource.blocked_account:type_name -> aidataplane.v1.BlockedAccount
+	29, // 12: aidataplane.v1.Origin.creation_time:type_name -> google.protobuf.Timestamp
+	6,  // 13: aidataplane.v1.ModelRule.entry_refs:type_name -> aidataplane.v1.EntryReference
+	7,  // 14: aidataplane.v1.ModelRule.origin:type_name -> aidataplane.v1.Origin
+	9,  // 15: aidataplane.v1.ModelRule.matches:type_name -> aidataplane.v1.ModelMatch
+	11, // 16: aidataplane.v1.ModelRule.targets:type_name -> aidataplane.v1.ModelTargets
+	30, // 17: aidataplane.v1.ModelRule.unavailable:type_name -> google.protobuf.Empty
+	16, // 18: aidataplane.v1.ModelRule.rate_limit:type_name -> aidataplane.v1.RateLimitConfig
+	30, // 19: aidataplane.v1.ModelMatch.all:type_name -> google.protobuf.Empty
+	0,  // 20: aidataplane.v1.APISchema.name:type_name -> aidataplane.v1.APISchemaName
+	12, // 21: aidataplane.v1.ModelTargets.targets:type_name -> aidataplane.v1.ModelTarget
+	10, // 22: aidataplane.v1.ModelTarget.schema:type_name -> aidataplane.v1.APISchema
+	29, // 23: aidataplane.v1.ConsumerKey.expires_at:type_name -> google.protobuf.Timestamp
+	16, // 24: aidataplane.v1.ConsumerRateLimit.rate_limit:type_name -> aidataplane.v1.RateLimitConfig
+	1,  // 25: aidataplane.v1.RateLimitConfig.failure_mode:type_name -> aidataplane.v1.RateLimitFailureMode
+	17, // 26: aidataplane.v1.RateLimitConfig.rules:type_name -> aidataplane.v1.RateLimitRule
+	2,  // 27: aidataplane.v1.RateLimitRule.metric:type_name -> aidataplane.v1.RateLimitMetric
+	3,  // 28: aidataplane.v1.RateLimitRule.window:type_name -> aidataplane.v1.RateLimitWindow
+	19, // 29: aidataplane.v1.ModelRouteAuthorization.grants:type_name -> aidataplane.v1.ModelRouteGrant
+	6,  // 30: aidataplane.v1.MCPRoute.entry_refs:type_name -> aidataplane.v1.EntryReference
+	7,  // 31: aidataplane.v1.MCPRoute.origin:type_name -> aidataplane.v1.Origin
+	21, // 32: aidataplane.v1.MCPRoute.grants:type_name -> aidataplane.v1.MCPRouteGrant
+	22, // 33: aidataplane.v1.MCPRoute.targets:type_name -> aidataplane.v1.MCPTarget
+	16, // 34: aidataplane.v1.MCPRoute.rate_limit:type_name -> aidataplane.v1.RateLimitConfig
+	23, // 35: aidataplane.v1.MCPTarget.endpoint:type_name -> aidataplane.v1.MCPTargetEndpoint
+	30, // 36: aidataplane.v1.MCPTarget.unavailable:type_name -> google.protobuf.Empty
+	16, // 37: aidataplane.v1.AccountRule.rate_limit:type_name -> aidataplane.v1.RateLimitConfig
+	16, // 38: aidataplane.v1.HTTPRoutePolicy.rate_limit:type_name -> aidataplane.v1.RateLimitConfig
+	29, // 39: aidataplane.v1.BlockedAccount.expires_at:type_name -> google.protobuf.Timestamp
+	40, // [40:40] is the sub-list for method output_type
+	40, // [40:40] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_aidataplane_v1_resource_proto_init() }
@@ -2049,6 +2681,11 @@ func file_aidataplane_v1_resource_proto_init() {
 		(*Resource_ModelRouteAuthorization)(nil),
 		(*Resource_ConsumerKey)(nil),
 		(*Resource_ConsumerRateLimit)(nil),
+		(*Resource_AccountRule)(nil),
+		(*Resource_ModelPricing)(nil),
+		(*Resource_BudgetPolicy)(nil),
+		(*Resource_HttpRoutePolicy)(nil),
+		(*Resource_BlockedAccount)(nil),
 	}
 	file_aidataplane_v1_resource_proto_msgTypes[4].OneofWrappers = []any{
 		(*ModelRule_Targets)(nil),
@@ -2068,7 +2705,7 @@ func file_aidataplane_v1_resource_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_aidataplane_v1_resource_proto_rawDesc), len(file_aidataplane_v1_resource_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   20,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

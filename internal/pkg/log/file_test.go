@@ -12,8 +12,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 )
 
 type closeTrackingBuffer struct {
@@ -24,7 +22,7 @@ type closeTrackingBuffer struct {
 func TestFileOutputIsLazyAndMatchesStandardOutput(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "logs", "app.log")
 	var stdout, stderr bytes.Buffer
-	logger, closeLog, err := newLogger(&pkgconf.Log{Outputs: []string{"stdout", "file"}, File: &pkgconf.LogFile{Path: path}}, &stdout, &stderr)
+	logger, closeLog, err := newLogger(Config{Outputs: []string{"stdout", "file"}, File: &FileConfig{Path: path}}, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("newLogger(stdout, file) error = %v, want nil", err)
 	}
@@ -59,13 +57,14 @@ func TestFileOutputAppendsExistingFile(t *testing.T) {
 		t.Fatalf("write existing log: %v", err)
 	}
 
-	logger, closeLog, err := New(&pkgconf.Log{Outputs: []string{"file"}, File: &pkgconf.LogFile{Path: path}})
+	logger, closeLog, err := New(Config{Outputs: []string{"file"}, File: &FileConfig{Path: path}})
 	if err != nil {
 		t.Fatalf("New(existing file) error = %v, want nil", err)
 	}
 
 	cleanupLog(t, closeLog)
 	logger.Info("appended")
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("ReadFile(appended log) error = %v, want nil", err)
@@ -78,7 +77,7 @@ func TestFileOutputAppendsExistingFile(t *testing.T) {
 
 func TestClosingLoggerDoesNotCloseStandardStreams(t *testing.T) {
 	var stdout, stderr closeTrackingBuffer
-	logger, closeLog, err := newLogger(&pkgconf.Log{Outputs: []string{"stdout", "stderr"}}, &stdout, &stderr)
+	logger, closeLog, err := newLogger(Config{Outputs: []string{"stdout", "stderr"}}, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("newLogger(standard streams) error = %v, want nil", err)
 	}
@@ -102,20 +101,20 @@ func TestNewRejectsUnsafeFilePathsAndRotationLimits(t *testing.T) {
 
 	tests := []struct {
 		name string
-		file *pkgconf.LogFile
+		file *FileConfig
 	}{
 		{name: "missing path"},
-		{name: "directory", file: &pkgconf.LogFile{Path: dir}},
-		{name: "nonregular file", file: &pkgconf.LogFile{Path: os.DevNull}},
-		{name: "stat failure", file: &pkgconf.LogFile{Path: filepath.Join(parentFile, "app.log")}},
-		{name: "negative size", file: &pkgconf.LogFile{Path: filepath.Join(dir, "app.log"), MaxSizeMb: -1}},
-		{name: "negative backups", file: &pkgconf.LogFile{Path: filepath.Join(dir, "app.log"), MaxBackups: -1}},
-		{name: "negative age", file: &pkgconf.LogFile{Path: filepath.Join(dir, "app.log"), MaxAgeDays: -1}},
+		{name: "directory", file: &FileConfig{Path: dir}},
+		{name: "nonregular file", file: &FileConfig{Path: os.DevNull}},
+		{name: "stat failure", file: &FileConfig{Path: filepath.Join(parentFile, "app.log")}},
+		{name: "negative size", file: &FileConfig{Path: filepath.Join(dir, "app.log"), MaxSizeMB: -1}},
+		{name: "negative backups", file: &FileConfig{Path: filepath.Join(dir, "app.log"), MaxBackups: -1}},
+		{name: "negative age", file: &FileConfig{Path: filepath.Join(dir, "app.log"), MaxAgeDays: -1}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			logger, closeLog, err := New(&pkgconf.Log{Outputs: []string{"file"}, File: tt.file})
+			logger, closeLog, err := New(Config{Outputs: []string{"file"}, File: tt.file})
 			if logger != nil || closeLog != nil || err == nil {
 				t.Errorf("New(%s) = %v, close present=%t, error=%v, want nil/nil/error", tt.name, logger, closeLog != nil, err)
 			}
@@ -131,7 +130,7 @@ func TestNewRejectsUnsafeFilePathsAndRotationLimits(t *testing.T) {
 func TestLaterInvalidOutputDoesNotCreateLogFile(t *testing.T) {
 	for _, outputs := range [][]string{{"file", "invalid"}, {"file", "file"}} {
 		path := filepath.Join(t.TempDir(), "logs", "app.log")
-		logger, closeLog, err := New(&pkgconf.Log{Outputs: outputs, File: &pkgconf.LogFile{Path: path}})
+		logger, closeLog, err := New(Config{Outputs: outputs, File: &FileConfig{Path: path}})
 		if logger != nil || closeLog != nil || err == nil {
 			t.Errorf("New(outputs=%v) = %v, close present=%t, error=%v, want nil/nil/error", outputs, logger, closeLog != nil, err)
 		}
@@ -150,7 +149,7 @@ func TestFileSizeRotation(t *testing.T) {
 		t.Fatalf("write full log: %v", err)
 	}
 
-	logger, closeLog, err := New(&pkgconf.Log{Outputs: []string{"file"}, File: &pkgconf.LogFile{Path: path, MaxSizeMb: 1}})
+	logger, closeLog, err := New(Config{Outputs: []string{"file"}, File: &FileConfig{Path: path, MaxSizeMB: 1}})
 	if err != nil {
 		t.Fatalf("New(size-limited file) error = %v, want nil", err)
 	}
@@ -179,8 +178,8 @@ func TestFileSizeRotation(t *testing.T) {
 func TestFileBackupRetentionAndCompression(t *testing.T) {
 	tests := []struct {
 		name       string
-		maxBackups int32
-		maxAgeDays int32
+		maxBackups int
+		maxAgeDays int
 		keepOld    bool
 	}{
 		{name: "count", maxBackups: 1},
@@ -199,13 +198,13 @@ func TestFileBackupRetentionAndCompression(t *testing.T) {
 				}
 			}
 
-			fileConfig := &pkgconf.LogFile{
+			fileConfig := &FileConfig{
 				Path:       filepath.Join(dir, "app.log"),
 				MaxBackups: tt.maxBackups,
 				MaxAgeDays: tt.maxAgeDays,
 				Compress:   true,
 			}
-			logger, closeLog, err := New(&pkgconf.Log{Outputs: []string{"file"}, File: fileConfig})
+			logger, closeLog, err := New(Config{Outputs: []string{"file"}, File: fileConfig})
 			if err != nil {
 				t.Fatalf("New(%s retention) error = %v, want nil", tt.name, err)
 			}
@@ -213,6 +212,7 @@ func TestFileBackupRetentionAndCompression(t *testing.T) {
 			cleanupLog(t, closeLog)
 			logger.Info("trigger cleanup")
 			waitForLogMaintenance(t, old, fresh, tt.keepOld)
+
 			file, err := os.Open(fresh + ".gz")
 			if err != nil {
 				t.Fatalf("Open(compressed backup) error = %v, want nil", err)
@@ -223,6 +223,7 @@ func TestFileBackupRetentionAndCompression(t *testing.T) {
 					t.Errorf("Close(compressed backup) error = %v, want nil", err)
 				}
 			}()
+
 			reader, err := gzip.NewReader(file)
 			if err != nil {
 				t.Fatalf("gzip.NewReader() error = %v, want nil", err)
@@ -256,10 +257,13 @@ func cleanupLog(t *testing.T, closeLog func() error) {
 
 func waitForLogMaintenance(t *testing.T, old, fresh string, keepOld bool) {
 	t.Helper()
+
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
+
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
+
 	for {
 		_, oldErr := os.Stat(old)
 		_, freshErr := os.Stat(fresh)

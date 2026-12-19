@@ -4,6 +4,7 @@ import { saveResource } from '../../api/resources';
 import { Field, Section } from '../../components/ui';
 import {
   resourceSpec,
+  type ClientAuthMode,
   type MCPRoute,
   type MCPRouteAuthentication,
   type ModelRoute,
@@ -12,7 +13,7 @@ import {
 import { MCPRouteAccess } from './MCPRouteAccess';
 import { ModelRouteAccess } from './ModelRouteAccess';
 
-export type AccessMode = 'None' | 'Required';
+export type AccessMode = ClientAuthMode;
 type RoutePermissionsProps =
   | { kind: 'model-routes'; route: ModelRoute }
   | { kind: 'mcp-routes'; route: MCPRoute };
@@ -35,8 +36,8 @@ export function RouteAccessModeField({
         <option value="" disabled>
           选择访问方式
         </option>
-        <option value="None">公开访问</option>
-        <option value="Required">要求调用密钥</option>
+        <option value="none">公开访问</option>
+        <option value="required">要求调用密钥</option>
       </select>
     </Field>
   );
@@ -46,7 +47,7 @@ export function RoutePermissions(
   props: RoutePermissionsProps & { onSaved: (route: ModelRoute | MCPRoute) => void },
 ) {
   const { kind, route, onSaved } = props;
-  const mode: AccessMode = route.authentication?.mode === 'Required' ? 'Required' : 'None';
+  const mode: AccessMode = route.authentication?.mode === 'required' ? 'required' : 'none';
   const [nextMode, setNextMode] = useState<AccessMode | ''>('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -97,7 +98,7 @@ export function RoutePermissions(
             <RouteAccessModeField value={nextMode} onChange={setNextMode} />
             {nextMode !== mode && (
               <p className="field-hint">
-                {nextMode === 'None'
+                {nextMode === 'none'
                   ? '公开后，所有客户端均可访问，现有调用方授权将清空。'
                   : '启用后，所有客户端都会被拒绝，直至添加授权。'}
               </p>
@@ -118,26 +119,26 @@ export function RoutePermissions(
           </>
         ) : (
           <div className="kv-row">
-            <strong>{mode === 'Required' ? '要求调用密钥' : '公开访问'}</strong>
+            <strong>{mode === 'required' ? '要求调用密钥' : '公开访问'}</strong>
             <button type="button" className="text-button" onClick={() => setNextMode(mode)}>
               更改访问方式
             </button>
           </div>
         )}
       </Section>
-      {mode === 'Required' &&
+      {mode === 'required' &&
         !nextMode &&
         (props.kind === 'model-routes' ? (
           <ModelRouteAccess
             route={props.route}
-            onSave={(grants) => save({ mode: 'Required', grants })}
+            onSave={(grants) => save({ mode: 'required', grants })}
           />
         ) : (
           <MCPRouteAccess
             namespace={props.route.namespace}
-            backendRefs={props.route.backendRefs ?? []}
+            targets={props.route.targets ?? []}
             grants={props.route.authentication?.grants ?? []}
-            onSave={(grants) => save({ mode: 'Required', grants })}
+            onSave={(grants) => save({ mode: 'required', grants })}
           />
         ))}
     </fieldset>

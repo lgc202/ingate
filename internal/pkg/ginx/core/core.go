@@ -94,6 +94,19 @@ func WriteResponse(c *gin.Context, data any, err error) {
 	c.JSON(http.StatusOK, data)
 }
 
+// WriteNoContent 用于无正文响应（如 DELETE）：err 非空时输出统一错误，err 为空时返回 204 No Content。
+func WriteNoContent(c *gin.Context, err error) {
+	if err != nil {
+		public := errorsx.FromError(err)
+		_ = c.Error(public)
+		c.AbortWithStatusJSON(public.HTTPStatus(), public)
+
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
+
 func bindError(err error) error {
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 		return errorsx.ErrPayloadTooLarge.WithCause(err)

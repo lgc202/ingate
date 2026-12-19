@@ -10,13 +10,13 @@ import {
   maxMCPToolPrefixLength,
   maxMCPUpstreamToolNameLength,
 } from '../../domain/mcpRoute';
-import type { MCPBackendReference, MCPRoute, Spec } from '../../domain/resources';
+import type { MCPRoute, MCPTarget, Spec } from '../../domain/resources';
 import { MCPToolPicker } from './MCPToolPicker';
 import { ParentsFields } from './ParentsFields';
 import { RateLimitFields } from './RateLimitFields';
 import { useRowKeys } from './rowKeys';
 
-const defaultBackendRefs: MCPBackendReference[] = [{ name: '', toolPrefix: '' }];
+const defaultTargets: MCPTarget[] = [{ backend: '', toolPrefix: '' }];
 
 export function MCPRouteFields({
   namespace,
@@ -29,32 +29,32 @@ export function MCPRouteFields({
   onChange: Dispatch<SetStateAction<Spec<MCPRoute>>>;
   onCreate?: CreateResource;
 }) {
-  const backendRefs = value.backendRefs?.length ? value.backendRefs : defaultBackendRefs;
+  const targets = value.targets?.length ? value.targets : defaultTargets;
   const { keyFor, replace } = useRowKeys();
   const fieldID = useId();
-  const multiple = backendRefs.length > 1;
+  const multiple = targets.length > 1;
 
-  function updateRef(index: number, ref: MCPBackendReference) {
+  function updateTarget(index: number, target: MCPTarget) {
     onChange((current) => {
-      const refs = current.backendRefs?.length ? current.backendRefs : defaultBackendRefs;
+      const list = current.targets?.length ? current.targets : defaultTargets;
       return {
         ...current,
-        backendRefs: refs.map((item, i) => (i === index ? replace(item, ref) : item)),
+        targets: list.map((item, i) => (i === index ? replace(item, target) : item)),
       };
     });
   }
 
-  function addRef() {
+  function addTarget() {
     onChange((current) => {
-      const refs = current.backendRefs?.length ? current.backendRefs : defaultBackendRefs;
-      return { ...current, backendRefs: [...refs, { name: '', toolPrefix: '' }] };
+      const list = current.targets?.length ? current.targets : defaultTargets;
+      return { ...current, targets: [...list, { backend: '', toolPrefix: '' }] };
     });
   }
 
-  function removeRef(index: number) {
+  function removeTarget(index: number) {
     onChange((current) => {
-      const refs = current.backendRefs?.length ? current.backendRefs : defaultBackendRefs;
-      return { ...current, backendRefs: refs.filter((_, i) => i !== index) };
+      const list = current.targets?.length ? current.targets : defaultTargets;
+      return { ...current, targets: list.filter((_, i) => i !== index) };
     });
   }
 
@@ -63,13 +63,13 @@ export function MCPRouteFields({
       <ParentsFields
         onCreate={onCreate}
         namespace={namespace}
-        parents={value.parentRefs ?? []}
+        parents={value.gatewayRefs ?? []}
         onChange={(nextParents) =>
           onChange((current) => ({
             ...current,
-            parentRefs:
+            gatewayRefs:
               typeof nextParents === 'function'
-                ? nextParents(current.parentRefs ?? [])
+                ? nextParents(current.gatewayRefs ?? [])
                 : nextParents,
           }))
         }
@@ -90,19 +90,18 @@ export function MCPRouteFields({
           <button
             type="button"
             className="button small"
-            disabled={backendRefs.length >= maxMCPBackendRefs}
-            onClick={addRef}
+            disabled={targets.length >= maxMCPBackendRefs}
+            onClick={addTarget}
           >
             添加 MCP 服务
           </button>
         }
       >
         <div className="mcp-backend-refs">
-          {backendRefs.map((ref, index) => {
-            const rowKey = keyFor(ref);
+          {targets.map((target, index) => {
+            const rowKey = keyFor(target);
             const prefixHint = `${fieldID}-${rowKey}-prefix`;
-            // 编辑中的空数组保留指定工具模式，提交时按全部工具处理。
-            const restricted = ref.tools !== undefined;
+            const restricted = target.tools !== undefined;
 
             return (
               <div
@@ -118,10 +117,14 @@ export function MCPRouteFields({
                       namespace={namespace}
                       kind="mcp-backends"
                       label="MCP 服务"
-                      value={ref.name}
-                      onChange={(name) => {
-                        if (name !== ref.name)
-                          updateRef(index, { ...ref, name, tools: restricted ? [] : undefined });
+                      value={target.backend}
+                      onChange={(backend) => {
+                        if (backend !== target.backend)
+                          updateTarget(index, {
+                            ...target,
+                            backend,
+                            tools: restricted ? [] : undefined,
+                          });
                       }}
                     />
                   </Field>
@@ -129,7 +132,7 @@ export function MCPRouteFields({
                     <button
                       type="button"
                       className="text-button danger"
-                      onClick={() => removeRef(index)}
+                      onClick={() => removeTarget(index)}
                     >
                       移除
                     </button>
@@ -144,14 +147,14 @@ export function MCPRouteFields({
                     maxLength={maxMCPToolPrefixLength}
                     spellCheck={false}
                     placeholder="例如 github"
-                    value={ref.toolPrefix ?? ''}
+                    value={target.toolPrefix ?? ''}
                     onChange={(event) =>
-                      updateRef(index, { ...ref, toolPrefix: event.target.value })
+                      updateTarget(index, { ...target, toolPrefix: event.target.value })
                     }
                   />
                   <p id={prefixHint} className="mcp-backend-hint muted">
                     对外工具名{' '}
-                    <code>{exposedMCPToolName(ref.toolPrefix || '<前缀>', '<工具名>')}</code>
+                    <code>{exposedMCPToolName(target.toolPrefix || '<前缀>', '<工具名>')}</code>
                   </p>
                 </Field>
                 <Field label="暴露工具范围">
@@ -159,8 +162,8 @@ export function MCPRouteFields({
                     aria-label="暴露工具范围"
                     value={restricted ? 'tools' : 'all'}
                     onChange={(event) =>
-                      updateRef(index, {
-                        ...ref,
+                      updateTarget(index, {
+                        ...target,
                         tools: event.target.value === 'tools' ? [] : undefined,
                       })
                     }
@@ -171,14 +174,14 @@ export function MCPRouteFields({
                 </Field>
                 {restricted && (
                   <>
-                    {!ref.tools?.length && (
+                    {!target.tools?.length && (
                       <p className="muted mcp-backend-hint">未选工具时，保存后将暴露全部工具。</p>
                     )}
                     <MCPBackendTools
-                      key={JSON.stringify([namespace, ref.name])}
+                      key={JSON.stringify([namespace, target.backend])}
                       namespace={namespace}
-                      backendRef={ref}
-                      onChange={(tools) => updateRef(index, { ...ref, tools })}
+                      target={target}
+                      onChange={(tools) => updateTarget(index, { ...target, tools })}
                     />
                   </>
                 )}
@@ -197,14 +200,14 @@ export function MCPRouteFields({
 
 function MCPBackendTools({
   namespace,
-  backendRef: { name, toolPrefix, tools },
+  target: { backend, toolPrefix, tools },
   onChange,
 }: {
   namespace: string;
-  backendRef: MCPBackendReference;
+  target: MCPTarget;
   onChange: (tools: string[]) => void;
 }) {
-  const { data, error, isFetching, refetch } = useQuery(mcpBackendToolsQuery(namespace, name));
+  const { data, error, isFetching, refetch } = useQuery(mcpBackendToolsQuery(namespace, backend));
 
   const maxNameLength = maxMCPUpstreamToolNameLength(toolPrefix ?? '');
   const names = (data ?? []).filter((tool) => tool.length <= maxNameLength);
@@ -212,9 +215,9 @@ function MCPBackendTools({
     <MCPToolPicker
       names={names}
       selected={tools ?? []}
-      loading={Boolean(name) && isFetching}
+      loading={Boolean(backend) && isFetching}
       errors={error ? [errorMessage(error)] : []}
-      canLoad={Boolean(name)}
+      canLoad={Boolean(backend)}
       maxNameLength={maxNameLength}
       onRefresh={() => void refetch()}
       onChange={onChange}

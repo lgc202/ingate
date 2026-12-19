@@ -1,22 +1,27 @@
 import { useRowKeys } from './rowKeys';
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import { CredentialPicker } from '../../components/CredentialPicker';
 import { Field, Section } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
 import type { Backend, Endpoint, Spec } from '../../domain/resources';
 import {
-  applyBaseURLToBackend,
+  applyBaseURLToNetwork,
+  describeUpstreamTLS,
   formatBaseURL,
-  needsAdvancedBackend,
+  needsAdvancedNetwork,
   parseBaseURL,
+  type NetworkConfig,
 } from '../../domain/url';
 
-export function BackendAdvancedFields({
+export function BackendAdvancedFields<T extends NetworkConfig>({
+  namespace,
   value,
   onChange,
 }: {
-  value: Spec<Backend>;
-  onChange: (value: Spec<Backend>) => void;
+  namespace?: string;
+  value: T;
+  onChange: (value: T) => void;
 }) {
   const { keyFor, replace } = useRowKeys();
   const endpoints = value.endpoints ?? [];
@@ -40,34 +45,30 @@ export function BackendAdvancedFields({
                 ...value,
                 tls:
                   event.target.value === 'tls'
-                    ? {
-                        sni: value.endpoints?.[0]?.address ?? '',
-                        wellKnownCaCertificates: 'System',
-                      }
+                    ? { sni: value.endpoints?.[0]?.address ?? '' }
                     : null,
               })
             }
           >
             <option value="http">HTTP</option>
-            <option value="tls">HTTPS · 系统 CA</option>
+            <option value="tls">HTTPS (TLS)</option>
           </select>
         </Field>
         {value.tls && (
           <Field
             label="服务器名称（SNI）"
-            help="上游 TLS 使用的 DNS 身份，必须与证书匹配，不一定等于服务端点的 IP。固定使用系统 CA，不跳过证书校验。"
+            help="单域名上游可留空自动推导；多节点或 IP 端点请填写与证书匹配的 SNI。"
           >
             <input
               aria-label="服务器名称（SNI）"
-              required
-              value={value.tls.sni}
+              value={value.tls.sni ?? ''}
               placeholder="models.example.com"
               onChange={(event) =>
                 onChange({
                   ...value,
                   tls: {
+                    ...value.tls,
                     sni: event.target.value,
-                    wellKnownCaCertificates: 'System',
                   },
                 })
               }
@@ -75,6 +76,50 @@ export function BackendAdvancedFields({
           </Field>
         )}
       </div>
+      {value.tls && (
+        <div className="grid-two">
+          {namespace && (
+            <Field
+              label="自定义 CA 证书束（可选）"
+              help="留空使用系统根证书；私网自签上游可选择 CA 证书束。"
+            >
+              <CredentialPicker
+                namespace={namespace}
+                credentialType="ca_bundle"
+                required={false}
+                value={value.tls.caCredential ?? ''}
+                onChange={(caCredential) =>
+                  onChange({
+                    ...value,
+                    tls: {
+                      ...value.tls,
+                      caCredential: caCredential || undefined,
+                    },
+                  })
+                }
+              />
+            </Field>
+          )}
+          <Field label="证书校验">
+            <label className="inline-actions">
+              <input
+                type="checkbox"
+                checked={Boolean(value.tls.insecureSkipVerify)}
+                onChange={(event) =>
+                  onChange({
+                    ...value,
+                    tls: {
+                      ...value.tls,
+                      insecureSkipVerify: event.target.checked || undefined,
+                    },
+                  })
+                }
+              />
+              跳过上游证书校验（仅限内网调试）
+            </label>
+          </Field>
+        </div>
+      )}
       <div className="section-title">
         <h3>
           服务地址{' '}
@@ -150,16 +195,18 @@ export function BackendAdvancedFields({
 }
 
 export function BackendFields({
+  namespace,
   value,
   onChange,
 }: {
+  namespace?: string;
   value: Spec<Backend>;
   onChange: (value: Spec<Backend>) => void;
 }) {
   const [urlText, setUrlText] = useState(() => formatBaseURL(value));
-  const [showAdvanced, setShowAdvanced] = useState(() => needsAdvancedBackend(value));
+  const [showAdvanced, setShowAdvanced] = useState(() => needsAdvancedNetwork(value));
   const urlInputRef = useRef<HTMLInputElement>(null);
-  const canReturnSimple = !needsAdvancedBackend(value);
+  const canReturnSimple = !needsAdvancedNetwork(value);
   const parsed = parseBaseURL(urlText);
   const urlError = !showAdvanced && urlText.trim() && !parsed.ok ? parsed.error : '';
 
@@ -178,7 +225,7 @@ export function BackendFields({
               className="text-button muted"
               onClick={() => setShowAdvanced(true)}
             >
-              高级连接（多节点 / SNI）
+              高级连接（多节点 / SNI / 自定义 CA）
             </button>
           </div>
           <div className="field-control">
@@ -197,7 +244,7 @@ export function BackendFields({
                   next.trim() && !result.ok ? result.error : '',
                 );
                 if (result.ok) {
-                  onChange(applyBaseURLToBackend(result, value));
+                  onChange(applyBaseURLToNetwork(result, value));
                 }
               }}
             />
@@ -205,7 +252,7 @@ export function BackendFields({
               <div className={'url-preview' + (parsed.ok ? '' : ' invalid')}>
                 {parsed.ok ? (
                   <>
-                    <span>{parsed.tls ? 'HTTPS · 系统 CA' : 'HTTP'}</span>
+                    <span>{describeUpstreamTLS(parsed.tls ? { sni: parsed.sni } : null)}</span>
                     <span className="mono">
                       {parsed.address}:{parsed.port}
                     </span>
@@ -235,6 +282,7 @@ export function BackendFields({
             )}
           </div>
           <BackendAdvancedFields
+            namespace={namespace}
             value={value}
             onChange={(next) => {
               onChange(next);

@@ -56,7 +56,7 @@ function row(number: number) {
 
 it('添加和删除后端时保留原有前缀及工具名预览', () => {
   renderWithQueries(
-    <Form initial={{ displayName: '工具', backendRefs: [{ name: 'github', toolPrefix: '' }] }} />,
+    <Form initial={{ displayName: '工具', targets: [{ backend: 'github', toolPrefix: '' }] }} />,
   );
   const prefix = () => row(1).getByRole<HTMLInputElement>('textbox', { name: '工具前缀' });
 
@@ -84,11 +84,11 @@ it('添加和删除后端时保留原有前缀及工具名预览', () => {
 });
 
 it('添加第 16 个后端后禁用添加，移除一项后重新启用', () => {
-  const backendRefs = Array.from({ length: 15 }, (_, index) => ({
-    name: `mcp-${index}`,
+  const targets = Array.from({ length: 15 }, (_, index) => ({
+    backend: `mcp-${index}`,
     toolPrefix: `p${index}`,
   }));
-  renderWithQueries(<Form initial={{ displayName: '工具', backendRefs }} />);
+  renderWithQueries(<Form initial={{ displayName: '工具', targets }} />);
   const addButton = screen.getByRole<HTMLButtonElement>('button', { name: '添加 MCP 服务' });
 
   fireEvent.click(addButton);
@@ -112,7 +112,7 @@ it('只在指定工具模式发现目录，切换服务时清空勾选并丢弃�
   const onChange = vi.fn();
   renderWithQueries(
     <Form
-      initial={{ displayName: '工具', backendRefs: [{ name: 'github', toolPrefix: 'git' }] }}
+      initial={{ displayName: '工具', targets: [{ backend: 'github', toolPrefix: 'git' }] }}
       onChange={onChange}
     />,
   );
@@ -126,7 +126,7 @@ it('只在指定工具模式发现目录，切换服务时清空勾选并丢弃�
   expect(search.checked).toBe(true);
   expect(onChange).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      backendRefs: [{ name: 'github', toolPrefix: 'git', tools: ['search'] }],
+      targets: [{ backend: 'github', toolPrefix: 'git', tools: ['search'] }],
     }),
   );
   fireEvent.click(screen.getByRole('button', { name: '刷新' }));
@@ -151,7 +151,7 @@ it('只在指定工具模式发现目录，切换服务时清空勾选并丢弃�
   fireEvent.click(screen.getByRole('button', { name: '添加' }));
   expect(onChange).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      backendRefs: [{ name: 'docs', toolPrefix: 'git', tools: ['read_doc'] }],
+      targets: [{ backend: 'docs', toolPrefix: 'git', tools: ['read_doc'] }],
     }),
   );
 
@@ -161,7 +161,7 @@ it('只在指定工具模式发现目录，切换服务时清空勾选并丢弃�
   ).toBeNull();
   expect(onChange).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      backendRefs: [{ name: 'docs', toolPrefix: 'git', tools: undefined }],
+      targets: [{ backend: 'docs', toolPrefix: 'git', tools: undefined }],
     }),
   );
 });

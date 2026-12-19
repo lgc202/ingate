@@ -26,7 +26,7 @@ export function ConsumerKeyEditor({
 }) {
   const [displayName, setDisplayName] = useState(observed?.displayName ?? '');
   const [expiresAtLocal, setExpiresAtLocal] = useState(toLocalDateTimeInput(observed?.expiresAt));
-  const [disabled, setDisabled] = useState(Boolean(observed?.disabled));
+  const [enabled, setEnabled] = useState(observed ? observed.enabled : true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -47,7 +47,7 @@ export function ConsumerKeyEditor({
     setBusy(true);
     setError('');
     try {
-      const spec = { displayName: displayName.trim(), disabled, expiresAt };
+      const spec = { displayName: displayName.trim(), enabled, expiresAt };
       if (observed) {
         onUpdated(await updateConsumerKey(consumer.namespace, observed, spec));
       } else {
@@ -106,10 +106,10 @@ export function ConsumerKeyEditor({
         <button
           type="button"
           role="switch"
-          aria-checked={!disabled}
+          aria-checked={enabled}
           aria-label="启用该调用密钥"
-          className={!disabled ? 'switch on' : 'switch'}
-          onClick={() => setDisabled(!disabled)}
+          className={enabled ? 'switch on' : 'switch'}
+          onClick={() => setEnabled(!enabled)}
         >
           <span className="switch-thumb" />
         </button>
@@ -139,8 +139,8 @@ export function ConsumerKeySecretModal({
           ，关闭弹窗后服务端与界面均无法再次查看，请立即复制并妥善保存。
         </div>
         <p className="muted">
-          名称：{consumerKeyTitle(created.consumerKey)}（前缀{' '}
-          <span className="mono">{created.consumerKey.keyPrefix}</span>）
+          名称：{consumerKeyTitle(created)}（前缀 <span className="mono">{created.keyPrefix}</span>
+          ）
         </p>
         <pre className="curl-code" style={{ userSelect: 'all', wordBreak: 'break-all' }}>
           <code>{created.plaintextKey}</code>

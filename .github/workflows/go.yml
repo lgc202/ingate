@@ -1,4 +1,4 @@
-name: Go
+name: CI
 
 on:
   push:
@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  go-check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -19,35 +19,23 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.13.2
-      - name: Go checks
-        run: make fmt-check vet test build
+      - name: Go format, vet, race test, and build
+        run: |
+          make fmt-check vet build
+          go test -mod=readonly -race -count=1 ./...
       - name: Integration-tag static analysis
         run: make go-lint-integration
-      - name: Generated API
+      - name: Protobuf lint and generated code check
         run: |
-          bash scripts/generate-api.sh
-          git diff --exit-code -- pkg/apis pkg/generated
-          test -z "$(git ls-files --others --exclude-standard pkg/apis pkg/generated)"
-      - name: Protobuf contract and generated code
-        run: |
-          go run github.com/bufbuild/buf/cmd/buf@v1.73.0 lint
-          go run github.com/bufbuild/buf/cmd/buf@v1.73.0 generate
-          git diff --exit-code -- api ':(glob)internal/**/*.pb.go'
-          test -z "$(git ls-files --others --exclude-standard api ':(glob)internal/**/*.pb.go')"
-      - name: PostgreSQL sqlc generated code
-        run: |
-          make generate-sqlc
-          git diff --exit-code -- internal/pkg/db/postgres/gen
-          test -z "$(git ls-files --others --exclude-standard internal/pkg/db/postgres/gen)"
+          make proto-lint
+          make generate-proto
+          git diff --exit-code -- internal/pkg/rpc/gen ':(glob)internal/**/*.pb.go'
+          test -z "$(git ls-files --others --exclude-standard internal/pkg/rpc/gen)"
 
   web-verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: true
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -56,23 +44,5 @@ jobs:
       - name: Install Console dependencies
         working-directory: web/console
         run: npm ci --ignore-scripts
-      - name: Generated console wire types
-        run: |
-          make generate-console-proto
-          git diff --exit-code -- web/console/src/api/generated
-          test -z "$(git ls-files --others --exclude-standard web/console/src/api/generated)"
-      - run: make web-verify
-
-  dev-script-test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Install shell test dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y tmux lsof libdigest-sha-perl
-      - run: make dev-script-test
+      - name: Verify Console format, tests, typecheck, and build
+        run: make web-verify

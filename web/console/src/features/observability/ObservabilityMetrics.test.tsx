@@ -34,7 +34,7 @@ it('refetches usage breakdown on manual refresh and includes modelOnly in consum
   mockFetch((url: string) => {
     if (url.includes('/access-log-stats')) {
       return Response.json({
-        totals: { requestCount: '1', inputTokens: '10', outputTokens: '20' },
+        totals: { requestCount: 1, inputTokens: 10, outputTokens: 20 },
         buckets: [],
       });
     }
@@ -46,14 +46,14 @@ it('refetches usage breakdown on manual refresh and includes modelOnly in consum
         groups: [
           {
             key: groupBy === 'consumer_name' ? 'caller-a' : 'gpt-4o',
-            inputTokens: String(usageCalls * 123),
-            outputTokens: '20',
+            inputTokens: usageCalls * 123,
+            outputTokens: 20,
           },
         ],
       });
     }
     if (url.includes('/consumers/caller-a')) {
-      return Response.json({ consumer: { name: 'caller-a', displayName: '应用 A' } });
+      return Response.json({ name: 'caller-a', displayName: '应用 A' });
     }
     return Response.json({});
   });
@@ -75,6 +75,6 @@ it('refetches usage breakdown on manual refresh and includes modelOnly in consum
   const link = await screen.findByRole('link', { name: /查看 .* 的请求/ });
   const href = link.getAttribute('href') ?? '';
   const params = new URLSearchParams(href.split('?')[1]);
-  expect(params.get('consumerName')).toBe('caller-a');
+  expect(params.get('consumer')).toBe('caller-a');
   expect(params.get('modelOnly')).toBe('true');
 });

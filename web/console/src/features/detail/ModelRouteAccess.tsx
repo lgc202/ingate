@@ -15,7 +15,7 @@ import {
 const maxGrants = 128;
 
 interface GrantDraft {
-  consumerName: string;
+  consumer: string;
   originalConsumer?: string;
   allModels: boolean;
   models: string[];
@@ -42,8 +42,8 @@ export function ModelRouteAccess({
   const openGrant = (grant?: ModelRouteGrant) => {
     const models = grant?.models ?? [];
     setDraft({
-      consumerName: grant?.consumerName ?? '',
-      originalConsumer: grant?.consumerName,
+      consumer: grant?.consumer ?? '',
+      originalConsumer: grant?.consumer,
       allModels: Boolean(grant && !models.length),
       models: models.filter((model) => modelOptions.includes(model) || !matchesAll),
       extraModels: matchesAll
@@ -61,14 +61,12 @@ export function ModelRouteAccess({
   const tooManyModels = selectedModels.length > 128;
   const selectedModelsValid = selectedModels.length > 0 && !tooManyModels;
   const saveGrant = async () => {
-    if (!draft?.consumerName || (!draft.allModels && !selectedModelsValid)) return;
+    if (!draft?.consumer || (!draft.allModels && !selectedModelsValid)) return;
     const models = draft.allModels ? [] : selectedModels;
-    const grant = { consumerName: draft.consumerName, models };
+    const grant = { consumer: draft.consumer, models };
     const saved = await onSave(
       draft.originalConsumer
-        ? grants.map((current) =>
-            current.consumerName === draft.originalConsumer ? grant : current,
-          )
+        ? grants.map((current) => (current.consumer === draft.originalConsumer ? grant : current))
         : [...grants, grant],
     );
     if (saved) setDraft(undefined);
@@ -104,10 +102,10 @@ export function ModelRouteAccess({
       ) : (
         <ul className="route-access-grants">
           {grants.map((grant) => {
-            const consumer = consumersByName.get(grant.consumerName);
+            const consumer = consumersByName.get(grant.consumer);
             return (
-              <li key={grant.consumerName}>
-                <strong>{consumer ? title(consumer) : grant.consumerName}</strong>
+              <li key={grant.consumer}>
+                <strong>{consumer ? title(consumer) : grant.consumer}</strong>
                 <span>{grant.models?.length ? grant.models.join('、') : '此路由的全部模型'}</span>
                 {!draft && (
                   <div className="route-access-actions">
@@ -118,9 +116,7 @@ export function ModelRouteAccess({
                       type="button"
                       className="text-button danger"
                       onClick={() =>
-                        void onSave(
-                          grants.filter((item) => item.consumerName !== grant.consumerName),
-                        )
+                        void onSave(grants.filter((item) => item.consumer !== grant.consumer))
                       }
                     >
                       移除
@@ -136,25 +132,21 @@ export function ModelRouteAccess({
       {draft && (
         <>
           {draft.originalConsumer ? (
-            <strong>
-              {consumersByName.get(draft.consumerName)?.displayName || draft.consumerName}
-            </strong>
+            <strong>{consumersByName.get(draft.consumer)?.displayName || draft.consumer}</strong>
           ) : (
             <Field label="调用方">
               <ResourceSelect
                 label="调用方"
-                value={draft.consumerName}
+                value={draft.consumer}
                 options={consumers
-                  .filter(
-                    (consumer) => !grants.some((grant) => grant.consumerName === consumer.name),
-                  )
+                  .filter((consumer) => !grants.some((grant) => grant.consumer === consumer.name))
                   .map((consumer) => ({
                     value: consumer.name,
                     label: title(consumer),
                     detail: consumer.name,
                   }))}
                 loading={consumersQuery.isPending}
-                onChange={(consumerName) => setDraft({ ...draft, consumerName })}
+                onChange={(consumer) => setDraft({ ...draft, consumer })}
                 searchPlaceholder="搜索调用方"
               />
             </Field>
@@ -212,7 +204,7 @@ export function ModelRouteAccess({
             <button
               type="button"
               className="button small primary"
-              disabled={!draft.consumerName || (!draft.allModels && !selectedModelsValid)}
+              disabled={!draft.consumer || (!draft.allModels && !selectedModelsValid)}
               onClick={() => void saveGrant()}
             >
               保存授权

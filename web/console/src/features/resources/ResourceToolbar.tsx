@@ -4,7 +4,7 @@ import { labels, type Kind } from '../../domain/resources';
 import { InsetField } from '../../components/ui';
 import { ResourcePicker } from '../../components/ResourcePicker';
 
-export type ResourceFilters = { displayName: string; gatewayName: string; backendName: string };
+export type ResourceFilters = { q: string; gateway: string; backend: string };
 
 export function ResourceToolbar({
   namespace,
@@ -42,8 +42,8 @@ export function ResourceToolbar({
         <input
           aria-label={label + '名称查询'}
           placeholder={'请输入' + label + '名称'}
-          value={draft.displayName}
-          onChange={(event) => onDraftChange({ ...draft, displayName: event.target.value })}
+          value={draft.q}
+          onChange={(event) => onDraftChange({ ...draft, q: event.target.value })}
         />
       </InsetField>
       {routeFilters && (
@@ -54,8 +54,8 @@ export function ResourceToolbar({
               kind="gateways"
               label="入口网关"
               required={false}
-              value={draft.gatewayName}
-              onChange={(gatewayName) => onDraftChange({ ...draft, gatewayName })}
+              value={draft.gateway}
+              onChange={(gateway) => onDraftChange({ ...draft, gateway })}
             />
           </InsetField>
           <InsetField label={routeServiceLabel} className="inset-picker">
@@ -65,8 +65,8 @@ export function ResourceToolbar({
               kind={routeServiceKind}
               label={routeServiceLabel}
               required={false}
-              value={draft.backendName}
-              onChange={(backendName) => onDraftChange({ ...draft, backendName })}
+              value={draft.backend}
+              onChange={(backend) => onDraftChange({ ...draft, backend })}
             />
           </InsetField>
         </>

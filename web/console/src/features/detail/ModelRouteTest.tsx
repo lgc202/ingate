@@ -34,8 +34,8 @@ export function ModelRouteTest({
 }) {
   const models = extractRouteModels(route);
   const requireAuth = isModelRouteAuthRequired(route);
-  const parentRefs = route.parentRefs;
-  const { gateways, settled } = useRouteGateways(namespace, parentRefs);
+  const gatewayRefs = route.gatewayRefs;
+  const { gateways, settled } = useRouteGateways(namespace, gatewayRefs);
   const [entryID, setEntryID] = useState('');
   const [customAddress, setCustomAddress] = useState<string>();
   const [endpoint, setEndpoint] = useState<ModelEndpointKind>('chat-completions');
@@ -72,7 +72,7 @@ export function ModelRouteTest({
     };
   }, [testing]);
 
-  const entries = gatewayRouteListeners(gateways, parentRefs);
+  const entries = gatewayRouteListeners(gateways, gatewayRefs);
   const entry = entries.find((item) => item.id === entryID) ?? entries[0];
   const localDevelopment = import.meta.env.DEV;
   const address = entry ? resolveGatewayAddress(entry.listener, localDevelopment) : undefined;

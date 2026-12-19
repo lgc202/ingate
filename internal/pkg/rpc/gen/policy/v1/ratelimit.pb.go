@@ -32,6 +32,7 @@ const (
 	LimitScope_LIMIT_SCOPE_MODEL_ROUTE LimitScope = 1
 	LimitScope_LIMIT_SCOPE_MCP_ROUTE   LimitScope = 2
 	LimitScope_LIMIT_SCOPE_CONSUMER    LimitScope = 3
+	LimitScope_LIMIT_SCOPE_HTTP_ROUTE  LimitScope = 4
 )
 
 // Enum value maps for LimitScope.
@@ -41,12 +42,14 @@ var (
 		1: "LIMIT_SCOPE_MODEL_ROUTE",
 		2: "LIMIT_SCOPE_MCP_ROUTE",
 		3: "LIMIT_SCOPE_CONSUMER",
+		4: "LIMIT_SCOPE_HTTP_ROUTE",
 	}
 	LimitScope_value = map[string]int32{
 		"LIMIT_SCOPE_UNSPECIFIED": 0,
 		"LIMIT_SCOPE_MODEL_ROUTE": 1,
 		"LIMIT_SCOPE_MCP_ROUTE":   2,
 		"LIMIT_SCOPE_CONSUMER":    3,
+		"LIMIT_SCOPE_HTTP_ROUTE":  4,
 	}
 )
 
@@ -328,10 +331,19 @@ func (x *LimitTarget) GetRules() []*LimitRule {
 	return nil
 }
 
-// CheckLimitsRequest 按判定顺序携带同一请求涉及的全部限流主体。
+// CheckLimitsRequest 按判定顺序携带同一请求涉及的全部限流主体、可选 Token 预扣租约与 FinOps 预算主体。
 type CheckLimitsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Targets       []*LimitTarget         `protobuf:"bytes,1,rep,name=targets,proto3" json:"targets,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Targets []*LimitTarget         `protobuf:"bytes,1,rep,name=targets,proto3" json:"targets,omitempty"`
+	// token_reserve 是流式模型请求准入时预扣的 Token 估算量，0 表示仅校验不预扣。
+	TokenReserve int64 `protobuf:"varint,2,opt,name=token_reserve,json=tokenReserve,proto3" json:"token_reserve,omitempty"`
+	// lease_id 绑定本次预扣租约（通常为 event_id），供流结束结算或超时释放。
+	LeaseId string `protobuf:"bytes,3,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
+	// lease_ttl 限制异常崩溃时预扣额度的最长锁定时长。
+	LeaseTtl *durationpb.Duration `protobuf:"bytes,4,opt,name=lease_ttl,json=leaseTtl,proto3" json:"lease_ttl,omitempty"`
+	// namespace 与 consumer_name 用于联动检查 EdgeSnapshot 中的 FinOps 月度预算硬上限。
+	Namespace     string `protobuf:"bytes,5,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	ConsumerName  string `protobuf:"bytes,6,opt,name=consumer_name,json=consumerName,proto3" json:"consumer_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -373,6 +385,41 @@ func (x *CheckLimitsRequest) GetTargets() []*LimitTarget {
 	return nil
 }
 
+func (x *CheckLimitsRequest) GetTokenReserve() int64 {
+	if x != nil {
+		return x.TokenReserve
+	}
+	return 0
+}
+
+func (x *CheckLimitsRequest) GetLeaseId() string {
+	if x != nil {
+		return x.LeaseId
+	}
+	return ""
+}
+
+func (x *CheckLimitsRequest) GetLeaseTtl() *durationpb.Duration {
+	if x != nil {
+		return x.LeaseTtl
+	}
+	return nil
+}
+
+func (x *CheckLimitsRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *CheckLimitsRequest) GetConsumerName() string {
+	if x != nil {
+		return x.ConsumerName
+	}
+	return ""
+}
+
 // CheckLimitsReply 返回联合判定结果、准入时间戳与首条触发拒绝的归因信息。
 type CheckLimitsReply struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
@@ -382,7 +429,11 @@ type CheckLimitsReply struct {
 	DeniedSubjectId string                 `protobuf:"bytes,4,opt,name=denied_subject_id,json=deniedSubjectId,proto3" json:"denied_subject_id,omitempty"`
 	DeniedRule      string                 `protobuf:"bytes,5,opt,name=denied_rule,json=deniedRule,proto3" json:"denied_rule,omitempty"`
 	// admitted_at 是策略服务在准入判定时钉住的 UTC 时间，用于事后 RecordTokens 归属窗口。
-	AdmittedAt    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=admitted_at,json=admittedAt,proto3" json:"admitted_at,omitempty"`
+	AdmittedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=admitted_at,json=admittedAt,proto3" json:"admitted_at,omitempty"`
+	// reserved_tokens 记录本次准入实际预扣的 Token 数。
+	ReservedTokens int64 `protobuf:"varint,7,opt,name=reserved_tokens,json=reservedTokens,proto3" json:"reserved_tokens,omitempty"`
+	// degraded 表示本次判定发生在主限流存储故障降级态。
+	Degraded      bool `protobuf:"varint,8,opt,name=degraded,proto3" json:"degraded,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -457,6 +508,20 @@ func (x *CheckLimitsReply) GetAdmittedAt() *timestamppb.Timestamp {
 		return x.AdmittedAt
 	}
 	return nil
+}
+
+func (x *CheckLimitsReply) GetReservedTokens() int64 {
+	if x != nil {
+		return x.ReservedTokens
+	}
+	return 0
+}
+
+func (x *CheckLimitsReply) GetDegraded() bool {
+	if x != nil {
+		return x.Degraded
+	}
+	return false
 }
 
 // TokenRule 描述待事后累加 Token 的单条配额规则。
@@ -581,15 +646,25 @@ func (x *TokenTarget) GetRules() []*TokenRule {
 	return nil
 }
 
-// RecordTokensRequest 在响应完成后按准入时间与幂等键回写实际消耗的 Token 总量。
+// RecordTokensRequest 在响应完成后按准入时间与幂等键执行 Token 多退少补结算与 FinOps 费用入账。
 type RecordTokensRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	EventId       string                 `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`
-	AdmittedAt    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=admitted_at,json=admittedAt,proto3" json:"admitted_at,omitempty"`
-	Tokens        int64                  `protobuf:"varint,3,opt,name=tokens,proto3" json:"tokens,omitempty"`
-	Targets       []*TokenTarget         `protobuf:"bytes,4,rep,name=targets,proto3" json:"targets,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	EventId    string                 `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`
+	AdmittedAt *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=admitted_at,json=admittedAt,proto3" json:"admitted_at,omitempty"`
+	Tokens     int64                  `protobuf:"varint,3,opt,name=tokens,proto3" json:"tokens,omitempty"`
+	Targets    []*TokenTarget         `protobuf:"bytes,4,rep,name=targets,proto3" json:"targets,omitempty"`
+	// reserved_tokens 是准入阶段已预扣的 Token 数，结算端按 tokens - reserved_tokens 多退少补。
+	ReservedTokens int64 `protobuf:"varint,5,opt,name=reserved_tokens,json=reservedTokens,proto3" json:"reserved_tokens,omitempty"`
+	// 以下可选字段用于在同一 RPC 内按 ModelPricing 定点扣减调用方的 FinOps 月度预算账本。
+	Namespace         string `protobuf:"bytes,6,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	ConsumerName      string `protobuf:"bytes,7,opt,name=consumer_name,json=consumerName,proto3" json:"consumer_name,omitempty"`
+	Provider          string `protobuf:"bytes,8,opt,name=provider,proto3" json:"provider,omitempty"`
+	Model             string `protobuf:"bytes,9,opt,name=model,proto3" json:"model,omitempty"`
+	InputTokens       int64  `protobuf:"varint,10,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens      int64  `protobuf:"varint,11,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	CachedInputTokens int64  `protobuf:"varint,12,opt,name=cached_input_tokens,json=cachedInputTokens,proto3" json:"cached_input_tokens,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *RecordTokensRequest) Reset() {
@@ -650,6 +725,62 @@ func (x *RecordTokensRequest) GetTargets() []*TokenTarget {
 	return nil
 }
 
+func (x *RecordTokensRequest) GetReservedTokens() int64 {
+	if x != nil {
+		return x.ReservedTokens
+	}
+	return 0
+}
+
+func (x *RecordTokensRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *RecordTokensRequest) GetConsumerName() string {
+	if x != nil {
+		return x.ConsumerName
+	}
+	return ""
+}
+
+func (x *RecordTokensRequest) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *RecordTokensRequest) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *RecordTokensRequest) GetInputTokens() int64 {
+	if x != nil {
+		return x.InputTokens
+	}
+	return 0
+}
+
+func (x *RecordTokensRequest) GetOutputTokens() int64 {
+	if x != nil {
+		return x.OutputTokens
+	}
+	return 0
+}
+
+func (x *RecordTokensRequest) GetCachedInputTokens() int64 {
+	if x != nil {
+		return x.CachedInputTokens
+	}
+	return 0
+}
+
 // RecordTokensReply 表示幂等回写完成。
 type RecordTokensReply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -707,10 +838,15 @@ const file_policy_v1_ratelimit_proto_rawDesc = "" +
 	"subject_id\x18\x03 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\xfd\x01R\tsubjectId\x126\n" +
 	"\x05rules\x18\x04 \x03(\v2\x14.policy.v1.LimitRuleB\n" +
-	"\xbaH\a\x92\x01\x04\b\x01\x10\bR\x05rules\"R\n" +
-	"\x12CheckLimitsRequest\x12<\n" +
-	"\atargets\x18\x01 \x03(\v2\x16.policy.v1.LimitTargetB\n" +
-	"\xbaH\a\x92\x01\x04\b\x01\x10\x04R\atargets\"\xac\x02\n" +
+	"\xbaH\a\x92\x01\x04\b\x01\x10\bR\x05rules\"\xb7\x02\n" +
+	"\x12CheckLimitsRequest\x12:\n" +
+	"\atargets\x18\x01 \x03(\v2\x16.policy.v1.LimitTargetB\b\xbaH\x05\x92\x01\x02\x10\x04R\atargets\x122\n" +
+	"\rtoken_reserve\x18\x02 \x01(\x03B\r\xbaH\n" +
+	"\"\b\x18\x80\x94\xeb\xdc\x03(\x00R\ftokenReserve\x12#\n" +
+	"\blease_id\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\aleaseId\x126\n" +
+	"\tlease_ttl\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\bleaseTtl\x12%\n" +
+	"\tnamespace\x18\x05 \x01(\tB\a\xbaH\x04r\x02\x18?R\tnamespace\x12-\n" +
+	"\rconsumer_name\x18\x06 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\fconsumerName\"\xf1\x02\n" +
 	"\x10CheckLimitsReply\x12\x18\n" +
 	"\aallowed\x18\x01 \x01(\bR\aallowed\x12:\n" +
 	"\vretry_after\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\n" +
@@ -720,7 +856,9 @@ const file_policy_v1_ratelimit_proto_rawDesc = "" +
 	"\vdenied_rule\x18\x05 \x01(\tR\n" +
 	"deniedRule\x12;\n" +
 	"\vadmitted_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"admittedAt\"\x89\x01\n" +
+	"admittedAt\x12'\n" +
+	"\x0freserved_tokens\x18\a \x01(\x03R\x0ereservedTokens\x12\x1a\n" +
+	"\bdegraded\x18\b \x01(\bR\bdegraded\"\x89\x01\n" +
 	"\tTokenRule\x12>\n" +
 	"\x04name\x18\x01 \x01(\tB*\xbaH'r%\x10\x01\x18 2\x1f^[a-z0-9]([a-z0-9-]*[a-z0-9])?$R\x04name\x12<\n" +
 	"\x06window\x18\x02 \x01(\x0e2\x16.policy.v1.LimitWindowB\f\xbaH\t\x82\x01\x06\x10\x01\x18\x02\x18\x03R\x06window\"\xd4\x01\n" +
@@ -731,23 +869,36 @@ const file_policy_v1_ratelimit_proto_rawDesc = "" +
 	"subject_id\x18\x03 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\xfd\x01R\tsubjectId\x126\n" +
 	"\x05rules\x18\x04 \x03(\v2\x14.policy.v1.TokenRuleB\n" +
-	"\xbaH\a\x92\x01\x04\b\x01\x10\x04R\x05rules\"\xe6\x01\n" +
+	"\xbaH\a\x92\x01\x04\b\x01\x10\x04R\x05rules\"\xdc\x04\n" +
 	"\x13RecordTokensRequest\x12%\n" +
 	"\bevent_id\x18\x01 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\aeventId\x12C\n" +
 	"\vadmitted_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\n" +
 	"admittedAt\x12%\n" +
 	"\x06tokens\x18\x03 \x01(\x03B\r\xbaH\n" +
-	"\"\b\x18\x80\x94\xeb\xdc\x03(\x01R\x06tokens\x12<\n" +
-	"\atargets\x18\x04 \x03(\v2\x16.policy.v1.TokenTargetB\n" +
-	"\xbaH\a\x92\x01\x04\b\x01\x10\x04R\atargets\"\x13\n" +
-	"\x11RecordTokensReply*{\n" +
+	"\"\b\x18\x80\x94\xeb\xdc\x03(\x00R\x06tokens\x12:\n" +
+	"\atargets\x18\x04 \x03(\v2\x16.policy.v1.TokenTargetB\b\xbaH\x05\x92\x01\x02\x10\x04R\atargets\x126\n" +
+	"\x0freserved_tokens\x18\x05 \x01(\x03B\r\xbaH\n" +
+	"\"\b\x18\x80\x94\xeb\xdc\x03(\x00R\x0ereservedTokens\x12%\n" +
+	"\tnamespace\x18\x06 \x01(\tB\a\xbaH\x04r\x02\x18?R\tnamespace\x12-\n" +
+	"\rconsumer_name\x18\a \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\fconsumerName\x12#\n" +
+	"\bprovider\x18\b \x01(\tB\a\xbaH\x04r\x02\x18@R\bprovider\x12\x1e\n" +
+	"\x05model\x18\t \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\x05model\x120\n" +
+	"\finput_tokens\x18\n" +
+	" \x01(\x03B\r\xbaH\n" +
+	"\"\b\x18\x80\x94\xeb\xdc\x03(\x00R\vinputTokens\x122\n" +
+	"\routput_tokens\x18\v \x01(\x03B\r\xbaH\n" +
+	"\"\b\x18\x80\x94\xeb\xdc\x03(\x00R\foutputTokens\x12=\n" +
+	"\x13cached_input_tokens\x18\f \x01(\x03B\r\xbaH\n" +
+	"\"\b\x18\x80\x94\xeb\xdc\x03(\x00R\x11cachedInputTokens\"\x13\n" +
+	"\x11RecordTokensReply*\x97\x01\n" +
 	"\n" +
 	"LimitScope\x12\x1b\n" +
 	"\x17LIMIT_SCOPE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17LIMIT_SCOPE_MODEL_ROUTE\x10\x01\x12\x19\n" +
 	"\x15LIMIT_SCOPE_MCP_ROUTE\x10\x02\x12\x18\n" +
-	"\x14LIMIT_SCOPE_CONSUMER\x10\x03*_\n" +
+	"\x14LIMIT_SCOPE_CONSUMER\x10\x03\x12\x1a\n" +
+	"\x16LIMIT_SCOPE_HTTP_ROUTE\x10\x04*_\n" +
 	"\vLimitMetric\x12\x1c\n" +
 	"\x18LIMIT_METRIC_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15LIMIT_METRIC_REQUESTS\x10\x01\x12\x17\n" +
@@ -796,23 +947,24 @@ var file_policy_v1_ratelimit_proto_depIdxs = []int32{
 	0,  // 2: policy.v1.LimitTarget.scope:type_name -> policy.v1.LimitScope
 	3,  // 3: policy.v1.LimitTarget.rules:type_name -> policy.v1.LimitRule
 	4,  // 4: policy.v1.CheckLimitsRequest.targets:type_name -> policy.v1.LimitTarget
-	11, // 5: policy.v1.CheckLimitsReply.retry_after:type_name -> google.protobuf.Duration
-	0,  // 6: policy.v1.CheckLimitsReply.denied_scope:type_name -> policy.v1.LimitScope
-	12, // 7: policy.v1.CheckLimitsReply.admitted_at:type_name -> google.protobuf.Timestamp
-	2,  // 8: policy.v1.TokenRule.window:type_name -> policy.v1.LimitWindow
-	0,  // 9: policy.v1.TokenTarget.scope:type_name -> policy.v1.LimitScope
-	7,  // 10: policy.v1.TokenTarget.rules:type_name -> policy.v1.TokenRule
-	12, // 11: policy.v1.RecordTokensRequest.admitted_at:type_name -> google.protobuf.Timestamp
-	8,  // 12: policy.v1.RecordTokensRequest.targets:type_name -> policy.v1.TokenTarget
-	5,  // 13: policy.v1.RateLimitService.CheckLimits:input_type -> policy.v1.CheckLimitsRequest
-	9,  // 14: policy.v1.RateLimitService.RecordTokens:input_type -> policy.v1.RecordTokensRequest
-	6,  // 15: policy.v1.RateLimitService.CheckLimits:output_type -> policy.v1.CheckLimitsReply
-	10, // 16: policy.v1.RateLimitService.RecordTokens:output_type -> policy.v1.RecordTokensReply
-	15, // [15:17] is the sub-list for method output_type
-	13, // [13:15] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	11, // 5: policy.v1.CheckLimitsRequest.lease_ttl:type_name -> google.protobuf.Duration
+	11, // 6: policy.v1.CheckLimitsReply.retry_after:type_name -> google.protobuf.Duration
+	0,  // 7: policy.v1.CheckLimitsReply.denied_scope:type_name -> policy.v1.LimitScope
+	12, // 8: policy.v1.CheckLimitsReply.admitted_at:type_name -> google.protobuf.Timestamp
+	2,  // 9: policy.v1.TokenRule.window:type_name -> policy.v1.LimitWindow
+	0,  // 10: policy.v1.TokenTarget.scope:type_name -> policy.v1.LimitScope
+	7,  // 11: policy.v1.TokenTarget.rules:type_name -> policy.v1.TokenRule
+	12, // 12: policy.v1.RecordTokensRequest.admitted_at:type_name -> google.protobuf.Timestamp
+	8,  // 13: policy.v1.RecordTokensRequest.targets:type_name -> policy.v1.TokenTarget
+	5,  // 14: policy.v1.RateLimitService.CheckLimits:input_type -> policy.v1.CheckLimitsRequest
+	9,  // 15: policy.v1.RateLimitService.RecordTokens:input_type -> policy.v1.RecordTokensRequest
+	6,  // 16: policy.v1.RateLimitService.CheckLimits:output_type -> policy.v1.CheckLimitsReply
+	10, // 17: policy.v1.RateLimitService.RecordTokens:output_type -> policy.v1.RecordTokensReply
+	16, // [16:18] is the sub-list for method output_type
+	14, // [14:16] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_policy_v1_ratelimit_proto_init() }

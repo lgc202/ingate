@@ -11,12 +11,15 @@ import { formatCount, safeBigInt } from '../../domain/numbers';
 type Mode = 'model' | 'mcp';
 type Period = { start: number; end: number; logsStart: number };
 type Dimension = { label: string; groupBy: string; filter: string; emptyLabel: string };
-type Column = { label: string; value: (group: UsageGroup) => string | bigint | undefined };
+type Column = {
+  label: string;
+  value: (group: UsageGroup) => string | number | bigint | undefined;
+};
 
 const consumer: Dimension = {
   label: '调用方',
   groupBy: 'consumer_name',
-  filter: 'consumerName',
+  filter: 'consumer',
   emptyLabel: '未关联调用方',
 };
 const presentations: Record<
@@ -65,9 +68,9 @@ const presentations: Record<
       consumer,
     ],
     columns: [
-      { label: '调用次数', value: (group) => group.requestCount ?? '0' },
-      { label: '异常次数', value: (group) => group.errorCount ?? '0' },
-      { label: '流中断', value: (group) => group.interruptedCount ?? '0' },
+      { label: '调用次数', value: (group) => group.requestCount ?? 0 },
+      { label: '异常次数', value: (group) => group.errorCount ?? 0 },
+      { label: '流中断', value: (group) => group.interruptedCount ?? 0 },
     ],
   },
 };
@@ -150,7 +153,7 @@ function UsageTable({
     queryKey: ['usage-groups', namespace, mode, query.toString()],
     queryFn: ({ signal }) => listUsageGroups(namespace, mode, query, signal),
   });
-  const callers = filter === 'consumerName' ? (groups ?? []).map(({ key }) => key ?? '') : [];
+  const callers = filter === 'consumer' ? (groups ?? []).map(({ key }) => key ?? '') : [];
   const names = useConsumerDisplayNames(namespace, callers);
 
   if (error) {

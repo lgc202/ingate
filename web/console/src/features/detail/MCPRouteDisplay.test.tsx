@@ -17,11 +17,11 @@ const route: MCPRoute = {
   namespace: 'team-a',
   name: 'tools',
   displayName: '工具集',
-  version: '7',
+  version: 7,
   path: '/tools',
-  backendRefs: [
-    { name: 'github', toolPrefix: 'git', tools: ['search', 'repo.list'] },
-    { name: 'documentation', toolPrefix: 'doc' },
+  targets: [
+    { backend: 'github', toolPrefix: 'git', tools: ['search', 'repo.list'] },
+    { backend: 'documentation', toolPrefix: 'doc' },
   ],
 };
 
@@ -48,7 +48,7 @@ it('路由列表按顺序展示全部关联服务及其前缀', () => {
 it.each([
   [
     '聚合',
-    route.backendRefs,
+    route.targets,
     [
       ['github', 'git', 'git__search、git__repo.list'],
       ['documentation', 'doc', 'doc__<工具名>'],
@@ -56,15 +56,15 @@ it.each([
   ],
   [
     '单后端',
-    [{ name: 'documentation', toolPrefix: 'doc' }],
+    [{ backend: 'documentation', toolPrefix: 'doc' }],
     [['documentation', 'doc', 'doc__<工具名>']],
   ],
-] as const)('路由详情展示%s配置', (_mode, backendRefs, expected) => {
+] as const)('路由详情展示%s配置', (_mode, targets, expected) => {
   renderWithQueries(
     <ResourceDetailDrawer
       namespace="team-a"
       kind="mcp-routes"
-      resource={{ ...route, backendRefs: backendRefs && [...backendRefs] }}
+      resource={{ ...route, targets: targets && [...targets] }}
       initialTab="overview"
       onClose={vi.fn()}
       onEdit={vi.fn()}

@@ -1,51 +1,27 @@
 import { request } from './client';
+import type { Page } from './resources';
 import { rateLimitSpec, type RateLimitConfig } from '../domain/resources';
 import {
   type Consumer,
   type ConsumerKey,
   type Credential,
   type CredentialType,
-  type TLSCertificate,
   type SecurityKind,
   type SecurityResources,
 } from '../domain/security';
 
-interface SecurityReply {
-  credential?: Credential;
-  consumer?: Consumer;
-  consumerKey?: ConsumerKey;
-}
-
-interface SecurityListReply {
-  credentials?: Credential[];
-  consumers?: Consumer[];
-  consumerKeys?: ConsumerKey[];
-  nextPageToken?: string;
-}
-
-interface CreateConsumerKeyReply {
-  consumerKey?: ConsumerKey;
-  plaintextKey?: string;
-}
-
-export interface CursorPage<T> {
-  items: T[];
-  nextPageToken: string;
-}
-
-export interface CreatedConsumerKey {
-  consumerKey: ConsumerKey;
+export interface CreatedConsumerKey extends ConsumerKey {
   plaintextKey: string;
 }
 
-const replyKeys: Record<
-  SecurityKind,
-  { item: keyof SecurityReply; list: Exclude<keyof SecurityListReply, 'nextPageToken'> }
-> = {
-  credentials: { item: 'credential', list: 'credentials' },
-  consumers: { item: 'consumer', list: 'consumers' },
-  'consumer-keys': { item: 'consumerKey', list: 'consumerKeys' },
-};
+export interface CredentialWriteInput {
+  displayName: string;
+  type: CredentialType;
+  apiKey?: string;
+  certificatePem?: string;
+  privateKeyPem?: string;
+  caBundlePem?: string;
+}
 
 function collectionPath(namespace: string, kind: SecurityKind): string {
   if (!namespace) throw new Error('必须指定 Namespace。');
@@ -53,42 +29,49 @@ function collectionPath(namespace: string, kind: SecurityKind): string {
   return `/namespaces/${encodeURIComponent(namespace)}/${kind}`;
 }
 
-function unwrap<K extends SecurityKind>(kind: K, reply: SecurityReply): SecurityResources[K] {
-  return reply[replyKeys[kind].item] as SecurityResources[K];
-}
-
 export async function listSecurityResources<K extends SecurityKind>(
   namespace: string,
   kind: K,
+  page: number,
   pageSize: number,
-  pageToken: string,
   signal?: AbortSignal,
-  consumerName?: string,
-  credentialType?: CredentialType,
-): Promise<CursorPage<SecurityResources[K]>> {
-  const params = new URLSearchParams({ pageSize: String(pageSize) });
-  if (pageToken) params.set('pageToken', pageToken);
-  if (kind === 'consumer-keys' && consumerName) params.set('consumerName', consumerName);
-  if (kind === 'credentials' && credentialType) params.set('type', credentialType);
-  const reply = await request<SecurityListReply>(`${collectionPath(namespace, kind)}?${params}`, {
-    signal,
+  options?: {
+    q?: string;
+    consumer?: string;
+    credentialType?: CredentialType;
+  },
+): Promise<Page<SecurityResources[K]>> {
+  const params = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
   });
-  const items = reply[replyKeys[kind].list] ?? [];
-  const nextPageToken = reply.nextPageToken ?? '';
+  if (options?.q) params.set('q', options.q);
+  if (kind === 'consumer-keys' && options?.consumer) params.set('consumer', options.consumer);
+  if (kind === 'credentials' && options?.credentialType) params.set('type', options.credentialType);
 
-  return { items: items as SecurityResources[K][], nextPageToken };
+  const reply = await request<Partial<Page<SecurityResources[K]>>>(
+    `${collectionPath(namespace, kind)}?${params}`,
+    { signal },
+  );
+  const items = reply.items ?? [];
+  const total = Number(reply.total ?? items.length);
+
+  return {
+    items,
+    total: Number.isSafeInteger(total) && total >= 0 ? total : items.length,
+    page: reply.page ?? page,
+    pageSize: reply.pageSize ?? pageSize,
+  };
 }
 
 export async function listConsumers(namespace: string, signal: AbortSignal): Promise<Consumer[]> {
-  const consumers: Consumer[] = [];
-  const seenTokens = new Set<string>();
-  let token = '';
-  for (let pageIndex = 0; pageIndex < 50; pageIndex++) {
-    const page = await listSecurityResources(namespace, 'consumers', 200, token, signal);
-    consumers.push(...page.items);
-    if (!page.nextPageToken || seenTokens.has(page.nextPageToken)) break;
-    seenTokens.add(page.nextPageToken);
-    token = page.nextPageToken;
+  const pageSize = 200;
+  const first = await listSecurityResources(namespace, 'consumers', 1, pageSize, signal);
+  const consumers = [...first.items];
+
+  for (let page = 2; (page - 1) * pageSize < first.total && page <= 50; page += 1) {
+    const next = await listSecurityResources(namespace, 'consumers', page, pageSize, signal);
+    consumers.push(...next.items);
   }
 
   return consumers;
@@ -107,12 +90,11 @@ export async function saveConsumer(
     ...(normalizedRateLimit ? { rateLimit: normalizedRateLimit } : {}),
   };
   const body = observed ? { ...fields, version: observed.version } : fields;
-  const reply = await request<SecurityReply>(
-    observed ? path + '/' + encodeURIComponent(observed.name) : path,
-    { method: observed ? 'PUT' : 'POST', body: JSON.stringify(body) },
-  );
 
-  return unwrap('consumers', reply);
+  return request<Consumer>(observed ? path + '/' + encodeURIComponent(observed.name) : path, {
+    method: observed ? 'PUT' : 'POST',
+    body: JSON.stringify(body),
+  });
 }
 
 export async function getSecurityResource<K extends SecurityKind>(
@@ -121,56 +103,77 @@ export async function getSecurityResource<K extends SecurityKind>(
   name: string,
   signal?: AbortSignal,
 ): Promise<SecurityResources[K]> {
-  const reply = await request<SecurityReply>(
+  return request<SecurityResources[K]>(
     `${collectionPath(namespace, kind)}/${encodeURIComponent(name)}`,
     { signal },
   );
-
-  return unwrap(kind, reply);
 }
 
 export async function saveCredential(
   namespace: string,
-  displayName: string,
-  material: string | TLSCertificate | undefined,
+  input: CredentialWriteInput,
   observed?: Credential,
 ): Promise<Credential> {
   const path = collectionPath(namespace, 'credentials');
-  const fields = {
-    displayName,
-    ...(typeof material === 'string' ? { apiKey: material } : { tlsCertificate: material }),
-  };
-  const body = observed ? { ...fields, version: observed.version } : fields;
-  const reply = await request<SecurityReply>(
-    path + (observed ? '/' + encodeURIComponent(observed.name) : ''),
-    { method: observed ? 'PUT' : 'POST', body: JSON.stringify(body) },
-  );
+  if (observed) {
+    const body: Record<string, unknown> = {
+      version: observed.version,
+      displayName: input.displayName,
+    };
+    if (input.apiKey !== undefined && input.apiKey !== '') body.apiKey = input.apiKey;
+    if (input.certificatePem !== undefined && input.certificatePem !== '')
+      body.certificatePem = input.certificatePem;
+    if (input.privateKeyPem !== undefined && input.privateKeyPem !== '')
+      body.privateKeyPem = input.privateKeyPem;
+    if (input.caBundlePem !== undefined && input.caBundlePem !== '')
+      body.caBundlePem = input.caBundlePem;
 
-  return unwrap('credentials', reply);
+    return request<Credential>(`${path}/${encodeURIComponent(observed.name)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  }
+
+  const body: Record<string, unknown> = {
+    displayName: input.displayName,
+    type: input.type,
+  };
+  if (input.type === 'api_key') {
+    body.apiKey = input.apiKey ?? '';
+  } else if (input.type === 'tls') {
+    body.certificatePem = input.certificatePem ?? '';
+    body.privateKeyPem = input.privateKeyPem ?? '';
+  } else if (input.type === 'ca_bundle') {
+    body.caBundlePem = input.caBundlePem ?? '';
+  }
+
+  return request<Credential>(path, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
 }
 
 interface ConsumerKeySpec {
   displayName: string;
-  disabled: boolean;
+  enabled: boolean;
   expiresAt: string | null;
 }
 
 export async function createConsumerKey(
   namespace: string,
-  consumerName: string,
+  consumer: string,
   spec: ConsumerKeySpec,
 ): Promise<CreatedConsumerKey> {
   const path = collectionPath(namespace, 'consumer-keys');
-  const reply = await request<CreateConsumerKeyReply>(path, {
+  return request<CreatedConsumerKey>(path, {
     method: 'POST',
     body: JSON.stringify({
       displayName: spec.displayName,
-      disabled: spec.disabled,
-      consumerName,
+      consumer,
+      enabled: spec.enabled,
       expiresAt: spec.expiresAt,
     }),
   });
-  return { consumerKey: unwrap('consumer-keys', reply), plaintextKey: reply.plaintextKey! };
 }
 
 export async function updateConsumerKey(
@@ -179,17 +182,15 @@ export async function updateConsumerKey(
   spec: ConsumerKeySpec,
 ): Promise<ConsumerKey> {
   const path = collectionPath(namespace, 'consumer-keys');
-  const reply = await request<SecurityReply>(`${path}/${encodeURIComponent(observed.name)}`, {
+  return request<ConsumerKey>(`${path}/${encodeURIComponent(observed.name)}`, {
     method: 'PUT',
     body: JSON.stringify({
       version: observed.version,
       displayName: spec.displayName,
-      disabled: spec.disabled,
+      enabled: spec.enabled,
       expiresAt: spec.expiresAt,
     }),
   });
-
-  return unwrap('consumer-keys', reply);
 }
 
 export async function deleteSecurityResource(

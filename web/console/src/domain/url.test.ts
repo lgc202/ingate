@@ -1,10 +1,10 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import {
-  applyBaseURLToBackend,
+  applyBaseURLToNetwork,
   formatBaseURL,
   isMCPServicePath,
-  needsAdvancedBackend,
+  needsAdvancedNetwork,
   parseBaseURL,
   parseMCPServiceURL,
 } from './url';
@@ -49,24 +49,31 @@ test('parseBaseURL 拒绝非法协议、查询参数和凭据段', () => {
   assert.equal(parseBaseURL('https://user:pass@api.deepseek.com/v1').ok, false);
 });
 
-test('formatBaseURL 与 applyBaseURLToBackend 往返保持一致并识别高级配置', () => {
+test('formatBaseURL 与 applyBaseURLToNetwork 往返保持一致并识别高级配置', () => {
   const parsed = parseBaseURL('https://api.openai.com/v1');
   assert.equal(parsed.ok, true);
   if (!parsed.ok) return;
 
-  const backend = applyBaseURLToBackend(parsed);
-  assert.equal(formatBaseURL(backend, parsed.prefix), 'https://api.openai.com/v1');
-  assert.equal(needsAdvancedBackend(backend), false);
+  const network = applyBaseURLToNetwork(parsed, {});
+  assert.equal(formatBaseURL(network, parsed.prefix), 'https://api.openai.com/v1');
+  assert.equal(needsAdvancedNetwork(network), false);
 
   assert.equal(
-    needsAdvancedBackend({
+    needsAdvancedNetwork({
       endpoints: [{ address: '10.0.0.1', port: 443, weight: 1 }],
-      tls: { sni: 'models.example.com', wellKnownCaCertificates: 'System' },
+      tls: { sni: 'models.example.com' },
     }),
     true,
   );
   assert.equal(
-    needsAdvancedBackend({
+    needsAdvancedNetwork({
+      endpoints: [{ address: 'api.example.com', port: 443, weight: 1 }],
+      tls: { sni: 'api.example.com', caCredential: 'corp-ca' },
+    }),
+    true,
+  );
+  assert.equal(
+    needsAdvancedNetwork({
       endpoints: [
         { address: '10.0.0.1', port: 8000, weight: 2 },
         { address: '10.0.0.2', port: 8000, weight: 1 },

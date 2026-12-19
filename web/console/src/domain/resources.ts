@@ -5,18 +5,17 @@ import type {
   ModelRoute,
   ModelRouteAuthentication,
   Resource,
-  UpstreamSecurityPolicy,
+  UpstreamAuth,
 } from './resourceTypes';
 
 export * from './resourceTypes';
 export * from './resourceSpecs';
 
 export function listenerProtocol(listener: Listener): 'HTTP' | 'HTTPS' {
-  return listener.protocol === 'HTTPS' ? 'HTTPS' : 'HTTP';
+  return listener.protocol === 'https' ? 'HTTPS' : 'HTTP';
 }
 
-export function formatUpstreamAuthHeader(policy?: UpstreamSecurityPolicy | null): string {
-  const auth = policy?.apiKey;
+export function formatUpstreamAuthHeader(auth?: UpstreamAuth | null): string {
   if (!auth) return '';
 
   const authorization = !auth.header || auth.header.toLowerCase() === 'authorization';
@@ -28,26 +27,22 @@ export function formatUpstreamAuthHeader(policy?: UpstreamSecurityPolicy | null)
 export function isModelRouteAuthRequired(route?: {
   authentication?: ModelRouteAuthentication | null;
 }): boolean {
-  return route?.authentication?.mode === 'Required';
+  return route?.authentication?.mode === 'required';
 }
 
 export function modelRouteMatchesAll(route: Pick<ModelRoute, 'rules'>): boolean {
   return (route.rules ?? []).some(
-    (rule) => !rule.matches?.length || rule.matches.some((match) => !match.headers?.length),
+    (rule) => !rule.models?.length || rule.models.some((m) => m.trim() === '*'),
   );
 }
 
 export function extractRouteModels(route: Pick<ModelRoute, 'rules'>): string[] {
   const models = new Set<string>();
   for (const rule of route.rules ?? []) {
-    for (const match of rule.matches ?? []) {
-      for (const header of match.headers ?? []) {
-        if (
-          header.value.trim() &&
-          (!header.name || header.name.toLowerCase() === 'x-ai-eg-model')
-        ) {
-          models.add(header.value);
-        }
+    for (const raw of rule.models ?? []) {
+      const trimmed = raw.trim();
+      if (trimmed && trimmed !== '*') {
+        models.add(trimmed);
       }
     }
   }
@@ -56,7 +51,7 @@ export function extractRouteModels(route: Pick<ModelRoute, 'rules'>): string[] {
 }
 
 export function isMCPRouteAuthRequired(route: Pick<MCPRoute, 'authentication'>): boolean {
-  return route.authentication?.mode === 'Required';
+  return route.authentication?.mode === 'required';
 }
 
 export function namespaceSearch(namespace: string, extra?: Record<string, string | undefined>) {

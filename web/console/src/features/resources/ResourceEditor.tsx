@@ -128,7 +128,9 @@ function ResourceForm({
       );
       break;
     case 'backends':
-      fields = <BackendFields value={draft as Spec<Backend>} onChange={setDraft} />;
+      fields = (
+        <BackendFields namespace={namespace} value={draft as Spec<Backend>} onChange={setDraft} />
+      );
       break;
     case 'http-routes':
       fields = (
@@ -167,7 +169,7 @@ function ResourceForm({
     ? '保存中…'
     : observed
       ? '保存修改'
-      : chooseAccessMode && accessMode === 'Required'
+      : chooseAccessMode && accessMode === 'required'
         ? '保存并配置权限'
         : returnLabel
           ? '保存并继续'

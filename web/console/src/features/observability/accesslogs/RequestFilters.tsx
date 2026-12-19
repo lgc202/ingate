@@ -134,13 +134,13 @@ export function RequestFilters({
           <span>调用方</span>
           <ResourceSelect
             label="调用方"
-            value={draft.consumerName}
+            value={draft.consumer}
             options={consumerOptions}
             selected={
-              draft.consumerName
+              draft.consumer
                 ? {
-                    value: draft.consumerName,
-                    label: consumerLabels.get(draft.consumerName) ?? '调用方',
+                    value: draft.consumer,
+                    label: consumerLabels.get(draft.consumer) ?? '调用方',
                   }
                 : undefined
             }
@@ -148,7 +148,7 @@ export function RequestFilters({
             error={consumerError}
             onRetry={loadConsumers}
             required={false}
-            onChange={(consumerName) => setDraft({ ...draft, consumerName })}
+            onChange={(consumer) => setDraft({ ...draft, consumer })}
           >
             {canLoadConsumers && !consumerLoading && !consumerError && (
               <div className="select-footer">

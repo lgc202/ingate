@@ -1,101 +1,76 @@
 # Ingate
 
-Ingate 是使用声明式资源管理 HTTP 与 AI 网关配置的 Go 项目。当前控制面采用
-Generic APIServer 和 controller-runtime，数据面配置通过 Envoy xDS 发布；
-AI Proxy 负责已实现的模型请求适配与流式响应，不替代 Envoy 的通用转发职责。
+Ingate 是面向独立产品交付（同时支持**极简单机部署**与**多节点高可用集群**）的一体化 **AI + API + MCP + API 安全网关**。
 
-## 组件
+系统由**两个对称的 Go 二进制**（`ingate-control-plane`、`ingate-dataplane`）、**官方标准无魔改 Envoy** 与 **React/TypeScript 静态 Web 控制台**组成，全仓零 Kubernetes / etcd 依赖。
 
-| 二进制 | 作用 |
-| --- | --- |
-| `ingate-admin-api` | HTTP/gRPC 产品接口、管理员认证和 PostgreSQL 查询模型读取 |
-| `ingate-apiserver` | 期望状态的权威存储入口，复用 Kubernetes API 机制和 etcd |
-| `ingate-controller-manager` | 资源协调、PostgreSQL 查询投影、共享配置和 xDS 发布 |
-| `ingate-ai-proxy` | 受保护 Unix Socket 上的模型与 MCP 代理、不可变配置视图与流式响应 |
+## 架构概览
 
-写入路径是 Admin API → API Server → etcd；Controller 将资源投影到 PostgreSQL，
-Get/List 查询 PostgreSQL，不回退读取 API Server。该查询链是最终一致，创建或更新成功
-后立即查询可能读到旧视图。Controller 基于 krt 计算受影响的派生结果，通过同一
-Delta ADS 服务分别向 Envoy 和 AI Proxy 下发独立资源；不再通过 ConfigMap 交换
-运行配置。这些输出之间不是一个事务，发布成功不等于代理已 ACK。
+```mermaid
+flowchart LR
+    Console[Web Console] -->|Admin API| CP[ingate-control-plane<br/>all / api / xds / analyzer / migrate]
+    CP <--> PG[(PostgreSQL<br/>configstore + opsstore)]
+    CP -.->|只读查询| CH[(ClickHouse)]
 
-```text
-配置：Admin API → API Server → etcd
-                      │ List/Watch
-                      ▼
-              Controller Manager / krt
-                      ├─ Delta ADS → Envoy
-                      ├─ Delta ADS → Go AI Proxy
-                      └─ 异步查询投影 → PostgreSQL
+    CP <==>|Delta ADS + 心跳| Envoy[Official Envoy]
+    CP <==>|EdgeSnapshot + 心跳| Edge[ingate-dataplane edge]
+    CP <==>|AISnapshot| AI[ingate-dataplane ai]
 
-请求：客户端 → Envoy
-                ├─ HTTPRoute → Backend
-                └─ 模型 / MCP → UDS → Go AI Proxy → UDS → Envoy 出口 → Backend
+    Client[Client] --> Envoy
+    Envoy -->|RoutePolicyIR 直通| Backend[HTTP Backends]
+    Envoy <-->|ext_proc: edge-sync.sock| Edge
+    Envoy -->|ALS: edge-als.sock| Edge
+    Envoy -->|AI & MCP: ai.sock| AI
+    AI -->|H2C: egress.sock / 可选受管直连池| Envoy
+    AI -->|UDS gRPC: policy & logs| Edge
 ```
 
-当前模型接口为 `POST /v1/chat/completions` 与 `POST /v1/responses`，支持同协议
-模型名映射、普通响应和 SSE；MCP 支持单后端 POST 转发。网关入口支持 HTTPS 和证书热更新。
-上游 TLS 使用显式 SNI 与系统 CA。具体约束见[运行设计](docs/design/ai-model-operations-and-deployment.md)
-和[入口 HTTPS](docs/decisions/0020-gateway-https.md)。
+更多模块边界、安全模型与 `depguard` 规则见 [ARCHITECTURE.md](ARCHITECTURE.md) 与 [docs/design/product-architecture-v2.md](docs/design/product-architecture-v2.md)。
 
-增量已覆盖依赖计算、部分转换结果复用和资源级下发；最终组装、引用校验与部分版本
-计算仍遍历完整结果。当前只有一组共享数据面，Manager 只能单副本部署。
+## 二进制与显式子命令
+
+两个二进制均采用**显式子命令（无隐式默认角色）**，避免生产配置失误：
+
+| 二进制 | 子命令 | 说明 |
+| --- | --- | --- |
+| `ingate-control-plane` | `all` | 单机一体化运行 Admin API + 静态 Console + xDS 控制面 |
+| `ingate-control-plane` | `api` | 仅运行 Admin API 与可选静态 Console |
+| `ingate-control-plane` | `xds` | 仅运行 Reconciler、Delta ADS xDS（支持 `instance_group` 灰度）与心跳服务 |
+| `ingate-control-plane` | `analyzer` | 运行有界内存（5 万槽位 LRU）API 资产聚类与业务账号画像分析器 |
+| `ingate-control-plane` | `migrate` | 执行 `configstore` 与 `opsstore` PostgreSQL Schema 迁移 |
+| `ingate-dataplane` | `all` | 单机/紧凑模式同进程运行 `edge` 与 `ai`（跨角色仍经本机 UDS gRPC 通信） |
+| `ingate-dataplane` | `edge` | 生产边缘容器：`ext_proc`（账号识别/登录采样/内置插件）、两阶段限流与 FinOps 预算、ALS WAL、私网探测 |
+| `ingate-dataplane` | `ai` | 生产 AI/MCP 推理容器（零 DB/Redis/Kafka 驱动）：OpenAI/Anthropic SSE 互转、MCP 聚合、可选受管提供商直连池 |
+
+支持 `--config-file` 进入控制面只读 DB-less YAML 声明式运行模式（严禁 YAML 存明文密钥，强制使用 `env://` 或 `file://` 引用）。
+
+## 核心能力
+
+- **AI 网关**：OpenAI `/v1/chat/completions`、`/v1/responses`、`/v1/models` 与 Anthropic `/v1/messages` 协议转换、零拷贝 SSE 用量提取、优先级分流与故障自动降级、两阶段 Token 预扣与断连强结算（`context.WithoutCancel`）。
+- **MCP 网关**：多 MCP 后端按 `toolPrefix` 聚合、按 Consumer 授予细粒度工具白名单与请求限流、经边缘节点安全探测工具列表。
+- **API 网关与插件**：基于 `RoutePolicyIR` 两档编译（无策略路由零 `ext_proc` 绕过；策略路由单跳 `ext_proc`）；统一 `PluginBinding` 支持官方内置签名 `ext_proc` 插件与第三方 Envoy Wasm 沙箱插件。
+- **API 资产与账号安全闭环**：异步 5 万槽位 LRU 路径归一化聚类、疑似登录接口发现与规则草案生成、登录路由定向 `ModeOverride` 采样绑定不透明会话（`session.Store` 15ms 硬超时 + 本地只读热缓存 + 64KB 防 Zip Bomb）、业务账号画像、封禁与按账号限流。
+- **FinOps 模型计费与月度预算**：多租户 `ModelPricing` 定点微美元计价、`BudgetPolicy` 月度支出账本告警阈值与超额硬阻断。
+- **单机到集群无缝演进**：4 条存储接缝（`notifier`、`ratelimit`、`session`、`accesslog`）均提供零依赖单机实现与生产级分布式实现（PostgreSQL / Redis / ClickHouse / Kafka），支持多 `instance_group` 灰度与 KMS/Vault KEK 热轮换。
 
 ## 构建与检查
 
-需要 `go.mod` 指定的 Go 1.27 工具链。命令从仓库根目录执行：
+需要 `go.mod` 指定的 Go 工具链与 Node.js 24：
 
 ```sh
-make help
-make build
-./bin/ingate-admin-api --version
-make verify
+make build            # 构建 bin/ingate-control-plane 与 bin/ingate-dataplane
+make verify           # 格式检查 + go vet + golangci-lint + buf lint + go test + build
+make web-verify       # 控制台 Prettier + Vitest + tsc + vite build
+make generate-proto   # 修改内部 proto 后重新生成 Go 代码
 ```
 
-`make build BINS=ingate-admin-api` 可以只构建一个入口。`verify` 执行格式、静态检查、
-普通测试和构建，不生成代码、不更新依赖，也不启动真实数据库。
+## 快速部署
 
-修改 protobuf 后，先用 Node.js 24 在 `web/console` 下执行 `npm ci`，然后在仓库根目录执行
-`make generate-proto`，同时更新 Go 与控制台的 ProtoJSON 类型。修改 Kubernetes API 类型后执行
-`make generate-kubernetes`。生成文件不能手改。工具版本由 Make 规则和依赖锁文件固定。
-
-## 运行前准备
-
-本地开发入口见[开发运行说明](docs/development.md)：Compose 管理数据库与 etcd，
-Go 组件和前端在本机运行。`make dev-up` 一键准备并启动，`make dev-down` 停止并保留数据；
-`make dev-up EXCLUDE=admin-api` 可将单个组件留给 IDE。
-
-前端控制台位于 [`web/console`](web/console/README.md)，采用 React/TypeScript。
-本地开发、当前接口接入范围与浏览器认证缺口见其 README；前端构建不属于 `make build`。
-
-完整运行需要 etcd、PostgreSQL、Redis 和 Envoy，以及明确指向 Ingate API Server 的
-kubeconfig；不应把宿主 Kubernetes 集群的连接误用为 Ingate 连接。
-`configs/` 是配置示例，部署时按环境配置。ADS 支持 mTLS 和角色授权，开发环境默认启用。
-AI Proxy 的入口和出口使用两个不同的 UDS。
+- **极简单机 Docker Compose**（默认 4 容器：PostgreSQL + Control Plane + Envoy + Data Plane，按需附加 `--profile clickhouse` / `ha` / `kafka`）：
 
 ```sh
-./bin/ingate-admin-api --migrate --conf /absolute/path/to/admin-api.yaml
-./bin/ingate-admin-api --conf /absolute/path/to/admin-api.yaml
-./bin/ingate-controller-manager --help
-./bin/ingate-apiserver --help
-./bin/ingate-ai-proxy --conf /absolute/path/to/ai-proxy.yaml
+docker compose -f deploy/standalone/compose.yaml up --build
 ```
 
-先准备和迁移 PostgreSQL，再启动依赖查询模型的组件。Admin API 当前只允许监听回环地址，
-首次启动创建 `admin` 账户。通过 Admin API 进程环境变量 `INGATE_INITIAL_ADMIN_PASSWORD`
-设置初始密码。变量未设置时使用开发默认值 `admin`，设置为空会使首次启动失败。
-已有账户的密码保持不变。外部入口必须使用 HTTPS。AI Proxy 的 Socket 目录及 Envoy 连接由部署方预先保护。
-
-控制面 Namespace 的创建、启动顺序及失败边界见
-[初始化说明](docs/control-plane-initialization.md)。组件设计与当前验证范围见
-[文档索引](docs/README.md)；历史验证记录不能当作最新端到端验收。
-
-## 代码组织
-
-进程入口位于 `cmd/ingate-*`。组件实现隔离在 `internal/<component>`；普通 Web 采用
-Server → Handler → Service → Repository，手写构造注入。共享基础设施在
-`internal/pkg`；声明式 API 契约和生成客户端在 `pkg/apis`、`pkg/generated`。
-Generic APIServer 和 Controller 保留各自原生开发形式，不套用 Web 分层。
-
-开发和评审入口是 [AGENTS.md](AGENTS.md)，本轮对齐依据和进度见
-[GoCanon 模板对齐](docs/decisions/0016-gocanon-template-alignment.md)。
+- **Kubernetes 集群数据面 Pod 安全基线**：见 [deploy/cluster/dataplane-pod-baseline.yaml](deploy/cluster/dataplane-pod-baseline.yaml)。
+- **参考配置文件**：见 [deploy/standalone/control-plane.yaml](deploy/standalone/control-plane.yaml)、[deploy/standalone/edge.yaml](deploy/standalone/edge.yaml)、[deploy/standalone/ai.yaml](deploy/standalone/ai.yaml)。

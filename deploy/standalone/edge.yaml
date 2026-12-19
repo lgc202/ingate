@@ -1,0 +1,34 @@
+# ingate-dataplane edge 参考配置
+cluster: default
+
+controlPlane:
+  xdsAddress: "control-plane:18000"
+
+sockets:
+  edgeSyncSocket: "/run/ingate/edge/edge-sync.sock"
+  edgeALSSocket: "/run/ingate/edge/edge-als.sock"
+
+rateLimit:
+  # 单机默认 memory；多节点集群切换为 redis（断网自动按 limit/N 降级）
+  driver: "memory"
+  fallbackMode: "bounded_local"
+  minNodes: 1
+
+session:
+  # 单机默认 memory；多节点集群切换为 redis（15ms 硬超时 + 本地短 TTL 只读热缓存）
+  driver: "memory"
+  maxEntries: 100000
+  hotCacheTTL: "30s"
+
+extProc:
+  maxSamplingInflight: 16
+
+accessLog:
+  # 可选：stdout / noop / clickhouse / kafka
+  sink: "stdout"
+  batchSize: 128
+  flushInterval: "3s"
+
+log:
+  level: "info"
+  format: "json"

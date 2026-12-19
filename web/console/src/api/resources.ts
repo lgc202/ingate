@@ -1,8 +1,7 @@
 import { APIError, request } from './client';
 import {
-  isUpstreamServiceKind,
-  mcpBackendRefsSpec,
   mcpRouteAuthenticationSpec,
+  mcpTargetsSpec,
   type Kind,
   type MCPRoute,
   type ModelRoute,
@@ -12,40 +11,29 @@ import {
 } from '../domain/resources';
 
 export interface ListQuery {
-  pageNum: number;
+  page: number;
   pageSize: number;
-  displayName?: string;
-  gatewayName?: string;
-  backendName?: string;
-  includeSummary?: boolean;
+  q?: string;
+  gateway?: string;
+  backend?: string;
 }
+
 export interface Page<T> {
   items: T[];
   total: number;
+  page: number;
+  pageSize: number;
 }
+
 export interface DiscoveredModel {
   id: string;
   ownedBy?: string;
 }
 
-const replyKeys: Record<Kind, { item: string; list: string }> = {
-  gateways: { item: 'gateway', list: 'gateways' },
-  backends: { item: 'backend', list: 'backends' },
-  'ai-backends': { item: 'backend', list: 'backends' },
-  'mcp-backends': { item: 'backend', list: 'backends' },
-  'http-routes': { item: 'route', list: 'routes' },
-  'model-routes': { item: 'route', list: 'routes' },
-  'mcp-routes': { item: 'route', list: 'routes' },
-};
-
 function collectionPath(namespace: string, kind: Kind): string {
   if (!namespace) throw new Error('必须指定 Namespace。');
 
   return `/namespaces/${encodeURIComponent(namespace)}/${kind}`;
-}
-
-function unwrap<K extends Kind>(kind: K, reply: Record<string, unknown>): Resources[K] {
-  return reply[replyKeys[kind].item] as Resources[K];
 }
 
 export async function listResources<K extends Kind>(
@@ -55,22 +43,27 @@ export async function listResources<K extends Kind>(
   signal?: AbortSignal,
 ): Promise<Page<Resources[K]>> {
   const params = new URLSearchParams({
-    pageNum: String(query.pageNum),
+    page: String(query.page),
     pageSize: String(query.pageSize),
   });
-  if (query.displayName) params.set('displayName', query.displayName);
-  if (query.gatewayName && kind.endsWith('-routes')) params.set('gatewayName', query.gatewayName);
-  if (query.backendName && kind.endsWith('-routes')) params.set('backendName', query.backendName);
-  if (query.includeSummary && isUpstreamServiceKind(kind)) params.set('includeSummary', 'true');
-  const reply = await request<Record<string, unknown>>(
+  if (query.q) params.set('q', query.q);
+  if (query.gateway && kind.endsWith('-routes')) params.set('gateway', query.gateway);
+  if (query.backend && kind.endsWith('-routes')) params.set('backend', query.backend);
+
+  const reply = await request<Partial<Page<Resources[K]>>>(
     `${collectionPath(namespace, kind)}?${params}`,
     { signal },
   );
-  const items = reply[replyKeys[kind].list] ?? [];
-  const total = Number(reply.totalCount ?? '0');
+  const items = reply.items ?? [];
+  const total = Number(reply.total ?? 0);
   if (!Number.isSafeInteger(total) || total < 0) throw new Error('管理 API 返回了无效的分页数据。');
 
-  return { items: items as Resources[K][], total };
+  return {
+    items,
+    total,
+    page: reply.page ?? query.page,
+    pageSize: reply.pageSize ?? query.pageSize,
+  };
 }
 
 async function listAllResources<K extends Kind>(
@@ -79,12 +72,12 @@ async function listAllResources<K extends Kind>(
   signal: AbortSignal,
 ): Promise<Resources[K][]> {
   const pageSize = 200;
-  const first = await listResources(namespace, kind, { pageNum: 1, pageSize }, signal);
+  const first = await listResources(namespace, kind, { page: 1, pageSize }, signal);
   const items = [...first.items];
 
-  for (let pageNum = 2; (pageNum - 1) * pageSize < first.total; pageNum += 1) {
-    const page = await listResources(namespace, kind, { pageNum, pageSize }, signal);
-    items.push(...page.items);
+  for (let page = 2; (page - 1) * pageSize < first.total; page += 1) {
+    const next = await listResources(namespace, kind, { page, pageSize }, signal);
+    items.push(...next.items);
   }
 
   return items;
@@ -111,15 +104,10 @@ export async function getResource<K extends Kind>(
   kind: K,
   name: string,
   signal?: AbortSignal,
-  includeSummary = false,
 ): Promise<Resources[K]> {
-  const suffix = includeSummary && isUpstreamServiceKind(kind) ? '?includeSummary=true' : '';
-  const reply = await request<Record<string, unknown>>(
-    `${collectionPath(namespace, kind)}/${encodeURIComponent(name)}${suffix}`,
-    { signal },
-  );
-
-  return unwrap(kind, reply);
+  return request<Resources[K]>(`${collectionPath(namespace, kind)}/${encodeURIComponent(name)}`, {
+    signal,
+  });
 }
 
 export async function saveResource<K extends Kind>(
@@ -137,20 +125,17 @@ export async function saveResource<K extends Kind>(
     ...(mcpRoute
       ? {
           authentication: mcpRouteAuthenticationSpec(mcpRoute),
-          backendRefs: mcpBackendRefsSpec(mcpRoute.backendRefs),
+          targets: mcpTargetsSpec(mcpRoute.targets),
         }
       : {}),
   };
-  const reply = await request<Record<string, unknown>>(path, {
+  return request<Resources[K]>(path, {
     method: observed ? 'PUT' : 'POST',
     body: JSON.stringify(body),
   });
-
-  return unwrap(kind, reply);
 }
 
 export async function deleteResource(namespace: string, kind: Kind, name: string): Promise<void> {
-  // 当前 Delete 契约不接受 version，不能凭空附加并发删除条件。
   await request(`${collectionPath(namespace, kind)}/${encodeURIComponent(name)}`, {
     method: 'DELETE',
   });

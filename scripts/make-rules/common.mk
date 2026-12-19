@@ -5,7 +5,7 @@ SHELL := /bin/bash -eu -o pipefail
 GO ?= go
 GOFMT ?= gofmt
 BINS ?= $(notdir $(patsubst %/,%,$(dir $(wildcard cmd/*/main.go))))
-GO_DIRS := $(wildcard api cmd internal pkg)
+GO_DIRS := $(wildcard cmd internal)
 GENERATE_TARGETS :=
 LINT_TARGETS :=
 

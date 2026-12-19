@@ -2,10 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { errorMessage } from '../../api/client';
 import { aiBackendModelsQuery, mcpBackendToolsQuery } from '../../api/resourceQueries';
-import { aiSchemaLabels, normalizeAISchemaName } from '../../domain/aiProviders';
+import { aiProviderLabels, normalizeAIProvider } from '../../domain/aiProviders';
 import { formatUpstreamAuthHeader, type AIBackend, type MCPBackend } from '../../domain/resources';
-import { credentialSummaryState } from '../../domain/security';
-import { formatBaseURL } from '../../domain/url';
+import { describeUpstreamTLS, formatBaseURL } from '../../domain/url';
 
 export function AIBackendDrawerBody({
   model,
@@ -37,9 +36,9 @@ export function AIBackendDrawerBody({
         <div className="kv-list">
           <div className="kv-row">
             <span>接口协议</span>
-            <strong>{aiSchemaLabels[normalizeAISchemaName(model.schema?.name)]}</strong>
+            <strong>{aiProviderLabels[normalizeAIProvider(model.provider)]}</strong>
           </div>
-          <UpstreamConnectionDetails service={model} path={model.schema?.prefix || '/v1'} />
+          <UpstreamConnectionDetails service={model} path={model.basePath || '/v1'} />
           <UpstreamCredentialDetails service={model} />
         </div>
       </section>
@@ -164,26 +163,19 @@ function UpstreamConnectionDetails({
   service: AIBackend | MCPBackend;
   path: string;
 }) {
-  const { backend, backendRef } = service;
-  const endpoints = backend?.endpoints ?? [];
+  const endpoints = service.endpoints ?? [];
   return (
     <>
       <div className="kv-row">
         <span>服务地址</span>
+        <strong className="mono">{formatBaseURL(service, path) || '未配置'}</strong>
+      </div>
+      <div className="kv-row">
+        <span>TLS / SNI</span>
         <strong className="mono">
-          {formatBaseURL(backend, path) || backendRef?.name || '未配置'}
+          {[describeUpstreamTLS(service.tls), service.tls?.sni].filter(Boolean).join(' · ')}
         </strong>
       </div>
-      {backend && (
-        <div className="kv-row">
-          <span>TLS / SNI</span>
-          <strong className="mono">
-            {backend.tls
-              ? ['HTTPS · 系统 CA', backend.tls.sni].filter(Boolean).join(' · ')
-              : 'HTTP'}
-          </strong>
-        </div>
-      )}
       {endpoints.length > 0 && (
         <div className="kv-row">
           <span>服务节点</span>
@@ -197,24 +189,15 @@ function UpstreamConnectionDetails({
 }
 
 function UpstreamCredentialDetails({ service }: { service: AIBackend | MCPBackend }) {
-  const { credentialSummary, securityPolicy } = service;
-  const name = credentialSummary?.credentialName || securityPolicy?.apiKey.secretRef.name;
-  const state = credentialSummaryState(credentialSummary?.status);
-  const header = formatUpstreamAuthHeader(securityPolicy);
+  const name = service.auth?.credential;
+  const header = formatUpstreamAuthHeader(service.auth);
 
   return (
     <>
       <div className="kv-row">
         <span>服务凭据</span>
         <strong>
-          {name ? (
-            <span className="inline-status">
-              <span title={name}>{credentialSummary?.credentialDisplayName || name}</span>
-              <span className={'badge ' + state.tone}>{state.label}</span>
-            </span>
-          ) : (
-            <span className="muted">未配置</span>
-          )}
+          {name ? <span className="mono">{name}</span> : <span className="muted">未配置</span>}
         </strong>
       </div>
       {header && (

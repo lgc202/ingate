@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { aiProviderPresets, findAIProviderPreset, normalizeAISchemaName } from './aiProviders';
+import { aiProviderPresets, findAIProviderPreset, normalizeAIProvider } from './aiProviders';
 import { parseBaseURL } from './url';
 
 test('所有厂商预设都可被 parseBaseURL 正常解析且具备唯一 ID', () => {
@@ -14,12 +14,12 @@ test('所有厂商预设都可被 parseBaseURL 正常解析且具备唯一 ID', 
   }
 
   const anthropic = findAIProviderPreset('anthropic');
-  assert.equal(anthropic?.schema, 'Anthropic');
+  assert.equal(anthropic?.provider, 'anthropic');
   assert.equal(anthropic?.authHeader, 'x-api-key');
   assert.equal(anthropic?.authPrefix, '');
 
   const dashscope = findAIProviderPreset('dashscope');
-  assert.equal(dashscope?.schema, 'OpenAI');
-  assert.equal(normalizeAISchemaName('Anthropic'), 'Anthropic');
-  assert.equal(normalizeAISchemaName(undefined), 'OpenAI');
+  assert.equal(dashscope?.provider, 'openai');
+  assert.equal(normalizeAIProvider('anthropic'), 'anthropic');
+  assert.equal(normalizeAIProvider(undefined), 'openai');
 });

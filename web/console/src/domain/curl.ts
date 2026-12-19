@@ -1,4 +1,4 @@
-import { listenerProtocol, type Gateway, type Listener, type ParentRef } from './resources';
+import { listenerProtocol, type Gateway, type GatewayRef, type Listener } from './resources';
 
 export type ModelEndpointKind = 'chat-completions' | 'responses' | 'messages';
 
@@ -18,14 +18,13 @@ export const developmentGateway = {
 
 const developmentHTTPS = { listenerPort: 8443, publishedPort: 18444 };
 
-export function gatewayRouteListeners(gateways: Gateway[], parentRefs: ParentRef[] = []) {
+export function gatewayRouteListeners(gateways: Gateway[], gatewayRefs: GatewayRef[] = []) {
   return gateways.flatMap((gateway) =>
     (gateway.listeners ?? [])
       .filter((listener) =>
-        parentRefs.some(
-          (parent) =>
-            parent.name === gateway.name &&
-            (!parent.sectionName || parent.sectionName === listener.name),
+        gatewayRefs.some(
+          (ref) =>
+            ref.gateway === gateway.name && (!ref.listener || ref.listener === listener.name),
         ),
       )
       .map((listener) => ({ id: `${gateway.name}/${listener.name}`, gateway, listener })),

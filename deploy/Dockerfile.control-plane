@@ -1,0 +1,23 @@
+# syntax=docker/dockerfile:1.7
+
+FROM node:24-alpine AS console-builder
+WORKDIR /src/web/console
+COPY web/console/package.json web/console/package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY web/console/ ./
+RUN npm run build
+
+FROM golang:1.27-alpine AS go-builder
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/ ./cmd/
+COPY internal/ ./internal/
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/ingate-control-plane ./cmd/ingate-control-plane
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=go-builder /out/ingate-control-plane /usr/local/bin/ingate-control-plane
+COPY --from=console-builder /src/web/console/dist /var/lib/ingate/console
+USER nonroot:nonroot
+EXPOSE 8081 18000
+ENTRYPOINT ["/usr/local/bin/ingate-control-plane"]

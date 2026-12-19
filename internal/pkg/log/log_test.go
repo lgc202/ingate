@@ -9,15 +9,13 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 )
 
 type failingWriter struct{}
 
 func TestNewDoesNotSetDefaultLogger(t *testing.T) {
 	before := slog.Default()
-	logger, _, err := New(&pkgconf.Log{Level: "debug"})
+	logger, _, err := New(Config{Level: "debug"})
 	if err != nil {
 		t.Fatalf("New(debug) error = %v, want nil", err)
 	}
@@ -33,13 +31,14 @@ func TestNewDoesNotSetDefaultLogger(t *testing.T) {
 
 func TestDefaultJSONOutputFiltersDebug(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	logger, _, err := newLogger(nil, &stdout, &stderr)
+	logger, _, err := newLogger(Config{}, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("newLogger(defaults) error = %v, want nil", err)
 	}
 
 	logger.Debug("filtered")
 	logger.With("service", "test-service").Info("visible", "count", 3)
+
 	var record map[string]any
 	if err := json.Unmarshal(stdout.Bytes(), &record); err != nil {
 		t.Fatalf("default stdout JSON = %q, error = %v, want one JSON record", stdout.String(), err)
@@ -72,13 +71,14 @@ func TestConfiguredLevels(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.level, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			logger, _, err := newLogger(&pkgconf.Log{Level: tt.level}, &stdout, &stderr)
+			logger, _, err := newLogger(Config{Level: tt.level}, &stdout, &stderr)
 			if err != nil {
 				t.Fatalf("newLogger(level=%q) error = %v, want nil", tt.level, err)
 			}
 
 			logger.Log(t.Context(), tt.want-1, "filtered")
 			logger.Log(t.Context(), tt.want, "visible")
+
 			var record map[string]any
 			if err := json.Unmarshal(stdout.Bytes(), &record); err != nil {
 				t.Fatalf("level=%q output = %q, error = %v, want one record", tt.level, stdout.String(), err)
@@ -93,7 +93,7 @@ func TestConfiguredLevels(t *testing.T) {
 
 func TestTextStderrAndSource(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	logger, _, err := newLogger(&pkgconf.Log{Format: "text", Outputs: []string{"stderr"}, AddSource: true}, &stdout, &stderr)
+	logger, _, err := newLogger(Config{Format: "text", Outputs: []string{"stderr"}, AddSource: true}, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("newLogger(text stderr, source) error = %v, want nil", err)
 	}
@@ -106,7 +106,7 @@ func TestTextStderrAndSource(t *testing.T) {
 
 func TestJSONSourceAndMultipleOutputs(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	logger, _, err := newLogger(&pkgconf.Log{Outputs: []string{"stdout", "stderr"}, AddSource: true}, &stdout, &stderr)
+	logger, _, err := newLogger(Config{Outputs: []string{"stdout", "stderr"}, AddSource: true}, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("newLogger(multiple outputs, source) error = %v, want nil", err)
 	}
@@ -130,7 +130,7 @@ func TestJSONSourceAndMultipleOutputs(t *testing.T) {
 
 func TestOutputFailureDoesNotStopOtherOutput(t *testing.T) {
 	var stderr bytes.Buffer
-	logger, _, err := newLogger(&pkgconf.Log{Outputs: []string{"stdout", "stderr"}}, failingWriter{}, &stderr)
+	logger, _, err := newLogger(Config{Outputs: []string{"stdout", "stderr"}}, failingWriter{}, &stderr)
 	if err != nil {
 		t.Fatalf("newLogger(multiple outputs) error = %v, want nil", err)
 	}
@@ -148,13 +148,13 @@ func TestOutputFailureDoesNotStopOtherOutput(t *testing.T) {
 func TestNewRejectsInvalidConfig(t *testing.T) {
 	tests := []struct {
 		name   string
-		config *pkgconf.Log
+		config Config
 	}{
-		{name: "level", config: &pkgconf.Log{Level: "invalid"}},
-		{name: "format", config: &pkgconf.Log{Format: "invalid"}},
-		{name: "output", config: &pkgconf.Log{Outputs: []string{"invalid"}}},
-		{name: "duplicate output", config: &pkgconf.Log{Outputs: []string{"stdout", "stdout"}}},
-		{name: "missing file path", config: &pkgconf.Log{Outputs: []string{"file"}}},
+		{name: "level", config: Config{Level: "invalid"}},
+		{name: "format", config: Config{Format: "invalid"}},
+		{name: "output", config: Config{Outputs: []string{"invalid"}}},
+		{name: "duplicate output", config: Config{Outputs: []string{"stdout", "stdout"}}},
+		{name: "missing file path", config: Config{Outputs: []string{"file"}}},
 	}
 
 	for _, tt := range tests {

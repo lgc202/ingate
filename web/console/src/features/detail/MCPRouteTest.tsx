@@ -24,10 +24,10 @@ import { MCPToolTrial } from './MCPToolTrial';
 export function MCPRouteTest({ namespace, route }: { namespace: string; route: MCPRoute }) {
   const [entryID, setEntryID] = useState('');
   const entryField = useId();
-  const { parentRefs } = route;
-  const { gateways, settled, error } = useRouteGateways(namespace, parentRefs);
+  const { gatewayRefs } = route;
+  const { gateways, settled, error } = useRouteGateways(namespace, gatewayRefs);
 
-  const entries = gatewayRouteListeners(gateways, parentRefs);
+  const entries = gatewayRouteListeners(gateways, gatewayRefs);
   const entry = entries.find((item) => item.id === entryID) ?? entries[0];
   const dev = import.meta.env.DEV;
   const address = entry && resolveGatewayAddress(entry.listener, dev);

@@ -1,29 +1,25 @@
 import { APIError, request } from './client';
 
 interface Account {
-  id?: string;
+  id?: number;
   username?: string;
 }
 
 interface LoginReply {
   sessionToken?: string;
-  expireTime?: string;
-  account?: Account;
-}
-
-interface CurrentAccountReply {
+  expiresAt?: string;
   account?: Account;
 }
 
 export async function currentUsername(signal: AbortSignal): Promise<string> {
   try {
-    const reply = await request<CurrentAccountReply>('/accounts/me', {
+    const account = await request<Account>('/accounts/me', {
       signal,
       notifyUnauthorized: false,
     });
-    const username = reply.account?.username;
-    if (!username) throw new APIError(200, 'INVALID_RESPONSE', '管理 API 未返回当前账户信息。');
-    return username;
+    if (!account.username)
+      throw new APIError(200, 'INVALID_RESPONSE', '管理 API 未返回当前账户信息。');
+    return account.username;
   } catch (cause) {
     if (cause instanceof APIError && cause.status === 401) return '';
     throw cause;
@@ -56,7 +52,7 @@ export async function logout(): Promise<void> {
 }
 
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
-  await request<Record<string, never>>('/accounts/me:changePassword', {
+  await request<Record<string, never>>('/accounts/me/password', {
     method: 'POST',
     body: JSON.stringify({
       currentPassword,

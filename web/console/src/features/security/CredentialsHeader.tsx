@@ -1,27 +1,29 @@
 import { Plus, RefreshCw } from 'lucide-react';
 import { Breadcrumb, Tabs } from '../../components/ui';
-import type { SecurityKind } from '../../domain/security';
+import type { CredentialType, SecurityKind } from '../../domain/security';
+
+export type SecurityTab = 'api_key' | 'tls' | 'ca_bundle' | 'consumers';
 
 export function CredentialsHeader({
   kind,
   label,
-  certificateView,
+  credentialType,
   consumerLabel,
   fetching,
   busy,
   canCreate,
-  onKindChange,
+  onTabChange,
   onRefresh,
   onCreate,
 }: {
   kind: SecurityKind;
   label: string;
-  certificateView: boolean;
+  credentialType: CredentialType;
   consumerLabel: string;
   fetching: boolean;
   busy: boolean;
   canCreate: boolean;
-  onKindChange: (kind: SecurityKind | 'certificates') => void;
+  onTabChange: (tab: SecurityTab) => void;
   onRefresh: () => void;
   onCreate: () => void;
 }) {
@@ -30,7 +32,7 @@ export function CredentialsHeader({
       {kind === 'consumer-keys' && (
         <Breadcrumb
           items={[
-            { label: '调用方', onClick: () => onKindChange('consumers') },
+            { label: '调用方', onClick: () => onTabChange('consumers') },
             { label: consumerLabel },
           ]}
         />
@@ -63,11 +65,12 @@ export function CredentialsHeader({
         <Tabs
           label="凭据分类"
           panelId="security-content"
-          value={certificateView ? 'certificates' : kind}
-          onChange={onKindChange}
+          value={kind === 'consumers' ? 'consumers' : credentialType}
+          onChange={onTabChange}
           items={[
-            { value: 'credentials', label: '服务凭据' },
-            { value: 'certificates', label: 'TLS 证书' },
+            { value: 'api_key', label: '服务凭据' },
+            { value: 'tls', label: 'TLS 证书' },
+            { value: 'ca_bundle', label: '自定义 CA' },
             { value: 'consumers', label: '调用方' },
           ]}
         />

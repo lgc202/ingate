@@ -12,61 +12,53 @@ test('rulesToModelRows 与 modelRowsToRules 往返保留同名透传、别名映
   const rows = [
     {
       clientModel: 'deepseek-flash',
-      targets: [{ backendName: 'ai-ds', upstreamModel: 'deepseek-flash', weight: 1, priority: 0 }],
+      targets: [{ backend: 'ai-ds', upstreamModel: 'deepseek-flash', weight: 1, priority: 0 }],
     },
     {
       clientModel: 'deepseek-v4-pro',
-      targets: [{ backendName: 'ai-ds', upstreamModel: 'deepseek-v4-pro', weight: 1, priority: 0 }],
+      targets: [{ backend: 'ai-ds', upstreamModel: 'deepseek-v4-pro', weight: 1, priority: 0 }],
     },
     {
       clientModel: 'deepseek-test',
-      targets: [{ backendName: 'ai-ds', upstreamModel: 'deepseek-flash', weight: 1, priority: 0 }],
+      targets: [{ backend: 'ai-ds', upstreamModel: 'deepseek-flash', weight: 1, priority: 0 }],
     },
     {
       clientModel: 'coding-best',
       targets: [
-        { backendName: 'ai-claude-a', upstreamModel: 'claude-opus-4-1', weight: 70, priority: 0 },
-        { backendName: 'ai-claude-b', upstreamModel: 'claude-opus-4-1', weight: 30, priority: 0 },
-        { backendName: 'ai-ds', upstreamModel: 'deepseek-reasoner', weight: 1, priority: 1 },
+        { backend: 'ai-claude-a', upstreamModel: 'claude-opus-4-1', weight: 70, priority: 0 },
+        { backend: 'ai-claude-b', upstreamModel: 'claude-opus-4-1', weight: 30, priority: 0 },
+        { backend: 'ai-ds', upstreamModel: 'deepseek-reasoner', weight: 1, priority: 1 },
       ],
     },
     {
       clientModel: '*',
-      targets: [{ backendName: 'ai-fallback', upstreamModel: '', weight: 1, priority: 0 }],
+      targets: [{ backend: 'ai-fallback', upstreamModel: '', weight: 1, priority: 0 }],
     },
   ];
 
   const rules = modelRowsToRules(rows);
   assert.equal(rules.length, 4);
-  // 两条单上游同名透传合并为一条规则且不写多余的 modelNameOverride
   assert.deepEqual(rules[0], {
-    matches: [
-      { headers: [{ name: 'x-ai-eg-model', type: 'Exact', value: 'deepseek-flash' }] },
-      { headers: [{ name: 'x-ai-eg-model', type: 'Exact', value: 'deepseek-v4-pro' }] },
-    ],
-    backendRefs: [{ name: 'ai-ds', modelNameOverride: '' }],
+    models: ['deepseek-flash', 'deepseek-v4-pro'],
+    targets: [{ backend: 'ai-ds', weight: 1, priority: 0 }],
   });
-  // 别名映射保留 modelNameOverride
   assert.deepEqual(rules[1], {
-    matches: [{ headers: [{ name: 'x-ai-eg-model', type: 'Exact', value: 'deepseek-test' }] }],
-    backendRefs: [{ name: 'ai-ds', modelNameOverride: 'deepseek-flash' }],
+    models: ['deepseek-test'],
+    targets: [{ backend: 'ai-ds', modelOverride: 'deepseek-flash', weight: 1, priority: 0 }],
   });
-  // 多上游规则完整保留权重与主备优先级
   assert.deepEqual(rules[2], {
-    matches: [{ headers: [{ name: 'x-ai-eg-model', type: 'Exact', value: 'coding-best' }] }],
-    backendRefs: [
-      { name: 'ai-claude-a', modelNameOverride: 'claude-opus-4-1', weight: 70, priority: 0 },
-      { name: 'ai-claude-b', modelNameOverride: 'claude-opus-4-1', weight: 30, priority: 0 },
-      { name: 'ai-ds', modelNameOverride: 'deepseek-reasoner', weight: 1, priority: 1 },
+    models: ['coding-best'],
+    targets: [
+      { backend: 'ai-claude-a', modelOverride: 'claude-opus-4-1', weight: 70, priority: 0 },
+      { backend: 'ai-claude-b', modelOverride: 'claude-opus-4-1', weight: 30, priority: 0 },
+      { backend: 'ai-ds', modelOverride: 'deepseek-reasoner', weight: 1, priority: 1 },
     ],
   });
-  // 通配符转换为空 matches
   assert.deepEqual(rules[3], {
-    matches: [],
-    backendRefs: [{ name: 'ai-fallback', modelNameOverride: '' }],
+    models: ['*'],
+    targets: [{ backend: 'ai-fallback', weight: 1, priority: 0 }],
   });
 
-  // 反向还原为完全等价的扁平表格行
   assert.deepEqual(rulesToModelRows(rules), rows);
 });
 
@@ -81,14 +73,12 @@ test('tierWeightPercent 仅对同优先级多目标计算百分比占比', () =>
   assert.equal(tierWeightPercent(targets, 2), undefined);
 });
 
-test('空 headers 匹配项按通配符模型行还原，不退化为空字符串', () => {
-  const rows = rulesToModelRows([
-    { matches: [{}], backendRefs: [{ name: 'ai-fallback', modelNameOverride: '' }] },
-  ]);
+test('空 models 匹配项按通配符模型行还原', () => {
+  const rows = rulesToModelRows([{ models: [], targets: [{ backend: 'ai-fallback' }] }]);
   assert.deepEqual(rows, [
     {
       clientModel: '*',
-      targets: [{ backendName: 'ai-fallback', upstreamModel: '', weight: 1, priority: 0 }],
+      targets: [{ backend: 'ai-fallback', upstreamModel: '', weight: 1, priority: 0 }],
     },
   ]);
 });
@@ -98,30 +88,30 @@ test('同名提示只匹配共享网关监听入口的其他路由', () => {
     name: 'editing',
     namespace: 'dev',
     displayName: '编辑中的路由',
-    version: '1',
-    parentRefs: [{ name: 'edge', sectionName: 'http' }],
+    version: 1,
+    gatewayRefs: [{ gateway: 'edge', listener: 'http' }],
     rules: modelRowsToRules([
       {
         clientModel: 'coding',
-        targets: [{ backendName: 'ai', upstreamModel: 'v4', weight: 1, priority: 0 }],
+        targets: [{ backend: 'ai', upstreamModel: 'v4', weight: 1, priority: 0 }],
       },
     ]),
   };
-  const sharedEntrance = { ...draft, name: 'covers-all', parentRefs: [{ name: 'edge' }] };
+  const sharedEntrance = { ...draft, name: 'covers-all', gatewayRefs: [{ gateway: 'edge' }] };
   const routes = [
     { ...draft, name: 'same-entrance' },
     sharedEntrance,
     draft,
-    { ...draft, name: 'other-listener', parentRefs: [{ name: 'edge', sectionName: 'other' }] },
+    { ...draft, name: 'other-listener', gatewayRefs: [{ gateway: 'edge', listener: 'other' }] },
     { ...draft, name: 'other-namespace', namespace: 'other' },
-    { ...draft, name: 'other-gateway', parentRefs: [{ name: 'other' }] },
+    { ...draft, name: 'other-gateway', gatewayRefs: [{ gateway: 'other' }] },
     {
       ...draft,
       name: 'same-upstream',
       rules: modelRowsToRules([
         {
           clientModel: 'review',
-          targets: [{ backendName: 'ai', upstreamModel: 'v4', weight: 1, priority: 0 }],
+          targets: [{ backend: 'ai', upstreamModel: 'v4', weight: 1, priority: 0 }],
         },
       ]),
     },
@@ -131,7 +121,7 @@ test('同名提示只匹配共享网关监听入口的其他路由', () => {
       rules: modelRowsToRules([
         {
           clientModel: '*',
-          targets: [{ backendName: 'ai', upstreamModel: 'v4', weight: 1, priority: 0 }],
+          targets: [{ backend: 'ai', upstreamModel: 'v4', weight: 1, priority: 0 }],
         },
       ]),
     },

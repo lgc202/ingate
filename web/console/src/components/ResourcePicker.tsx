@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { APIError, errorMessage } from '../api/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { resourceDetailQuery, resourceKey, resourcePageQuery } from '../api/resourceQueries';
+import { aiProviderLabels, normalizeAIProvider } from '../domain/aiProviders';
 import {
   labels,
   title,
@@ -34,20 +35,17 @@ export function ResourcePicker({
   onCreate?: CreateResource;
 }) {
   const [search, setSearch] = useState('');
-  const [pageNum, setPageNum] = useState(1);
+  const [page, setPage] = useState(1);
   const queryClient = useQueryClient();
   const [created, setCreated] = useState<AnyResource>();
-  const result = useQuery(
-    resourcePageQuery(namespace, kind, { pageNum, pageSize: 20, displayName: search }),
-  );
+  const result = useQuery(resourcePageQuery(namespace, kind, { page, pageSize: 20, q: search }));
   const detail = useQuery(resourceDetailQuery(namespace, kind, value));
-  // 刚创建的资源可先使用写入响应展示，等待查询投影同步。
   const selected =
     detail.data ??
     (created?.name === value && created.namespace === namespace ? created : undefined);
   const lookup = useCallback((query: string) => {
     setSearch(query);
-    setPageNum(1);
+    setPage(1);
   }, []);
 
   const items = result.data?.items ?? [];
@@ -80,27 +78,27 @@ export function ResourcePicker({
               onCreate(kind, (resource) => {
                 setCreated(resource);
                 setSearch('');
-                setPageNum(1);
+                setPage(1);
                 void queryClient.invalidateQueries({ queryKey: resourceKey(namespace, kind) });
                 onChange(resource.name);
               })
           : undefined
       }
     >
-      {(pageNum > 1 || (result.data?.total ?? 0) > 20) && (
+      {(page > 1 || (result.data?.total ?? 0) > 20) && (
         <div className="picker-pages">
           <button
             type="button"
-            disabled={result.isFetching || pageNum <= 1}
-            onClick={() => setPageNum((current) => current - 1)}
+            disabled={result.isFetching || page <= 1}
+            onClick={() => setPage((current) => current - 1)}
           >
             上一页
           </button>
-          <span>第 {pageNum} 页</span>
+          <span>第 {page} 页</span>
           <button
             type="button"
-            disabled={result.isFetching || pageNum * 20 >= (result.data?.total ?? 0)}
-            onClick={() => setPageNum((current) => current + 1)}
+            disabled={result.isFetching || page * 20 >= (result.data?.total ?? 0)}
+            onClick={() => setPage((current) => current + 1)}
           >
             下一页
           </button>
@@ -170,8 +168,10 @@ function describeResource(kind: Kind, resource: AnyResource): string {
         '尚无服务地址')
     );
   }
-  if (kind === 'ai-backends')
-    return 'OpenAI · ' + ((resource as AIBackend).schema?.prefix || '/v1');
+  if (kind === 'ai-backends') {
+    const ai = resource as AIBackend;
+    return `${aiProviderLabels[normalizeAIProvider(ai.provider)]} · ${ai.basePath || '/v1'}`;
+  }
   if (kind === 'mcp-backends') return (resource as MCPBackend).path || '/mcp';
   return resource.name.slice(-8);
 }

@@ -8,15 +8,13 @@ import (
 	"io/fs"
 
 	"github.com/pressly/goose/v3"
-
-	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 )
 
 //go:embed migrations/*.sql
 var embeddedMigrations embed.FS
 
 // Migrate 将访问日志 ClickHouse Schema 迁移到最新版本。
-func Migrate(ctx context.Context, config *pkgconf.ClickHouse) (err error) {
+func Migrate(ctx context.Context, config Config) (err error) {
 	sqlDB, err := OpenDB(config)
 	if err != nil {
 		return err

@@ -7,14 +7,6 @@ modules:
         - STANDARD
       except:
         - RPC_RESPONSE_STANDARD_NAME
-  - path: internal
-    excludes:
-      - internal/pkg/rpc/proto
-    lint:
-      use:
-        - STANDARD
-      except:
-        - PACKAGE_VERSION_SUFFIX
 
 deps:
   - buf.build/bufbuild/protovalidate

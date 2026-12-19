@@ -1,0 +1,48 @@
+# ingate-control-plane 单机 / 集群参考配置
+cluster: default
+
+http:
+  address: ":8081"
+  requestTimeout: "15s"
+  consoleDir: "/var/lib/ingate/console"
+
+xds:
+  address: ":18000"
+  # 仅限本地单机无 mTLS 开发环境；生产部署必须删除此项并配置 certificateFile / privateKeyFile / clientCAFile / clients。
+  allowInsecureAI: true
+
+database:
+  configDSN: "postgres://ingate:ingate-dev-password@postgres:5432/ingate?sslmode=disable"
+  # 集群生产部署建议配置独立 opsDSN 分担高频心跳与资产画像写入
+  # opsDSN: "postgres://ingate:ingate-dev-password@postgres-ops:5432/ingate_ops?sslmode=disable"
+  maxConnections: 20
+  minConnections: 2
+  idleInTransactionMillis: 5000
+
+notifier:
+  # 单机 memory；双节点 HA 用 pg（PostgreSQL LISTEN/NOTIFY）；大型集群可选 redis
+  driver: "pg"
+  channel: "ingate_config_changed"
+
+dataplane:
+  edgeSyncSocket: "/run/ingate/edge/edge-sync.sock"
+  edgeALSSocket: "/run/ingate/edge/edge-als.sock"
+  aiSocket: "/run/ingate/ai/ai.sock"
+  aiEgressSocket: "/run/ingate/egress/egress.sock"
+
+# 可选：KMS / Vault 挂载 KEK 密钥文件实现无感滚动轮换
+# crypto:
+#   keyFile: "/run/secrets/ingate-kek.json"
+#   reloadInterval: "30s"
+
+# 可选：启用异步 API 资产聚类与业务账号画像分析器（配合 ingate-control-plane analyzer）
+analyzer:
+  source: "clickhouse"
+  pollInterval: "30s"
+  maxPathSlots: 50000
+  namespaces:
+    - "default"
+
+log:
+  level: "info"
+  format: "json"

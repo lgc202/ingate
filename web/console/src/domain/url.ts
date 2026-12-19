@@ -1,4 +1,9 @@
-import type { Backend, Endpoint, Spec } from './resources';
+import type { Endpoint, UpstreamTLS } from './resources';
+
+export interface NetworkConfig {
+  endpoints?: Endpoint[];
+  tls?: UpstreamTLS | null;
+}
 
 type ParsedBaseURL =
   | {
@@ -85,31 +90,28 @@ export function isMCPServicePath(path: string): boolean {
   );
 }
 
-export function applyBaseURLToBackend(
+export function applyBaseURLToNetwork<T extends NetworkConfig>(
   parsed: Extract<ParsedBaseURL, { ok: true }>,
-  current?: Spec<Backend>,
-): Spec<Backend> {
-  const existingWeight = current?.endpoints?.[0]?.weight || 1;
+  current: T,
+): T {
+  const existingWeight = current.endpoints?.[0]?.weight || 1;
   return {
-    displayName: current?.displayName ?? '',
+    ...current,
     endpoints: [{ address: parsed.address, port: parsed.port, weight: existingWeight }],
     tls: parsed.tls
       ? {
+          ...(current.tls ?? {}),
           sni: parsed.sni,
-          wellKnownCaCertificates: 'System',
         }
       : null,
   };
 }
 
-export function formatBaseURL(
-  backend: Pick<Backend, 'endpoints' | 'tls'> | null | undefined,
-  prefix?: string,
-): string {
-  const first: Endpoint | undefined = backend?.endpoints?.[0];
+export function formatBaseURL(network: NetworkConfig | null | undefined, prefix?: string): string {
+  const first: Endpoint | undefined = network?.endpoints?.[0];
   if (!first?.address) return '';
 
-  const tls = Boolean(backend?.tls);
+  const tls = Boolean(network?.tls);
   const scheme = tls ? 'https://' : 'http://';
   const host = first.address.includes(':') ? `[${first.address}]` : first.address;
   const defaultPort = tls ? 443 : 80;
@@ -119,13 +121,19 @@ export function formatBaseURL(
   return `${scheme}${host}${portPart}${pathPart}`;
 }
 
-export function needsAdvancedBackend(
-  backend: Pick<Backend, 'endpoints' | 'tls'> | undefined,
-): boolean {
-  if (!backend) return false;
-  const endpoints = backend.endpoints ?? [];
+export function describeUpstreamTLS(tls?: UpstreamTLS | null): string {
+  if (!tls) return 'HTTP';
+  if (tls.insecureSkipVerify) return 'HTTPS · 跳过校验';
+  if (tls.caCredential) return `HTTPS · 自定义 CA (${tls.caCredential})`;
+  return 'HTTPS · 系统 CA';
+}
+
+export function needsAdvancedNetwork(network: NetworkConfig | undefined): boolean {
+  if (!network) return false;
+  const endpoints = network.endpoints ?? [];
   if (endpoints.length > 1) return true;
-  if (endpoints.length === 1 && backend.tls?.sni && backend.tls.sni !== endpoints[0].address) {
+  if (network.tls?.caCredential || network.tls?.insecureSkipVerify) return true;
+  if (endpoints.length === 1 && network.tls?.sni && network.tls.sni !== endpoints[0].address) {
     return true;
   }
   return false;

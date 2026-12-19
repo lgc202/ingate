@@ -31,6 +31,7 @@ ENGINE = ReplacingMergeTree
 PARTITION BY toDate(start_time)
 ORDER BY (namespace, start_time, request_id, event_type)
 TTL toDateTime(toDate(start_time), 'UTC') + INTERVAL 8 DAY
+SETTINGS non_replicated_deduplication_window = 1000
 COMMENT '公网访问、模型推理与 MCP 调用事件明细表';
 
 CREATE TABLE access_log_minute_stats

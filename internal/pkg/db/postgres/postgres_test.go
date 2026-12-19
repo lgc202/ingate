@@ -5,10 +5,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"google.golang.org/protobuf/types/known/durationpb"
-
-	pkgconf "github.com/lgc202/ingate/internal/pkg/conf"
 )
 
 func TestOpenDoesNotDialDatabaseAndAppliesPoolConfig(t *testing.T) {
@@ -22,12 +18,12 @@ func TestOpenDoesNotDialDatabaseAndAppliesPoolConfig(t *testing.T) {
 		t.Fatalf("listener.Close() error = %v, want nil", err)
 	}
 
-	pool, err := Open(t.Context(), &pkgconf.Postgres{
-		Dsn:                   "postgres://ingate:secret@" + addr + "/ingate?sslmode=disable",
+	pool, err := Open(t.Context(), Config{
+		DSN:                   "postgres://ingate:secret@" + addr + "/ingate?sslmode=disable",
 		MaxConnections:        12,
 		MinConnections:        0,
-		ConnectionMaxLifetime: durationpb.New(30 * time.Minute),
-		ConnectionMaxIdleTime: durationpb.New(5 * time.Minute),
+		ConnectionMaxLifetime: 30 * time.Minute,
+		ConnectionMaxIdleTime: 5 * time.Minute,
 	})
 	if err != nil {
 		t.Fatalf("Open(closed port) error = %v, want nil before startup probe", err)
@@ -45,73 +41,73 @@ func TestOpenRejectsInvalidConfig(t *testing.T) {
 	validDSN := "postgres://ingate:secret@127.0.0.1:5432/ingate?sslmode=disable"
 	tests := []struct {
 		name    string
-		config  *pkgconf.Postgres
+		config  Config
 		wantErr string
 	}{
 		{
-			name:    "nil config",
-			config:  nil,
+			name:    "empty config",
+			config:  Config{},
 			wantErr: "DSN is required",
 		},
 		{
 			name: "invalid DSN",
-			config: &pkgconf.Postgres{
-				Dsn:                   "://bad-dsn",
+			config: Config{
+				DSN:                   "://bad-dsn",
 				MaxConnections:        4,
-				ConnectionMaxLifetime: durationpb.New(time.Minute),
-				ConnectionMaxIdleTime: durationpb.New(time.Minute),
+				ConnectionMaxLifetime: time.Minute,
+				ConnectionMaxIdleTime: time.Minute,
 			},
 			wantErr: "parse PostgreSQL DSN",
 		},
 		{
 			name: "nonpositive max connections",
-			config: &pkgconf.Postgres{
-				Dsn:                   validDSN,
+			config: Config{
+				DSN:                   validDSN,
 				MaxConnections:        0,
-				ConnectionMaxLifetime: durationpb.New(time.Minute),
-				ConnectionMaxIdleTime: durationpb.New(time.Minute),
+				ConnectionMaxLifetime: time.Minute,
+				ConnectionMaxIdleTime: time.Minute,
 			},
 			wantErr: "max connections must be positive",
 		},
 		{
 			name: "negative min connections",
-			config: &pkgconf.Postgres{
-				Dsn:                   validDSN,
+			config: Config{
+				DSN:                   validDSN,
 				MaxConnections:        4,
 				MinConnections:        -1,
-				ConnectionMaxLifetime: durationpb.New(time.Minute),
-				ConnectionMaxIdleTime: durationpb.New(time.Minute),
+				ConnectionMaxLifetime: time.Minute,
+				ConnectionMaxIdleTime: time.Minute,
 			},
 			wantErr: "min connections must not be negative",
 		},
 		{
 			name: "min exceeds max connections",
-			config: &pkgconf.Postgres{
-				Dsn:                   validDSN,
+			config: Config{
+				DSN:                   validDSN,
 				MaxConnections:        4,
 				MinConnections:        5,
-				ConnectionMaxLifetime: durationpb.New(time.Minute),
-				ConnectionMaxIdleTime: durationpb.New(time.Minute),
+				ConnectionMaxLifetime: time.Minute,
+				ConnectionMaxIdleTime: time.Minute,
 			},
 			wantErr: "min connections must not exceed max connections",
 		},
 		{
 			name: "nonpositive lifetime",
-			config: &pkgconf.Postgres{
-				Dsn:                   validDSN,
+			config: Config{
+				DSN:                   validDSN,
 				MaxConnections:        4,
-				ConnectionMaxLifetime: durationpb.New(0),
-				ConnectionMaxIdleTime: durationpb.New(time.Minute),
+				ConnectionMaxLifetime: 0,
+				ConnectionMaxIdleTime: time.Minute,
 			},
 			wantErr: "connection max lifetime must be positive",
 		},
 		{
 			name: "nonpositive idle time",
-			config: &pkgconf.Postgres{
-				Dsn:                   validDSN,
+			config: Config{
+				DSN:                   validDSN,
 				MaxConnections:        4,
-				ConnectionMaxLifetime: durationpb.New(time.Minute),
-				ConnectionMaxIdleTime: durationpb.New(0),
+				ConnectionMaxLifetime: time.Minute,
+				ConnectionMaxIdleTime: 0,
 			},
 			wantErr: "connection max idle time must be positive",
 		},

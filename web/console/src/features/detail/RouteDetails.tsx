@@ -5,29 +5,30 @@ import { ResourceName } from '../../components/ResourceName';
 import {
   describeRateLimitRule,
   rateLimitFailureModes,
+  type GatewayRef,
   type HTTPRoute,
   type MCPRoute,
   type ModelRoute,
   type RateLimitConfig,
 } from '../../domain/resources';
 
-function ParentRefsList({
+function GatewayRefsList({
   namespace,
-  parents,
+  gatewayRefs,
 }: {
   namespace: string;
-  parents?: { name: string; sectionName?: string }[];
+  gatewayRefs?: GatewayRef[];
 }) {
   return (
     <section className="drawer-section">
       <h3>入口网关</h3>
       <div className="kv-list">
-        {parents?.map((parent) => (
-          <div className="kv-row" key={parent.name + ':' + (parent.sectionName ?? '')}>
+        {gatewayRefs?.map((ref) => (
+          <div className="kv-row" key={ref.gateway + ':' + (ref.listener ?? '')}>
             <span>
-              <ResourceName namespace={namespace} kind="gateways" name={parent.name} />
+              <ResourceName namespace={namespace} kind="gateways" name={ref.gateway} />
             </span>
-            <strong className="mono">{parent.sectionName || '全部合格入口'}</strong>
+            <strong className="mono">{ref.listener || '全部合格入口'}</strong>
           </div>
         ))}
       </div>
@@ -62,7 +63,7 @@ export function RateLimitDetailSection({
           })}
           <div className="kv-row">
             <span>限流服务不可用时</span>
-            <strong>{rateLimitFailureModes[rateLimit.failureMode ?? 'FailOpen']}</strong>
+            <strong>{rateLimitFailureModes[rateLimit.failureMode ?? 'fail_open']}</strong>
           </div>
         </div>
       ) : (
@@ -81,38 +82,38 @@ export function ModelRouteDrawerBody({
 }) {
   return (
     <>
-      <ParentRefsList namespace={namespace} parents={route.parentRefs} />
+      <GatewayRefsList namespace={namespace} gatewayRefs={route.gatewayRefs} />
       <section className="drawer-section">
         <h3>模型规则</h3>
         <div className="kv-list">
           {route.rules?.map((rule, index) => (
             <div className="kv-row" key={index}>
               <span className="mono">
-                {rule.matches?.length
-                  ? rule.matches
-                      .map((m) =>
-                        m.headers?.length ? m.headers.map((h) => h.value).join(' & ') : '所有模型',
-                      )
-                      .join(' / ')
+                {rule.models?.length
+                  ? rule.models.map((m) => (m === '*' ? '所有模型' : m)).join(' / ')
                   : '所有模型'}
               </span>
               <strong>
-                {rule.backendRefs?.map((ref, refIndex) => {
-                  const multi = (rule.backendRefs?.length ?? 0) > 1;
+                {rule.targets?.map((target, refIndex) => {
+                  const multi = (rule.targets?.length ?? 0) > 1;
                   const percent = multi
-                    ? tierWeightPercent(rule.backendRefs ?? [], refIndex)
+                    ? tierWeightPercent(rule.targets ?? [], refIndex)
                     : undefined;
                   return (
-                    <div key={`${ref.name}-${ref.modelNameOverride ?? ''}-${refIndex}`}>
+                    <div key={`${target.backend}-${target.modelOverride ?? ''}-${refIndex}`}>
                       {multi && (
                         <span className="badge">
-                          {formatPriorityLabel(ref.priority ?? 0)}
+                          {formatPriorityLabel(target.priority ?? 0)}
                           {percent !== undefined ? ` · ${percent}%` : ''}
                         </span>
                       )}{' '}
-                      <ResourceName namespace={namespace} kind="ai-backends" name={ref.name} />
-                      {ref.modelNameOverride && (
-                        <span className="mono muted"> → {ref.modelNameOverride}</span>
+                      <ResourceName
+                        namespace={namespace}
+                        kind="ai-backends"
+                        name={target.backend}
+                      />
+                      {target.modelOverride && (
+                        <span className="mono muted"> → {target.modelOverride}</span>
                       )}
                     </div>
                   );
@@ -130,7 +131,7 @@ export function ModelRouteDrawerBody({
 export function HTTPRouteDrawerBody({ namespace, route }: { namespace: string; route: HTTPRoute }) {
   return (
     <>
-      <ParentRefsList namespace={namespace} parents={route.parentRefs} />
+      <GatewayRefsList namespace={namespace} gatewayRefs={route.gatewayRefs} />
       <section className="drawer-section">
         <h3>转发规则</h3>
         <div className="kv-list">
@@ -141,15 +142,18 @@ export function HTTPRouteDrawerBody({ namespace, route }: { namespace: string; r
                   ? rule.matches
                       .map(
                         (m) =>
-                          `${m.path?.type === 'Exact' ? '精确' : '前缀'} ${m.path?.value || '/'}`,
+                          `${m.path?.type === 'exact' ? '精确' : '前缀'} ${m.path?.value || '/'}`,
                       )
                       .join(' / ')
                   : '前缀 /'}
               </span>
               <strong>
-                {rule.backendRefs?.map((ref) => (
-                  <div key={ref.name}>
-                    <ResourceName namespace={namespace} kind="backends" name={ref.name} />
+                {rule.targets?.map((target, tIdx) => (
+                  <div key={`${target.backend}-${tIdx}`}>
+                    <ResourceName namespace={namespace} kind="backends" name={target.backend} />
+                    {(rule.targets?.length ?? 0) > 1 && (
+                      <span className="muted"> (权重 {target.weight ?? 1})</span>
+                    )}
                   </div>
                 ))}
               </strong>
@@ -165,7 +169,7 @@ export function HTTPRouteDrawerBody({ namespace, route }: { namespace: string; r
 export function MCPRouteDrawerBody({ namespace, route }: { namespace: string; route: MCPRoute }) {
   return (
     <>
-      <ParentRefsList namespace={namespace} parents={route.parentRefs} />
+      <GatewayRefsList namespace={namespace} gatewayRefs={route.gatewayRefs} />
       <section className="drawer-section">
         <h3>MCP 转发</h3>
         <div className="kv-list">
@@ -175,28 +179,28 @@ export function MCPRouteDrawerBody({ namespace, route }: { namespace: string; ro
           </div>
         </div>
         <ul className="mcp-backend-refs mcp-backend-details">
-          {route.backendRefs?.map((ref) => (
-            <li className="mcp-backend-ref kv-list" key={ref.name}>
+          {route.targets?.map((target) => (
+            <li className="mcp-backend-ref kv-list" key={target.backend + ':' + target.toolPrefix}>
               <div className="kv-row">
                 <span>MCP 服务</span>
                 <strong>
-                  <ResourceName namespace={namespace} kind="mcp-backends" name={ref.name} />
+                  <ResourceName namespace={namespace} kind="mcp-backends" name={target.backend} />
                 </strong>
               </div>
               <div className="kv-row">
                 <span>工具前缀</span>
-                <strong>{ref.toolPrefix ? <code>{ref.toolPrefix}</code> : '待配置'}</strong>
+                <strong>{target.toolPrefix ? <code>{target.toolPrefix}</code> : '待配置'}</strong>
               </div>
               <div className="kv-row">
                 <span>暴露工具</span>
                 <strong>
-                  {ref.toolPrefix ? (
+                  {target.toolPrefix ? (
                     <code>
-                      {ref.tools?.length
-                        ? ref.tools
-                            .map((tool) => exposedMCPToolName(ref.toolPrefix, tool))
+                      {target.tools?.length
+                        ? target.tools
+                            .map((tool) => exposedMCPToolName(target.toolPrefix, tool))
                             .join('、')
-                        : exposedMCPToolName(ref.toolPrefix, '<工具名>')}
+                        : exposedMCPToolName(target.toolPrefix, '<工具名>')}
                     </code>
                   ) : (
                     '待配置'

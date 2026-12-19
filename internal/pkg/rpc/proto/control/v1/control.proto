@@ -1,0 +1,74 @@
+syntax = "proto3";
+
+package control.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/lgc202/ingate/internal/pkg/rpc/gen/control/v1;controlv1";
+
+// ControlService 提供控制面与数据面之间的轻量 mTLS 双向心跳与私网探测控制通道。
+service ControlService {
+  // Heartbeat 由数据面定期上报节点 ACK/NACK 收敛态，并接收防抖后的在线 edge 节点数 N。
+  rpc Heartbeat(stream HeartbeatRequest) returns (stream HeartbeatResponse);
+  // DiscoverModels 由数据面边缘节点代控制面探测私网上游模型列表（单次透传临时凭据，不落盘）。
+  rpc DiscoverModels(DiscoverModelsRequest) returns (DiscoverModelsResponse);
+  // DiscoverTools 由数据面边缘节点代控制面探测私网 MCP 工具列表（单次透传临时凭据，不落盘）。
+  rpc DiscoverTools(DiscoverToolsRequest) returns (DiscoverToolsResponse);
+}
+
+// HeartbeatRequest 携带数据面节点身份与最近一次配置收敛状态。
+message HeartbeatRequest {
+  string cluster = 1;
+  string node_id = 2;
+  string role = 3;
+  int64 applied_revision = 4;
+  bool acked = 5;
+  string nack_reason = 6;
+  bool ratelimit_degraded = 7;
+  google.protobuf.Timestamp observed_at = 8;
+}
+
+// HeartbeatResponse 向数据面推送控制面感知的防抖后在线 edge 节点数。
+message HeartbeatResponse {
+  int32 active_edge_count = 1;
+  int64 latest_revision = 2;
+  google.protobuf.Timestamp server_time = 3;
+}
+
+// UpstreamTarget 描述一次受控私网探测的目标地址、TLS 与单次临时认证头。
+message UpstreamTarget {
+  string scheme = 1;
+  string host = 2;
+  int32 port = 3;
+  string path = 4;
+  string sni = 5;
+  string auth_header = 6;
+  string auth_value = 7;
+}
+
+// DiscoverModelsRequest 发起一次私网模型列表探测。
+message DiscoverModelsRequest {
+  string schema = 1;
+  UpstreamTarget target = 2;
+}
+
+// DiscoverModelsResponse 返回探测到的上游模型标识列表。
+message DiscoverModelsResponse {
+  repeated string models = 1;
+}
+
+// DiscoverToolsRequest 发起一次私网 MCP 工具列表探测。
+message DiscoverToolsRequest {
+  UpstreamTarget target = 1;
+}
+
+// DiscoveredTool 描述单个探测到的 MCP 工具元数据。
+message DiscoveredTool {
+  string name = 1;
+  string description = 2;
+}
+
+// DiscoverToolsResponse 返回探测到的 MCP 工具清单。
+message DiscoverToolsResponse {
+  repeated DiscoveredTool tools = 1;
+}

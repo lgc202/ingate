@@ -4,7 +4,7 @@ import { toLocalDateTimeInput } from '../../../domain/datetime';
 export const filterNames = [
   'requestId',
   'statusCode',
-  'consumerName',
+  'consumer',
   'startTime',
   'endTime',
   'modelOnly',
@@ -24,7 +24,7 @@ export function logFilters(params = new URLSearchParams()) {
   return {
     requestId: params.get('requestId') ?? '',
     statusCode: params.get('statusCode') ?? '',
-    consumerName: params.get('consumerName') ?? '',
+    consumer: params.get('consumer') ?? '',
     startTime: toLocalDateTimeInput(params.get('startTime')),
     endTime: toLocalDateTimeInput(params.get('endTime')),
     modelOnly: hasMCP ? '' : params.get('modelOnly') === 'true' ? 'true' : '',

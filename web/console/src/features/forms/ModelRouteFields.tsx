@@ -13,7 +13,7 @@ import {
   defaultModelTarget,
   findModelRouteConflicts,
   formatPriorityLabel,
-  maxModelBackendRefs,
+  maxModelTargets,
   modelRowsToRules,
   rulesToModelRows,
   tierWeightPercent,
@@ -46,7 +46,7 @@ export function ModelRouteFields({
   const backendNames = useMemo(
     () => [
       ...new Set(
-        rows.flatMap((row) => row.targets.map((target) => target.backendName)).filter(Boolean),
+        rows.flatMap((row) => row.targets.map((target) => target.backend)).filter(Boolean),
       ),
     ],
     [rows],
@@ -83,7 +83,7 @@ export function ModelRouteFields({
 
   const addFallbackTarget = (rowIndex: number) => {
     const row = rows[rowIndex];
-    if (!row || row.targets.length >= maxModelBackendRefs) return;
+    if (!row || row.targets.length >= maxModelTargets) return;
     const nextPriority =
       row.targets.length === 1 ? 1 : (row.targets[row.targets.length - 1]?.priority ?? 1);
     updateRow(rowIndex, {
@@ -104,13 +104,13 @@ export function ModelRouteFields({
       <ParentsFields
         onCreate={onCreate}
         namespace={namespace}
-        parents={value.parentRefs ?? []}
+        parents={value.gatewayRefs ?? []}
         onChange={(nextParents) =>
           onChange((current) => ({
             ...current,
-            parentRefs:
+            gatewayRefs:
               typeof nextParents === 'function'
-                ? nextParents(current.parentRefs ?? [])
+                ? nextParents(current.gatewayRefs ?? [])
                 : nextParents,
           }))
         }
@@ -123,7 +123,7 @@ export function ModelRouteFields({
             type="button"
             className="button small"
             onClick={() => {
-              const lastBackend = rows[rows.length - 1]?.targets[0]?.backendName ?? '';
+              const lastBackend = rows[rows.length - 1]?.targets[0]?.backend ?? '';
               commitRows([
                 ...rows,
                 {
@@ -169,8 +169,8 @@ export function ModelRouteFields({
           {rows.map((row, index) => {
             const firstTarget = row.targets[0] ?? defaultModelTarget();
             const isMulti = row.targets.length > 1;
-            const firstDiscovery = firstTarget.backendName
-              ? discoveryByBackend.get(firstTarget.backendName)
+            const firstDiscovery = firstTarget.backend
+              ? discoveryByBackend.get(firstTarget.backend)
               : undefined;
             const firstModels = firstDiscovery?.data ?? [];
             const firstError = firstDiscovery?.isError
@@ -200,8 +200,8 @@ export function ModelRouteFields({
                       namespace={namespace}
                       kind="ai-backends"
                       label={`模型服务 ${index + 1}`}
-                      value={firstTarget.backendName}
-                      onChange={(name) => updateTarget(index, 0, { backendName: name })}
+                      value={firstTarget.backend}
+                      onChange={(backend) => updateTarget(index, 0, { backend })}
                     />
                     <ModelCombobox
                       label={`实际模型名 ${index + 1}`}
@@ -265,7 +265,7 @@ export function ModelRouteFields({
                         <button
                           type="button"
                           className="button small"
-                          disabled={row.targets.length >= maxModelBackendRefs}
+                          disabled={row.targets.length >= maxModelTargets}
                           onClick={() => addFallbackTarget(index)}
                         >
                           <Plus />
@@ -285,8 +285,8 @@ export function ModelRouteFields({
 
                     <div className="model-targets-list">
                       {row.targets.map((target, targetIndex) => {
-                        const discovery = target.backendName
-                          ? discoveryByBackend.get(target.backendName)
+                        const discovery = target.backend
+                          ? discoveryByBackend.get(target.backend)
                           : undefined;
                         const discoveredModels = discovery?.data ?? [];
                         const discoveryError = discovery?.isError
@@ -304,10 +304,8 @@ export function ModelRouteFields({
                               namespace={namespace}
                               kind="ai-backends"
                               label={`模型 ${index + 1} 上游服务 ${targetIndex + 1}`}
-                              value={target.backendName}
-                              onChange={(name) =>
-                                updateTarget(index, targetIndex, { backendName: name })
-                              }
+                              value={target.backend}
+                              onChange={(backend) => updateTarget(index, targetIndex, { backend })}
                             />
                             <ModelCombobox
                               label={`模型 ${index + 1} 实际模型名 ${targetIndex + 1}`}

@@ -1,6 +1,6 @@
-import { CredentialsHeader } from './CredentialsHeader';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { errorMessage } from '../../api/client';
 import {
   deleteSecurityResource,
@@ -8,7 +8,6 @@ import {
   updateConsumerKey,
   type CreatedConsumerKey,
 } from '../../api/security';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { resourceKey } from '../../api/resourceQueries';
 import { securityDetailQuery, securityKey, securityPageQuery } from '../../api/securityQueries';
 import {
@@ -17,41 +16,53 @@ import {
   type Consumer,
   type ConsumerKey,
   type Credential,
+  type CredentialType,
   type SecurityKind,
   type SecurityResource,
 } from '../../domain/security';
 import { NoticeBanner } from '../../components/ui';
 import { useNotice } from '../../components/useNotice';
 import { title } from '../../domain/resources';
+import { CredentialsHeader, type SecurityTab } from './CredentialsHeader';
 import { CredentialsTable } from './CredentialsTable';
 import { CredentialOverlays } from './CredentialOverlays';
-import { useCredentialServiceRefs } from './useCredentialServiceRefs';
 
 export function CredentialsPage({ namespace }: { namespace: string }) {
   const [params, setParams] = useSearchParams();
   const view = params.get('view');
-  const consumerName = params.get('consumerName') ?? '';
-  const certificateView = view === 'certificates';
+  const consumer = params.get('consumer') ?? '';
   const kind: SecurityKind =
-    view === 'consumer-keys' && consumerName
+    view === 'consumer-keys' && consumer
       ? 'consumer-keys'
       : view === 'consumers' || view === 'consumer-keys'
         ? 'consumers'
         : 'credentials';
+  const credentialType: CredentialType =
+    view === 'certificates' || view === 'tls'
+      ? 'tls'
+      : view === 'ca_bundle'
+        ? 'ca_bundle'
+        : 'api_key';
 
   return (
     <SecurityCollection
-      key={JSON.stringify([namespace, kind, consumerName, certificateView])}
+      key={JSON.stringify([namespace, kind, consumer, credentialType])}
       namespace={namespace}
       kind={kind}
-      consumerName={consumerName}
-      certificateView={certificateView}
-      onKindChange={(next) => {
-        if (next === (certificateView ? 'certificates' : kind)) return;
-        const nextView = next === 'consumers' || next === 'certificates' ? next : undefined;
-        setParams({ namespace, ...(nextView ? { view: nextView } : {}) });
+      consumer={consumer}
+      credentialType={credentialType}
+      onTabChange={(next: SecurityTab) => {
+        if (next === 'consumers') {
+          setParams({ namespace, view: 'consumers' });
+        } else if (next === 'tls') {
+          setParams({ namespace, view: 'certificates' });
+        } else if (next === 'ca_bundle') {
+          setParams({ namespace, view: 'ca_bundle' });
+        } else {
+          setParams({ namespace });
+        }
       }}
-      onOpenKeys={(name) => setParams({ namespace, view: 'consumer-keys', consumerName: name })}
+      onOpenKeys={(name) => setParams({ namespace, view: 'consumer-keys', consumer: name })}
     />
   );
 }
@@ -62,23 +73,28 @@ const labels: Record<SecurityKind, string> = {
   'consumer-keys': '调用密钥',
 };
 
+function credentialViewLabel(type: CredentialType): string {
+  if (type === 'tls') return 'TLS 证书';
+  if (type === 'ca_bundle') return '自定义 CA';
+  return '服务凭据';
+}
+
 function SecurityCollection({
   namespace,
   kind,
-  consumerName,
-  certificateView,
-  onKindChange,
+  consumer: consumerName,
+  credentialType,
+  onTabChange,
   onOpenKeys,
 }: {
   namespace: string;
   kind: SecurityKind;
-  consumerName: string;
-  certificateView: boolean;
-  onKindChange: (kind: SecurityKind | 'certificates') => void;
+  consumer: string;
+  credentialType: CredentialType;
+  onTabChange: (tab: SecurityTab) => void;
   onOpenKeys: (name: string) => void;
 }) {
-  const [tokens, setTokens] = useState(['']);
-  const [pageIndex, setPageIndex] = useState(0);
+  const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const queryClient = useQueryClient();
   const { notice, showSuccess, showError, clear: clearNotice } = useNotice(5000);
@@ -93,14 +109,15 @@ function SecurityCollection({
   const openingRequest = useRef<AbortController | undefined>(undefined);
   const toggleRequest = useRef<AbortController | undefined>(undefined);
   const mounted = useRef(true);
+
   const result = useQuery(
     securityPageQuery(
       namespace,
       kind,
+      page,
       pageSize,
-      tokens[pageIndex],
-      consumerName,
-      certificateView ? 'CREDENTIAL_TYPE_TLS_CERTIFICATE' : 'CREDENTIAL_TYPE_API_KEY',
+      kind === 'consumer-keys' ? consumerName : undefined,
+      kind === 'credentials' ? credentialType : undefined,
     ),
   );
   const consumerQuery = useQuery(
@@ -108,7 +125,7 @@ function SecurityCollection({
   );
   const consumer = consumerQuery.isError ? undefined : consumerQuery.data;
   const consumerError = consumerQuery.isError ? errorMessage(consumerQuery.error) : '';
-  const label = certificateView ? 'TLS 证书' : labels[kind];
+  const label = kind === 'credentials' ? credentialViewLabel(credentialType) : labels[kind];
   const canCreate = kind !== 'consumer-keys' || consumer !== undefined;
 
   useEffect(() => {
@@ -120,14 +137,8 @@ function SecurityCollection({
     };
   }, []);
 
-  const serviceRefs = useCredentialServiceRefs(
-    namespace,
-    kind === 'credentials' && !certificateView,
-  );
-
   const refresh = () => {
-    setTokens(['']);
-    setPageIndex(0);
+    setPage(1);
     void queryClient.invalidateQueries({ queryKey: securityKey(namespace) });
   };
 
@@ -165,15 +176,15 @@ function SecurityCollection({
         controller.signal,
       );
       if (controller.signal.aborted || !mounted.current) return;
-      const nextDisabled = !current.disabled;
+      const nextEnabled = !current.enabled;
       await updateConsumerKey(namespace, current, {
         displayName: current.displayName,
-        disabled: nextDisabled,
+        enabled: nextEnabled,
         expiresAt: current.expiresAt ?? null,
       });
       if (controller.signal.aborted || !mounted.current) return;
       showSuccess(
-        (nextDisabled ? '已停用调用密钥「' : '已启用调用密钥「') + consumerKeyTitle(current) + '」',
+        (nextEnabled ? '已启用调用密钥「' : '已停用调用密钥「') + consumerKeyTitle(current) + '」',
       );
       refresh();
     } catch (cause) {
@@ -242,12 +253,12 @@ function SecurityCollection({
       <CredentialsHeader
         kind={kind}
         label={label}
-        certificateView={certificateView}
+        credentialType={credentialType}
         consumerLabel={consumer ? title(consumer) : consumerName}
         fetching={result.isFetching}
         busy={opening || deleting}
         canCreate={canCreate}
-        onKindChange={onKindChange}
+        onTabChange={onTabChange}
         onRefresh={refreshList}
         onCreate={create}
       />
@@ -263,14 +274,12 @@ function SecurityCollection({
         <CredentialsTable
           namespace={namespace}
           kind={kind}
-          certificateView={certificateView}
+          credentialType={credentialType}
           label={label}
           data={result.data}
           fetching={result.isFetching}
           error={result.error}
-          services={serviceRefs.data}
-          servicesError={serviceRefs.isError}
-          pageIndex={pageIndex}
+          page={page}
           pageSize={pageSize}
           busy={opening || deleting}
           toggling={Boolean(togglingName)}
@@ -288,26 +297,19 @@ function SecurityCollection({
             setPageSize(size);
             refresh();
           }}
-          onPrevious={() => setPageIndex((value) => value - 1)}
-          onNext={() => {
-            const token = result.data?.nextPageToken;
-            if (!token) return;
-            setTokens((previous) => [...previous.slice(0, pageIndex + 1), token]);
-            setPageIndex((value) => value + 1);
-          }}
+          onPrevious={() => setPage((value) => Math.max(1, value - 1))}
+          onNext={() => setPage((value) => value + 1)}
         />
 
         <CredentialOverlays
           namespace={namespace}
           kind={kind}
-          certificateView={certificateView}
+          credentialType={credentialType}
           label={label}
           editor={editor}
           consumer={consumer}
           createdSecret={createdSecret}
           detail={detail}
-          services={serviceRefs.data}
-          servicesError={serviceRefs.isError}
           candidate={candidate}
           deleting={deleting}
           deleteError={deleteError}
@@ -315,7 +317,7 @@ function SecurityCollection({
           onCreated={(created) => {
             setEditor(undefined);
             setCreatedSecret(created);
-            showSuccess('已生成调用密钥「' + consumerKeyTitle(created.consumerKey) + '」');
+            showSuccess('已生成调用密钥「' + consumerKeyTitle(created) + '」');
             refresh();
           }}
           onCloseEditor={() => setEditor(undefined)}

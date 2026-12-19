@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { SetURLSearchParams } from 'react-router-dom';
 import { resourcePageQuery } from '../../api/resourceQueries';
 import type { ListQuery } from '../../api/resources';
-import { isUpstreamServiceKind, type Kind } from '../../domain/resources';
+import type { Kind } from '../../domain/resources';
 
 export function useResourceFilters({
   namespace,
@@ -20,86 +20,76 @@ export function useResourceFilters({
   params: URLSearchParams;
   setParams: SetURLSearchParams;
 }) {
-  const urlGateway = routeFilters ? (params.get('gatewayName') ?? '') : '';
-  const urlBackend = routeFilters ? (params.get('backendName') ?? '') : '';
+  const urlGateway = routeFilters ? (params.get('gateway') ?? '') : '';
+  const urlBackend = routeFilters ? (params.get('backend') ?? '') : '';
   const [query, setQuery] = useState<ListQuery>({
-    pageNum: 1,
+    page: 1,
     pageSize: 20,
-    gatewayName: urlGateway || undefined,
-    backendName: urlBackend || undefined,
+    gateway: urlGateway || undefined,
+    backend: urlBackend || undefined,
   });
   const [draft, setDraft] = useState({
-    displayName: '',
-    gatewayName: urlGateway,
-    backendName: urlBackend,
+    q: '',
+    gateway: urlGateway,
+    backend: urlBackend,
   });
 
-  // URL 中的 gatewayName / backendName 变化时（例如从网关或服务列表点「查看路由」），同步筛选条件。
   useEffect(() => {
     if (!routeFilters) return;
     setDraft((current) =>
-      current.gatewayName === urlGateway && current.backendName === urlBackend
+      current.gateway === urlGateway && current.backend === urlBackend
         ? current
-        : { ...current, gatewayName: urlGateway, backendName: urlBackend },
+        : { ...current, gateway: urlGateway, backend: urlBackend },
     );
     setQuery((current) =>
-      (current.gatewayName ?? '') === urlGateway && (current.backendName ?? '') === urlBackend
+      (current.gateway ?? '') === urlGateway && (current.backend ?? '') === urlBackend
         ? current
         : {
             ...current,
-            pageNum: 1,
-            gatewayName: urlGateway || undefined,
-            backendName: urlBackend || undefined,
+            page: 1,
+            gateway: urlGateway || undefined,
+            backend: urlBackend || undefined,
           },
     );
   }, [routeFilters, urlGateway, urlBackend]);
 
-  const listQuery: ListQuery = isUpstreamServiceKind(kind)
-    ? { ...query, includeSummary: true }
-    : query;
-  const result = useQuery(resourcePageQuery(namespace, kind, listQuery));
+  const result = useQuery(resourcePageQuery(namespace, kind, query));
 
   const clearFilters = () => {
-    setDraft({ displayName: '', gatewayName: '', backendName: '' });
-    setQuery({ pageNum: 1, pageSize: query.pageSize });
+    setDraft({ q: '', gateway: '', backend: '' });
+    setQuery({ page: 1, pageSize: query.pageSize });
     if (routeFilters && (urlGateway || urlBackend)) {
       const next = new URLSearchParams(params);
-      next.delete('gatewayName');
-      next.delete('backendName');
+      next.delete('gateway');
+      next.delete('backend');
       setParams(next, { replace: true });
     }
   };
 
   const apply = (event: FormEvent) => {
     event.preventDefault();
-    const displayName = draft.displayName.trim() || undefined;
-    const gatewayName = routeFilters ? draft.gatewayName || undefined : undefined;
-    const backendName = routeFilters ? draft.backendName || undefined : undefined;
-    setQuery({ pageNum: 1, pageSize: query.pageSize, displayName, gatewayName, backendName });
+    const q = draft.q.trim() || undefined;
+    const gateway = routeFilters ? draft.gateway || undefined : undefined;
+    const backend = routeFilters ? draft.backend || undefined : undefined;
+    setQuery({ page: 1, pageSize: query.pageSize, q, gateway, backend });
     if (routeFilters) {
       setParams(
         {
           namespace,
           ...(kind !== defaultKind ? { kind } : {}),
-          ...(gatewayName ? { gatewayName } : {}),
-          ...(backendName ? { backendName } : {}),
+          ...(gateway ? { gateway } : {}),
+          ...(backend ? { backend } : {}),
         },
         { replace: true },
       );
     }
-    if (
-      query.pageNum === 1 &&
-      query.displayName === displayName &&
-      query.gatewayName === gatewayName &&
-      query.backendName === backendName
-    )
+    if (query.page === 1 && query.q === q && query.gateway === gateway && query.backend === backend)
       void result.refetch();
   };
 
   const reset = () => {
     clearFilters();
-    if (query.pageNum === 1 && !query.displayName && !query.gatewayName && !query.backendName)
-      void result.refetch();
+    if (query.page === 1 && !query.q && !query.gateway && !query.backend) void result.refetch();
   };
 
   return { query, setQuery, draft, setDraft, result, apply, reset, clearFilters };

@@ -23,6 +23,11 @@ message Resource {
     ModelRouteAuthorization model_route_authorization = 7;
     ConsumerKey consumer_key = 8;
     ConsumerRateLimit consumer_rate_limit = 9;
+    AccountRule account_rule = 10;
+    ModelPricing model_pricing = 11;
+    BudgetPolicy budget_policy = 12;
+    HTTPRoutePolicy http_route_policy = 13;
+    BlockedAccount blocked_account = 14;
   }
 }
 
@@ -140,14 +145,16 @@ message ModelTarget {
   }];
   // priority 是故障降级优先级，数字越小越优先，范围 0..10。
   uint32 priority = 10 [(buf.validate.field).uint32.lte = 10];
+  // direct_host 仅在后端为单节点 HTTPS 受管公有域名时填充，供启用了 DirectPool 的 ai 节点按白名单直连。
+  string direct_host = 11 [(buf.validate.field).string.max_len = 253];
 }
 
-// Authentication 独立保存一个 Secret 的 API Key 凭据，只经启用 mTLS 的 ADS 发布给 AI Proxy。
+// Authentication 独立保存一个 Credential 的 API Key 凭据，只经启用 mTLS 的 ADS 发布给 AI Proxy。
 // api_key 为敏感内容，不能写入日志、公开转储或普通管理查询。
 message Authentication {
   string api_key = 1 [(buf.validate.field).string = {
     min_len: 1
-    pattern: "^[A-Za-z0-9._~+/-]+=*$"
+    pattern: "^[\\x21-\\x7E]+$"
   }];
 }
 
@@ -341,4 +348,63 @@ message MCPTargetEndpoint {
   string authentication_header = 5 [(buf.validate.field).string.max_len = 128];
   // authentication_prefix 是控制面已默认化的前缀，空值表示直接注入密钥。
   string authentication_prefix = 6 [(buf.validate.field).string.max_len = 64];
+}
+
+// AccountRule 将账号识别、登录路由定向采样与账号限流规则下发到 EdgeSnapshot。
+message AccountRule {
+  reserved 13;
+  reserved "blocked_principals";
+
+  string namespace = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 2 [(buf.validate.field).string.min_len = 1];
+  string host = 3 [(buf.validate.field).string.min_len = 1];
+  string login_path = 4;
+  string principal_source = 5 [(buf.validate.field).string.min_len = 1];
+  string extractor_key = 6 [(buf.validate.field).string.min_len = 1];
+  string login_account_field = 7;
+  string session_cookie_name = 8;
+  string session_header_name = 9;
+  string session_json_field = 10;
+  int64 session_ttl_seconds = 11;
+  bool fail_closed = 12;
+  RateLimitConfig rate_limit = 14;
+  bool enabled = 15;
+}
+
+// HTTPRoutePolicy 将 HTTPRoute 的请求限流策略下发至 EdgeSnapshot，由 ext_proc 依据可信路由元数据强制执行。
+message HTTPRoutePolicy {
+  string namespace = 1 [(buf.validate.field).string.min_len = 1];
+  string route_name = 2 [(buf.validate.field).string.min_len = 1];
+  RateLimitConfig rate_limit = 3 [(buf.validate.field).required = true];
+}
+
+// BlockedAccount 将 configstore 权威封禁名单实时下发至 EdgeSnapshot，由 ext_proc 立即执行 403 拦截。
+message BlockedAccount {
+  string namespace = 1 [(buf.validate.field).string.min_len = 1];
+  string principal = 2 [(buf.validate.field).string.min_len = 1];
+  string reason = 3;
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+// ModelPricing 将多租户模型单价表下发至数据面，用于实时 FinOps 预算扣减。
+message ModelPricing {
+  string namespace = 1 [(buf.validate.field).string.min_len = 1];
+  string provider = 2 [(buf.validate.field).string.min_len = 1];
+  string model = 3 [(buf.validate.field).string.min_len = 1];
+  int64 input_per_million_micros = 4;
+  int64 output_per_million_micros = 5;
+  string currency = 6;
+  int64 cached_input_per_million_micros = 7;
+}
+
+// BudgetPolicy 将调用方 FinOps 月度预算上限下发至数据面。
+message BudgetPolicy {
+  string namespace = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 2 [(buf.validate.field).string.min_len = 1];
+  string consumer_name = 3 [(buf.validate.field).string.min_len = 1];
+  string consumer_uid = 4;
+  int64 monthly_limit_micros = 5;
+  bool hard_limit = 6;
+  int32 alert_threshold_pct = 7;
+  bool enabled = 8;
 }

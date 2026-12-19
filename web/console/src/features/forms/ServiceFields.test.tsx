@@ -32,7 +32,7 @@ it('marks invalid URLs as custom-invalid and clears stale URL when returning fro
   fireEvent.change(urlInput, { target: { value: 'http://api.example.com:8080' } });
   expect(urlInput.checkValidity()).toBe(true);
 
-  fireEvent.click(screen.getByRole('button', { name: '高级连接（多节点 / SNI）' }));
+  fireEvent.click(screen.getByRole('button', { name: '高级连接（多节点 / SNI / 自定义 CA）' }));
   fireEvent.change(screen.getByRole('textbox', { name: '服务地址 1' }), {
     target: { value: '' },
   });

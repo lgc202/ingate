@@ -22,9 +22,9 @@ function openApp() {
 
 it('clears cached data and shows login after an expired-session logout', async () => {
   const fetch = mockFetch((url: string) => {
-    if (url.endsWith('/accounts/me')) return Response.json({ account: { username: 'admin' } });
+    if (url.endsWith('/accounts/me')) return Response.json({ username: 'admin' });
     if (url.endsWith('/auth/logout')) return new Response(null, { status: 401 });
-    return Response.json({ namespaces: [] });
+    return Response.json({ items: [], total: 0, page: 1, pageSize: 200 });
   });
   const { queryClient } = openApp();
   queryClient.setQueryData(['protected-data'], { private: true });
@@ -103,11 +103,11 @@ it('clears the session and returns to login after changing password', async () =
   const restoreDialog = stubDialog();
   try {
     mockFetch((url: string, options: RequestInit) => {
-      if (url.endsWith('/accounts/me')) return Response.json({ account: { username: 'admin' } });
+      if (url.endsWith('/accounts/me')) return Response.json({ username: 'admin' });
       if (url.endsWith('/accounts/me/password') && options.method === 'POST') {
-        return Response.json({});
+        return new Response(null, { status: 204 });
       }
-      return Response.json({ namespaces: [] });
+      return Response.json({ items: [], total: 0, page: 1, pageSize: 200 });
     });
     const { queryClient } = openApp();
     queryClient.setQueryData(['protected-data'], { private: true });
@@ -133,9 +133,9 @@ it('closes the password modal when session expires before re-login', async () =>
   const restoreDialog = stubDialog();
   try {
     mockFetch((url: string) => {
-      if (url.endsWith('/accounts/me')) return Response.json({ account: { username: 'admin' } });
+      if (url.endsWith('/accounts/me')) return Response.json({ username: 'admin' });
       if (url.endsWith('/auth/login')) return Response.json({ account: { username: 'admin' } });
-      return Response.json({ namespaces: [] });
+      return Response.json({ items: [], total: 0, page: 1, pageSize: 200 });
     });
     openApp();
 

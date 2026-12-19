@@ -1,62 +1,62 @@
 import { CredentialPicker } from '../../components/CredentialPicker';
 import { Field } from '../../components/ui';
-import { formatUpstreamAuthHeader, type UpstreamSecurityPolicy } from '../../domain/resources';
-import { credentialTitle, type Credential } from '../../domain/security';
-
-const authModes = [
-  { value: 'none', label: '无需认证' },
-  { value: 'existing', label: '选择已有凭据' },
-  { value: 'new', label: '新建 API Key 凭据' },
-] as const;
+import { formatUpstreamAuthHeader, type UpstreamAuth } from '../../domain/resources';
 
 export interface UpstreamAuthDraft {
-  mode: (typeof authModes)[number]['value'];
-  credentialName: string;
-  newCredentialName: string;
-  apiKey: string;
+  mode: 'none' | 'existing' | 'inline';
+  credential: string;
+  inlineApiKey: string;
   injection: 'bearer' | 'custom';
   header: string;
   prefix: string;
 }
 
-export function newUpstreamAuthDraft(policy?: UpstreamSecurityPolicy | null): UpstreamAuthDraft {
-  const auth = policy?.apiKey;
+export function newUpstreamAuthDraft(auth?: UpstreamAuth | null): UpstreamAuthDraft {
   const defaultBearer =
     (!auth?.header || auth.header.toLowerCase() === 'authorization') &&
     (auth?.prefix === undefined || auth.prefix === 'Bearer ');
 
   return {
-    mode: auth ? 'existing' : 'none',
-    credentialName: auth?.secretRef.name ?? '',
-    newCredentialName: '',
-    apiKey: '',
+    mode: auth?.credential ? 'existing' : 'none',
+    credential: auth?.credential ?? '',
+    inlineApiKey: '',
     injection: defaultBearer ? 'bearer' : 'custom',
     header: auth?.header || (defaultBearer ? '' : 'Authorization'),
     prefix: auth?.prefix ?? '',
   };
 }
 
-export function upstreamSecurityPolicy(
+export function buildUpstreamAuth(
   draft: UpstreamAuthDraft,
-  credentialName: string,
-): UpstreamSecurityPolicy | undefined {
+  allowInline: boolean,
+): UpstreamAuth | undefined {
   if (draft.mode === 'none') return undefined;
 
+  const customHeaders =
+    draft.injection === 'custom' ? { header: draft.header.trim(), prefix: draft.prefix } : {};
+
+  if (draft.mode === 'inline' && allowInline) {
+    return {
+      type: 'api_key',
+      inlineApiKey: draft.inlineApiKey.trim(),
+      ...customHeaders,
+    };
+  }
+
   return {
-    type: 'APIKey',
-    apiKey: {
-      secretRef: { name: credentialName },
-      ...(draft.injection === 'custom'
-        ? { header: draft.header.trim(), prefix: draft.prefix }
-        : {}),
-    },
+    type: 'api_key',
+    credential: draft.credential,
+    ...customHeaders,
   };
 }
 
-export function upstreamAuthError(draft: UpstreamAuthDraft, savedCredential?: Credential): string {
+export function upstreamAuthError(draft: UpstreamAuthDraft, allowInline: boolean): string {
   if (draft.mode === 'none') return '';
-  if (draft.mode === 'existing' && !draft.credentialName) return '请选择要使用的 API Key 凭据。';
-  if (draft.mode === 'new' && !savedCredential && !draft.apiKey.trim()) return '请输入 API Key。';
+  if (draft.mode === 'existing' && !draft.credential) return '请选择要使用的 API Key 凭据。';
+  if (draft.mode === 'inline') {
+    if (!allowInline) return '编辑服务时请通过「凭据与密钥」轮换 API Key，或选择已有凭据。';
+    if (!draft.inlineApiKey.trim()) return '请输入 API Key。';
+  }
   if (draft.injection === 'custom') {
     if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/.test(draft.header.trim()))
       return '请输入有效的 HTTP 请求头名称，最多 128 个字符。';
@@ -69,15 +69,15 @@ export function upstreamAuthError(draft: UpstreamAuthDraft, savedCredential?: Cr
 export function UpstreamAuthFields({
   namespace,
   value,
-  savedCredential,
+  allowInline = true,
   onChange,
 }: {
   namespace: string;
   value: UpstreamAuthDraft;
-  savedCredential?: Credential;
+  allowInline?: boolean;
   onChange: (value: UpstreamAuthDraft) => void;
 }) {
-  const preview = formatUpstreamAuthHeader(upstreamSecurityPolicy(value, value.credentialName));
+  const preview = formatUpstreamAuthHeader(buildUpstreamAuth(value, allowInline));
 
   return (
     <>
@@ -85,39 +85,28 @@ export function UpstreamAuthFields({
         <select
           aria-label="认证方式"
           value={value.mode}
-          disabled={Boolean(savedCredential)}
           onChange={(event) =>
             onChange({
               ...value,
               mode: event.target.value as UpstreamAuthDraft['mode'],
-              apiKey: '',
+              inlineApiKey: '',
             })
           }
         >
-          {authModes.map((mode) => (
-            <option key={mode.value} value={mode.value}>
-              {mode.label}
-            </option>
-          ))}
+          <option value="none">无需认证</option>
+          <option value="existing">选择已有凭据</option>
+          {allowInline && <option value="inline">直接输入 API Key（自动创建受管凭据）</option>}
         </select>
-        {savedCredential ? (
-          <div className="readonly-control">{credentialTitle(savedCredential)}</div>
-        ) : value.mode === 'existing' ? (
+        {value.mode === 'existing' ? (
           <CredentialPicker
             namespace={namespace}
-            value={value.credentialName}
-            credentialType="CREDENTIAL_TYPE_API_KEY"
-            onChange={(credentialName) => onChange({ ...value, credentialName })}
-            onCreate={() => onChange({ ...value, mode: 'new' })}
+            value={value.credential}
+            credentialType="api_key"
+            onChange={(credential) => onChange({ ...value, credential })}
+            onCreate={allowInline ? () => onChange({ ...value, mode: 'inline' }) : undefined}
           />
-        ) : value.mode === 'new' ? (
+        ) : value.mode === 'inline' && allowInline ? (
           <div className="inline-key-fields">
-            <input
-              aria-label="凭据名称"
-              value={value.newCredentialName}
-              placeholder="凭据名称（可留空自动命名）"
-              onChange={(event) => onChange({ ...value, newCredentialName: event.target.value })}
-            />
             <input
               aria-label="API Key"
               name="upstream-api-key"
@@ -127,8 +116,8 @@ export function UpstreamAuthFields({
               spellCheck={false}
               required
               placeholder="sk-..."
-              value={value.apiKey}
-              onChange={(event) => onChange({ ...value, apiKey: event.target.value })}
+              value={value.inlineApiKey}
+              onChange={(event) => onChange({ ...value, inlineApiKey: event.target.value })}
             />
           </div>
         ) : null}
@@ -159,7 +148,7 @@ export function UpstreamAuthFields({
                   required
                   maxLength={128}
                   value={value.header}
-                  placeholder="X-API-Key"
+                  placeholder="x-api-key"
                   onChange={(event) => onChange({ ...value, header: event.target.value })}
                 />
               </Field>

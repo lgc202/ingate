@@ -13,12 +13,12 @@ afterEach(() => {
 });
 
 it('retries the selected cursor while preserving the applied request filters', async () => {
-  const firstPage = { accessLogs: [{ requestId: 'first', path: '/first' }], nextPageToken: 'next' };
-  const nextPage = { accessLogs: [{ requestId: 'second', path: '/second' }] };
+  const firstPage = { items: [{ requestId: 'first', path: '/first' }], nextCursor: 'next' };
+  const nextPage = { items: [{ requestId: 'second', path: '/second' }] };
   let failNext = true;
   const fetch = mockFetch((path: string) => {
     const { searchParams } = new URL(path, 'https://example.test');
-    if (!searchParams.has('pageToken')) return Response.json(firstPage);
+    if (!searchParams.has('cursor')) return Response.json(firstPage);
     if (failNext) {
       failNext = false;
       return new Response(null, { status: 503 });
@@ -39,20 +39,18 @@ it('retries the selected cursor while preserving the applied request filters', a
   await screen.findByText('/second');
   expect(fetch.mock.calls.map(([path]) => new URL(path, 'https://example.test').search)).toEqual([
     '?pageSize=20&statusCode=200',
-    '?pageSize=20&statusCode=200&pageToken=next',
-    '?pageSize=20&statusCode=200&pageToken=next',
+    '?pageSize=20&statusCode=200&cursor=next',
+    '?pageSize=20&statusCode=200&cursor=next',
   ]);
 });
 
 it('refreshes when submitting unchanged filters even if URL params are in drilldown order', async () => {
   const fetch = mockFetch(() =>
-    Response.json({ accessLogs: [{ requestId: 'req-1', path: '/v1/chat/completions' }] }),
+    Response.json({ items: [{ requestId: 'req-1', path: '/v1/chat/completions' }] }),
   );
   renderWithQueries(
     <MemoryRouter
-      initialEntries={[
-        '/observability/requests?namespace=demo&modelOnly=true&consumerName=caller-a',
-      ]}
+      initialEntries={['/observability/requests?namespace=demo&modelOnly=true&consumer=caller-a']}
     >
       <AccessLogsPage namespace="demo" />
     </MemoryRouter>,

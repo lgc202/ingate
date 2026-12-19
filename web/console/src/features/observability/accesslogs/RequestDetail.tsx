@@ -65,9 +65,7 @@ export function RequestDetail({
             <DetailField label="开始时间">
               {safeFormatDate(logDetailTime, log.startTime)}
             </DetailField>
-            <DetailField label="耗时">
-              {number.format(Number(log.durationMs ?? '0'))} ms
-            </DetailField>
+            <DetailField label="耗时">{number.format(log.durationMs ?? 0)} ms</DetailField>
           </dl>
         </section>
         {model && (

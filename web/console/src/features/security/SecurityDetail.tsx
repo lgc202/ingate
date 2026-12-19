@@ -3,18 +3,13 @@ import { Link } from 'react-router-dom';
 import { errorMessage } from '../../api/client';
 import { allMCPRoutesQuery, allModelRoutesQuery } from '../../api/resourceQueries';
 import { Drawer } from '../../components/ui';
-import {
-  labels,
-  namespaceSearch,
-  timestamp,
-  title,
-  type UpstreamServiceKind,
-} from '../../domain/resources';
+import { namespaceSearch, timestamp, title } from '../../domain/resources';
 import {
   consumerHasRouteGrant,
   consumerKeyState,
   consumerKeyTitle,
   credentialTitle,
+  credentialTypeLabels,
   type Consumer,
   type ConsumerKey,
   type Credential,
@@ -23,14 +18,10 @@ import {
 } from '../../domain/security';
 import { RateLimitDetailSection } from '../detail/RouteDetails';
 
-export type UpstreamServiceRef = { kind: UpstreamServiceKind; name: string; label: string };
-
 export function SecurityDetail({
   namespace,
   kind,
   resource,
-  relatedServices,
-  servicesError,
   consumer,
   onOpenKeys,
   onClose,
@@ -39,8 +30,6 @@ export function SecurityDetail({
   namespace: string;
   kind: SecurityKind;
   resource: SecurityResource;
-  relatedServices?: UpstreamServiceRef[];
-  servicesError: boolean;
   consumer?: Consumer;
   onOpenKeys: (name: string) => void;
   onClose: () => void;
@@ -48,8 +37,7 @@ export function SecurityDetail({
 }) {
   const consumerKey = kind === 'consumer-keys' ? (resource as ConsumerKey) : undefined;
   const caller = kind === 'consumers' ? (resource as Consumer) : undefined;
-  const certificate =
-    kind === 'credentials' && (resource as Credential).type === 'CREDENTIAL_TYPE_TLS_CERTIFICATE';
+  const credential = kind === 'credentials' ? (resource as Credential) : undefined;
   const keyState = consumerKey ? consumerKeyState(consumerKey) : undefined;
 
   return (
@@ -61,7 +49,7 @@ export function SecurityDetail({
           ? consumerKeyTitle(consumerKey)
           : caller
             ? title(caller)
-            : credentialTitle(resource as Credential)
+            : credentialTitle(credential!)
       }
       onClose={onClose}
       footer={
@@ -79,47 +67,45 @@ export function SecurityDetail({
               ? '编辑调用密钥'
               : caller
                 ? '编辑调用方'
-                : certificate
+                : credential?.type === 'tls'
                   ? '编辑 / 轮换证书'
-                  : '编辑 / 轮转密钥'}
+                  : '编辑 / 轮转凭据'}
           </button>
         </>
       }
     >
       <div className="drawer-detail">
         {consumerKey ? (
-          <>
-            <div className="kv-list">
-              <div className="kv-row">
-                <span>密钥名称</span>
-                <strong>{consumerKeyTitle(consumerKey)}</strong>
-              </div>
-              <div className="kv-row">
-                <span>密钥前缀</span>
-                <strong className="mono">{consumerKey.keyPrefix}…（明文仅创建时展示一次）</strong>
-              </div>
-              <div className="kv-row">
-                <span>状态</span>
-                <strong>
-                  <span className={'badge ' + keyState!.tone}>{keyState!.label}</span>
-                </strong>
-              </div>
-              <div className="kv-row">
-                <span>过期时间</span>
-                <strong className="mono">
-                  {consumerKey.expiresAt ? timestamp(consumerKey.expiresAt) : '永不过期'}
-                </strong>
-              </div>
-              <div className="kv-row">
-                <span>创建时间</span>
-                <strong className="mono">{timestamp(consumerKey.createTime)}</strong>
-              </div>
-              <div className="kv-row">
-                <span>所属调用方</span>
-                <strong>{consumer ? title(consumer) : consumerKey.consumerName}</strong>
-              </div>
+          <div className="kv-list">
+            <div className="kv-row">
+              <span>密钥名称</span>
+              <strong>{consumerKeyTitle(consumerKey)}</strong>
             </div>
-          </>
+            <div className="kv-row">
+              <span>密钥前缀</span>
+              <strong className="mono">{consumerKey.keyPrefix}…（明文仅创建时展示一次）</strong>
+            </div>
+            <div className="kv-row">
+              <span>状态</span>
+              <strong>
+                <span className={'badge ' + keyState!.tone}>{keyState!.label}</span>
+              </strong>
+            </div>
+            <div className="kv-row">
+              <span>过期时间</span>
+              <strong className="mono">
+                {consumerKey.expiresAt ? timestamp(consumerKey.expiresAt) : '永不过期'}
+              </strong>
+            </div>
+            <div className="kv-row">
+              <span>创建时间</span>
+              <strong className="mono">{timestamp(consumerKey.createdAt)}</strong>
+            </div>
+            <div className="kv-row">
+              <span>所属调用方</span>
+              <strong>{consumer ? title(consumer) : consumerKey.consumer}</strong>
+            </div>
+          </div>
         ) : caller ? (
           <>
             <div className="kv-list">
@@ -129,52 +115,51 @@ export function SecurityDetail({
               </div>
               <div className="kv-row">
                 <span>创建时间</span>
-                <strong>{timestamp(caller.createTime)}</strong>
+                <strong>{timestamp(caller.createdAt)}</strong>
               </div>
             </div>
             <RateLimitDetailSection rateLimit={caller.rateLimit} />
             <ConsumerRouteLinks consumer={caller} />
           </>
         ) : (
-          <>
-            <div className="kv-list">
-              <div className="kv-row">
-                <span>凭据名称</span>
-                <strong>{credentialTitle(resource as Credential)}</strong>
-              </div>
-              <div className="kv-row">
-                <span>类型</span>
-                <strong>{certificate ? 'TLS 证书' : 'API Key（密钥不回显）'}</strong>
-              </div>
-              <div className="kv-row">
-                <span>创建时间</span>
-                <strong className="mono">{timestamp(resource.createTime)}</strong>
-              </div>
+          <div className="kv-list">
+            <div className="kv-row">
+              <span>凭据名称</span>
+              <strong>{credentialTitle(credential!)}</strong>
             </div>
-            {!certificate && (
-              <section className="drawer-section">
-                <h3>关联服务</h3>
-                {relatedServices?.length ? (
-                  <div className="kv-list">
-                    {relatedServices.map(({ kind: serviceKind, name, label }) => (
-                      <div className="kv-row" key={`${serviceKind}:${name}`}>
-                        <span>{labels[serviceKind]}</span>
-                        <strong title={name}>{label}</strong>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="muted">
-                    {servicesError
-                      ? '关联服务加载失败。'
-                      : relatedServices
-                        ? '暂未绑定服务。'
-                        : '正在加载关联服务…'}
-                  </p>
-                )}
-              </section>
+            <div className="kv-row">
+              <span>类型</span>
+              <strong>{credentialTypeLabels[credential!.type] ?? credential!.type}</strong>
+            </div>
+            {credential?.keyPrefix && (
+              <div className="kv-row">
+                <span>密钥前缀</span>
+                <strong className="mono">{credential.keyPrefix}…</strong>
+              </div>
             )}
-          </>
+            {credential?.tlsMeta?.subjects?.length ? (
+              <div className="kv-row">
+                <span>证书域名</span>
+                <strong className="mono">{credential.tlsMeta.subjects.join(', ')}</strong>
+              </div>
+            ) : null}
+            {credential?.tlsMeta?.issuer && (
+              <div className="kv-row">
+                <span>签发机构</span>
+                <strong>{credential.tlsMeta.issuer}</strong>
+              </div>
+            )}
+            {credential?.tlsMeta?.notAfter && (
+              <div className="kv-row">
+                <span>有效期至</span>
+                <strong className="mono">{timestamp(credential.tlsMeta.notAfter)}</strong>
+              </div>
+            )}
+            <div className="kv-row">
+              <span>创建时间</span>
+              <strong className="mono">{timestamp(resource.createdAt)}</strong>
+            </div>
+          </div>
         )}
 
         <details className="technical">
@@ -235,7 +220,7 @@ function ConsumerRouteLinks({ consumer }: { consumer: Consumer }) {
                 </Link>
                 <span className="muted">
                   {route.authentication?.grants
-                    ?.find((grant) => grant.consumerName === consumer.name)
+                    ?.find((grant) => grant.consumer === consumer.name)
                     ?.models?.join('、') || '此路由的全部模型'}
                 </span>
               </li>
@@ -255,7 +240,7 @@ function ConsumerRouteLinks({ consumer }: { consumer: Consumer }) {
                 </Link>
                 <span className="muted">
                   {route.authentication?.grants
-                    ?.find((grant) => grant.consumerName === consumer.name)
+                    ?.find((grant) => grant.consumer === consumer.name)
                     ?.tools?.join('、') || '整条路由'}
                 </span>
               </li>

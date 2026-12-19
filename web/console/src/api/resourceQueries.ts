@@ -1,6 +1,6 @@
 import { queryOptions, useQueries } from '@tanstack/react-query';
 import { useMemo } from 'react';
-import type { Gateway, Kind, ParentRef } from '../domain/resources';
+import type { Gateway, GatewayRef, Kind } from '../domain/resources';
 import { errorMessage } from './client';
 import {
   discoverAIBackendModels,
@@ -23,15 +23,10 @@ export function resourcePageQuery<K extends Kind>(namespace: string, kind: K, qu
   });
 }
 
-export function resourceDetailQuery<K extends Kind>(
-  namespace: string,
-  kind: K,
-  name: string,
-  includeObservation = false,
-) {
+export function resourceDetailQuery<K extends Kind>(namespace: string, kind: K, name: string) {
   return queryOptions({
-    queryKey: [...resourceKey(namespace, kind), 'detail', name, includeObservation],
-    queryFn: ({ signal }) => getResource(namespace, kind, name, signal, includeObservation),
+    queryKey: [...resourceKey(namespace, kind), 'detail', name],
+    queryFn: ({ signal }) => getResource(namespace, kind, name, signal),
     enabled: Boolean(namespace && name),
   });
 }
@@ -52,26 +47,26 @@ export function allMCPRoutesQuery(namespace: string) {
   });
 }
 
-export function aiBackendModelsQuery(namespace: string, name: string, version?: string) {
+export function aiBackendModelsQuery(namespace: string, name: string, version?: number) {
   return queryOptions({
-    queryKey: [...resourceKey(namespace, 'ai-backends'), 'models', name, version ?? ''],
+    queryKey: [...resourceKey(namespace, 'ai-backends'), 'models', name, version ?? 0],
     queryFn: ({ signal }) => discoverAIBackendModels(namespace, name, signal),
     enabled: Boolean(namespace && name),
   });
 }
 
-export function mcpBackendToolsQuery(namespace: string, name: string, version?: string) {
+export function mcpBackendToolsQuery(namespace: string, name: string, version?: number) {
   return queryOptions({
-    queryKey: [...resourceKey(namespace, 'mcp-backends'), 'tools', name, version ?? ''],
+    queryKey: [...resourceKey(namespace, 'mcp-backends'), 'tools', name, version ?? 0],
     queryFn: ({ signal }) => discoverMCPBackendTools(namespace, name, signal),
     enabled: Boolean(namespace && name),
   });
 }
 
-export function useRouteGateways(namespace: string, parentRefs?: ParentRef[]) {
+export function useRouteGateways(namespace: string, gatewayRefs?: GatewayRef[]) {
   const names = useMemo(
-    () => [...new Set((parentRefs ?? []).map((parent) => parent.name).filter(Boolean))],
-    [parentRefs],
+    () => [...new Set((gatewayRefs ?? []).map((ref) => ref.gateway).filter(Boolean))],
+    [gatewayRefs],
   );
   const results = useQueries({
     queries: names.map((name) => resourceDetailQuery(namespace, 'gateways', name)),

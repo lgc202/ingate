@@ -50,15 +50,11 @@ export function NamespaceSwitcher({ namespace }: { namespace: string }) {
 
   useEffect(() => {
     if (namespace || namespaces.length === 0) return;
-    const active = namespaces.filter((item) => item.phase !== 'Terminating');
-    const candidates = active.length > 0 ? active : namespaces;
     const recentMatch = recentNamespaces.find((name) =>
-      candidates.some((item) => item.name === name),
+      namespaces.some((item) => item.name === name),
     );
     const preferred =
-      recentMatch ??
-      candidates.find((item) => !item.name.startsWith('kube-'))?.name ??
-      candidates[0].name;
+      recentMatch ?? namespaces.find((item) => item.name === 'default')?.name ?? namespaces[0].name;
     if (!preferred) return;
     const next = new URLSearchParams(params);
     next.set('namespace', preferred);
@@ -145,11 +141,7 @@ export function NamespaceSwitcher({ namespace }: { namespace: string }) {
                   onClick={() => switchNamespace(item.name)}
                 >
                   <span className="ns-option-name">{item.name}</span>
-                  {item.phase === 'Terminating' ? (
-                    <span className="ns-option-phase">删除中</span>
-                  ) : item.name === namespace ? (
-                    <Check aria-hidden="true" />
-                  ) : null}
+                  {item.name === namespace ? <Check aria-hidden="true" /> : null}
                 </button>
               ))}
             </div>

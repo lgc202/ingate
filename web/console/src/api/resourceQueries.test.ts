@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 function backend(namespace: string, displayName: string) {
-  return Response.json({ backend: { namespace, name: 'api', version: '1', displayName } });
+  return Response.json({ namespace, name: 'api', version: 1, displayName });
 }
 
 it('deduplicates pending lookups and invalidates only the changed collection', async () => {

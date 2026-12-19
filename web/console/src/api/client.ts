@@ -24,6 +24,12 @@ const RESOURCE_LABELS: Record<string, string> = {
   credential: '凭据',
   consumer: '调用方',
   consumerkey: '调用密钥',
+  accountrule: '账号识别规则',
+  apiasset: 'API 资产',
+  accountprofile: '账号画像',
+  modelpricing: '模型定价',
+  budgetpolicy: '预算策略',
+  budgetledger: '费用账本',
 };
 
 const REASON_MESSAGES: Record<string, string> = {
@@ -91,7 +97,7 @@ export async function request<T>(
 
   let body: unknown;
   try {
-    body = text ? JSON.parse(text) : {};
+    body = response.status === 204 || !text ? {} : JSON.parse(text);
   } catch {
     throw new APIError(
       response.status,
@@ -130,6 +136,9 @@ export function errorMessage(error: unknown): string {
       return `${label}已存在。`;
     case 'CONFLICT':
       return `${label}版本已变化，请刷新后重新编辑；不会自动覆盖其他人的修改。`;
+    case 'IN_USE':
+    case 'CREDENTIAL_IN_USE':
+      return error.message || `${label}正在被其他资源引用，无法删除。`;
     case 'INVALID_ARGUMENT':
       return `${label}参数不合法。`;
   }

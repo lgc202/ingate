@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,19 +10,12 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-//go:embed migrations/*.sql
-var embeddedMigrations embed.FS
-
-// Migrate 将控制面 PostgreSQL Schema 迁移到最新版本。
-func Migrate(ctx context.Context, dsn string) (err error) {
+// MigrateFS 使用调用方提供的嵌入迁移目录与独立版本表名执行 PostgreSQL 迁移。
+// tableName 为空时使用 goose 默认表名；双域共库部署时须为不同存储域传入独立版本表名。
+func MigrateFS(ctx context.Context, dsn string, migrationFS fs.FS, tableName string) (err error) {
 	connConfig, err := ParseConfig(dsn)
 	if err != nil {
 		return err
-	}
-
-	migrationFS, err := fs.Sub(embeddedMigrations, "migrations")
-	if err != nil {
-		return fmt.Errorf("load migration files: %w", err)
 	}
 
 	sqlDB := stdlib.OpenDB(*connConfig)
@@ -33,12 +25,19 @@ func Migrate(ctx context.Context, dsn string) (err error) {
 		}
 	}()
 
+	opts := []goose.ProviderOption{
+		goose.WithDisableGlobalRegistry(true),
+		goose.WithLogger(goose.NopLogger()),
+	}
+	if tableName != "" {
+		opts = append(opts, goose.WithTableName(tableName))
+	}
+
 	provider, err := goose.NewProvider(
 		goose.DialectPostgres,
 		sqlDB,
 		migrationFS,
-		goose.WithDisableGlobalRegistry(true),
-		goose.WithLogger(goose.NopLogger()),
+		opts...,
 	)
 	if err != nil {
 		return fmt.Errorf("create migration provider: %w", err)

@@ -18,10 +18,11 @@ export function AccessLogsPage({ namespace }: { namespace: string }) {
   const consumers = useInfiniteQuery({
     queryKey: [...securityKey(namespace, 'consumers'), 'access-log-options'],
     enabled: loadConsumerOptions,
-    initialPageParam: '',
+    initialPageParam: 1,
     queryFn: ({ pageParam, signal }) =>
-      listSecurityResources(namespace, 'consumers', 50, pageParam, signal),
-    getNextPageParam: ({ nextPageToken }) => nextPageToken || undefined,
+      listSecurityResources(namespace, 'consumers', pageParam, 50, signal),
+    getNextPageParam: ({ page, pageSize: size, total }) =>
+      page * size < total ? page + 1 : undefined,
   });
   const consumerOptions = (consumers.data?.pages ?? []).flatMap(({ items }) =>
     items.map((item) => ({
@@ -80,7 +81,7 @@ function RequestLogs({
   }
   const queryKey = ['access-logs', namespace, query.toString()] as const;
   const cursor = cursors.at(-1) ?? '';
-  if (cursor) query.set('pageToken', cursor);
+  if (cursor) query.set('cursor', cursor);
   const {
     data: page,
     error,
@@ -90,10 +91,7 @@ function RequestLogs({
     queryKey: [...queryKey, cursor],
     queryFn: ({ signal }) => listAccessLogs(namespace, query, signal),
   });
-  const callers = [
-    params.get('consumerName') ?? '',
-    ...(page?.accessLogs ?? []).map(logConsumerName),
-  ];
+  const callers = [params.get('consumer') ?? '', ...(page?.items ?? []).map(logConsumerName)];
   const fetchedLabels = useConsumerDisplayNames(namespace, callers);
   const consumerLabels = useMemo(() => {
     if (consumerOptions.length === 0) return fetchedLabels;
@@ -141,7 +139,7 @@ function RequestLogs({
         }}
         onPrevious={() => setCursors((current) => current.slice(0, -1))}
         onNext={() => {
-          const token = page?.nextPageToken;
+          const token = page?.nextCursor;
           if (token) setCursors((current) => [...current, token]);
         }}
       />

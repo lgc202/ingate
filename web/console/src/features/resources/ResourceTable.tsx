@@ -136,12 +136,12 @@ export function ResourceTable({
               </>
             }
             pageSize={query.pageSize}
-            pageLabel={query.pageNum}
-            prevDisabled={fetching || query.pageNum === 1}
-            nextDisabled={fetching || query.pageNum * query.pageSize >= data.total}
-            onPageSizeChange={(size) => onQueryChange({ ...query, pageNum: 1, pageSize: size })}
-            onPrevious={() => onQueryChange({ ...query, pageNum: query.pageNum - 1 })}
-            onNext={() => onQueryChange({ ...query, pageNum: query.pageNum + 1 })}
+            pageLabel={query.page}
+            prevDisabled={fetching || query.page === 1}
+            nextDisabled={fetching || query.page * query.pageSize >= data.total}
+            onPageSizeChange={(size) => onQueryChange({ ...query, page: 1, pageSize: size })}
+            onPrevious={() => onQueryChange({ ...query, page: query.page - 1 })}
+            onNext={() => onQueryChange({ ...query, page: query.page + 1 })}
           />
         )}
       </div>

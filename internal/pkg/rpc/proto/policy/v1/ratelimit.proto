@@ -22,6 +22,7 @@ enum LimitScope {
   LIMIT_SCOPE_MODEL_ROUTE = 1;
   LIMIT_SCOPE_MCP_ROUTE = 2;
   LIMIT_SCOPE_CONSUMER = 3;
+  LIMIT_SCOPE_HTTP_ROUTE = 4;
 }
 
 // LimitMetric 表示限流计量维度。
@@ -83,12 +84,23 @@ message LimitTarget {
   }];
 }
 
-// CheckLimitsRequest 按判定顺序携带同一请求涉及的全部限流主体。
+// CheckLimitsRequest 按判定顺序携带同一请求涉及的全部限流主体、可选 Token 预扣租约与 FinOps 预算主体。
 message CheckLimitsRequest {
   repeated LimitTarget targets = 1 [(buf.validate.field).repeated = {
-    min_items: 1
     max_items: 4
   }];
+  // token_reserve 是流式模型请求准入时预扣的 Token 估算量，0 表示仅校验不预扣。
+  int64 token_reserve = 2 [(buf.validate.field).int64 = {
+    gte: 0
+    lte: 1000000000
+  }];
+  // lease_id 绑定本次预扣租约（通常为 event_id），供流结束结算或超时释放。
+  string lease_id = 3 [(buf.validate.field).string.max_len = 128];
+  // lease_ttl 限制异常崩溃时预扣额度的最长锁定时长。
+  google.protobuf.Duration lease_ttl = 4;
+  // namespace 与 consumer_name 用于联动检查 EdgeSnapshot 中的 FinOps 月度预算硬上限。
+  string namespace = 5 [(buf.validate.field).string.max_len = 63];
+  string consumer_name = 6 [(buf.validate.field).string.max_len = 128];
 }
 
 // CheckLimitsReply 返回联合判定结果、准入时间戳与首条触发拒绝的归因信息。
@@ -100,6 +112,10 @@ message CheckLimitsReply {
   string denied_rule = 5;
   // admitted_at 是策略服务在准入判定时钉住的 UTC 时间，用于事后 RecordTokens 归属窗口。
   google.protobuf.Timestamp admitted_at = 6;
+  // reserved_tokens 记录本次准入实际预扣的 Token 数。
+  int64 reserved_tokens = 7;
+  // degraded 表示本次判定发生在主限流存储故障降级态。
+  bool degraded = 8;
 }
 
 // TokenRule 描述待事后累加 Token 的单条配额规则。
@@ -141,7 +157,7 @@ message TokenTarget {
   }];
 }
 
-// RecordTokensRequest 在响应完成后按准入时间与幂等键回写实际消耗的 Token 总量。
+// RecordTokensRequest 在响应完成后按准入时间与幂等键执行 Token 多退少补结算与 FinOps 费用入账。
 message RecordTokensRequest {
   string event_id = 1 [(buf.validate.field).string = {
     min_len: 1
@@ -149,12 +165,33 @@ message RecordTokensRequest {
   }];
   google.protobuf.Timestamp admitted_at = 2 [(buf.validate.field).required = true];
   int64 tokens = 3 [(buf.validate.field).int64 = {
-    gte: 1
+    gte: 0
     lte: 1000000000
   }];
   repeated TokenTarget targets = 4 [(buf.validate.field).repeated = {
-    min_items: 1
     max_items: 4
+  }];
+  // reserved_tokens 是准入阶段已预扣的 Token 数，结算端按 tokens - reserved_tokens 多退少补。
+  int64 reserved_tokens = 5 [(buf.validate.field).int64 = {
+    gte: 0
+    lte: 1000000000
+  }];
+  // 以下可选字段用于在同一 RPC 内按 ModelPricing 定点扣减调用方的 FinOps 月度预算账本。
+  string namespace = 6 [(buf.validate.field).string.max_len = 63];
+  string consumer_name = 7 [(buf.validate.field).string.max_len = 128];
+  string provider = 8 [(buf.validate.field).string.max_len = 64];
+  string model = 9 [(buf.validate.field).string.max_len = 255];
+  int64 input_tokens = 10 [(buf.validate.field).int64 = {
+    gte: 0
+    lte: 1000000000
+  }];
+  int64 output_tokens = 11 [(buf.validate.field).int64 = {
+    gte: 0
+    lte: 1000000000
+  }];
+  int64 cached_input_tokens = 12 [(buf.validate.field).int64 = {
+    gte: 0
+    lte: 1000000000
   }];
 }
 

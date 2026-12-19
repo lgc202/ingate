@@ -8,18 +8,15 @@ test('extractRouteModels 提取去重后的模型名称', () => {
     namespace: 'dev',
     name: 'route-1',
     displayName: 'DeepSeek',
-    version: '1',
+    version: 1,
     rules: [
       {
-        matches: [
-          { headers: [{ name: 'x-ai-eg-model', value: 'deepseek-chat' }] },
-          { headers: [{ name: 'X-Ai-Eg-Model', value: 'deepseek-reasoner' }] },
-        ],
-        backendRefs: [{ name: 'ai-1' }],
+        models: ['deepseek-chat', 'deepseek-reasoner'],
+        targets: [{ backend: 'ai-1' }],
       },
       {
-        matches: [{ headers: [{ name: 'x-ai-eg-model', value: 'deepseek-chat' }] }],
-        backendRefs: [{ name: 'ai-1' }],
+        models: ['deepseek-chat', '*'],
+        targets: [{ backend: 'ai-1' }],
       },
     ],
   };
@@ -28,8 +25,8 @@ test('extractRouteModels 提取去重后的模型名称', () => {
 });
 
 test('resolveGatewayAddress 使用所选监听器，开发端口映射保留 Host', () => {
-  const local: Listener = { name: 'http', protocol: 'HTTP', port: 8080 };
-  const wildcard = { ...local, hostname: '*.ai.local' };
+  const local: Listener = { name: 'http', protocol: 'http', port: 8080 };
+  const wildcard: Listener = { ...local, hostname: '*.ai.local' };
 
   assert.deepEqual(resolveGatewayAddress(local, true), {
     baseURL: 'http://127.0.0.1:18088',
@@ -52,7 +49,7 @@ test('resolveGatewayAddress 使用所选监听器，开发端口映射保留 Hos
 test('HTTPS 示例保留 SNI 域名并使用开发环境发布端口', () => {
   const listener: Listener = {
     name: 'https',
-    protocol: 'HTTPS',
+    protocol: 'https',
     hostname: 'api.example.com',
     port: 8443,
   };
@@ -70,7 +67,7 @@ test('gatewayOrigin 只接受 HTTP(S) 源地址', () => {
   assert.equal(gatewayOrigin('https://ai.example.com/v1?key=secret'), undefined);
 });
 
-test('buildModelCurlCommand 生成 Chat Completions 和 Responses 示例并转义单引号', () => {
+test('buildModelCurlCommand 生成 Chat Completions、Responses 与 Messages 示例并转义单引号', () => {
   const chat = buildModelCurlCommand({
     endpoint: 'chat-completions',
     baseURL: 'http://127.0.0.1:18088',

@@ -7,37 +7,31 @@ export function securityKey(namespace: string, kind?: SecurityKind) {
   return kind ? (['security', namespace, kind] as const) : (['security', namespace] as const);
 }
 
-export function credentialServiceRefsKey(namespace: string) {
-  return [...securityKey(namespace, 'credentials'), 'service-refs'] as const;
-}
-
 export function securityPageQuery<K extends SecurityKind>(
   namespace: string,
   kind: K,
+  page: number,
   pageSize: number,
-  pageToken: string,
-  consumerName?: string,
+  consumer?: string,
   credentialType?: CredentialType,
+  q?: string,
 ) {
   return queryOptions({
     queryKey: [
       ...securityKey(namespace, kind),
       'page',
+      page,
       pageSize,
-      pageToken,
-      consumerName,
+      consumer,
       credentialType,
+      q,
     ],
     queryFn: ({ signal }) =>
-      listSecurityResources(
-        namespace,
-        kind,
-        pageSize,
-        pageToken,
-        signal,
-        consumerName,
+      listSecurityResources(namespace, kind, page, pageSize, signal, {
+        consumer,
         credentialType,
-      ),
+        q,
+      }),
     enabled: Boolean(namespace),
   });
 }

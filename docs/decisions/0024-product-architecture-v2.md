@@ -2,7 +2,7 @@
 
 ## 状态
 
-提议（已通过四方架构终审，2026-12-18）
+已接受（V2 双态架构与原生领域模型重构已全面落地，详见 [0025](0025-v2-native-domain-model.md)，2026-12-19）
 
 ## 背景
 
@@ -37,12 +37,12 @@ Ingate 的产品定位是**同时支持极简单机部署与高可用多节点�
    - 限流与 Token 配额采用单条 Redis Lua 原子两阶段预扣（带短 TTL）+ `context.WithoutCancel` 断连幂等结算；降级 `limit ÷ N` 的在线节点数 `N` 通过 15s mTLS 双向心跳推送并守 LKG `N` + `min_nodes` 下限。
    - `AISnapshot` 默认 `memory-only`；开启加密落盘时由节点独立 KEK 执行带 `key_id` 信封头的 AES-256-GCM 加密。
 
-4. **4 个极简单职责接缝与 ClickHouse 块级去重**：
-   - 跨组件基础设施收口于 `internal/pkg/`，仅保留 4 个极简接缝（顶层接口+内存实现，重驱动放子包）：`notifier`、`ratelimit`、`kv`（与 `ratelimit` 解耦，显式 `FailOpen/FailClosed`）、`accesslog`。
+4. **3 个一期极简单职责接缝与 ClickHouse 块级去重**：
+   - 跨组件基础设施收口于 `internal/pkg/`，一期仅保留 3 个有真实消费者的极简接缝（顶层接口+内存实现，重驱动放子包）：`notifier`、`ratelimit`、`accesslog`（二期不透明登录会话映射按业务语义独立建 `session` 包，不预建泛化 `kv` 包）。
    - 确立 PG/Redis 账本为计费唯一真源，ClickHouse 仅作可观测统计；`accesslog.Sink.WriteBatch(ctx, batchID, events)` 统一透传 `insert_deduplication_token`（单机无 Keeper 配 `non_replicated_deduplication_window = 1000`，集群配 `ReplicatedReplacingMergeTree`），在 3 张 MV 触发前拦截 WAL 重放；触及 `edge Pod > 6`、`> 15,000 events/s` 或 `> 3 sync INSERT/s` 任一红线时平滑切可选 Kafka Sink。
    - 统一包名消歧：`internal/pkg/serve`（合并 `unixsocket`，提供 `Runner` 生命周期）、`internal/pkg/spec`、`internal/pkg/redis`、`internal/pkg/crypto`、`dataplane/edge/als`。
 
 ## 后果
 
 - **替代或演进既有决策**：本决策在后续按阶段落地时，将替代 [0002](0002-shared-data-plane-controller.md)（共享单集群控制面）、[0003](0003-generated-clients.md)（K8s 生成客户端）、[0005](0005-admin-resource-management.md)（etcd + PG 异步投影）、[0014](0014-upstream-core-resources.md)（原生 K8s 资源）与 [0021](0021-dataplane-policy-and-rate-limiting.md)（独立 `ingate-policy` 边车与单独 RLS 服务），并演进 [0010](0010-unified-ai-proxy-config-delivery.md)、[0015](0015-ai-proxy-package-layout.md) 与 [0018](0018-upstream-api-key.md)。
-- **在代码迁移完成前**：当前仓库仍按 V1 实现运行，不修改现有运行契约；待按一期/二期路线分阶段落地后再同步更新 [ARCHITECTURE.md](../../ARCHITECTURE.md) 与相关运维文档。
+- **代码落地状态**：本决策与 [0025](0025-v2-native-domain-model.md) 定义的 V2 架构及原生领域模型已全仓落地，V1 Kubernetes/etcd 依赖与旧实现已完全移除；最新架构总览见 [ARCHITECTURE.md](../../ARCHITECTURE.md) 与 [docs/README.md](../README.md)。
